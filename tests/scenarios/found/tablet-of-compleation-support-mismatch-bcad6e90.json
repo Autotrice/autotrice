@@ -1,0 +1,153 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Island",
+        "Forest",
+        "Tablet of Compleation",
+        "Mountain"
+    ],
+    "name": "tablet-of-compleation-support-mismatch-bcad6e90",
+    "origin": "found by sim_runner --probe-card \"Tablet of Compleation\" --policy first --seed 1: support_mismatch (ability 2 \"1 T\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Tablet of Compleation"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Island",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 20
+    },
+    "steps": [
+        {
+            "card": "Tablet of Compleation",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Tablet of Compleation",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 2
+            }
+        },
+        {
+            "card": "Tablet of Compleation",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Tablet of Compleation",
+            "do": "resolve"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Tablet of Compleation",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 2,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "bcad6e90 support_mismatch (Tablet of Compleation): ability \" T\" refused, code"
+}

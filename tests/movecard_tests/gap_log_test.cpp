@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
@@ -16,48 +17,45 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include "game/server_gap_recorder.h"
-
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
-#include <QTemporaryDir>
-#include <libcockatrice/rules/script_support.h>
 #include <QString>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
-#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -120,9 +118,10 @@ public:
     }
 };
 
-// Chaos Warp and Teferi's Protection are automated now; Shahrazad (a subgame) and Warp World keep unsupported shapes.
-const char *kRealCards[] = {"s/shahrazad.txt", "w/warp_world.txt", "c/chandras_ignition.txt"};
-const char *kRealNames[] = {"Shahrazad", "Warp World", "Chandra's Ignition"}; // each still has an unsupported shape
+// Chaos Warp, Teferi's Protection, Chandra's Ignition and Warp World are automated now; Shahrazad (a subgame) and
+// Word of Command (playing another player's card) keep unsupported shapes.
+const char *kRealCards[] = {"s/shahrazad.txt", "w/word_of_command.txt"};
+const char *kRealNames[] = {"Shahrazad", "Word of Command"}; // each still has an unsupported shape
 
 std::string makeDeck()
 {
@@ -385,7 +384,8 @@ TEST_F(GapLogTest, GapsCarryDeckKeyPlayerKeyAndPlayerCount)
     EXPECT_EQ(known.playerKey.size(), 16);
     EXPECT_EQ(known.playerKey, gaplog::playerKeyFor(server.salt, users[game->getActivePlayer()].id(), QString()));
     EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()), gaplog::playerKeyFor(server.salt, 2, QString()));
-    EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()), gaplog::playerKeyFor(QByteArray("other-salt-other-salt"), 1, QString()));
+    EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()),
+              gaplog::playerKeyFor(QByteArray("other-salt-other-salt"), 1, QString()));
     EXPECT_TRUE(report.gaps[1].deckKey.isEmpty() && report.gaps[1].playerKey.isEmpty()); // card in nobody's deck
     const QByteArray json = gaplog::FileGapSink::toJson(report);
     EXPECT_TRUE(json.contains("\"deck_key\"") && json.contains("\"player_key\"") && json.contains("\"players\": 2"));

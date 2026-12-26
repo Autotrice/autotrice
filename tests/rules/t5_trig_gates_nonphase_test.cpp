@@ -196,15 +196,15 @@ TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForTheEnteringCard)
     EXPECT_FALSE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
 }
 
-TEST(TrigGatesNonPhase, CheckOnTriggeredCardStaysManualForACardThatLeft)
+TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForACardThatLeft)
 {
-    // The card has left the battlefield, so the gate would need its history from before it left: still manual (#1957).
+    // The card that left is judged as it last was on the battlefield (#1957).
     const TriggerSpec spec = specOf(
         QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                        "CheckOnTriggeredCard$ X GE4 | Execute$ Y"));
-    EXPECT_FALSE(spec.gate.hasSVarCheck);
-    EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
-    EXPECT_FALSE(spec.unsupported.isEmpty());
+    EXPECT_TRUE(spec.gate.hasSVarCheck);
+    EXPECT_TRUE(spec.gate.eventCardSource);
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
 }
 
 TEST(TrigGatesNonPhase, EffectConditionWordsOnATriggerStayManual)

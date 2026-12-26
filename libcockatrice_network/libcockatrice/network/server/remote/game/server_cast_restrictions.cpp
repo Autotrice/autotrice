@@ -15,6 +15,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -87,7 +88,7 @@ bool eachProvider(Server_Game *game,
         if (card->getFaceDown() || !exists(card)) {
             return false;
         }
-        const rules::CardFace *printed = printedFaceOf(library, card);
+        const rules::CardFace *printed = textBoxFaceOf(library, card);
         if (!printed || printed->statics.isEmpty()) {
             return false;
         }
@@ -308,6 +309,7 @@ bool cardMatches(Server_Game *game,
         }
     } else if (p.effect && p.effect->remembers) {
         facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
             if (cf.nameKnown) {
@@ -425,7 +427,8 @@ QString activationRefusal(Server_Game *game,
                           int activatorId,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
-                          bool manaAbilityTaps)
+                          bool manaAbilityTaps,
+                          const rules::CardFace *face)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -440,11 +443,9 @@ QString activationRefusal(Server_Game *game,
         }
     }
     using Sa = rules::CastRestrictionStatic::SaKind;
-    const bool isMana = !ability || ability->api == QLatin1String("Mana");
-    const bool isLoyalty =
-        ability &&
-        ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
-            0;
+    static const rules::CardFace noFace;
+    const bool isMana = !ability || rules::isManaAbility(face ? *face : noFace, *ability);
+    const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
     const bool isPowerUp =
         ability &&
         ability->param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
@@ -472,6 +473,7 @@ QString activationRefusal(Server_Game *game,
             facts.isLoyaltyAbility = isLoyalty;
             facts.isTapCost = hasTapCost;
             facts.isPowerUpAbility = isPowerUp;
+            facts.isCyclingAbility = ability && ability->api == QLatin1String("Cycling");
             if (p.spec.saSelector.matches(facts) == rules::Match::No) {
                 return false;
             }
@@ -510,6 +512,17 @@ bool activationHasFlash(Server_Game *game,
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
                cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+    });
+}
+
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return false;
+    }
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    return eachProvider(game, library, rules::CastRestrictionStatic::ActivateAsIfHaste, source, [&](const Provider &p) {
+        return cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
 
@@ -704,26 +717,44 @@ bool flashPermission(Server_Game *game,
                    // server could not read), like an unreadable Flash grant above.
                    p.spec.saSelector.matches(spellFacts) != rules::Match::No;
         });
-    return flash || castFlashThroughPermission(game, casterId, spell);
+    return flash || castFlashThroughPermission(game, casterId, spell) ||
+           castFlashThroughPriceOnlyStatic(game, library, casterId, spell);
 }
 } // namespace
 
-bool mayFlashKeywordIsUsed(Server_Game *game,
-                           const rules::CardScriptLibrary &library,
-                           int casterId,
-                           const Server_Card *spell,
-                           int xValue,
-                           bool payingAltCost)
+/// Whether the printed face has `K:MayFlashSac` (cast as though it had flash, sacrificed later).
+static bool hasMayFlashSac(const rules::CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.trimmed().compare(QLatin1String("MayFlashSac"), Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Shared by mayFlashKeywordIsUsed (MayFlashCost) and mayFlashSacIsUsed (MayFlashSac).
+static bool mayFlashUsed(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         int casterId,
+                         const Server_Card *spell,
+                         int xValue,
+                         bool payingAltCost,
+                         bool sacKeyword)
 {
     const rules::CardFace *face = serverrules::printedFaceOf(library, spell);
     if (!face) {
         return false;
     }
     bool hasMayFlash = false;
-    for (const QString &keyword : face->keywords) {
-        bool isMayFlash = false;
-        rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
-        hasMayFlash |= isMayFlash;
+    if (sacKeyword) {
+        hasMayFlash = hasMayFlashSac(*face);
+    } else {
+        for (const QString &keyword : face->keywords) {
+            bool isMayFlash = false;
+            rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
+            hasMayFlash |= isMayFlash;
+        }
     }
     if (!hasMayFlash) {
         return false;
@@ -744,6 +775,26 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
         return false;
     }
     return !flashPermission(game, library, casterId, spell, *face, xValue);
+}
+
+bool mayFlashKeywordIsUsed(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell,
+                           int xValue,
+                           bool payingAltCost)
+{
+    return mayFlashUsed(game, library, casterId, spell, xValue, payingAltCost, false);
+}
+
+bool mayFlashSacIsUsed(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       int casterId,
+                       const Server_Card *spell,
+                       int xValue,
+                       bool payingAltCost)
+{
+    return mayFlashUsed(game, library, casterId, spell, xValue, payingAltCost, true);
 }
 
 QString castTimingRefusal(Server_Game *game,
@@ -838,8 +889,11 @@ QString castTimingRefusal(Server_Game *game,
         return {};
     }
     // FLASH-FOR-A-PRICE: MayFlashCost:<n> lets the spell be cast as though it had flash, charging {n} more (the cost
-    // payer adds it, see costChanges); a MayFlashCost the server can't read grants nothing. MayFlashSac is still
-    // manual: its sacrifice at the cleanup step has no duty moment the server can run yet.
+    // payer adds it, see costChanges); a MayFlashCost the server can't read grants nothing. MayFlashSac grants it
+    // too; the payment marks the spell and its permanent is sacrificed at the end step (an EndStepDuty).
+    if (hasMayFlashSac(*face)) {
+        return {};
+    }
     for (const QString &keyword : face->keywords) {
         bool isMayFlash = false;
         const rules::CostModifier mayFlash = rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);

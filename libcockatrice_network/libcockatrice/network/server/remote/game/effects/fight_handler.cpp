@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -451,6 +452,8 @@ public:
                 deathtouch[i] |= name == QLatin1String("Deathtouch");
                 withers[i] |= name == QLatin1String("Wither") || name == QLatin1String("Infect");
             }
+            // T8-848: a WitherDamage static makes every damage source wither.
+            withers[i] |= serverrules::witherDamageActive(ctx.game, *ctx.library);
             powers[i] = qMax(0, facts.power);
             fighters[i].card = target.card;
             fighters[i].controller = target.controller;
@@ -462,8 +465,10 @@ public:
                 *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
-        for (const FightEffect::Fighter &fighter : fighters) {
-            if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId()) > 0) {
+        for (int i = 0; i < 2; ++i) {
+            const FightEffect::Fighter &fighter = fighters[i];
+            if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId(),
+                                          fighters[1 - i].card) > 0) {
                 return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand")
                     .arg(nameOf(fighter.card));
             }
@@ -499,8 +504,9 @@ public:
                                   QStringLiteral("resolve"));
                 return reason;
             }
-            unpreventable[i] = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
-                                                                    fighters[dealer].controller->getPlayerId(), false);
+            unpreventable[i] =
+                effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
+                                                     fighters[dealer].controller->getPlayerId(), false, victim.card);
             removals[i] = damagecounters::decide(
                 ctx.game, *ctx.library, victim.controller, victim.card,
                 {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, unpreventable[i]}},

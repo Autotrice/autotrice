@@ -616,4 +616,122 @@ TEST_F(GuardedEffectTest, ARememberedGateThatFailsAfterTheMoveSkipsOnlyTheGatedS
     EXPECT_NE(dead->getZone(), table);
 }
 
+rules::ScriptAbility linkOf(const QString &api, const QList<QPair<QString, QString>> &params)
+{
+    rules::ScriptAbility link;
+    link.api = api;
+    link.params = params;
+    return link;
+}
+
+const QList<QPair<QString, QString>> kSacSelfRemembering = {{"SacValid", "Self"},
+                                                            {"ConditionPresent", "Card.Self+counters_GE3_DOOM"},
+                                                            {"RememberSacrificed", "True"},
+                                                            {"SubAbility", "DBTrigger"}};
+const QList<QPair<QString, QString>> kReflexive = {{"ConditionDefined", "Remembered"},
+                                                   {"ConditionPresent", "Card"},
+                                                   {"Execute", "TrigDamage"}};
+
+const QMap<QString, QString> kReflexSvars = {{"TrigDamage", "DB$ DamageAll | ValidCards$ Creature | NumDmg$ 6"},
+                                             {"TrigCount", "DB$ DamageAll | ValidCards$ Creature | NumDmg$ X"},
+                                             {"X", "Remembered$Amount"}};
+
+/// REFLEX-BOUND: a guarded "sacrifice this, remembering it" may be followed by a reflexive "when you do" trigger gated
+/// only on the memory having a card: the trigger is bound to the step's verdict, so it fires exactly when the step ran.
+TEST(GuardedReflexiveTrigger, AReflexiveTriggerAfterAGuardedRememberingSacrificeIsBound)
+{
+    const QList<rules::ScriptAbility> links = {linkOf("Sacrifice", kSacSelfRemembering),
+                                               linkOf("ImmediateTrigger", kReflexive),
+                                               linkOf("Cleanup", {{"ClearRemembered", "True"}})};
+    EXPECT_TRUE(guardedeffect::canGuard(links.at(0), &kReflexSvars, true, true));
+    EXPECT_TRUE(guardedeffect::reflexiveRememberedGate(links.at(1), &kReflexSvars));
+    EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 0, &kReflexSvars, true));
+}
+
+/// The bound forms stay narrow: a remembering sacrifice is not guardable outside that path, and any other reader of
+/// the memory (a Draw gated on it, a trigger on the memory being empty, a trigger whose effect counts the memory, a
+/// second writer) still refuses.
+TEST(GuardedReflexiveTrigger, OtherReadersOfAGuardedStepsMemoryStillRefuse)
+{
+    EXPECT_FALSE(guardedeffect::canGuardBuiltIn(linkOf("Sacrifice", kSacSelfRemembering), &kReflexSvars, true, false));
+
+    const QList<rules::ScriptAbility> draw = {
+        linkOf("Sacrifice", kSacSelfRemembering),
+        linkOf("Draw", {{"NumCards", "1"}, {"ConditionDefined", "Remembered"}, {"ConditionPresent", "Card"}})};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(draw, 0, &kReflexSvars, true));
+
+    QList<QPair<QString, QString>> empty = kReflexive;
+    empty.append(qMakePair(QStringLiteral("ConditionCompare"), QStringLiteral("EQ0")));
+    EXPECT_FALSE(guardedeffect::reflexiveRememberedGate(linkOf("ImmediateTrigger", empty), &kReflexSvars));
+    const QList<rules::ScriptAbility> eq0 = {linkOf("Sacrifice", kSacSelfRemembering),
+                                             linkOf("ImmediateTrigger", empty)};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(eq0, 0, &kReflexSvars, true));
+
+    // The trigger's effect deals X damage, X = Remembered$Amount: a number planned from the memory, so not bound.
+    const QList<QPair<QString, QString>> counting = {
+        {"ConditionDefined", "Remembered"}, {"ConditionPresent", "Card"}, {"Execute", "TrigCount"}};
+    EXPECT_FALSE(guardedeffect::reflexiveRememberedGate(linkOf("ImmediateTrigger", counting), &kReflexSvars));
+    const QList<rules::ScriptAbility> amount = {linkOf("Sacrifice", kSacSelfRemembering),
+                                                linkOf("ImmediateTrigger", counting)};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(amount, 0, &kReflexSvars, true));
+    // Without the SVars the Execute$ chain can't be read, so it is refused too.
+    EXPECT_FALSE(guardedeffect::reflexiveRememberedGate(linkOf("ImmediateTrigger", kReflexive)));
+
+    // A second writer of the memory, before or after the step: a skipped step would not leave the memory empty.
+    const rules::ScriptAbility destroy = linkOf("Destroy", {{"Defined", "Targeted"}, {"RememberDestroyed", "True"}});
+    const QList<rules::ScriptAbility> writerBefore = {destroy, linkOf("Sacrifice", kSacSelfRemembering),
+                                                      linkOf("ImmediateTrigger", kReflexive)};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(writerBefore, 1, &kReflexSvars, true));
+    const QList<rules::ScriptAbility> writerAfter = {linkOf("Sacrifice", kSacSelfRemembering), destroy,
+                                                     linkOf("ImmediateTrigger", kReflexive)};
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(writerAfter, 0, &kReflexSvars, true));
+}
+
+/// REFLEX-BOUND: when the guarded step could not be checked (the empty "do it by hand" guard, or a step never
+/// reached), the bound trigger is not put on the stack either: it is reported, never run or skipped silently. A
+/// skipped step skips it quietly, and a step that ran lets it through.
+TEST_F(GuardedEffectTest, ABoundTriggerFollowsTheStepsVerdictAndIsReportedWhenTheStepWasUnreadable)
+{
+    using guardedeffect::Verdict;
+    const auto resolve = [](std::optional<Verdict> stepVerdict, int *runs, GameEventStorage &ges) {
+        QList<ResolveUndoStep> undoSteps;
+        const guardedeffect::VerdictCell cell = std::make_shared<std::optional<Verdict>>();
+        if (stepVerdict) {
+            // the step's guard, as the resolver builds it: empty inside for the expected-to-fail plan, the RanMarker
+            // last inside otherwise
+            QList<std::shared_ptr<PlannedEffect>> inner;
+            if (*stepVerdict == Verdict::Run) {
+                inner.append(std::make_shared<guardedeffect::RanMarker>(cell));
+            }
+            GuardedEffect step(guardedeffect::noting([v = *stepVerdict](GameEventStorage &) { return v; }, cell), inner,
+                               0, QStringLiteral("Test Card"), QStringLiteral("the Sacrifice step"));
+            step.execute(ges, undoSteps);
+        }
+        QList<std::shared_ptr<PlannedEffect>> trigger{std::make_shared<CountingEffect>(runs)};
+        GuardedEffect bound(guardedeffect::boundReader(cell), trigger, 0, QStringLiteral("Test Card"),
+                            QStringLiteral("the ImmediateTrigger step"));
+        bound.execute(ges, undoSteps);
+    };
+    int runs = 0;
+    GameEventStorage unreadable;
+    resolve(Verdict::Unreadable, &runs, unreadable);
+    EXPECT_EQ(runs, 0);
+    EXPECT_EQ(partialNotices(unreadable), 2); // the step and the trigger are both left to be done by hand
+
+    GameEventStorage unreached;
+    resolve(std::nullopt, &runs, unreached);
+    EXPECT_EQ(runs, 0);
+    EXPECT_EQ(partialNotices(unreached), 1);
+
+    GameEventStorage skipped;
+    resolve(Verdict::Skip, &runs, skipped);
+    EXPECT_EQ(runs, 0);
+    EXPECT_EQ(partialNotices(skipped), 0);
+
+    GameEventStorage ran;
+    resolve(Verdict::Run, &runs, ran);
+    EXPECT_EQ(runs, 1);
+    EXPECT_EQ(partialNotices(ran), 0);
+}
+
 } // namespace

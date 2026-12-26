@@ -1,0 +1,149 @@
+{
+    "cards": [
+        "Swamp",
+        "Mountain",
+        "Path of Peril",
+        "Island",
+        "Plains",
+        "Forest"
+    ],
+    "name": "path-of-peril-support-mismatch-394ccf92",
+    "origin": "found by sim_runner --probe-card \"Path of Peril\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Path of Peril code 11: this spell has several modes; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Path of Peril"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 12
+    },
+    "steps": [
+        {
+            "card": "Path of Peril",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Path of Peril",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 2,
+                "w": 1
+            }
+        },
+        {
+            "card": "Path of Peril",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "394ccf92 support_mismatch (Path of Peril): RESOLVE_REFUSED: Path of Peril code : this spell has several modes; resolve it by hand"
+}

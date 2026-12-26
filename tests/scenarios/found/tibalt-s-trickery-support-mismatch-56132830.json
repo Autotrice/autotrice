@@ -1,0 +1,187 @@
+{
+    "cards": [
+        "Island",
+        "Tibalt's Trickery",
+        "Plains",
+        "Swamp",
+        "Forest",
+        "Mountain",
+        "Lightning Bolt"
+    ],
+    "name": "tibalt-s-trickery-support-mismatch-56132830",
+    "origin": "found by sim_runner --probe-card \"Tibalt's Trickery\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Tibalt's Trickery code 11: draw an arrow from this spell on the stack to its target, then resolve)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Tibalt's Trickery",
+                "Lightning Bolt"
+            ],
+            "library_top": [
+                "Island",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Tibalt's Trickery",
+                "Mountain",
+                "Island",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Swamp",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Plains",
+                "Swamp",
+                "Island",
+                "Island",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 8,
+        "setup": 55,
+        "steps": 19
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Tibalt's Trickery",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Tibalt's Trickery",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Lightning Bolt",
+                "player": "A",
+                "zone": "stack"
+            }
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Tibalt's Trickery",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Tibalt's Trickery",
+            "do": "resolve"
+        },
+        {
+            "card": "Tibalt's Trickery",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "56132830 support_mismatch (Tibalt's Trickery): RESOLVE_REFUSED: Tibalt's Trickery code : draw an arrow from this spell on the stack to its target, then resolve"
+}

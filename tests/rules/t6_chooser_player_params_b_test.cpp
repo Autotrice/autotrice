@@ -117,9 +117,16 @@ TEST(T6ChooserPlayerParamsB, EffectOwnerKeepsUnreadableFormsManual)
     for (const char *link :
          {"DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ImprintedOwner",
           "DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Nonsense",
-          "DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Player.IsRemembered",
-          "DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ TargetedPlayer",
           "DB$ Effect | StaticAbilities$ Cheaper | RememberObjects$ Remembered | EffectOwner$ Player.Opponent"}) {
         EXPECT_TRUE(ownerRefused(QString::fromLatin1(link))) << link;
     }
+    // The player an earlier link targeted (Moonhold) or remembered (Chandra, Roaring Flame) is read ...
+    EXPECT_FALSE(ownerRefused(QStringLiteral("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ TargetedPlayer")));
+    EXPECT_FALSE(
+        ownerRefused(QStringLiteral("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Player.IsRemembered")));
+    // ... and a chain that remembers nobody stays manual.
+    EXPECT_TRUE(chainReasons(QStringLiteral("A:SP$ Effect | StaticAbilities$ Cheaper | EffectOwner$ "
+                                            "Player.IsRemembered\nSVar:Cheaper:Mode$ ReduceCost | ValidCard$ Card | "
+                                            "Type$ Spell | Activator$ You | Amount$ 1\n"))
+                    .contains(QStringLiteral("param:Effect.EffectOwner")));
 }

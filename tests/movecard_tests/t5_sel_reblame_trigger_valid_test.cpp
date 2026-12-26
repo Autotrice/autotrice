@@ -90,8 +90,9 @@ TEST(TriggerValidReblame, AttacksSelectorIsReblamed)
     EXPECT_EQ(empty, QStringList{QStringLiteral("valid:(none)")});
     expectNoTriggerValid(empty);
 
-    const QStringList goaded = reasons(QStringLiteral("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X"));
-    EXPECT_EQ(goaded, QStringList{QStringLiteral("valid:IsGoaded")});
+    const QStringList goaded =
+        reasons(QStringLiteral("Mode$ Attacks | ValidCard$ Creature.enlistedThisCombat | Execute$ X"));
+    EXPECT_EQ(goaded, QStringList{QStringLiteral("valid:enlistedThisCombat")});
     expectNoTriggerValid(goaded);
 }
 

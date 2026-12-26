@@ -191,7 +191,7 @@ public:
             return QStringLiteral("this game has no command zone; the Ring tempts by hand");
         }
         QList<Server_Card *> creatures;
-        for (Server_Card *card : table->getCards()) {
+        for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
             if (!card || card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }

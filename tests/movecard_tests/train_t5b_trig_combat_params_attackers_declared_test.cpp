@@ -114,6 +114,10 @@ const char *kScripts[][2] = {
                "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Planeswalker.EnchantedPlayerCtrl | TriggerZones$ "
                "Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"trapper", "Name:Test Trapper\nTypes:Creature Elf\nPT:2/2\n"
+                "T:Mode$ AttackersDeclared | IsPresent$ Creature.attackingYou+ControlledBy TriggeredAttackingPlayer | "
+                "PresentCompare$ EQ0 | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -121,7 +125,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Curse", "Test Sentry", "Test Initiate", "Test Bystander", "Test Truce",
+    for (const char *name : {"Test Trapper", "Test Curse", "Test Sentry", "Test Initiate", "Test Bystander", "Test Truce",
                              "Test Warden", "Test Bear", "Test Walker"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
@@ -398,6 +402,23 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, PlaneswalkerOfTheEnchantedPlayerIs
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[2]), "Test Warden"), 0);
+}
+
+TEST_F(TrigCombatParamsAttackersDeclaredTest, ControlledByTheAttackingPlayerCountsOnlyDirectAttackers)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[2], "Test Trapper", ZoneNames::TABLE);
+    Server_Card *walker = place(players[2], "Test Walker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(declare(players[0], bear, 2), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[2]), "Test Trapper"), 0) << "the attacking player's bear attacks you";
+
+    ASSERT_EQ(confirm(players[0], true), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, 2, walker->getId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[2]), "Test Trapper"), 1) << "your planeswalker is not you";
 }
 
 } // namespace

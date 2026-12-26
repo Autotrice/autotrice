@@ -1,0 +1,188 @@
+{
+    "cards": [
+        "Plains",
+        "Island",
+        "Mountain",
+        "Radiant Solar",
+        "Forest",
+        "Swamp"
+    ],
+    "name": "radiant-solar-support-mismatch-d57adc37",
+    "origin": "found by sim_runner --probe-card \"Radiant Solar\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Radiant Solar code 11: this game has no command zone; venture by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Radiant Solar"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 25
+    },
+    "steps": [
+        {
+            "card": "Radiant Solar",
+            "do": "move",
+            "from": "stack",
+            "to": "graveyard"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Radiant Solar",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 2,
+                "w": 4
+            }
+        }
+    ],
+    "xfail": "d57adc37 support_mismatch (Radiant Solar): RESOLVE_REFUSED: Radiant Solar code : this game has no command zone; venture by hand"
+}

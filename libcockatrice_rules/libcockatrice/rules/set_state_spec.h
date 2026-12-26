@@ -30,6 +30,7 @@ struct SetStateSpec
         Flip,         ///< `Mode$ Flip`: flip card (Kamigawa), not a transform
         TurnFaceUp,   ///< `Mode$ TurnFaceUp`
         TurnFaceDown, ///< `Mode$ TurnFaceDown`
+        Specialize,   ///< `Mode$ Specialize`: the Specialize keyword (Alchemy)
         Unspecialize, ///< `Mode$ Unspecialize` (Alchemy)
         Meld,         ///< `AB$/DB$ Meld`: the Name/Primary/Secondary fields are filled
     };
@@ -78,6 +79,11 @@ struct SetStateSpec
     int activationLimit = 0;    ///< `ActivationLimit$`
     bool optional = false;      ///< `Optional$ True`
     bool rememberChanged = false; ///< `RememberChanged$ True`
+    /// `RevealFirst$ True` (TurnFaceUp only): the card is shown to every player before it is turned up.
+    bool revealFirst = false;
+    /// `ValidNewFace$ <selector>` (TurnFaceUp only): the card is turned up only if the face it would show matches.
+    QString validNewFace;
+    ValidSelector newFaceSelector;
     QString subAbility;         ///< `SubAbility$` name; the chain is the caller's business
     Condition condition;
 

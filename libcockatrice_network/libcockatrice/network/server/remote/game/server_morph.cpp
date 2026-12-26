@@ -68,7 +68,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
                           turnUpRefusal, QStringLiteral("activate"));
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(turnUpRefusal.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, card, ges);
         return Response::RespContextError;
     }
     // The card is still hidden: notices don't name it until the flip succeeds.
@@ -111,7 +111,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(refusal.toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, card, ges);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
 
@@ -148,7 +148,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(why.join(QStringLiteral("; ")).toStdString());
-        ges.enqueueGameEvent(event, playerId);
+        game->enqueueRefusal(event, playerId, card, ges);
         return Response::RespContextError;
     }
     ManaRecord record = paid.record;

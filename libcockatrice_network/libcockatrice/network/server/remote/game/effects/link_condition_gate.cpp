@@ -148,9 +148,64 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
             return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
                                                                                                 : ctx.triggeredSpell);
+        case Kind::Sacrificed:
+            // T8-935: the cards an earlier link of this resolve sacrificed and remembered (a switched `UnlessCost$ Sac`
+            // payment); none when it was declined. Cost-paid facts are read before this is reached.
+            if (ctx.remembered && ctx.remembered->produced) {
+                remembered = true;
+                out.append(ctx.remembered->cards);
+                return {};
+            }
+            return manual;
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
-                return manual;
+                // t8-927: tokens a targeted CopyPermanent will make copy the target's types: read those. Every
+                // pending group must be one of them, and nothing else may have been remembered.
+                QList<Server_Card *> predicted;
+                for (int group : ctx.remembered->pendingTokenGroups) {
+                    if (!ctx.remembered->predictedTokenSources.contains(group)) {
+                        return manual;
+                    }
+                    predicted += ctx.remembered->predictedTokenSources.value(group);
+                }
+                if (predicted.isEmpty() || ctx.remembered->produced) {
+                    return manual;
+                }
+                // CR 707.2: the tokens copy copiable values, but the facts read here include what statics and
+                // effects change on the target (layer 4). With any type-changer around, don't judge from them.
+                if (ctx.library && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
+                    return manual;
+                }
+                // Also any type a static grants the target (a subtype, or a grant decided in layer order) shows up
+                // in factsOf: the copy has only the printed types, so a difference means it can't be judged here.
+                for (const Server_Card *source : predicted) {
+                    const rules::CardFace *printed =
+                        ctx.library ? serverrules::printedFaceOf(*ctx.library, source) : nullptr;
+                    if (!printed || source->getFaceDown()) {
+                        return manual;
+                    }
+                    QStringList printedTypes = printed->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                    QStringList nowTypes =
+                        serverrules::factsOf(*ctx.library, source,
+                                             source->getZone() && source->getZone()->getPlayer() == ctx.caster)
+                            .types;
+                    printedTypes.sort();
+                    nowTypes.sort();
+                    if (printedTypes != nowTypes) {
+                        return manual;
+                    }
+                }
+                for (const Server_Card *source : predicted) {
+                    auto *owner = source && source->getZone() ? source->getZone()->getPlayer() : nullptr;
+                    QStringList scratch;
+                    if (owner && owner->getGame() &&
+                        owner->getGame()->eotApplyTypes(owner->getPlayerId(), source->getId(), scratch)) {
+                        return manual;
+                    }
+                }
+                remembered = true;
+                out.append(predicted);
+                return {};
             }
             if (ctx.remembered && ctx.remembered->produced) {
                 remembered = true;
@@ -159,11 +214,13 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
             // battlefield and its memory is known.
-            if (ctx.sourcePermanent && ctx.sourcePermanent->isRememberedKnown() && ctx.sourcePermanent->getZone() &&
-                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                remembered = true;
-                out.append(ctx.sourcePermanent->getRememberedCards());
-                return {};
+            if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && ctx.library) {
+                if (const auto stored = serverrules::storedMemoryCards(*ctx.library, ctx.sourcePermanent, ctx.game)) {
+                    remembered = true;
+                    out.append(*stored);
+                    return {};
+                }
             }
             return manual;
         case Kind::ChosenCard:
@@ -183,6 +240,17 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                         out.append(card);
                     }
                 }
+            }
+            return {};
+        }
+        case Kind::TopOfLibrary: {
+            // ZO1: the top card of the caster's library as the link resolves; none when it is empty (the count is 0).
+            Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return manual;
+            }
+            if (!deck->getCards().isEmpty()) {
+                out.append(deck->getCards().first());
             }
             return {};
         }
@@ -245,8 +313,57 @@ const QString &dependsOnEarlier()
 namespace
 {
 
+/// Storied: whether the earlier links can't change what a link gated by `Condition$ EnduringStory` alone reads. A
+/// latched story lasts for the rest of the game, and discarding or drawing changes nothing on the battlefield.
+bool storyUndisturbed(const QList<rules::ScriptAbility> &links,
+                      int index,
+                      int earlier,
+                      const rules::LinkGate &gate,
+                      const EffectPlanContext &ctx)
+{
+    if (gate.named.named != QLatin1String("EnduringStory") || !ctx.game) {
+        return false;
+    }
+    // Only the turn and phase keys may stand beside `Condition$`: nothing in a resolve changes them. Any other
+    // condition or presence key is a read of its own that the earlier links may disturb.
+    static const QStringList steady = {"Condition", "ConditionPlayerTurn", "ConditionOpponentTurn", "ConditionPhases",
+                                       "ConditionFirstCombat"};
+    for (const auto &pair : links.at(index).params) {
+        const QString &key = pair.first;
+        if ((key.startsWith(QLatin1String("Condition")) && !steady.contains(key)) ||
+            key.startsWith(QLatin1String("IsPresent")) || key.startsWith(QLatin1String("Present"))) {
+            return false;
+        }
+    }
+    if (ctx.game->hasEnduringStory(ctx.caster->getPlayerId()).value_or(false)) {
+        return true;
+    }
+    for (int i = 0; i < earlier && i < links.size(); ++i) {
+        const QString &api = links.at(i).api;
+        if (api != QLatin1String("Discard") && api != QLatin1String("Draw") &&
+            !rules::linkfacts::Writes::isNeutral(api)) {
+            return false;
+        }
+    }
+    return !serverrules::anyTypeChangingStatic(ctx.players, *ctx.library);
+}
+
 /// check() with @p earlier links counted as having run before the gate is read: all of them at planning, none when a
 /// guard reads the board as its step is reached (the earlier links have then really run).
+/// True when the chain up to @p index has one targeting link and it says `TargetMin$ 0` ("up to one target").
+bool optionalTargetOnly(const QList<rules::ScriptAbility> &links, int index)
+{
+    int targeting = 0;
+    bool optional = false;
+    for (int i = 0; i < index && i < links.size(); ++i) {
+        if (links.at(i).has(QStringLiteral("ValidTgts"))) {
+            ++targeting;
+            optional = links.at(i).param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+        }
+    }
+    return targeting == 1 && optional && !links.at(index).has(QStringLiteral("ValidTgts"));
+}
+
 QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
 {
     const rules::ScriptAbility &link = links.at(index);
@@ -263,7 +380,16 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                          (effectEarlier && api != QLatin1String("ChangeZone") && api != QLatin1String("TargetOnly") &&
                           api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
                           api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing"));
-        writes.add(links.at(i));
+        // T8-816: a gate on the chosen card reads the recorded moves of it, not the board they have not reached.
+        const bool lookOrChoice =
+            links.at(i).api == QLatin1String("ChooseCard") || links.at(i).api == QLatin1String("PeekAndReveal");
+        if (!((rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i))) ||
+              (rules::readsChosenCard(link) && lookOrChoice) ||
+              // A gate on the remembered cards reads the same after a look: the card stays in its zone (CR 701.20).
+              (lookOrChoice &&
+               link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered")))) {
+            writes.add(links.at(i));
+        }
     }
     const rules::LinkGate gate = rules::LinkGate::parse(link);
     if (!gate.present) {
@@ -271,6 +397,43 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (!gate.isSupported() || !ctx.library || !ctx.caster) {
         return manual;
+    }
+    // T8-643: a gate on the chain's target behind the Destroy of that target is read now, before the Destroy runs: the
+    // target is judged as it was (CR 608.2h). The Destroy then doesn't count as a write, as in the support check
+    // (script_support.cpp). Only when it is the one link that chooses targets, and the target holds no regeneration
+    // shield (a regenerated permanent stays, tapped, out of combat and without damage).
+    if (earlier > 0 && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
+        !gate.parentTarget && !link.has(QStringLiteral("ValidTgts"))) {
+        int destroys = 0;
+        int targeting = 0;
+        rules::linkfacts::Writes beside;
+        for (int i = 0; i < earlier && i < links.size(); ++i) {
+            // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
+            targeting +=
+                (!rules::linkfacts::Writes::isNeutral(links.at(i).api) && links.at(i).has(QStringLiteral("ValidTgts")))
+                    ? 1
+                    : 0;
+            if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
+                ++destroys;
+            } else {
+                beside.add(links.at(i));
+            }
+        }
+        if (destroys == 1 && targeting == 1 && !rules::linkfacts::conflicts(gate.reads, beside)) {
+            QList<EffectTarget> named = ctx.targets;
+            if (named.isEmpty() && ctx.targetCard) {
+                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            }
+            for (const EffectTarget &each : named) {
+                auto *holder = each.card && each.card->getZone()
+                                   ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
+                                   : nullptr;
+                if (ctx.game && holder && ctx.game->regenShieldsOf(holder->getPlayerId(), each.card->getId()) > 0) {
+                    return manual;
+                }
+            }
+            writes = beside;
+        }
     }
     if (gate.turn) {
         if (!ctx.game) {
@@ -389,6 +552,24 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         gate.playerContains.isEmpty() && gate.chosenColor.isEmpty()) {
         return {}; // only a turn, phase, combat or mana gate, and it holds
     }
+    // CR 608.2b: an earlier "up to one" target that was not chosen leaves `Targeted` empty, so the gate counts 0.
+    if (gate.hasPresence && !gate.onBattlefield && gate.zone.isEmpty() && !gate.parentTarget &&
+        gate.defined.kind == rules::DefinedSpec::Kind::Targeted && ctx.targets.isEmpty() && !ctx.targetCard &&
+        !ctx.targetPlayer && optionalTargetOnly(links, index)) {
+        const auto holds = [&](const rules::ConditionCompare &compare) -> std::optional<bool> {
+            int right = compare.value;
+            if (!compare.operandSVar.isEmpty() && !effectsupport::evalAmount(compare.operandSVar, ctx, &right)) {
+                return std::nullopt;
+            }
+            return compare.test(0, right);
+        };
+        const std::optional<bool> first = holds(gate.compare);
+        const std::optional<bool> second = gate.hasSecondPresence ? holds(gate.compare2) : std::optional<bool>(true);
+        if (!first || !second) {
+            return manual;
+        }
+        return *first && *second ? QString() : skip();
+    }
     // `ConditionPlayerDefined$ Remembered` when nobody was remembered: the set contains no one, so the condition fails
     // (Mishra's War Machine after the discard: no damage, no tap). No earlier link can change that, so it is read
     // before the writes are judged. A memory the server doesn't know stays with the resolver below, except after a
@@ -417,6 +598,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         recorded = &ctx.spell->getOfferedEvent().cardLki;
         reads = rules::linkfacts::Reads();
     }
+    if (storyUndisturbed(links, index, earlier, gate, ctx)) {
+        reads = rules::linkfacts::Reads();
+    }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
          !(ctx.svars &&
@@ -424,7 +608,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         return dependsOnEarlier();
     }
     // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
-    // caster's side of the board. The reads above are everything, so an earlier link makes it depend on earlier.
+    // caster's side of the board. Its reads are everything (storyUndisturbed aside), so an earlier link makes it depend
+    // on earlier.
     if (!gate.named.named.isEmpty()) {
         const Server_Player *controller = ctx.caster;
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
@@ -434,8 +619,21 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
         }
+        if (ctx.game) {
+            board.enduringStoryLatched = ctx.game->hasEnduringStory(controller->getPlayerId()); // Storied
+        }
         if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
             board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+        }
+        if (ctx.spell && ctx.spell->getAnnouncedNumber() >= 0 && !ctx.spell->isOfferedAbility() &&
+            !ctx.spell->isOfferedTrigger() && !board.chosenNumber) {
+            board.chosenNumber = ctx.spell->getAnnouncedNumber(); // ANNOUNCED-NUMBER
+        }
+        if (ctx.spell && !ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger()) {
+            board.announcedCounts = ctx.spell->getAnnouncedCounts(); // ANNOUNCED-COST
+        }
+        if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
+            board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
         }
         if (ctx.spell && ctx.spell->getBargained() >= 0) {
             board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
@@ -494,6 +692,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         named.parentTarget = false;
         named.sacrificed = false;
         named.returned = false;
+        named.discarded = false;
         named.lki = false;
         QList<Server_Card *> cards;
         bool remembered = false;
@@ -567,13 +766,60 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::CardFacts facts = serverrules::factsOf(
             *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+        // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
+        effectsupport::applySpellChosenType(facts, ctx.remembered);
+        // `Card.ChosenCard`: the cards an earlier ChooseCard of this resolve planned.
+        if (ctx.remembered && ctx.remembered->chosenProduced) {
+            facts.chosenCardKnown = true;
+            facts.isChosenCard = ctx.remembered->chosen.contains(const_cast<Server_Card *>(card));
+        }
         if (zone && !onTable) {
-            facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
+            facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
+            facts.ownerKnown = true;     // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
+            // T8-816: an earlier recorded move of the chosen card puts it onto the battlefield (its step has not run
+            // yet); the resolver notes it in movedFromLibrary, and only such a move leaves the writes unjudged here.
+            if (rules::readsChosenMoves(link) && ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
+                facts.offBattlefield = false;
+            }
         }
         if (isRemembered) {
             facts.rememberedKnown = true;
             facts.isRemembered = true;
+        }
+        if (ctx.remembered) {
+            // `IsImprinted` / `SharesCMCWith Imprinted`: what this resolve imprinted (a DigUntil, or the card a
+            // RepeatEach pass is on) beside what the source keeps, as definedCards reads `Imprinted`.
+            QList<Server_Card *> imprinted = ctx.remembered->imprinted;
+            if (ctx.sourcePermanent) {
+                imprinted += ctx.sourcePermanent->getImprintedCards();
+            }
+            facts.imprintedKnown = true;
+            facts.isImprinted = imprinted.contains(card);
+            rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;
+            values.known = true;
+            // T8-675: `sharesCardTypeWith Imprinted` reads the types of the same cards (Creeping Dread).
+            rules::CardFacts::CreatureTypeRef &types = facts.imprintedTypeRef;
+            types.known = true;
+            for (const Server_Card *each : imprinted) {
+                if (!serverrules::exists(each)) {
+                    continue;
+                }
+                const rules::CardFacts other = serverrules::factsOf(*ctx.library, each, false);
+                types.known = types.known && other.typesKnown;
+                types.typesMutable = types.typesMutable || other.typesMutable;
+                types.changeling = types.changeling || other.changeling;
+                for (const QString &t : other.types) {
+                    if (!types.types.contains(t)) {
+                        types.types.append(t);
+                    }
+                }
+                if (!other.cmcKnown) {
+                    values.known = false;
+                } else if (!values.values.contains(other.cmc)) {
+                    values.values.append(other.cmc);
+                }
+            }
         }
         const rules::Match m = sel.matches(facts);
         if (m == rules::Match::Unknown) {
@@ -611,27 +857,26 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             sel.bindX(x);
         }
-        if (gate.sacrificed) {
-            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid. Not recorded (a cost the
-            // picker didn't take, a payment by hand): manual, never false.
-            if (!ctx.spell || !ctx.spell->getPaidSacrificed()) {
+        // T8-935: no cost recorded a sacrifice, but an earlier link of this resolve remembered the card it sacrificed
+        // (a switched `UnlessCost$ Sac<..>` payment): read that memory like any remembered card, an empty one meaning
+        // nothing was sacrificed.
+        const bool sacrificedFromMemory = gate.sacrificed && !(ctx.spell && ctx.spell->getPaidSacrificed()) &&
+                                          ctx.remembered && ctx.remembered->produced;
+        if (!sacrificedFromMemory && (gate.sacrificed || gate.returned || gate.discarded || gate.tapped)) {
+            // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid (`ConditionDefined$
+            // Sacrificed|Returned|Discarded`). Not recorded (a cost the picker didn't take, a payment by hand):
+            // manual, never false.
+            if (!ctx.spell || (gate.returned && !ctx.spell->isOfferedAbility())) {
                 return manual;
             }
-            for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
-                const rules::Match m = sel.matches(facts);
-                if (m == rules::Match::Unknown) {
-                    return manual;
-                }
-                if (m == rules::Match::Yes) {
-                    ++into;
-                }
-            }
-        } else if (gate.returned) {
-            // COST-PAID-LKI: the same for a card returned to hand as the cost (`ConditionDefined$ Returned`).
-            if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidReturned()) {
+            const std::optional<QList<rules::CardFacts>> &paid = gate.sacrificed ? ctx.spell->getPaidSacrificed()
+                                                                 : gate.returned ? ctx.spell->getPaidReturned()
+                                                                 : gate.tapped   ? ctx.spell->getPaidTapped()
+                                                                                 : ctx.spell->getPaidDiscarded();
+            if (!paid) {
                 return manual;
             }
-            for (const rules::CardFacts &facts : *ctx.spell->getPaidReturned()) {
+            for (const rules::CardFacts &facts : *paid) {
                 const rules::Match m = sel.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return manual;
@@ -674,8 +919,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 }
                 if (zoneName == QLatin1String("Battlefield")) {
                     for (Server_Player *player : ctx.players) {
-                        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
                             if (!tally(sel, permanent, false, into)) {
                                 return manual;
                             }
@@ -698,8 +942,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         } else if (gate.onBattlefield) {
             for (Server_Player *player : ctx.players) {
-                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
                     if (!tally(sel, permanent, false, into)) {
                         return manual;
                     }
@@ -720,7 +963,32 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             if (const QString reason = definedCards(gate, ctx, cards, remembered); !reason.isEmpty()) {
                 return reason;
             }
+            if (gate.lkiNeedsFacts) {
+                // LKI: the card answers as it last was (CR 608.2h). No record for one of them: manual, never false.
+                for (const Server_Card *card : cards) {
+                    if (!ctx.remembered || !remembered || !ctx.remembered->lkiFacts.contains(card)) {
+                        return manual;
+                    }
+                    const rules::Match m = sel.matches(ctx.remembered->lkiFacts.value(card));
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                }
+                return {};
+            }
             for (const Server_Card *card : cards) {
+                const bool offTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+                if (ctx.targetLastKnown && !gate.parentTarget &&
+                    gate.defined.kind == rules::DefinedSpec::Kind::Targeted && cards.size() == 1 && offTable) {
+                    // CR 608.2h: the target left the battlefield after the plan: judge what it last was there.
+                    const rules::Match m = sel.matches(*ctx.targetLastKnown);
+                    if (m == rules::Match::Unknown) {
+                        return manual;
+                    }
+                    into += m == rules::Match::Yes ? 1 : 0;
+                    continue;
+                }
                 if (!tally(sel, card, remembered, into)) {
                     return manual;
                 }
@@ -831,10 +1099,22 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
-                targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+                // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
+                targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                              links.at(i).has(QStringLiteral("ValidTgts")))
+                                 ? 1
+                                 : 0;
                 writes.add(links.at(i));
             }
-            if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
+            // CR 608.2h: a lone target that still stands on the battlefield now has its facts recorded, and the
+            // guard reads that record once an earlier link has moved it (gateReader, lastKnownTarget).
+            const Server_Card *lone = ctx.targets.size() == 1 ? ctx.targets.first().card : ctx.targetCard;
+            const bool recordable =
+                ctx.targetLastKnown ||
+                (lone && ctx.library && !lone->getFaceDown() && lone->getZone() &&
+                 lone->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !gate.parentTarget);
+            if (targeting > 1 ||
+                (!moveStable && writes.mayRemoveFromBattlefield() && (!recordable || writes.alteredBeforeRemoval))) {
                 return manual;
             }
         }

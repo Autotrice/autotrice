@@ -48,10 +48,12 @@ name="Autotrice"
 only by its owner: `chmod 600 servatrice.ini`.
 
 Sending only starts when the server has something to send:
-- activation codes when `registration/requireemailactivation=true`;
+- activation codes when `registration/requireemailactivation=true` (the default);
 - reset codes when `forgotpassword/enable=true`.
 
-Turning those on is the registration-enforcement step (#778). Until then this config only sits ready.
+Email and email activation are required to register by default, so a server that leaves those keys unset
+sends activation codes as soon as this config is in place. Set `registration/requireemail=false` and
+`registration/requireemailactivation=false` to allow sign-ups without an email.
 
 ### 4. Test on staging first
 

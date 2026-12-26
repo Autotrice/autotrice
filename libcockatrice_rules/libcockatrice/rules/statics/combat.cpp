@@ -3,6 +3,7 @@
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cast_restriction.h"
+#include "../choose_spec.h"
 #include "../combat_restriction.h"
 #include "../pt_static.h"
 #include "static_checks.h"
@@ -19,11 +20,24 @@ namespace statics
 /// and bit 8 for Station when the stationed permanent is a Spacecraft (`Activated.Station+Spacecraft`; the caller
 /// knows that type). Returns false, with @p reasons filled, for any form that is not read (`Value$ X`, another
 /// ValidCard, ...).
-bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons)
+bool readTapPowerValue(const ScriptAbility &ability,
+                       int &kinds,
+                       bool &toughness,
+                       int &bonus,
+                       QStringList &reasons,
+                       const QMap<QString, QString> *svars,
+                       QString *validCard,
+                       int *powerMultiple)
 {
     kinds = 0;
     toughness = false;
     bonus = 0;
+    if (validCard) {
+        validCard->clear();
+    }
+    if (powerMultiple) {
+        *powerMultiple = 0;
+    }
     const size_t before = size_t(reasons.size());
     for (const auto &[key, value] : ability.params) {
         if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key) ||
@@ -55,7 +69,15 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
     if (kinds == 0 && size_t(reasons.size()) == before) {
         reasons.append(QStringLiteral("static:TapPowerValue:ValidSA"));
     }
-    if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+    // Which creatures the static speaks for: itself, or the creatures its controller controls (every one, or those
+    // whose toughness is above their power). The server judges the selector per paying creature.
+    const QString validWord = ability.param(QStringLiteral("ValidCard")).trimmed();
+    if (validWord == QLatin1String("Card.Self") || validWord == QLatin1String("Creature.YouCtrl") ||
+        validWord == QLatin1String("Creature.powerLTtoughness+YouCtrl")) {
+        if (validCard) {
+            *validCard = validWord;
+        }
+    } else {
         reasons.append(QStringLiteral("static:TapPowerValue:ValidCard$ ") + ability.param(QStringLiteral("ValidCard")));
     }
     const QString value = ability.param(QStringLiteral("Value")).trimmed();
@@ -65,8 +87,79 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
         toughness = true;
     } else if (numeric && amount >= 0 && amount <= 1000) {
         bonus = amount;
+    } else if (svars && powerMultiple && svars->contains(value) &&
+               svars->value(value).trimmed() == QLatin1String("Count$CardPower/Twice")) {
+        *powerMultiple = 2; // "as though its power were tripled": twice its power more
     } else {
         reasons.append(QStringLiteral("static:TapPowerValue:Value$ ") + value);
+    }
+    return size_t(reasons.size()) == before;
+}
+
+/// ACTIVATIONS: `Mode$ Activations | ValidSA$ Activated.Boast|Exhaust|PowerUp | MinLimit$ N [| ValidCard$ <sel>]
+/// [| ValidPlayer$ You] [| PlayerTurn$ You] [| CheckSVar$ X | SVarCompare$ LT1]`. How often each boast / exhaust /
+/// power-up ability may be activated: N a turn (boast) or in all (exhaust, power-up), or, with MinLimit -1, again as
+/// though never activated (Elvish Refueler: while no exhaust ability was activated this turn, `noneYet`). The one
+/// reader the support check (here) and the server's activation limit use. @p kind gets 1 Boast, 2 Exhaust, 3 PowerUp.
+bool readActivations(const ScriptAbility &ability,
+                     int &kind,
+                     int &minLimit,
+                     QString &validCard,
+                     bool &yourTurn,
+                     bool &noneYet,
+                     QStringList &reasons,
+                     const QMap<QString, QString> *svars)
+{
+    kind = 0;
+    minLimit = 0;
+    validCard.clear();
+    yourTurn = false;
+    noneYet = false;
+    const size_t before = size_t(reasons.size());
+    const auto bad = [&reasons](const QString &what) { reasons.append(QStringLiteral("static:Activations:") + what); };
+    for (const auto &[key, value] : ability.params) {
+        if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key) ||
+            key == QLatin1String("ValidSA") || key == QLatin1String("ValidCard") || key == QLatin1String("MinLimit") ||
+            key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare")) {
+            continue;
+        }
+        if (key == QLatin1String("ValidPlayer") || key == QLatin1String("PlayerTurn")) {
+            if (value.trimmed() != QLatin1String("You")) {
+                bad(key + QStringLiteral("$ ") + value.trimmed());
+            }
+            yourTurn = yourTurn || key == QLatin1String("PlayerTurn");
+        } else if (key == QLatin1String("EffectZone")) {
+            if (value.trimmed() != QLatin1String("Battlefield")) {
+                bad(QStringLiteral("zone:") + value.trimmed());
+            }
+        } else {
+            bad(QStringLiteral("param:") + key);
+        }
+    }
+    const QString sa = ability.param(QStringLiteral("ValidSA")).trimmed();
+    if (sa == QLatin1String("Activated.Boast")) {
+        kind = 1;
+    } else if (sa == QLatin1String("Activated.Exhaust")) {
+        kind = 2;
+    } else if (sa == QLatin1String("Activated.PowerUp")) {
+        kind = 3;
+    } else {
+        bad(QStringLiteral("ValidSA$ ") + sa);
+    }
+    bool ok = false;
+    minLimit = ability.param(QStringLiteral("MinLimit")).trimmed().toInt(&ok);
+    if (!ok || minLimit == 0 || minLimit < -1 || minLimit > 100) {
+        bad(QStringLiteral("MinLimit$ ") + ability.param(QStringLiteral("MinLimit")));
+    }
+    validCard = ability.param(QStringLiteral("ValidCard")).trimmed();
+    if (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare"))) {
+        const QString name = ability.param(QStringLiteral("CheckSVar")).trimmed();
+        if (kind == 2 && ability.param(QStringLiteral("SVarCompare")).trimmed() == QLatin1String("LT1") && svars &&
+            svars->value(name).trimmed() == QLatin1String("Count$ThisTurnActivated_Activated.Exhaust+YouCtrl")) {
+            noneYet = true;
+        } else {
+            bad(QStringLiteral("CheckSVar$ ") + name);
+        }
     }
     return size_t(reasons.size()) == before;
 }
@@ -88,11 +181,22 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         }
         return true;
     }
+    if (ability.api == QLatin1String("Activations")) {
+        int kind = 0;
+        int minLimit = 0;
+        bool yourTurn = false;
+        bool noneYet = false;
+        QString validCard;
+        readActivations(ability, kind, minLimit, validCard, yourTurn, noneYet, reasons, &face.svars);
+        return true;
+    }
     if (ability.api == QLatin1String("TapPowerValue")) {
         int kinds = 0;
         int bonus = 0;
         bool toughness = false;
-        readTapPowerValue(ability, kinds, toughness, bonus, reasons);
+        int multiple = 0;
+        QString validCard;
+        readTapPowerValue(ability, kinds, toughness, bonus, reasons, &face.svars, &validCard, &multiple);
         return true;
     }
     if (ability.api == QLatin1String("IgnoreLandWalk")) {
@@ -192,6 +296,11 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
+    if (combat.isSupported() && combat.defenderNotNearestChosen && !EtbChooseSpec::parse(face).directionChoice) {
+        // The direction is only kept by a permanent that chose it as it entered (`ETBReplacement ChooseDirection`).
+        reasons.append(QStringLiteral("static:CantAttack.chosenDirection"));
+        return true;
+    }
     if (combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
         combat.unreadableX(face.svars).isEmpty()) {
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.

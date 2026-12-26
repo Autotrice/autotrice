@@ -518,4 +518,98 @@ TEST_F(InfectkwTest, RedirectedToxicCombatDamageChecksCounterLinesWhereItLands)
     EXPECT_EQ(bear->getDamage(), 0);
 }
 
+/// #3019: a blocked infect creature's damage sent to its controller poisons them instead of costing life.
+TEST_F(InfectkwTest, RedirectedInfectCombatDamagePoisonsInsteadOfCostingLife)
+{
+    for (const bool granted : {false, true}) {
+        SCOPED_TRACE(granted);
+        startGame(true);
+        if (granted) {
+            table(players[0], "Test Banner");
+        }
+        Server_Card *attacker = table(players[0], granted ? "Test Bear" : "Test Plague Rat");
+        Server_Card *bear = table(players[1], "Test Bear");
+        Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+        GameEventStorage cast;
+        ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+        attack(attacker, bear);
+        GameEventStorage ges;
+        ASSERT_EQ(deal(ges), Response::RespOk);
+        EXPECT_EQ(poisonOf(players[0]), 2);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        EXPECT_EQ(players[1]->getLifeTotal(), 40);
+        EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
+        EXPECT_EQ(bear->getDamage(), 0);
+        EXPECT_TRUE(noticeOf(ges).contains("gets 2 poison")) << noticeOf(ges).toStdString();
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        EXPECT_EQ(poisonOf(players[0]), 0);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        delete game;
+        game = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+}
+
+/// #3019 / #2992: a blocked infect creature's damage redirected to its controller checks counter lines there.
+TEST_F(InfectkwTest, RedirectedInfectCombatDamageChecksCounterLinesWhereItLands)
+{
+    startGame(true);
+    table(players[0], "Test Cure");
+    Server_Card *rat = table(players[0], "Test Plague Rat");
+    Server_Card *bear = table(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    attack(rat, bear);
+    GameEventStorage ges;
+    EXPECT_EQ(deal(ges), Response::RespContextError);
+    EXPECT_TRUE(noticeOf(ges).contains("Test Cure changes how counters are put")) << noticeOf(ges).toStdString();
+    EXPECT_EQ(poisonOf(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
+}
+
+/// #3019: hand-sent assignments redirected to a player keep the poison flag the player chose.
+TEST_F(InfectkwTest, RedirectedHandSentInfectDamageKeepsChosenPoison)
+{
+    struct Case {
+        bool blocked;
+        bool poison;
+    };
+    for (const Case &c : {Case{false, false}, Case{false, true}, Case{true, false}}) {
+        SCOPED_TRACE(c.blocked);
+        SCOPED_TRACE(c.poison);
+        startGame(true);
+        Server_Card *rat = table(players[0], "Test Plague Rat");
+        Server_Card *bear = c.blocked ? table(players[1], "Test Bear") : nullptr;
+        Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+        GameEventStorage cast;
+        ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+        attack(rat, bear);
+        Command_DealCombatDamage cmd;
+        auto *a = cmd.add_assignments();
+        a->set_source_player_id(0);
+        a->set_source_card_id(rat->getId());
+        a->set_target_player_id(1);
+        a->set_target_card_id(bear ? bear->getId() : -1);
+        a->set_amount(2);
+        a->set_poison(c.poison);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+        EXPECT_EQ(poisonOf(players[0]), c.poison ? 2 : 0);
+        EXPECT_EQ(players[0]->getLifeTotal(), c.poison ? 40 : 38);
+        delete game;
+        game = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+}
+
 } // namespace

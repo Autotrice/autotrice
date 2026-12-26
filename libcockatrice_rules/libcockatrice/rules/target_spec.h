@@ -46,6 +46,11 @@ struct TargetSpec
     /// `Any.wasDealtDamageThisTurn`: the targeted player must have been dealt damage this turn (the turn history's
     /// damageTaken). The card side of the term reads marked damage, as `wasDealtDamageThisTurn` always has.
     bool wasDealtDamageThisTurn = false;
+    /// `Player.wasDealtDamageThisTurnBySource` / `Player.wasDealtCombatDamageThisTurnBySource`: the targeted player
+    /// must have been dealt damage (combat damage) this turn by the source itself (the turn history's damage record).
+    /// A plain player term in the same list lifts it.
+    bool dealtDamageBySource = false;
+    bool dealtDamageBySourceCombat = false;
     /// `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the targeted player must have more life than the source's
     /// controller, read as of activation (Keeper of the Flame). A plain player term in the same list lifts it.
     bool moreLifeThanYou = false;
@@ -146,6 +151,7 @@ struct StackTargetKinds
         bool hasSelector = false;
         ValidSelector selector;
         bool singleTarget = false; ///< `.singleTarget` / `.numTargets EQ1`
+        int minTargets = 0;        ///< `.numTargets GE1`: it must have at least this many targets
         Targeting targeting = Targeting::None;
     };
     /// What a caller can enforce: a family that cannot run a form leaves it in @ref unsupported instead.
@@ -153,6 +159,7 @@ struct StackTargetKinds
     {
         bool spellAbilityBase = false; ///< `SpellAbility` (a spell, an activated or a triggered ability)
         bool singleTarget = false;     ///< `.singleTarget` / `.numTargets EQ1`
+        bool minTargets = false;       ///< `.numTargets GE1` (a stack object with one or more targets)
         bool isTargeting = false;      ///< `+IsTargeting Self` / `+IsTargeting You`
     };
 

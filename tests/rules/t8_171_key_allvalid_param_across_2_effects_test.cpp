@@ -33,9 +33,8 @@ TEST(AllValidPhases, SelectorFormsAreSupported)
 
 TEST(AllValidPhases, SelectorsNeedingSourceKeywordOrRememberedContextStayManual)
 {
-    // planMass supplies no source permanent, keyword facts or remembered cards, so these are refused, not misjudged.
-    for (const char *selector : {"Permanent.Other+!IsRemembered", "Creature.Other", "Creature.Self",
-                                 "Creature.withFlying", "Creature.hasKeywordPhasing", "Creature.IsRemembered"}) {
+    // planMass supplies no keyword facts (it reads `Other` and `IsRemembered`, t8-759), so these are refused.
+    for (const char *selector : {"Creature.Self", "Creature.withFlying", "Creature.hasKeywordPhasing"}) {
         const QStringList reasons =
             reasonsOf(QStringLiteral("SP$ Phases | AllValid$ %1 | Cost$ 1").arg(QString::fromLatin1(selector)));
         EXPECT_TRUE(reasons.contains(QStringLiteral("param:Phases.AllValid"))) << selector;

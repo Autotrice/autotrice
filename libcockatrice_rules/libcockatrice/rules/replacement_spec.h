@@ -52,10 +52,20 @@ struct ReplacementSpec
         /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's
         /// untap step"). The server holds the matching tapped permanents of the active player through their untap step.
         UntapPrevention,
+        /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | ReplaceWith$ <SVar: DB$
+        /// RemoveCounter | Defined$ ReplacedCard | CounterType$ T | CounterNum$ N|All>` (Freyalise's Winds): in the
+        /// untap step the matching tapped permanent stays tapped and loses the counters instead. Bewitching
+        /// Leechcraft's tail (`RememberRemoved$ True` then `DB$ Untap | Defined$ Self` when something was removed)
+        /// sets untapIfRemoved. A granted line (`AddReplacementEffect$`) reads the same.
+        UntapCounterRemoval,
         /// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
         /// [| PlayerTurn$ True]` on a permanent (Karlov Watchdog, Unable to Scream style "permanents can't be turned
         /// face up"). The server refuses the flip of a matching face-down permanent.
         TurnFaceUpPrevention,
+        /// `Event$ RemoveCounter | ValidCard$ <selector> | ValidCounterType$ STUN | Layer$ CantHappen
+        /// [| ActiveZones$ Battlefield]` (Fear of Sleep Paralysis: stun counters can't be removed from the matching
+        /// permanents). The server keeps the stun counter when the untap step would spend it.
+        StunRemovalPrevention,
         /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
         /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
         /// server puts the counters as the permanent is turned face up.
@@ -64,6 +74,11 @@ struct ReplacementSpec
         /// controller something as the permanent turns up (a morph form, an Aura's attach, a copy). The server asks
         /// the question in both flip paths and applies the answer; see @ref TurnFaceUpPrompt.
         TurnFaceUpPromptLine,
+        /// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ ChooseColor | Defined$ You>` on an
+        /// Equipment (Sanctuary Blade: "as this becomes attached to a creature, choose a color"). The attach handler
+        /// plans the choice with every attach of the Equipment (its Equip or another card's `Attach`) and makes it only
+        /// once the attach really happens (CR 701.3b). Read only when Equip is the face's one way to attach.
+        AttachedChooseColorLine,
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
         /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
         /// damage, fights).
@@ -115,6 +130,11 @@ struct ReplacementSpec
         /// Ignore | VarValue$ ReplaceCount$Ignore/Plus.1>>` (Grant an Advantage): the holder's roll of dice rolls one
         /// more die and ignores the lowest. The server applies it where it rolls a RollDice link.
         RollDiceAdvantageLine,
+        /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ <SVar: DB$
+        /// ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self>` (Vedalken Squirrel-Whacker):
+        /// the holder's roller may exchange one six-sided result with the holder's base power or base toughness. The
+        /// server offers it where it rolls a RollDice link.
+        RollDicePtExchangeLine,
         DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
                                   ///< DamageCounterRemoval)
         /// F2-8: `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
@@ -138,6 +158,12 @@ struct ReplacementSpec
         /// permanent instead (wouldRegenerate), and the use consumes no shield buff (regenerateCard), unless a
         /// `Mode$ CantRegenerate` static or a `NoRegen$` destroy covers it.
         SelfRegeneration,
+        /// `Event$ Destroy | ValidCard$ Card.EnchantedBy | ReplaceWith$ <SVar: DB$ Sacrifice | SubAbility$ <DB$ Pump |
+        /// Defined$ Enchanted | KW$ Indestructible>>` on an Aura (Crackling Emergence, Harmonious Emergence): "if
+        /// enchanted permanent would be destroyed, instead sacrifice CARDNAME and that permanent gains indestructible
+        /// until end of turn". The server reads it where Umbra armor is read (destructionSave): the Aura is sacrificed
+        /// and the permanent gains the keyword, its damage stays marked.
+        EnchantedDestroySacrificeLine,
         /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
         /// (Empyrial Archangel, Palisade Giant, Ancient Adamantoise style "all damage that would be dealt to you
@@ -163,6 +189,15 @@ struct ReplacementSpec
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
         EnterDayTimeLine,
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife |
+        /// LifeAmount$ N | Count$YourLifeTotal>` (Lich): as the card enters, its controller loses that much life.
+        EnterLoseLifeLine,
+        /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
+        /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
+        /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
+        /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). The enter path applies it
+        /// (server_enter_event.cpp applyEffectEnterCopy), so the card no longer stays manual.
+        EffectEnterCopyLine,
         /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
@@ -194,6 +229,32 @@ struct ReplacementSpec
         /// Skip$ True` ("if a player would begin an extra turn, that player skips that turn instead"). The server
         /// drops that extra turn from the queue when it would begin (see @ref extraTurnSkip).
         ExtraTurnSkipLine,
+        /// `Event$ Connive | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Draw |
+        /// SubAbility$ <DB$ Connive | Defined$ ReplacedCard>>` (Leader, Super-Genius): the holder draws @ref
+        /// eventBonus extra cards before a creature they control connives. The server adds them in the Connive link.
+        ConniveDrawLine,
+        /// `Event$ CopySpell | ... | ValidPlayer$ You | ValidSpell$ Spell | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Amount | VarValue$ ReplaceCount$Amount/Plus.N>` (Twinning Staff): N more copies of a spell.
+        CopySpellAmountLine,
+        /// `Event$ Scry | ... | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Num | VarValue$
+        /// ReplaceCount$Num/Plus.N>` (Kenessos, Priest of Thassa): the holder's scry looks at N more cards.
+        ScryAmountLine,
+        /// `Event$ Proliferate | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Num | VarValue$ ReplaceCount$Num/Twice>` (Tekuthal) and `Event$ Explore | ActiveZones$ Battlefield
+        /// | ValidExplorer$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Explore | Defined$ ReplacedCard | Num$ 2>`
+        /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
+        /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
+        RepeatEventLine,
+        /// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar: DB$ ChangeZone
+        /// | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | ChangeNum$ 1 | Destination$
+        /// Battlefield | Tapped$ True>` (Averna, the Chaos Bloom): as its holder's controller cascades, they may put a
+        /// land among the exiled cards onto the battlefield tapped, before the cast question. The cascade handler asks.
+        CascadeLandLine,
+        /// t8-638c: `Event$ Learn | ActiveZones$ Graveyard | ValidPlayer$ You | Optional$ True | ReplaceWith$ <SVar:
+        /// DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield> | IsPresent$ Card.Self |
+        /// PresentZone$ Graveyard` (Retriever Phoenix): while the card is in its owner's graveyard, that player may
+        /// return it to the battlefield instead of learning. The learn handler asks.
+        LearnReturnLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -212,6 +273,17 @@ struct ReplacementSpec
         BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
         BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
         MillEvent = 4096,       ///< Mill: cards put from a library into a graveyard
+        /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
+        /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
+        RemoveCounterEvent = 8192,
+        ConniveEvent = 16384,      ///< Connive: a permanent conniving
+        CopySpellEvent = 32768,    ///< CopySpell: copies of a spell being made
+        ScryEvent = 65536,         ///< Scry
+        ProliferateEvent = 131072, ///< Proliferate: a player proliferating
+        ExploreEvent = 262144,     ///< Explore: a creature exploring
+        GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
+        CascadeEvent = 1048576,    ///< Cascade: a player cascading (after the last card is exiled)
+        LearnEvent = 2097152,      ///< Learn: a player learning
     };
 
     Kind kind = Unsupported;
@@ -303,6 +375,15 @@ struct ReplacementSpec
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
         bool optional = false;
+        /// `ValidCause$ SpellAbility.OppCtrl`: only when an opponent of the line's controller causes the discard
+        bool opponentCauseOnly = false;
+        bool reveal = false; ///< the card is revealed as it is redirected
+        /// `ActiveZones$ Hand`: the card's own line, active while it sits in the hand (Dodecapod)
+        bool activeInHand = false;
+        /// `Destination$ Battlefield` in the body: the discarded card enters instead of reaching the graveyard
+        bool enterBattlefield = false;
+        QString counterType; ///< `WithCountersType$` on an entering card (Dodecapod: P1P1)
+        int counterAmount = 1;
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
@@ -324,11 +405,17 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        QString newDestination;           ///< `Exile` or `Library` (Forge names)
-        int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
-        bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
-        bool notCycled = false;           ///< `Cycling$ False`: the line skips a card discarded by cycling
-        QString fromZone;                 ///< the body's `Origin$` when it names one zone (empty for `All` or none)
+        /// CAST-VIA-MAYPLAY: the subject is `Card.CastSa Spell.MayPlaySource` — the moved card is a spell cast through
+        /// a play permission (a may-play static), which the move verdict judges against the cast's sources.
+        bool castMayPlay = false;
+        QString newDestination;  ///< `Exile` or `Library` (Forge names)
+        int libraryPosition = 0; ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
+        bool shuffle = false;    ///< `Shuffle$ True`: the card is shuffled in (no position)
+        bool notCycled = false;  ///< `Cycling$ False`: the line skips a card discarded by cycling
+        bool notFizzled = false; ///< `Fizzle$ False`: the line skips a spell that was countered or fizzled
+        /// `ExiledWithEffectSource$ True` on the body: the exiled card is recorded as exiled with the Effect's source.
+        bool exiledWithEffectSource = false;
+        QString fromZone; ///< the body's `Origin$` when it names one zone (empty for `All` or none)
         /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
         bool rememberChanged = false;
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
@@ -441,6 +528,29 @@ struct ReplacementSpec
         /// `Type$ ReplaceToken | TokenScript$ a,b` (Divine Visitation, Academy Manufactor): each matching token becomes
         /// one of every script here. Empty for a line that only scales the count.
         QStringList replaceScripts;
+        /// `Optional$ True` (Flitwing): the controller may decline the replacement, so the token planner asks.
+        bool optional = false;
+        /// `ReplaceWith$` a `DB$ GenericChoice` between `Type$ ReplaceToken` bodies (Jinnie Fay): the label and the
+        /// scripts of each branch. Empty for any other line; replaceScripts is then filled from the chosen branch.
+        QList<QPair<QString, QStringList>> choices;
+        /// `IsPresent$ Card.Self+IsSolved` (Case of the Pilfered Proof): only while the holding Case is solved.
+        bool holderSolved = false;
+        /// `Type$ ReplaceController | NewController$ You` with `Layer$ Control` (Crafty Cutpurse): the matching tokens
+        /// are created under the holder's controller instead. The count and kinds do not change.
+        bool controllerYou = false;
+        /// t8-438b `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|Card.EnchantedBy` (Mirrormind Crown, Moonlit
+        /// Meditation): the tokens become copies of the permanent the holder is attached to. Always optional.
+        bool copyOfAttached = false;
+        /// t8-438c `ValidChoices$ Creature.Other` (Esix): copyOfAttached, but the player picks the permanent to copy
+        /// from those @ref copyPick matches (the holder itself is "Other").
+        bool copyPicked = false;
+        /// `PlayerTurn$ True` (Esix): only during the turn of the holder's controller.
+        bool playerTurn = false;
+        ValidSelector copyPick;
+        /// `CheckSVar$ X | SVarCompare$ EQ0` with X "tokens you created this turn": only the first creation each turn.
+        bool oncePerTurn = false;
+        /// `IsPresent$ Card.Self+AttachedTo Creature`: only while the holder is attached to a creature.
+        bool holderAttached = false;
 
         /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
         [[nodiscard]] int apply(int count) const
@@ -509,6 +619,12 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource: the prevented damage is dealt by the Effect's card to the controller of the chosen
+        /// source (Deflecting Palm).
+        bool reflectsToSourceController = false;
+        /// With @ref chosenSource, above 0: "prevent the next N damage" to the one target the Effect remembered
+        /// (`ReplaceWith$ <DB$ ReplaceDamage | Amount$ N>`); the shield is used up as it prevents.
+        int shieldAmount = 0;
         /// With @ref chosenSource: @ref source holds colour / type words the chosen source must fit (judged by the
         /// server when the shield is made).
         bool narrowsSource = false;
@@ -531,7 +647,12 @@ struct ReplacementSpec
         ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
-        bool hellbent = false;        ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
+        /// `ValidCause$ Spell.IsTargeting Self | CauseIsSource$ True`: only a source that is a spell on the stack
+        /// targeting the line's holder (Bronze Horse). A permanent's own line only.
+        bool spellTargetsHolder = false;
+        /// `RelativeToSource$ Creature.SharesColorWith`: only a victim card that shares a colour with the source.
+        bool sharesColorWithSource = false;
+        bool hellbent = false;   ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
         bool playerTurn = false; ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         /// `IsPresent$` / `CheckSVar$` gate of a permanent's own `Prevent$ True` line ("as long as you control another
         /// creature, prevent all damage ..."), measured from the holder's side of the table. An Effect's line keeps it
@@ -544,6 +665,8 @@ struct ReplacementSpec
         bool targetPlayer = false;   ///< `Player`: any player
         bool targetOpponent = false; ///< `Opponent`
         bool targetEnchantedPlayer = false; ///< `Player.EnchantedBy`: the player the holder enchants
+        bool targetChosenPlayer = false;    ///< `Player.Chosen`: the player the holder chose
+        bool targetChosenCtrl = false;      ///< `Permanent.ChosenCtrl`: a permanent the holder's chosen player controls
         bool hasTargetCard = false;
         ValidSelector targetCard; ///< the card alternatives of ValidTarget$
         QStringList reasons;      ///< why the server can't apply it as an Effect's line; empty when supported
@@ -636,7 +759,8 @@ struct ReplacementSpec
             Controller,       ///< `VarValue$ You`: the holder's controller
             SourceController, ///< `VarValue$ ReplacedSourceController`: the damage source's controller
             Remembered,       ///< `VarValue$ Remembered`: the card or player the holder remembers
-            AttachedTo        ///< `VarValue$ Enchanted` / `Equipped`: the permanent the holder is attached to
+            AttachedTo,       ///< `VarValue$ Enchanted` / `Equipped`: the permanent the holder is attached to
+            VictimController  ///< `VarValue$ ReplacedTargetController`: the controller of the damaged card
         };
         Api api = Mill;
         Who who = Victim;
@@ -684,6 +808,12 @@ struct ReplacementSpec
         /// `ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$ ReplaceCount$LifeGained>` (Plague Drone, Tainted
         /// Remedy): the player loses that much life instead of gaining it.
         bool loseInstead = false;
+        /// `ReplaceWith$ <SVar: DB$ Draw | Defined$ You | NumCards$ ReplaceCount$LifeGained>` (Nefarious Lich): the
+        /// holder gains no life and draws that many cards instead.
+        bool drawInstead = false;
+        /// `ValidSource$ SpellAbility` (Rain of Gore, with loseInstead): only a gain that a spell or ability causes
+        /// its controller to gain is replaced.
+        bool spellAbilityCause = false;
         /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
         StaticCondition condition;
     } lifeGain;
@@ -700,6 +830,13 @@ struct ReplacementSpec
         bool opponent = false; ///< `ValidPlayer$ Opponent` or `Player.Opponent`
     } millAmount;
 
+    /// How many more a `ConniveDrawLine` (cards drawn), `CopySpellAmountLine` (copies) or `ScryAmountLine` (cards
+    /// looked at) adds. The line covers only its controller's own event.
+    int eventBonus = 0;
+
+    /// A `RepeatEventLine` makes its event happen this many times in a row (2: "twice instead").
+    int repeatTimes = 1;
+
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
     /// `hellbent` (Blood Scrivener, Phial of Galadriel).
@@ -709,6 +846,9 @@ struct ReplacementSpec
         int loseLife = 0;
         bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
         bool hellbent = false;           ///< `Hellbent$ True`
+        /// `FirstExtraCardDrawnThisTurn$ True`: only the first draw of the turn beyond the one its drawer's own draw
+        /// step makes (Reed Richards, Smartest Man) is replaced.
+        bool firstExtra = false;
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
         /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
@@ -777,6 +917,8 @@ struct ReplacementSpec
      *   Destination$ Battlefield | Defined$ ReplacedCard | ConditionSVarCompare$ GE<N>>>` with `X:Remembered$Amount`
      *   (Lotus Vale, Kjeldoran Outpost, Scorched Ruins): the card stays only if the controller sacrificed the
      *   permanents; otherwise it goes to its owner's graveyard. @ref paySelector and @ref payAmount are read.
+     *   The same shape with `DB$ Discard | DiscardValid$ <selector> | Mode$ TgtChoose | RememberDiscarded$ True |
+     *   Optional$ True` asks for a card discarded from hand instead (Mox Diamond); @ref payDiscard is then set.
      * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
      */
     struct EnterPrompt
@@ -790,9 +932,13 @@ struct ReplacementSpec
             Choice,
             ChoosePlayer,
             PayBefore,
+            PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
-        QString svar;        ///< the ReplaceWith$ name
+        QString svar; ///< the ReplaceWith$ name
+        /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
+        QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
+        bool coinFlip = false;
         QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
         /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
         QString sacrificeSelector;
@@ -800,6 +946,11 @@ struct ReplacementSpec
         /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
         QString paySelector;
         int payAmount = 1;
+        /// PayBefore: the payment is a discard from hand (`DB$ Discard | DiscardValid$ <selector>`, Mox Diamond), not a
+        /// sacrifice; @ref paySelector then names the cards that may be discarded.
+        bool payDiscard = false;
+        /// PayLife: the SVar capping the life paid (XMax$); empty when only the life total caps it.
+        QString payLifeMax;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;
@@ -807,7 +958,28 @@ struct ReplacementSpec
         QStringList choices;
         /// Choice: `Defined$ Opponent` (Tribute): an opponent of the controller answers, not the controller.
         bool opponentChooses = false;
+        /// Choice of a type (`DB$ ChooseType`, Banner of Kinship): the `SubAbility$ PutCounter | ETB$ True` that
+        /// follows it puts @ref chooseCounterAmount (a `Count$Valid ...` SVar text) counters of @ref chooseCounterType
+        /// on the card once the type is chosen. Both are empty when nothing follows.
+        QString chooseCounterType;
+        QString chooseCounterAmount;
     } enterPrompt;
+
+    /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
+    struct EffectEnterCopy
+    {
+        bool present = false;
+        ValidSelector validCard; ///< `ValidCard$` (Creature,Planeswalker)
+        bool retiresEffect = false;
+    } effectEnterCopy;
+
+    /// `EnterLoseLife`: the card's own enter line makes its controller lose life as it enters.
+    struct EnterLoseLife
+    {
+        bool present = false;
+        bool allLife = false; ///< `LifeAmount$` is the controller's whole life total (`Count$YourLifeTotal`)
+        int amount = 0;       ///< a fixed amount, when not allLife
+    } enterLoseLife;
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
@@ -930,9 +1102,10 @@ struct ReplacementSpec
     /// server can judge (Arlinn's `Creature.YouCtrl`).
     struct RememberedCounters
     {
-        ValidSelector validCard;     ///< the entering card must match (empty when the subject is only `.IsRemembered`)
-        bool needsRemembered = true; ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
-        bool effectSource = false;   ///< the subject was `Card.EffectSource`: the card is the Effect's source card
+        ValidSelector validCard;      ///< the entering card must match (empty when the subject is only `.IsRemembered`)
+        bool needsRemembered = true;  ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
+        bool effectSource = false;    ///< the subject was `Card.EffectSource`: the card is the Effect's source card
+        bool battlefieldHeld = false; ///< `ActiveZones$ Battlefield`: a permanent's line about other entering cards
         bool selfProps = false; ///< the subject was `Card.Self+props`: `validCard` is judged against the entering card
         QStringList counterTypes;
         int counterNum = 0;          ///< literal `CounterNum$`
@@ -984,17 +1157,28 @@ struct ReplacementSpec
         int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
         int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
         int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
-        bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
+        bool needsChoice = false; ///< ReplaceColor$ Chosen: a colour the server does not pick
+        /// ReplaceType$/ReplaceMana$ Any ("mana of a color of your choice", Mirri, Pulse of Llanowar, Harvest Mage):
+        /// the tap asks the activator for the colour and every produced mana becomes it.
+        bool chooseAny = false;
+        /// `ReplaceMana$ Any` (Harvest Mage: "one mana of a color of your choice instead of any other type and
+        /// amount"): the mana the tap makes collapses to a single one. `ReplaceType$ Any` keeps the amount.
+        bool singleMana = false;
+        /// The line is one an `AB$ Effect | ReplacementEffects$` names (Harvest Mage): the server reads it from the
+        /// active Effect in the Command zone, unlike a Vanguard card's own `ActiveZones$ Command` line (Mirri).
+        bool effectHeld = false;
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
         /// colour choice, and no filter it could not read.
         [[nodiscard]] bool replacesMana() const
         {
             // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
-            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
-                                               activeZones.contains(QStringLiteral("Battlefield")) ||
-                                               activeZones.contains(QStringLiteral("Command"));
+            const bool activeWhereManaIsMade =
+                activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
+                // The server reads Effects in the Command zone, not Vanguard cards
+                // (Mirri), so a colour choice there is applied only to an Effect's line.
+                (activeZones.contains(QStringLiteral("Command")) && (!chooseAny || effectHeld));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
-                   (type >= 0 || color >= 0 || amountMultiplier > 1);
+                   (type >= 0 || color >= 0 || amountMultiplier > 1 || chooseAny);
         }
     } manaProduce;
 
@@ -1028,6 +1212,16 @@ struct ReplacementSpec
         bool rememberedPlayer = false;
     } untapBlock;
 
+    /// UntapCounterRemoval: what the step takes off a permanent that would have untapped.
+    struct UntapCounterBlock
+    {
+        ValidSelector validCard;
+        StaticCondition condition;
+        QString counterType;         ///< the counter kind, as the script spells it
+        int amount = 0;              ///< counters removed; 0 means all of that kind
+        bool untapIfRemoved = false; ///< it untaps when at least one counter came off
+    } untapCounter;
+
     /// C4: reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
     /// ValidStepTurnToController$ You|Player.Activator | Layer$ CantHappen`. False for any other shape (a permanent's
     /// own line goes through parse()).
@@ -1041,6 +1235,13 @@ struct ReplacementSpec
         /// the holder's controller, as the shared StaticCondition reader does everywhere else.
         StaticCondition condition;
     } turnFaceUpBlock;
+
+    /// `Event$ RemoveCounter | ValidCounterType$ STUN | Layer$ CantHappen`: which permanents keep their stun counters.
+    struct StunRemovalBlock
+    {
+        ValidSelector validCard;
+        StaticCondition condition;
+    } stunRemovalBlock;
 
     /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
     /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
@@ -1080,6 +1281,10 @@ struct ReplacementSpec
         QList<ValidSelector> spells;
         ValidSelector validCard;
         bool hasValidCard = false;
+        /// `ValidSA$` words `Activated` / `Triggered`: the line also shields that kind of ability on the stack
+        /// (Spider-Punk). Only read with no `ValidCard$` / `ValidCause$` (an ability has no card type to judge).
+        bool activated = false;
+        bool triggered = false;
         /// `ValidCause$`: the countering spell (Autumn's Veil: "by blue or black spells"), judged when the counter
         /// resolves. `Spell` is read as `Card`, like ValidSA$.
         ValidSelector cause;
@@ -1129,16 +1334,21 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
-               kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
-               kind == TurnFaceUpCounterLine || kind == TurnFaceUpPromptLine || kind == DamagePrevention ||
+               kind == CounterAmountLine || kind == UntapPrevention || kind == UntapCounterRemoval ||
+               kind == TurnFaceUpPrevention || kind == StunRemovalPrevention || kind == TurnFaceUpCounterLine ||
+               kind == TurnFaceUpPromptLine || kind == AttachedChooseColorLine || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == RollDicePtExchangeLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
+               kind == EnchantedDestroySacrificeLine || kind == DamageRedirectLine || kind == DamageBodyLine ||
+               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
                kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
+               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
+               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine ||
+               kind == EffectEnterCopyLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1151,9 +1361,9 @@ struct ReplacementSpec
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
-    /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
-    /// the allow-list. The list starts empty; each enabling slice adds to it. The allow-list is keyed by event (one
-    /// row per event, not one reader per SVar name).
+    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage, #2391) and
+    /// every link of the body (followed through `SubAbility$`) has an API on the allow-list. The allow-list is keyed by
+    /// event (one row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
     /// The first body link API the event-keyed allow-list does not take (empty when every link is allowed, or when
     /// there is no run chain): a refusal is labelled by that smaller key.
@@ -1165,9 +1375,14 @@ struct ReplacementSpec
     static bool parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out);
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// t8-411: the SVar naming the `DB$ ChooseColor` body of the face's applied @ref AttachedChooseColorLine, or empty.
+    static QString attachedChooseColorSvar(const CardFace &face);
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
     /// regenerates the permanent instead of destroying it, without spending a shield.
     static bool hasSelfRegeneration(const CardFace &face);
+    /// True when @p face is an Aura carrying the applied @ref EnchantedDestroySacrificeLine: the server sacrifices it
+    /// instead of destroying what it enchants, which gains indestructible until end of turn.
+    static bool hasEnchantedDestroySacrifice(const CardFace &face);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);

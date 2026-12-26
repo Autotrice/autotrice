@@ -435,6 +435,10 @@ const char *kScripts[][2] = {
               "SVar:DBMake:DB$ Token | TokenScript$ w_1_1_test\n"},
     {"gift", "Name:Test Gift Spirit\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ Token | ValidTgts$ Opponent | TokenScript$ w_1_1_test | TokenOwner$ Targeted\n"},
+    {"giftbare", "Name:Test Gift Bare\nManaCost:1\nTypes:Sorcery\n"
+                 "A:SP$ Token | ValidTgts$ Player | TokenScript$ w_1_1_test\n"},
+    {"giftopp", "Name:Test Gift Opp\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ Token | ValidTgts$ Opponent | TokenScript$ w_1_1_test | TokenOwner$ Opponent\n"},
     {"condlow",
      "Name:Test Cond Low\nManaCost:1\nTypes:Sorcery\n"
      "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$1\n"},
@@ -577,6 +581,8 @@ std::string makeDeck()
                              "Test Pair",
                              "Test Study",
                              "Test Gift Spirit",
+                             "Test Gift Bare",
+                             "Test Gift Opp",
                              "Test Cond Low",
                              "Test Cond High",
                              "Test Ghost",
@@ -832,9 +838,9 @@ protected:
                 CardToMove move;
                 move.set_card_id(0); // the library addresses cards by position
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move},
-                                           zone(player, ZoneNames::HAND), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(
+                    player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0),
+                    Response::RespOk);
             }
         }
     }
@@ -924,10 +930,8 @@ protected:
     }
 
     /// Asks for @p card's valid targets as @p player. @p out is filled when the command succeeds.
-    static Response::ResponseCode query(Server_Player *player,
-                                        const Server_Card *card,
-                                        Response_ValidTargets &out,
-                                        const char *zoneName = nullptr)
+    static Response::ResponseCode
+    query(Server_Player *player, const Server_Card *card, Response_ValidTargets &out, const char *zoneName = nullptr)
     {
         Command_QueryValidTargets cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
@@ -1024,8 +1028,7 @@ TEST_F(CardEffectsTest, OnlyCardsOnYourOwnStackResolve)
     startGame();
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], put(players[0], "Test Insight", ZoneNames::HAND), ges), Response::RespNameNotFound);
-    EXPECT_EQ(resolve(players[0], put(players[1], "Test Insight", ZoneNames::STACK), ges),
-              Response::RespNameNotFound);
+    EXPECT_EQ(resolve(players[0], put(players[1], "Test Insight", ZoneNames::STACK), ges), Response::RespNameNotFound);
 }
 
 TEST_F(CardEffectsTest, DrawSpellDrawsAndGoesToTheGraveyard)
@@ -2675,8 +2678,8 @@ TEST_F(CardEffectsTest, MillTakesTheTopCardsEvenWhenTheirIdsAreNotZero)
     CardToMove back;
     back.set_card_id(bear->getId());
     GameEventStorage setup;
-    ASSERT_EQ(players[1]->moveCard(setup, zone(players[1], ZoneNames::HAND), {&back},
-                                   zone(players[1], ZoneNames::DECK), 0, 0),
+    ASSERT_EQ(players[1]->moveCard(setup, zone(players[1], ZoneNames::HAND), {&back}, zone(players[1], ZoneNames::DECK),
+                                   0, 0),
               Response::RespOk);
     const QList<Server_Card *> deckBefore = zone(players[1], ZoneNames::DECK)->getCards();
     ASSERT_NE(deckBefore[0]->getId(), 0);
@@ -2991,9 +2994,9 @@ TEST_F(PromptTest, StaleAnswerWhenTheSpellLeftTheStack)
     CardToMove move;
     move.set_card_id(spell->getId());
     GameEventStorage mv;
-    ASSERT_EQ(players[0]->moveCard(mv, zone(players[0], ZoneNames::STACK), {&move},
-                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(mv, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(answer(players[0], id, {0}, ges), Response::RespOk);
     EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
@@ -3155,9 +3158,9 @@ TEST_F(PromptTest, TargetedDiscardAsksTheTargetInPrivate)
     const unsigned id = full.prompt().prompt_id();
 
     GameEventStorage g1, g2, g3, g4;
-    EXPECT_EQ(answer(players[0], id, {0, 1}, g1), Response::RespFunctionNotAllowed); // the caster isn't asked
-    EXPECT_EQ(answer(players[1], id, {0}, g2), Response::RespContextError);          // too few
-    EXPECT_EQ(answer(players[1], id, {0, 0}, g3), Response::RespContextError);       // duplicate
+    EXPECT_EQ(answer(players[0], id, {0, 1}, g1), Response::RespFunctionNotAllowed);        // the caster isn't asked
+    EXPECT_EQ(answer(players[1], id, {0}, g2), Response::RespContextError);                 // too few
+    EXPECT_EQ(answer(players[1], id, {0, 0}, g3), Response::RespContextError);              // duplicate
     EXPECT_EQ(answer(players[1], id, {0, unsigned(hand)}, g4), Response::RespContextError); // out of range
     EXPECT_EQ(count(players[1], ZoneNames::HAND), hand);
     ASSERT_NE(game->getPendingResolve(), nullptr);
@@ -3225,8 +3228,7 @@ TEST_F(PromptTest, StaleDiscardAnswerWhenTheCardLeftTheHand)
     CardToMove move;
     move.set_card_id(handZone->getCards().at(0)->getId());
     GameEventStorage mg;
-    ASSERT_EQ(players[1]->moveCard(mg, handZone, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(players[1]->moveCard(mg, handZone, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0), Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(answer(players[1], id, {0, 1}, ges), Response::RespOk);
     EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
@@ -3400,7 +3402,7 @@ TEST_F(PromptTest, CancellingAfterTheCardsAreRevealedStillDrawsThenLeavesTheRest
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 2); // the revealed cards were drawn
     EXPECT_EQ(count(players[0], ZoneNames::DECK), library - 2);
-    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0);       // the discard is left to the players
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 0); // the discard is left to the players
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Loot"), 1);
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).size(), 1);
     // The draw is an undo unit of its own; the spell is still on the stack afterwards.
@@ -3439,9 +3441,9 @@ TEST_F(PromptTest, StaleAnswerAfterTheCardsAreRevealedDrawsThenGoesManual)
     CardToMove move;
     move.set_card_id(gone->getId());
     GameEventStorage mg;
-    ASSERT_EQ(players[0]->moveCard(mg, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE),
-                                   0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(mg, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     GameEventStorage ges;
     answer(players[0], id, {0}, ges); // option 0 is the card that left
     EXPECT_EQ(game->getPendingResolve(), nullptr);
@@ -3510,9 +3512,9 @@ TEST_F(PromptTest, SacrificeStaleWhenTheChosenPermanentLeaves)
     CardToMove move;
     move.set_card_id(golem->getId());
     GameEventStorage mg;
-    ASSERT_EQ(players[1]->moveCard(mg, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
-                                   0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[1]->moveCard(mg, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(answer(players[1], id, {2}, ges), Response::RespOk); // the golem, which is gone
     EXPECT_EQ(closedCount(ges, Event_PromptClosed::STALE), 1);
@@ -3730,6 +3732,32 @@ TEST_F(TokenEffectsTest, TargetedOwnerGivesTheTokenToTheTargetedPlayer)
     EXPECT_EQ(tokensOn(players[1], "Test Soldier Token").size(), 0);
 }
 
+TEST_F(TokenEffectsTest, PlayerTargetWithNoTokenOwnerGivesTheTokenToTheTarget)
+{
+    // Rootcast Apprenticeship: "Target player creates a Squirrel."
+    addTokens();
+    startGame();
+    Server_Card *spell = put(players[0], "Test Gift Bare", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(tokensOn(players[1], "Test Soldier Token").size(), 1);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 0);
+}
+
+TEST_F(TokenEffectsTest, OpponentTargetWithBareOpponentOwnerGivesTheTokenToTheTarget)
+{
+    // Questing Phelddagrif: "Target opponent creates a 1/1 Hippo."
+    addTokens();
+    startGame();
+    Server_Card *spell = put(players[0], "Test Gift Opp", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(tokensOn(players[1], "Test Soldier Token").size(), 1);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 0);
+}
+
 TEST_F(TokenEffectsTest, ConditionedTokenRunsOnlyWhenTheConditionHolds)
 {
     addTokens();
@@ -3841,8 +3869,8 @@ TEST_F(TokenEffectsTest, TokenOwnerOpponentAndTriggeredCardControllerWithUndo)
     // TokenOwner$ TriggeredCardController creates the token for whichever player's creature entered.
     put(players[0], "Test Kinbearer", ZoneNames::TABLE);
     Server_Card *p1Bear = zone(players[1], ZoneNames::HAND)->getCards().isEmpty()
-                             ? nullptr
-                             : zone(players[1], ZoneNames::HAND)->getCards().first();
+                              ? nullptr
+                              : zone(players[1], ZoneNames::HAND)->getCards().first();
     for (Server_Card *c : zone(players[1], ZoneNames::HAND)->getCards()) {
         if (c->getName() == "Test Bear") {
             p1Bear = c;
@@ -4161,8 +4189,9 @@ protected:
             CardToMove pull;
             pull.set_card_id(index); // a hidden zone addresses cards by position
             GameEventStorage ges;
-            EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&pull}, zone(player, ZoneNames::HAND), 0, 0),
-                      Response::RespOk);
+            EXPECT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::DECK), {&pull}, zone(player, ZoneNames::HAND), 0, 0),
+                Response::RespOk);
         }
         return inHand();
     }
@@ -4240,7 +4269,8 @@ TEST_F(OfferedTriggersTest, HandToBattlefieldOffersOneTokenAndRunsNothing)
     EXPECT_EQ(notices[0].card_name(), "Test Chime");
 }
 
-/// Replacement S1: a card's own "enters tapped" and "doesn't untap" apply when it is moved onto the battlefield by hand.
+/// Replacement S1: a card's own "enters tapped" and "doesn't untap" apply when it is moved onto the battlefield by
+/// hand.
 TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
 {
     startGame();
@@ -4298,7 +4328,9 @@ TEST_F(OfferedTriggersTest, ResolveOnAPermanentSpellPutsItOnTheBattlefield)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
     ASSERT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
-    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().indexOf(zone(players[0], ZoneNames::STACK)->getCards().last())),
+    EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)
+                      ->getCards()
+                      .indexOf(zone(players[0], ZoneNames::STACK)->getCards().last())),
               stackSlot);
 }
 
@@ -4400,7 +4432,8 @@ TEST_F(OfferedTriggersTest, RevealLandPromptsRevealOrEntersTapped)
     {
         CardToMove m;
         m.set_card_id(land->getId());
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
+                                       0, 0),
                   Response::RespOk);
     }
     GameEventStorage ges2;
@@ -4421,7 +4454,8 @@ TEST_F(OfferedTriggersTest, RevealLandPromptsRevealOrEntersTapped)
     {
         CardToMove m;
         m.set_card_id(land->getId());
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
+                                       0, 0),
                   Response::RespOk);
     }
     for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
@@ -4452,7 +4486,8 @@ TEST_F(OfferedTriggersTest, ConditionalPresentLandsEvaluatePreEtbBoard)
 {
     startGame();
     GameEventStorage ges;
-    // Checkland (Island/Swamp): with 0 Islands or Swamps it enters tapped; after an Island enters, a second enters untapped.
+    // Checkland (Island/Swamp): with 0 Islands or Swamps it enters tapped; after an Island enters, a second enters
+    // untapped.
     enter("Test Islandcheck", ges);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
 
@@ -4500,13 +4535,15 @@ TEST_F(OfferedTriggersTest, CrowdlandAndLowestLifeLandsEvaluatePlayers)
     {
         CardToMove m;
         m.set_card_id(crowd->getId());
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
+                                       0, 0),
                   Response::RespOk);
     }
     {
         CardToMove m;
         m.set_card_id(lifeLand->getId());
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
+                                       0, 0),
                   Response::RespOk);
     }
     GameEventStorage ges2;
@@ -4551,7 +4588,8 @@ TEST_F(OfferedTriggersTest, ShocklandPromptsUnlessPayLifeAndSupportsPayDeclineUn
     {
         CardToMove m;
         m.set_card_id(shock->getId());
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
+                                       0, 0),
                   Response::RespOk);
     }
     GameEventStorage ges2;
@@ -4575,7 +4613,8 @@ TEST_F(OfferedTriggersTest, ShocklandPromptsUnlessPayLifeAndSupportsPayDeclineUn
     {
         CardToMove m;
         m.set_card_id(shock->getId());
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&m}, zone(players[0], ZoneNames::HAND),
+                                       0, 0),
                   Response::RespOk);
     }
     GameEventStorage ges3;
@@ -4978,11 +5017,10 @@ protected:
                                  "ValidCard$ Creature.Other | TriggerZones$ Battlefield | Execute$ TrigDraw | "
                                  "TriggerDescription$ Whenever another creature dies, draw a card.\n"
                                  "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
-        server.library.addScript("herald",
-                                 "Name:Test Herald\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"
-                                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
-                                 "ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | "
-                                 "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+        server.library.addScript("herald", "Name:Test Herald\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"
+                                           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                           "ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | "
+                                           "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
     }
 
     /// Like startGame, with two Test Dirge and two Test Swarmling added to the shared deck.
@@ -5014,8 +5052,8 @@ protected:
         DeckList deck;
         deck.loadFromString_Native(QString::fromStdString(makeDeck()));
         for (const char *name : {"Test Dirge", "Test Dirge", "Test Swarmling", "Test Swarmling", "Test Artist",
-                                 "Test Artist", "Test Herald", "Test Leaver", "Test Leaver", "Test Leaver", "Test Leaver", "Test Exiler",
-                                 "Test Exiler", "Test Sentry"}) {
+                                 "Test Artist", "Test Herald", "Test Leaver", "Test Leaver", "Test Leaver",
+                                 "Test Leaver", "Test Exiler", "Test Exiler", "Test Sentry"}) {
             deck.addCard(name, "main");
         }
         const std::string deckText = deck.writeToString_Native().toStdString();
@@ -5087,9 +5125,8 @@ TEST_F(DiesTriggersTest, LeavingToAnyZoneOffersAnAnyDestinationTrigger)
 TEST_F(DiesTriggersTest, ADestinationListOffersOnlyForTheNamedZones)
 {
     startGame();
-    for (const auto &[to, expected] : {std::pair<const char *, int>{ZoneNames::EXILE, 1},
-                                       {ZoneNames::HAND, 1},
-                                       {ZoneNames::GRAVE, 0}}) {
+    for (const auto &[to, expected] :
+         {std::pair<const char *, int>{ZoneNames::EXILE, 1}, {ZoneNames::HAND, 1}, {ZoneNames::GRAVE, 0}}) {
         Server_Card *card = put(players[0], "Test Exiler", ZoneNames::TABLE);
         ASSERT_NE(card, nullptr);
         const int before = offerCount(players[0]);
@@ -5235,8 +5272,7 @@ TEST_F(DiesTriggersTest, SimultaneousDeathsOfferOnceEachAndOnlyForThoseWithTrigg
 
     QList<Server_Card *> all = zone(players[0], ZoneNames::TABLE)->getCards();
     GameEventStorage ges;
-    ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges),
-              Response::RespOk);
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges), Response::RespOk);
     // G1a: the two dirges' identical dies triggers share one token with two members; the bear adds none.
     const QList<Server_Card *> now = offers(players[0]);
     ASSERT_EQ(now.size(), 1);
@@ -5457,8 +5493,7 @@ TEST_F(WatcherTriggersTest, WatchersThatLeaveInTheSameMoveStillSeeTheOthersDie)
     ASSERT_NE(a, b);
     const QList<Server_Card *> all = zone(players[0], ZoneNames::TABLE)->getCards();
     GameEventStorage ges;
-    ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges),
-              Response::RespOk);
+    ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges), Response::RespOk);
     // Each Artist sees the Bear and the other Artist; neither sees itself.
     EXPECT_EQ(memberCount(players[0]), 4) << "G1a: the identical triggers share a token";
     for (const Server_Card *offer : offers(players[0])) {
@@ -5599,7 +5634,10 @@ protected:
     }
 
     /// Plays a card from @p player's hand (fetching it from the library if needed) onto their battlefield.
-    Server_Card *enter(Server_Player *player, const QString &name, GameEventStorage &ges, const QString &pt = {},
+    Server_Card *enter(Server_Player *player,
+                       const QString &name,
+                       GameEventStorage &ges,
+                       const QString &pt = {},
                        bool faceDown = false)
     {
         Server_Card *inHand = nullptr;
@@ -5626,7 +5664,8 @@ protected:
         move(player, card, player, toZone, ges);
     }
 
-    Response::ResponseCode setPT(Server_Player *player, const Server_Card *card, const QString &value, GameEventStorage &ges)
+    Response::ResponseCode
+    setPT(Server_Player *player, const Server_Card *card, const QString &value, GameEventStorage &ges)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
@@ -6602,8 +6641,8 @@ TEST_F(PtStaticsTest, ACdaCardMadeManualByAnUnknownAnthemShowsItsPrintedPt)
 class NamedCountersTest : public PtStaticsTest
 {
 protected:
-    Response::ResponseCode setNamed(Server_Player *player, const Server_Card *card, const char *type, int value,
-                                    GameEventStorage &ges)
+    Response::ResponseCode
+    setNamed(Server_Player *player, const Server_Card *card, const char *type, int value, GameEventStorage &ges)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
@@ -6970,7 +7009,7 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     server.library.addScript("r/real_wildspeaker.txt", text);
     startGame();
     // The client sets a permanent's P/T when it enters, so do the same here.
-    put(players[0], "Test Hulk", ZoneNames::TABLE)->setPT("6/6");    // Human: excluded
+    put(players[0], "Test Hulk", ZoneNames::TABLE)->setPT("6/6"); // Human: excluded
     put(players[0], "Test Elfling", ZoneNames::TABLE)->setPT("3/3");
     put(players[0], "Test Bear", ZoneNames::TABLE)->setPT("2/2");
     put(players[1], "Test Titan", ZoneNames::TABLE)->setPT("4/4"); // the opponent's does not count
@@ -6995,8 +7034,8 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
 
 TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCases)
 {
-    server.library.addTokenScript("w_1_1_soldier",
-                                  "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    server.library.addTokenScript(
+        "w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
     server.library.addTokenScript(
         "w_1_1_e_soldier",
         "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
@@ -7039,8 +7078,8 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     EXPECT_TRUE(ambigSoldier->getManualTypes().isEmpty());
     EXPECT_FALSE(serverrules::factsOf(server.library, ambigSoldier, true).typesKnown);
 
-    Server_Card *enchSoldier = createManual("Soldier", "w", "1/1",
-                                            QString::fromUtf8("Token Enchantment Creature \u2014 Soldier"));
+    Server_Card *enchSoldier =
+        createManual("Soldier", "w", "1/1", QString::fromUtf8("Token Enchantment Creature \u2014 Soldier"));
     EXPECT_EQ(enchSoldier->getTokenScript(), "w_1_1_e_soldier");
     const rules::CardFacts enchFacts = serverrules::factsOf(server.library, enchSoldier, true);
     EXPECT_TRUE(enchFacts.typesKnown);

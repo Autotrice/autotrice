@@ -15,6 +15,7 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_arrow.h"
+#include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -162,22 +163,27 @@ public:
         if (!stack) {
             return;
         }
-        // The original's arrows, by whoever drew them: each copy gets the same targets.
+        // The original's arrows from the original spell's controller only (other players' arrows are just pointers).
+        Server_Player *originalController =
+            original->getZone() ? qobject_cast<Server_Player *>(original->getZone()->getPlayer()) : caster;
+        if (!originalController) {
+            originalController = caster;
+        }
         QList<Server_Arrow *> originalArrows;
-        for (auto *player : game->getPlayers()) {
-            for (Server_Arrow *arrow : player->getArrows()) {
-                if (arrow->getStartCard() == original) {
-                    originalArrows.append(arrow);
-                }
+        for (Server_Arrow *arrow : originalController->getArrows()) {
+            if (arrow->getStartCard() == original) {
+                originalArrows.append(arrow);
             }
         }
         QVariantList ids;
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
             if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1};
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1, nullptr,
+                                        original->getOfferedSourceZoneChanges()};
             } else if (original->isOfferedTrigger()) {
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger()};
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger(), nullptr,
+                                        original->getOfferedSourceZoneChanges()};
             }
             Server_Card *copy = caster->createTokenCard(
                 stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
@@ -186,6 +192,10 @@ public:
             // a double-faced card, and an offer or spell of the back face would resolve the front face's line.
             if (!original->getActiveFace().isEmpty()) {
                 copy->setActiveFace(original->getActiveFace());
+            }
+            if (original->isOfferedTrigger() || original->isOfferedAbility()) {
+                copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
+                copy->setOfferedChosenNumber(original->getOfferedChosenNumber());
             }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
@@ -199,11 +209,22 @@ public:
             }
             // A copy copies the choices made for the original: X, kicker, blitz cost, gift and the foretell state, and
             // the chosen modes (707.10).
+            // The players the original's cast line remembered ride the copy too: its targets are those of the
+            // original, judged as of the cast (601.2c, 707.10). The copy token is removed whole on undo.
+            if (original->isRememberedKnown() && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
+                copy->setRemembered({}, original->getRememberedPlayers(), true);
+            }
             copy->setXPaid(original->getXPaid());
             copy->setKickerPaid(original->getTimesKicked(), false);
+            copy->setTimesCostRepeated(original->getTimesCostRepeated());
+            copy->setAnnouncedNumber(original->getAnnouncedNumber()); // CR 707.10: choices made on cast are copied
+            copy->setAnnouncedCounts(original->getAnnouncedCounts());
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());
+            copy->setImpended(original->isImpended());
+            copy->setPrototyped(original->isPrototyped());
+            copy->setWarped(original->isWarped());
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
             copy->setOverloaded(original->isOverloaded());
@@ -223,6 +244,9 @@ public:
             }
             if (!original->getChosenName().isEmpty()) {
                 copy->setChosenName(original->getChosenName());
+            }
+            if (original->getChosenNumber()) {
+                copy->setChosenNumber(original->getChosenNumber(), original->getChosenNumberSecret());
             }
             if (!original->getChosenNames().isEmpty()) {
                 copy->setChosenNames(original->getChosenNames());
@@ -364,7 +388,8 @@ private:
 QString forEachTargets(const rules::CopySpec &spec,
                        const EffectPlanContext &ctx,
                        const QList<Server_Card *> &originals,
-                       QList<Server_Card *> &out)
+                       QList<Server_Card *> &out,
+                       Server_Card *only = nullptr)
 {
     if (originals.size() != 1 || !originals.first() || !ctx.library) {
         return QStringLiteral("this copy per target needs one spell; copy by hand");
@@ -408,28 +433,30 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    QList<const Server_Card *> already;
-    for (auto *player : ctx.game->getPlayers()) {
-        for (const Server_Arrow *arrow : player->getArrows()) {
-            if (arrow->getStartCard() == spell) {
-                already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
-            }
-        }
-    }
     Server_Player *spellController =
         spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : ctx.caster;
     if (!spellController) {
         spellController = ctx.caster;
     }
+    QList<const Server_Card *> already;
+    for (const Server_Arrow *arrow : spellController->getArrows()) {
+        if (arrow->getStartCard() == spell) {
+            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
+        }
+    }
     for (Server_Player *owner : ctx.players) {
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
         // creature stays: factsOf reads it as the 2/2 colorless creature it is (CR 708.2).
         for (Server_Card *card : serverrules::permanentsOf(owner)) {
-            if (already.contains(card)) {
+            // `DefinedTarget$ Self`: the one object is named, so only the spell's own targeting rules judge it.
+            if (only && card != only) {
+                continue;
+            }
+            if (!only && already.contains(card)) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, owner == ctx.caster);
-            const rules::Match chosen = spec.copyForEachSelector.matches(facts);
+            const rules::Match chosen = only ? rules::Match::Yes : spec.copyForEachSelector.matches(facts);
             if (chosen == rules::Match::No) {
                 continue;
             }
@@ -517,11 +544,10 @@ public:
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
             int targetCount = 0;
-            for (auto *player : ctx.game->getPlayers()) {
-                for (const Server_Arrow *arrow : player->getArrows()) {
-                    if (arrow->getStartCard() == ctx.targetCard) {
-                        ++targetCount;
-                    }
+            Server_Player *targetOwner = ctx.targetController ? ctx.targetController : ctx.caster;
+            for (const Server_Arrow *arrow : targetOwner->getArrows()) {
+                if (arrow->getStartCard() == ctx.targetCard) {
+                    ++targetCount;
                 }
             }
             if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard, ctx.targetController, ctx.caster, ctx.library,
@@ -635,16 +661,57 @@ public:
         }
         // COPY-FOR-EACH: the objects the spell could target besides the ones it targets now.
         QList<Server_Card *> eachTargets;
-        const bool forEach = !spec.copyForEachCanTarget.isEmpty();
-        if (forEach) {
+        const bool forEach = !spec.copyForEachCanTarget.isEmpty() || spec.definedTargetSelf;
+        if (spec.definedTargetSelf) {
+            // DefinedTarget$ Self: the copy is aimed at the trigger's source if it can still be a target.
+            if (!ctx.sourcePermanent || ctx.sourcePermanent->getFaceDown()) {
+                return QStringLiteral("the source to aim the copy at has left play; copy by hand");
+            }
+            if (const QString reason = forEachTargets(spec, ctx, originals, eachTargets, ctx.sourcePermanent);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (eachTargets.isEmpty()) {
+                return QStringLiteral("%1 can't be the target of that spell; copy by hand")
+                    .arg(nameOf(ctx.sourcePermanent));
+            }
+        } else if (forEach) {
             if (const QString reason = forEachTargets(spec, ctx, originals, eachTargets); !reason.isEmpty()) {
                 return reason;
             }
         }
+        // "If you would copy a spell one or more times, instead copy it that many times plus N": the lines of whoever
+        // makes the copies. Abilities are not spells.
+        QHash<const Server_Player *, int> extraCopies;
+        int extraTotal = 0;
+        const int spellCount = int(std::count_if(originals.cbegin(), originals.cend(), [](const Server_Card *c) {
+            return c && !c->isOfferedTrigger() && !c->isOfferedAbility();
+        }));
+        if (amount > 0 && spellCount > 0 && ctx.library) {
+            for (const Server_Player *owner : std::as_const(controllers)) {
+                const Server_Card *unknown = nullptr;
+                const int extra = effectsupport::replacedEventBonus(
+                    *ctx.library, ctx.players, owner, rules::ReplacementSpec::CopySpellEvent,
+                    rules::ReplacementSpec::CopySpellAmountLine, &unknown);
+                // With a copy for each of several targets, the extra copy's target is its controller's choice, which
+                // isn't asked.
+                if (unknown || (extra > 0 && forEach)) {
+                    const QString reason = QStringLiteral("%1 adds or changes copies; copy by hand")
+                                               .arg(unknown ? nameOf(unknown) : QStringLiteral("a permanent"));
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                extraCopies.insert(owner, extra);
+                extraTotal += extra * spellCount;
+            }
+        }
         if (amount > kMaxCopies ||
-            amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() > kMaxCopies) {
+            amount * (forEach ? eachTargets.size() : originals.size()) * controllers.size() + extraTotal > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
+        // CANT-ACTION: "this spell can't be copied" (Mode$ CantBeCopied on the spell itself): it is left out.
+        originals.removeIf([](const Server_Card *c) { return c && !serverrules::canBeCopied(c); });
         for (Server_Card *original : originals) {
             if (!original) {
                 return QStringLiteral("the spell to copy can't be found; move this away");
@@ -669,8 +736,10 @@ public:
         } else if (amount > 0) {
             for (Server_Player *owner : std::as_const(controllers)) {
                 for (Server_Card *original : originals) {
-                    out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
-                                                                         spec.nonLegendary, exceptionsOf(spec)));
+                    const bool spell = original && !original->isOfferedTrigger() && !original->isOfferedAbility();
+                    out.effects.append(std::make_shared<CopySpellEffect>(
+                        ctx.game, owner, original, ctx.library, amount + (spell ? extraCopies.value(owner) : 0),
+                        spec.nonLegendary, exceptionsOf(spec)));
                 }
             }
         }

@@ -75,8 +75,6 @@ TEST(TrainT6TrigModesKeywordActions, ModesNeedingUnheldKeywordStateStayRefused)
         const char *cards; // the corpus cards raising it
     };
     const Case cases[] = {
-        {"Mode$ BecomesPlotted | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X", "BecomesPlotted",
-         "Aloe Alchemist, Longhorn Sharpshooter"},
         {"Mode$ CaseSolved | ValidPlayer$ You | ValidCard$ Case | Execute$ X | Secondary$ True | "
          "TriggerZones$ Battlefield",
          "CaseSolved", "Case File Auditor"},

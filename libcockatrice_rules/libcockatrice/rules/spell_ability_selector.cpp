@@ -26,7 +26,8 @@ Match both(Match a, Match b)
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz", "Surge", "Dash"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz",
+                                        "Surge",     "Dash",    "Warp",    "isCastFaceDown"};
     return modes.contains(prop);
 }
 
@@ -35,8 +36,9 @@ bool isCastModeProp(const QString &prop)
 /// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",   "Surge",  "Prowl",     "Sneak",   "Miracle", "Harmonize",
-                                        "Madness", "Mayhem", "Flashback", "Buyback", "Dash"};
+    static const QSet<QString> modes = {"Blitz",        "Surge",       "Prowl",     "Sneak",   "Miracle", "Harmonize",
+                                        "Madness",      "Mayhem",      "Flashback", "Buyback", "Dash",    "Spectacle",
+                                        "Web-slinging", "Freerunning", "Warp",      "Mutate"};
     return modes.contains(mode);
 }
 
@@ -44,7 +46,7 @@ bool castModeIsRunImpl(const QString &mode)
 /// that names one would never apply, so the word stays a reason and the card stays manual until the mode is run.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp", "Bestow", "Spectacle", "Disturb", "Emerge"};
+    static const QSet<QString> modes = {"Teamwork", "Mutate", "Warp", "Bestow", "Disturb", "Emerge"};
     return modes.contains(prop) && !castModeIsRunImpl(prop);
 }
 
@@ -157,6 +159,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.morphUp = true;
                 } else if (p == QLatin1String("Foretelling")) {
                     term.foretell = true;
+                } else if (p == QLatin1String("Plotting")) {
+                    term.plotting = true;
                 } else if (p == QLatin1String("isTurnFaceUp")) {
                     term.turnFaceUp = true;
                 } else {
@@ -318,6 +322,11 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
                 result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
                                                                                                         : Match::No);
+            }
+            if (term.plotting) {
+                // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);

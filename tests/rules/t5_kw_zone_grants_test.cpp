@@ -134,11 +134,11 @@ TEST(T5KwZoneGrantsTest, AMixedLineNamesOnlyTheRefusedKeyword)
         << g.unsupported.join(',').toStdString();
 }
 
-// A gate on a hand or graveyard grant is still refused (only the stack reader measures it); the stack one is read.
+// A gate on a hand grant is still refused; the graveyard (#3756) and stack readers measure theirs.
 TEST(T5KwZoneGrantsTest, GatesFollowTheZoneReaders)
 {
     EXPECT_FALSE(grant("Hand", "Miracle:2 | Condition$ PlayerTurn").supported());
-    EXPECT_FALSE(grant("Graveyard", "Flashback:2 R | Condition$ PlayerTurn").supported());
+    EXPECT_TRUE(grant("Graveyard", "Flashback:2 R | Condition$ PlayerTurn").supported());
     EXPECT_TRUE(grant("Stack", "Improvise | Condition$ PlayerTurn").supported());
     EXPECT_TRUE(vetoOf(zoneLine("Stack", "Improvise | Condition$ PlayerTurn")).isEmpty());
 }

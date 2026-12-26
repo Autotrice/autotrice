@@ -63,6 +63,7 @@ struct SavedRemembered
     QList<SavedCardRef> chosen;
     bool chosenProduced = false;
     QList<SavedCardRef> imprinted;
+    bool imprintedProduced = false;
     QList<int> pendingTokenGroups;
     QHash<int, QList<SavedCardRef>> tokenGroups;
     std::optional<bool> chosenRight;
@@ -128,6 +129,11 @@ struct PauseResumeState
     /// after a pause still reads its own amounts.
     QMap<QString, QString> splicedSvars;
     QList<SavedDamagedCard> damagedOrder;
+    /// t8-818a: the roll, question and random-charm counters of the plan, so a later Repeat pass expanded after a pause
+    /// reads its own roll, not an earlier pass's.
+    int rollsPlanned = 0;
+    int offersPlanned = 0;
+    int randomCharmsPlanned = 0;
 };
 
 struct PausedResolve

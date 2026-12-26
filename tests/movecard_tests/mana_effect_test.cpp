@@ -599,12 +599,17 @@ TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
     EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("expr:DealDamage.NumDmg")));
 }
 
-// Counters paid by the cost have no recorded count; the mana spent to cast a spell is recorded (CS9), so the snow
-// count is read now (at resolve it is unknown for a manual cast, which the resolver refuses then).
-TEST(ManaAmountExprTest, CostCountersRemovedStaysManualButSnowManaIsCounted)
+// The counters a cost removed and the mana spent to cast a spell (CS9) are both recorded by the payment, so both
+// counts are read (at resolve they are unknown after a payment by hand, which the resolver refuses then).
+TEST(ManaAmountExprTest, CostCountersRemovedAndSnowManaAreCounted)
 {
+    // The payment removes every counter and records how many.
+    EXPECT_EQ(reasonsOf(QStringLiteral("A:AB$ DealDamage | Cost$ T SubCounter<All/P1P1> | ValidTgts$ Any | "
+                                       "NumDmg$ X\nSVar:X:SVar$CostCountersRemoved\n")),
+              QStringList{});
+    // Another SVar nothing defines is still no amount.
     EXPECT_TRUE(reasonsOf(QStringLiteral("A:AB$ DealDamage | Cost$ T SubCounter<All/P1P1> | ValidTgts$ Any | "
-                                         "NumDmg$ X\nSVar:X:SVar$CostCountersRemoved\n"))
+                                         "NumDmg$ X\nSVar:X:SVar$CostCountersAdded\n"))
                     .contains(QStringLiteral("expr:DealDamage.NumDmg")));
     EXPECT_EQ(reasonsOf(QStringLiteral("A:SP$ Mana | Produced$ C | Amount$ X\n"
                                        "SVar:X:Count$CastTotalManaSpent Snow\n")),

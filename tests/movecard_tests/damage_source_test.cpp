@@ -93,6 +93,14 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"leech", "Name:Test Leech\nManaCost:2 G\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
+    // T8-914: "another creature you control dies: it deals damage equal to its power to target player".
+    {"avenger",
+     "Name:Test Avenger\nManaCost:5 R R\nTypes:Creature Avatar\nPT:5/5\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl+Other | "
+     "TriggerZones$ Battlefield | Execute$ TrigDamage\n"
+     "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Player,Planeswalker | NumDmg$ X | "
+     "DamageSource$ TriggeredCardLKICopy\nSVar:X:TriggeredCard$CardPower\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
@@ -120,8 +128,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name :
-             {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Pinger", "Test Any Pinger"}) {
+        for (const char *name : {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Leech", "Test Avenger",
+                                 "Test Pinger", "Test Any Pinger"}) {
             deck.addCard(name, "main");
         }
     }
@@ -483,6 +491,100 @@ TEST_F(DamageSourceFlowTest, RealCardsNoLongerReportDamageSource)
         for (const auto &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
             for (const QString &reason : ability.reasons) {
                 EXPECT_FALSE(reason.contains("DamageSource")) << name << " " << reason.toStdString();
+            }
+        }
+    }
+}
+
+namespace
+{
+class DamageSourceDiesTest : public DamageSourceFlowTest
+{
+protected:
+    /// Sends @p card from the battlefield to its owner's graveyard (offers the Dies triggers).
+    void kill(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+};
+} // namespace
+
+TEST_F(DamageSourceDiesTest, SupportCheckAcceptsTheDeadCreatureOnlyForADiesTrigger)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const auto link = [&](const char *text, rules::TriggerSpec::Event event) {
+        return checkAbilityLink(ScriptAbility::parse(text), false, nullptr, rules::triggerScopeFor(event));
+    };
+    const char *text = "DB$ DealDamage | ValidTgts$ Player | NumDmg$ 2 | DamageSource$ TriggeredCardLKICopy";
+    EXPECT_EQ(link(text, rules::TriggerSpec::Event::Dies), QStringList{});
+    EXPECT_TRUE(link(text, rules::TriggerSpec::Event::SpellCast).contains("param:DealDamage.DamageSource"));
+    // The plain TriggeredCard of a death is the new graveyard object, not the creature that dealt damage.
+    EXPECT_TRUE(link("DB$ DealDamage | ValidTgts$ Player | NumDmg$ 2 | DamageSource$ TriggeredCard",
+                     rules::TriggerSpec::Event::Dies)
+                    .contains("param:DealDamage.DamageSource"));
+}
+
+TEST_F(DamageSourceDiesTest, DeadCreatureDealsItsPowerAndUndoRestores)
+{
+    startGame();
+    put(players[0], "Test Avenger", ZoneNames::TABLE);
+    Server_Card *wolf = put(players[0], "Test Wolf", ZoneNames::TABLE);
+    const int before = life(players[1]);
+    kill(players[0], wolf);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), before - 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before);
+}
+
+TEST_F(DamageSourceDiesTest, DeadLifelinkCreatureIsRefusedNotDealtWithoutLifelink)
+{
+    startGame();
+    put(players[0], "Test Avenger", ZoneNames::TABLE);
+    Server_Card *leech = put(players[0], "Test Leech", ZoneNames::TABLE);
+    const int before = life(players[1]);
+    kill(players[0], leech);
+    Server_Card *trigger = offer(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], trigger, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(life(players[1]), before);
+}
+
+TEST_F(DamageSourceDiesTest, RealStalkingVengeanceVivienAndThorinNoLongerReportDamageSource)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *file : {"s/stalking_vengeance.txt", "v/viviens_invocation.txt", "t/thorin_mountain_king.txt"}) {
+        const QString text = realScript(file);
+        ASSERT_FALSE(text.isEmpty());
+        server.library.addScript(file, text);
+        const auto lookup = server.library.find(text.section('\n', 0, 0).mid(5).trimmed());
+        ASSERT_TRUE(lookup) << file;
+        for (const auto &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
+            for (const QString &reason : ability.reasons) {
+                EXPECT_FALSE(reason.contains("DamageSource")) << file << " " << reason.toStdString();
             }
         }
     }

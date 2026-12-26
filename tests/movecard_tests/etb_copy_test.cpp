@@ -4,12 +4,12 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/effect_handler.h"
 #include "game/server_rules_support.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
@@ -20,28 +20,32 @@
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
-#include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 
+// RNG_Abstract *rng = nullptr; is defined by movecard_rng.cpp, which this target links.
 
 namespace
 {
@@ -134,6 +138,19 @@ const char *kScripts[][2] = {
                    "T:Mode$ Taps | ValidCard$ Creature | Execute$ TrigDraw\n"
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"legendbear", "Name:Test Legend Bear\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
+    {"giant", "Name:Test Giant\nManaCost:5\nTypes:Creature Giant\nPT:5/5\n"},
+    {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
+    {"reflection",
+     "Name:Test Reflection\nTypes:Instant\n"
+     "A:SP$ Effect | ValidTgts$ Creature.nonLegendary | RememberObjects$ Targeted | ReplacementEffects$ ReplaceETB | "
+     "Triggers$ TrigRemove\n"
+     "SVar:ReplaceETB:Event$ Moved | Destination$ Battlefield | ValidCard$ Creature,Planeswalker | ReplaceWith$ "
+     "EnterAsCopy | Layer$ Copy | ReplacementResult$ Updated\n"
+     "SVar:EnterAsCopy:DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard | SubAbility$ DBImprint\n"
+     "SVar:DBImprint:DB$ Bookkeeping | ImprintCards$ ReplacedCard\n"
+     "SVar:TrigRemove:Mode$ ChangesZoneAll | CheckSVar$ Z | Execute$ ExileSelf | Static$ True\n"
+     "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"
+     "SVar:Z:Imprinted$Amount\n"},
     {"exceptionscopy",
      "Name:Test Exceptions Copy\nManaCost:3 U\nTypes:Legendary Creature Shapeshifter\nPT:0/0\n"
      "K:ETBReplacement:Copy:DBCopy:Optional\n"
@@ -144,10 +161,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy",
-                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Grave Copy",
-                             "Test Grave Own", "Test Grave Opp", "Test Grave Perm", "Test Instant", "Test Sorcery",
-                             "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy"}) {
+    for (const char *name :
+         {"Test Bear",       "Test Bear",        "Test Clone",       "Test Clone",       "Test Mandatory",
+          "Test Fancy",      "Test Mods",        "Test Typed",       "Test Tapped Copy", "Test Tapped Copy",
+          "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",   "Test Grave Perm",  "Test Instant",
+          "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy",
+          "Test Giant",      "Test Elf",         "Test Reflection"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -672,11 +691,11 @@ TEST_F(EtbCopyTest, RealCardsWithExceptionsAreReadable)
         QStringList keywords;
         int power; // -1: not set
     };
-    // An added type (Copy Artifact), an added type and keyword (Deceptive Frostkite), keywords (Dack's Duplicate), set P/T.
-    for (const Expect &e : {Expect{"Copy Artifact", {"Enchantment"}, {}, -1},
-                            Expect{"Deceptive Frostkite", {"Dragon"}, {"Flying"}, -1},
-                            Expect{"Dack's Duplicate", {}, {"Haste", "Dethrone"}, -1},
-                            Expect{"Quicksilver Gargantuan", {}, {}, 7}}) {
+    // An added type (Copy Artifact), an added type and keyword (Deceptive Frostkite), keywords (Dack's Duplicate), set
+    // P/T.
+    for (const Expect &e :
+         {Expect{"Copy Artifact", {"Enchantment"}, {}, -1}, Expect{"Deceptive Frostkite", {"Dragon"}, {"Flying"}, -1},
+          Expect{"Dack's Duplicate", {}, {"Haste", "Dethrone"}, -1}, Expect{"Quicksilver Gargantuan", {}, {}, 7}}) {
         const auto lookup = real.find(e.name);
         ASSERT_TRUE(lookup) << e.name;
         const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(lookup.script->faces[lookup.face]);
@@ -749,3 +768,231 @@ TEST_F(EtbCopyTest, EtbCopyExceptionsApplyColorTypesRemovalsNonLegendaryAndUndo)
 }
 
 } // namespace
+
+// t8-958: the rules reader for an Effect-held enter-as-a-copy line (Mystic Reflection). Scripts are Forge syntax.
+namespace
+{
+const char *kMystic =
+    "Name:Test Reflection\nTypes:Instant\n"
+    "A:SP$ Effect | ValidTgts$ Creature.nonLegendary | RememberObjects$ Targeted | ReplacementEffects$ ReplaceETB | "
+    "Triggers$ TrigRemove\n"
+    "SVar:ReplaceETB:Event$ Moved | Destination$ Battlefield | ValidCard$ Creature,Planeswalker | ReplaceWith$ "
+    "EnterAsCopy | Layer$ Copy | ReplacementResult$ Updated\n"
+    "SVar:EnterAsCopy:DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard | SubAbility$ DBImprint\n"
+    "SVar:DBImprint:DB$ Bookkeeping | ImprintCards$ ReplacedCard\n"
+    "SVar:TrigRemove:Mode$ ChangesZoneAll | CheckSVar$ Z | Execute$ ExileSelf | Static$ True\n"
+    "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"
+    "SVar:Z:Imprinted$Amount\n";
+
+rules::ReplacementSpec readEffectLine(const QString &text, bool *retires = nullptr)
+{
+    const rules::CardFace face = rules::CardScript::parse(text).faces[0];
+    const rules::EffectReplacementLine read =
+        rules::effectReplacementLine(face.svars.value(QStringLiteral("ReplaceETB")), face.svars);
+    if (retires) {
+        *retires = read.retiresEffect;
+    }
+    return rules::ReplacementSpec::parse(face, read.line);
+}
+} // namespace
+
+class EffectEnterCopyServerTest : public EtbCopyTest
+{
+protected:
+    Server_Card *toHand(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                const QList<Server_Card *> before = zone(player, ZoneNames::HAND)->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&cardMove}, zone(player, ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// The Effect Mystic Reflection leaves: its replacement line, remembering @p chosen.
+    int makeEffect(Server_Card *chosen)
+    {
+        Server_Card *source = toHand(players[0], "Test Reflection");
+        EffectStatic effect;
+        effect.controllerId = players[0]->getPlayerId();
+        effect.sourcePlayerId = players[0]->getPlayerId();
+        effect.sourceCardId = source->getId();
+        effect.sourceCard = source;
+        effect.replacements = {QStringLiteral("ReplaceETB")};
+        effect.remembered.append({chosen, chosen->getId(), ZoneNames::TABLE, chosen->getZoneChanges()});
+        return game->addEffectStatic(effect);
+    }
+
+    /// Moves @p names from the hand of @p player to the battlefield in one event.
+    QList<Server_Card *> enterTogether(Server_Player *player, const QStringList &names)
+    {
+        QList<Server_Card *> cards;
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        for (const QString &name : names) {
+            Server_Card *card = toHand(player, name);
+            cards.append(card);
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        }
+        EXPECT_EQ(send(player, command), Response::RespOk);
+        return cards;
+    }
+};
+
+TEST_F(EffectEnterCopyServerTest, EveryMatchingCardOfOneEventCopiesAndTheEffectIsRetired)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const QList<Server_Card *> cards = enterTogether(players[1], {"Test Giant", "Test Elf", "Test Tap Watcher"});
+    ASSERT_EQ(cards.size(), 3);
+    EXPECT_EQ(cards[0]->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(cards[0]->getPT(), QString("2/2"));
+    EXPECT_EQ(cards[1]->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(cards[1]->getPT(), QString("2/2"));
+    EXPECT_TRUE(cards[2]->getCopyOf().isEmpty()) << "an artifact is not a creature or planeswalker";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "retired once the event is over";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(EffectEnterCopyServerTest, ALaterEntryInTheSameTurnIsNotCopied)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const Server_Card *first = enterTogether(players[1], {"Test Giant"}).first();
+    EXPECT_EQ(first->getCopyOf(), QString("Test Bear"));
+    const Server_Card *later = enterTogether(players[1], {"Test Elf"}).first();
+    EXPECT_TRUE(later->getCopyOf().isEmpty());
+    EXPECT_EQ(later->getPT(), QString("1/1"));
+}
+
+TEST_F(EffectEnterCopyServerTest, ANonCreatureEnteringAloneLeavesTheEffectInPlace)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const Server_Card *watcher = enterTogether(players[1], {"Test Tap Watcher"}).first();
+    EXPECT_TRUE(watcher->getCopyOf().isEmpty());
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+TEST_F(EffectEnterCopyServerTest, UndoPutsTheCreatureBackAndRestoresTheEffect)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
+    ASSERT_EQ(giant->getCopyOf(), QString("Test Bear"));
+    ASSERT_TRUE(game->getEffectStatics().isEmpty());
+    for (int i = 0; i < 6 && game->hasResolveHistory(); ++i) {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    }
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(giant->getCopyOf().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, TheEffectEndsWithTheTurnUnused)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    game->nextTurn();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
+    EXPECT_TRUE(giant->getCopyOf().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, ACardWithItsOwnCopyLineStaysManualWithAReason)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    const Server_Card *clone = enterTogether(players[1], {"Test Clone"}).first();
+    EXPECT_TRUE(clone->getCopyOf().isEmpty());
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "nothing was copied, so the Effect is unused";
+}
+
+TEST_F(EffectEnterCopyServerTest, CoverageNoLongerListsTheReplacementAsManual)
+{
+    const rules::CardFace face = rules::CardScript::parse(QString::fromLatin1(kMystic)).faces[0];
+    const rules::EffectReplacementLine read =
+        rules::effectReplacementLine(face.svars.value(QStringLiteral("ReplaceETB")), face.svars);
+    EXPECT_TRUE(rules::ReplacementSpec::parse(face, read.line).isApplied());
+}
+
+TEST(EffectEnterCopyReader, ReadsTheEffectHeldCloneLine)
+{
+    bool retires = false;
+    const rules::ReplacementSpec spec = readEffectLine(QString::fromLatin1(kMystic), &retires);
+    EXPECT_EQ(spec.kind, rules::ReplacementSpec::EffectEnterCopyLine);
+    EXPECT_TRUE(retires);
+    EXPECT_TRUE(spec.effectEnterCopy.present);
+    EXPECT_TRUE(spec.effectEnterCopy.retiresEffect);
+    EXPECT_TRUE(spec.effectEnterCopy.validCard.isSupported());
+    EXPECT_TRUE(spec.isApplied()); // the enter path applies it, so the card no longer counts as manual
+}
+
+TEST(EffectEnterCopyReader, ExtraBodyKeyKeepsTheOldRefusal)
+{
+    QString text = QString::fromLatin1(kMystic);
+    text.replace(QStringLiteral("CloneTarget$ ReplacedCard |"),
+                 QStringLiteral("CloneTarget$ ReplacedCard | Optional$ True |"));
+    bool retires = true;
+    const rules::ReplacementSpec spec = readEffectLine(text, &retires);
+    EXPECT_NE(spec.kind, rules::ReplacementSpec::EffectEnterCopyLine);
+    EXPECT_FALSE(retires);
+    EXPECT_EQ(spec.reason(), QStringLiteral("replacement:Moved.Clone"));
+}
+
+TEST(EffectEnterCopyReader, MissingImprintTailKeepsTheOldRefusal)
+{
+    QString text = QString::fromLatin1(kMystic);
+    text.replace(QStringLiteral(" | SubAbility$ DBImprint"), QString());
+    EXPECT_NE(readEffectLine(text).kind, rules::ReplacementSpec::EffectEnterCopyLine);
+}
+
+TEST(EffectEnterCopyReader, ExtraLineKeyKeepsTheOldRefusal)
+{
+    QString text = QString::fromLatin1(kMystic);
+    text.replace(QStringLiteral("| Layer$ Copy"), QStringLiteral("| Layer$ Copy | Optional$ True"));
+    EXPECT_NE(readEffectLine(text).kind, rules::ReplacementSpec::EffectEnterCopyLine);
+}
+
+TEST(EffectEnterCopyReader, CardSelfCloneOnACardStillReadsAsEnterPrompt)
+{
+    const rules::CardFace face =
+        rules::CardScript::parse(QStringLiteral("Name:Test Clone\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                                                "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                                                "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"))
+            .faces[0];
+    const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(face);
+    EXPECT_TRUE(spec.isReadable());
+}
+
+TEST(EffectEnterCopyReader, MarkerWithoutEffectRewriteDoesNotParseOnCardSelf)
+{
+    const rules::CardFace face =
+        rules::CardScript::parse(
+            QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                           "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | Layer$ Copy | "
+                           "EffectEnterCopy$ True | RetiresEffect$ True\n"))
+            .faces[0];
+    ASSERT_FALSE(face.replacements.isEmpty());
+    EXPECT_NE(rules::ReplacementSpec::parse(face, face.replacements[0]).kind,
+              rules::ReplacementSpec::EffectEnterCopyLine);
+}

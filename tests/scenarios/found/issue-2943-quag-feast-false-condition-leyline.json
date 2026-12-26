@@ -1,0 +1,92 @@
+{
+  "name": "issue-2943-quag-feast-false-condition-leyline",
+  "origin": "#2943: Quag Feast destroys only if the target's mana value <= cards in your graveyard (2 after the mill). Air Elemental (MV 5) must stay on the battlefield even with Leyline of the Void redirecting dying creatures to exile",
+  "cards": [
+    "Quag Feast",
+    "Leyline of the Void",
+    "Air Elemental",
+    "Swamp"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Quag Feast"
+      ],
+      "battlefield": [
+        "Swamp",
+        "Swamp",
+        "Leyline of the Void"
+      ],
+      "library_top": [
+        "Swamp",
+        "Swamp",
+        "Swamp"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Air Elemental",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Quag Feast",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Quag Feast",
+      "from": "stack",
+      "target": {
+        "player": "B",
+        "card": "Air Elemental",
+        "zone": "battlefield"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Quag Feast",
+      "from": "stack",
+      "payment": {
+        "b": 2
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Quag Feast",
+      "expect": {
+        "accepted": true,
+        "zones": {
+          "B.battlefield": [
+            "Air Elemental"
+          ],
+          "B.exile": []
+        }
+      }
+    }
+  ]
+}

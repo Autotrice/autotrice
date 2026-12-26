@@ -178,6 +178,8 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
                                                   ctx.sourcePermanent && card == ctx.sourcePermanent,
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+    // A card that is not on the battlefield now (an OriginalHost that left) fails `inZoneBattlefield`.
+    facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE);
     // A selector naming the effect's target (`Targeted.Aura`): the target card is known; any other card is left
     // unknown rather than answering No (the chain may have more than the one target kept here).
     if (ctx.targetCard && card == ctx.targetCard) {
@@ -295,6 +297,16 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (!host) {
                 return QStringLiteral("this effect needs the card that granted it (Defined$ OriginalHost), and it is "
                                       "gone; resolve it by hand");
+            }
+            if (!spec.selector.source.isEmpty()) {
+                const rules::Match m = filterMatch(spec, ctx, host);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(host), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    return {};
+                }
             }
             return add(host);
         }
@@ -755,6 +767,66 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return QStringLiteral("this effect reads a card sacrificed earlier, and this resolve has none; "
                                   "resolve it by hand");
         }
+        case Kind::PaidTapped: {
+            // PAID-TAPPED: the permanents a `tapXType` cost tapped, recorded as objects on the spell or ability token.
+            // They stay on the battlefield, so only the same object is read (CR 400.7).
+            if (!ctx.spell || ctx.spell->getPaidTappedObjects().isEmpty()) {
+                return QStringLiteral("no permanent was tapped to pay for this; resolve it by hand");
+            }
+            for (const RememberedObject &object : ctx.spell->getPaidTappedObjects()) {
+                Server_Card *card = sameObject(object);
+                if (!card) {
+                    return QStringLiteral("the permanent tapped to pay has moved since; resolve it by hand");
+                }
+                if (const QString reason = add(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
+        case Kind::TriggeredSpellTapped: {
+            // The permanents the triggering ability's `tapXType` cost tapped, read from the ability on the stack. The
+            // cost is paid by the time the static run is offered; an unpaid one has recorded nothing.
+            if (!ctx.triggeredSpell || ctx.triggeredSpell->getPaidTappedObjects().isEmpty()) {
+                return QStringLiteral("no permanent was tapped to pay for the triggering ability; resolve it by hand");
+            }
+            for (const RememberedObject &object : ctx.triggeredSpell->getPaidTappedObjects()) {
+                if (Server_Card *card = sameObject(object)) {
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+            }
+            return {};
+        }
+        case Kind::Convoked: {
+            // The creatures tapped to convoke the spell, recorded as objects on the spell and kept by the permanent it
+            // became. Only the same object is read (CR 400.7): a creature that left since is not touched.
+            Server_Card *spellCard = ctx.spell && ctx.spell->getConvoked() >= 0 ? ctx.spell : ctx.sourcePermanent;
+            if (!spellCard || spellCard->getConvoked() < 0) {
+                return QStringLiteral("what convoked this is not known; resolve it by hand");
+            }
+            for (const RememberedObject &object : spellCard->getConvokedObjects()) {
+                if (Server_Card *card = sameObject(object)) {
+                    // Only creatures convoke: one that has stopped being a creature since is left alone.
+                    if (ctx.library) {
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*ctx.library, card, true, false, false, ctx.sourcePermanent);
+                        if (!facts.typesKnown) {
+                            return QStringLiteral("can't tell whether %1 is still a creature; resolve it by hand")
+                                .arg(nameOf(card));
+                        }
+                        if (!facts.types.contains(QLatin1String("Creature"))) {
+                            continue;
+                        }
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.
@@ -771,7 +843,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                         }
                     }
                 }
-            } else if (!chosen && ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+            } else if (!chosen && ctx.remembered &&
+                       (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
                 // Q2b: a spell imprinted the cards earlier in this resolve; there is no permanent to keep them on.
                 cards = ctx.remembered->imprinted;
             } else if (const auto departed =
@@ -857,7 +930,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
             }
             if (out.isEmpty()) {
-                return QStringLiteral("the server has no record of a card exiled with this; resolve it by hand");
+                return kNoExiledWithRecord;
             }
             return {};
         }
@@ -928,6 +1001,17 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                // `EquippedByTargeted` (Unforge's `Bookkeeping | RememberAll$ Creature.EquippedByTargeted`): the
+                // effect's one targeted card is an Equipment attached to this card.
+                const Server_Card *namedTarget = ctx.targetCard;
+                if (!namedTarget && ctx.chainTargets.size() == 1) {
+                    namedTarget = ctx.chainTargets.first().card;
+                }
+                if (namedTarget) {
+                    facts.equippedByTargetedKnown = true;
+                    facts.equippedByTargeted =
+                        card->getAttachedCards().contains(const_cast<Server_Card *>(namedTarget));
+                }
                 if (battlefield) {
                     // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
                     // remembered cards.
@@ -1345,6 +1429,18 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::TriggeredOpponentVotedSame:
+        case Kind::TriggeredOpponentVotedDiff: {
+            // A Vote trigger's lists, recorded when the offer was made for its controller; either may be empty.
+            if (!offer) {
+                break;
+            }
+            const TriggerEventRecord &event = offer->getOfferedEvent();
+            for (const int id : spec.kind == Kind::TriggeredOpponentVotedSame ? event.votedSame : event.votedDiff) {
+                byId(id);
+            }
+            return {};
+        }
         case Kind::TriggeredSourceController:
             // The controller recorded when the damage was dealt (or the targeting spell cast), never the source's
             // current one: it may have died or changed hands since.
@@ -1619,6 +1715,24 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             return {};
         }
+        case Kind::CardsInHandAtTurnStart: {
+            // Players who had a card in hand as this turn began (negated: none), from the turn history.
+            const auto history = ctx.game && ctx.game->getAutomateCardEffects() ? ctx.game->getTurnHistory() : nullptr;
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                const bool had = history->handStarted.value(p->getPlayerId(), 0) > 0;
+                if (had != spec.negated) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::TappedLandForManaThisTurn: {
             // Players who tapped a land for mana this turn, from the turn history (kept only while the game automates).
             if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.game->getTurnHistory()) {
@@ -1717,6 +1831,32 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             // player keeps the whole line manual (Charm.Chooser is not read), so nothing else reaches here.
             one(ctx.caster);
             return {};
+        case Kind::NotedFor: {
+            // `Player.NotedFor<name>`: the players a Bookkeeping note link recorded under that name. An unnoted
+            // name is the empty set.
+            if (!ctx.game) {
+                return QStringLiteral("Defined$ %1 needs the game; resolve it by hand").arg(spec.form);
+            }
+            // An earlier link of this plan that noted or cleared the name hasn't run yet: its set wins.
+            const QSet<int> noted = ctx.remembered && ctx.remembered->notedPlanned.contains(spec.notedName)
+                                        ? ctx.remembered->notedPlanned.value(spec.notedName)
+                                        : ctx.game->notedPlayers(spec.notedName);
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                // `Opponent.NotedFor<name>` keeps the form's base (every player, you, your opponents); `!NotedFor`
+                // names the players not noted.
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                if (noted.contains(p->getPlayerId()) != spec.negated) {
+                    out.append(p);
+                }
+            }
+            return {};
+        }
         case Kind::IsCorrupted:
         case Kind::AtMaxSpeed:
         case Kind::NotAtMaxSpeed:
@@ -1737,8 +1877,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 }
                 bool matches = true;
                 if (spec.kind == Kind::IsCorrupted) {
-                    const Server_Counter *poison = p->getCounters().value(p->getPoisonCounterId(), nullptr);
-                    matches = poison && poison->getCount() >= 3; // corrupted is three or more poison counters
+                    matches = serverrules::controllerIsCorrupted(p); // three or more poison counters
                 } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
                     matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
                 } else if (spec.kind == Kind::IsMonarch) {
@@ -1862,7 +2001,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             }
             QList<Server_Player *> named;
             for (const auto &[p, count] : counts) {
-                if (count == extreme) {
+                if ((count == extreme) != spec.belowMost) {
                     named.append(p);
                 }
             }
@@ -1890,7 +2029,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             int highest = 0;
             bool any = false;
             for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded() && inBase(p) && (!any || p->getLifeTotal() > highest)) {
+                if (p && !p->getConceded() && inBase(p) &&
+                    (!any || (spec.lowestLife ? p->getLifeTotal() < highest : p->getLifeTotal() > highest))) {
                     highest = p->getLifeTotal();
                     any = true;
                 }

@@ -84,6 +84,10 @@ TEST(ManaConvertSpec, ReadsTheLinesInUse)
     EXPECT_TRUE(convert("ValidPlayer$ You | ValidCard$ Case.YouCtrl | ValidSA$ Spell,Activated | ManaConversion$ "
                         "AnyType->AnyColor")
                     .isSupported());
+    // A conspiracy in the command zone is hosted there: the zone is read.
+    const ManaConvertStatic conspiracy =
+        convert("ValidPlayer$ You | EffectZone$ Command | ManaConversion$ AnyType->AnyColor");
+    EXPECT_TRUE(conspiracy.isSupported());
 }
 
 TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)

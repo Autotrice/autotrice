@@ -195,6 +195,55 @@ public:
                 }
                 selectorX = xv;
             }
+            // MostProminentCreatureTypeInLibrary: the creature subtypes tied for the most creature cards in the
+            // library.
+            bool libraryTypesKnown = false;
+            QStringList libraryProminent;
+            if (text.contains(QLatin1String("MostProminentCreatureTypeInLibrary"))) {
+                QHash<QString, int> typeCounts;
+                int changelings = 0; // a Changeling creature counts for every creature type (CR 702.73a)
+                bool allRead = true;
+                for (Server_Card *card : deck->getCards()) {
+                    const rules::CardFacts read = serverrules::factsOf(*ctx.library, card, true, false);
+                    if (!read.typesKnown) {
+                        allRead = false;
+                        break;
+                    }
+                    if (read.types.contains(QStringLiteral("Creature"))) {
+                        if (read.changeling) {
+                            ++changelings;
+                        }
+                        for (const QString &word : read.types) {
+                            // A changeling's printed types are covered by the all-types bump below.
+                            if (!read.changeling && rules::isCreatureTypeWord(word)) {
+                                ++typeCounts[word];
+                            }
+                        }
+                    }
+                }
+                if (allRead) {
+                    libraryTypesKnown = true;
+                    if (changelings > 0) {
+                        for (auto it = typeCounts.begin(); it != typeCounts.end(); ++it) {
+                            it.value() += changelings;
+                        }
+                    }
+                    if (typeCounts.isEmpty() && changelings > 0) {
+                        // Only Changelings: every creature type is tied at the changeling count, and the only
+                        // creatures that can match are the Changelings themselves (each is every type).
+                        libraryProminent.append(QStringLiteral("Changeling"));
+                    }
+                    int most = 0;
+                    for (auto it = typeCounts.cbegin(); it != typeCounts.cend(); ++it) {
+                        most = qMax(most, it.value());
+                    }
+                    for (auto it = typeCounts.cbegin(); it != typeCounts.cend(); ++it) {
+                        if (it.value() == most) {
+                            libraryProminent.append(it.key());
+                        }
+                    }
+                }
+            }
             QList<Server_Card *> candidates;
             int seen = 0;
             for (Server_Card *card : deck->getCards()) {
@@ -207,6 +256,8 @@ public:
                 }
                 rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
                 facts.xValue = selectorX;
+                facts.libraryCreatureTypesKnown = libraryTypesKnown;
+                facts.libraryProminentCreatureTypes = libraryProminent;
                 facts.ownerKnown = true; // a library is its owner's
                 facts.youOwn = true;
                 const rules::Match m = selector.matches(facts);

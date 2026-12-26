@@ -23,6 +23,27 @@ namespace rules
 namespace
 {
 
+/// t8-844 (Sarkhan the Mad): `ValidTgts$ Player,Planeswalker` (or Battle): a player or one of those permanents, which
+/// the handler splits into a life loss and a counter loss. Any other mix of players and cards stays manual.
+bool playerOrWalkerTargets(const TargetSpec &spec)
+{
+    if (spec.players == TargetSpec::None) {
+        return false;
+    }
+    if (!spec.hasCards) {
+        return true;
+    }
+    if (spec.cardTerms.isEmpty()) {
+        return false;
+    }
+    for (const QString &term : spec.cardTerms) {
+        if (term != QLatin1String("Planeswalker") && term != QLatin1String("Battle")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts",  "TargetMin",    "TargetMax",  "TargetUnique",
@@ -70,7 +91,7 @@ QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, con
             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted")) {
             reasons.append(QStringLiteral("targets:EachDamage.defined"));
         } else if (const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-                   spec.players != TargetSpec::None && (spec.hasCards || spec.activeOnly)) {
+                   spec.players != TargetSpec::None && (!playerOrWalkerTargets(spec) || spec.activeOnly)) {
             reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.has(QStringLiteral("Defined"))) {

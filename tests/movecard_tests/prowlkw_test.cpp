@@ -241,6 +241,7 @@ void combatDamage(Server_Game *game, int victim, const QStringList &types, bool 
     event.damageToPlayer = true;
     event.damagedPlayerId = victim;
     event.combatDamage = true;
+    event.controllerId = 0; // the casting player
     event.eventAmount = 2;
     event.facts.typesKnown = known;
     event.facts.types = types;
@@ -348,7 +349,7 @@ TEST_F(ProwlkwTest, CombatDamageRecordsTheSourceTypesInTheTurnHistory)
 {
     startGame();
     combatDamage(game, 1, {"Creature", "Goblin"});
-    EXPECT_FALSE(game->getTurnHistory()->combatDamageTypesTaken.isEmpty());
+    EXPECT_FALSE(game->getTurnHistory()->combatDamageSources.isEmpty());
 }
 
 } // namespace

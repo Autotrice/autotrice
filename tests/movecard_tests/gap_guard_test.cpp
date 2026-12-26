@@ -132,6 +132,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
+        {QStringLiteral(
+             "server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
+             "spell cost {%1}: pay it by hand\")"),
+         QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
         {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when
@@ -164,11 +168,22 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
+        {QStringLiteral(
+             "server_player.cpp|notice.set_reason(\"companion action already used this game; nothing was paid "
+             "for this move\");"),
+         QStringLiteral("the companion action is once per game (CR 116.2g): a rules outcome, not a gap")},
         {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"),
          QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),
          QStringLiteral("the turn-face-up payment failed (short pool or an unpayable cost part): the plan's issues "
                         "are shown to the player, not an automation gap")},
+        {QStringLiteral("server_player.cpp|event.set_reason(why.toStdString());"),
+         QStringLiteral(
+             "ROOM-UNLOCK: not the sender's Room, no such or an unlocked door, bad timing or a short pool: a "
+             "refused player action; a Room the server can't read records its own gap")},
+        {QStringLiteral("server_ignore_effect.cpp|event.set_reason(why.toStdString());"),
+         QStringLiteral("T8-616: no ignorable effect on the permanent, already ignored, or the pool cannot pay: a "
+                        "refused player action, not an automation gap")},
     };
     QStringList bad;
     for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {

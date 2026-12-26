@@ -14,6 +14,7 @@
 #include "../server_rules_support.h"
 
 #include <QPointer>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -310,8 +311,9 @@ public:
             // CS3: a free cast pays nothing, so the paid event fires now with zero mana spent (`Spell.ManaSpent EQ0`).
             // It is raised inside this resolve, so undoing the resolve withdraws the offer with the cast.
             card->setManaSpent(QList<int>(6, 0));
+            card->setConvoked(0); // nothing to pay, so nothing convoked
             if (Server_Game *game = caster->getGame()) {
-                game->noteSpellCostPaid(card);
+                game->noteSpellCostPaid(card, &ges);
             }
         }
 
@@ -438,13 +440,36 @@ public:
                                     defined == QLatin1String("Targeted");
         // PLAY-VALIDEXILE: a pool of the cards in exile a selector accepts (Spellweaver Helix).
         const bool validExileDefined = defined.startsWith(QLatin1String("ValidExile "));
+        // PLAY-NAMED-RANDOM: `AnySupportedCard$ Names:A,B,C | RandomCopied$ True`: the server picks one name at random
+        // and casts a free copy of it (the support check allows only this shape).
+        if (link.param(QStringLiteral("AnySupportedCard")).trimmed().startsWith(QLatin1String("Names:"))) {
+            return planNamedRandom(link, ctx, out);
+        }
         // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
+        // PLAY-STORED-MEMORY: no link of this resolve remembered anything, but the source permanent kept what an
+        // earlier resolve remembered (a card exiled as it entered): `Remembered` reads that stored set.
+        const bool storedMemory =
+            (defined == QLatin1String("Remembered") || defined.startsWith(QLatin1String("Remembered."))) &&
+            !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced) && ctx.sourcePermanent &&
+            ctx.sourcePermanent->isRememberedKnown();
         if (!playSelf && !zonePool && !stored && !targetedPlay && !copyFromChosenName && !contextDefined &&
-            !validExileDefined && !rememberedExiledWith && (!ctx.remembered || !ctx.remembered->produced)) {
+            !validExileDefined && !rememberedExiledWith && !storedMemory &&
+            (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
+        }
+        // REMEMBERED-FILTER: `Defined$ Remembered.<selector>` (`Remembered.!ChosenCard`) casts only the remembered
+        // cards the selector matches, read by the same spec as the shared Defined resolver. Each card is judged
+        // below, from the same facts as a Valid$.
+        rules::ValidSelector rememberedSel;
+        if (!rememberedExiledWith && defined.startsWith(QLatin1String("Remembered."))) {
+            const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+            if (spec.kind != rules::DefinedSpec::Remembered || !spec.isSupported()) {
+                return QStringLiteral("this Play card filter (%1) is not automated; resolve it by hand").arg(defined);
+            }
+            rememberedSel = spec.selector;
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
         // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost (mana or `PlayCost$`) by hand.
@@ -522,6 +547,22 @@ public:
             Server_Card *self = ctx.sourcePermanent;
             if (!self && ctx.spell && ctx.spell->isOfferedTrigger()) {
                 self = ctx.spell->getOfferedTriggerSource();
+            }
+            if (!self && playSelf && copyCard && !payCost && ctx.spell && ctx.spell->isOfferedTrigger() &&
+                ctx.library && ctx.library->find(ctx.spell->getName())) {
+                // KW-PARADIGM: the trigger belongs to the player and the name, not to a card (CR 702.192a), so it
+                // offers a free copy of the named spell with no card to cast it from.
+                if (ctx.tokensPlanned) {
+                    if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                        return QStringLiteral("this action would create more than %1 copies, which exceeds the "
+                                              "%1-token cap and must be resolved manually")
+                            .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+                    }
+                    ++*ctx.tokensPlanned;
+                }
+                out.effects.append(
+                    std::make_shared<PlayCopyEffect>(player, ctx.spell->getName(), ctx.spell->getProviderId()));
+                return {};
             }
             if (!self) {
                 return QStringLiteral("the card to cast is no longer there; resolve it by hand");
@@ -682,6 +723,9 @@ public:
                     }
                 }
             }
+        } else if (storedMemory) {
+            sources = ctx.sourcePermanent->getRememberedCards();
+            allowedZones = castableZones();
         } else {
             sources = ctx.remembered->cards;
             allowedZones = castableZones();
@@ -749,6 +793,8 @@ public:
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `OwnedBy Spawner>TriggeredTarget` and the other spawner / attacker forms of a reflexive trigger.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holderId);
             }
         };
         for (Server_Card *card : sources) {
@@ -759,7 +805,7 @@ public:
                 return QStringLiteral("a face-down card can't be cast automatically; resolve it by hand");
             }
             Server_CardZone *zone = card->getZone();
-            if (stored && (!zone || !allowedZones.contains(zone->getName()))) {
+            if ((stored || storedMemory) && (!zone || !allowedZones.contains(zone->getName()))) {
                 continue;
             }
             auto *zoneOwner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
@@ -777,6 +823,9 @@ public:
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
+            if (!facts.isRemembered && storedMemory) {
+                facts.isRemembered = ctx.sourcePermanent->getRememberedCards().contains(card);
+            }
             if (!facts.isRemembered && exiledWithPool && ctx.sourcePermanent) {
                 // A pool over the source's exiled-with records: when this resolve wrote no memory, the source's
                 // stored set is what `IsRemembered` reads.
@@ -792,6 +841,12 @@ public:
             }
             fillPlayerFacts(facts, owner);
             facts.thisTurnCastNames = thisTurnCastNames;
+            // A ChooseCard link of this resolve keeps its picks on the plan until the resolve runs, so `ChosenCard`
+            // is read from there, not from the source.
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                facts.chosenCardKnown = true;
+                facts.isChosenCard = ctx.remembered->chosen.contains(card);
+            }
             if (imprintedPool) {
                 facts.imprintedKnown = true;
                 facts.isImprinted = true; // every source is one the source (or an earlier link) imprinted
@@ -807,6 +862,15 @@ public:
             if (exiledWithPool) {
                 facts.exiledWithSourceKnown = true;
                 facts.exiledWithSource = true;
+            }
+            if (!rememberedSel.source.isEmpty()) {
+                const rules::Match m = rememberedSel.matches(facts);
+                if (m == rules::Match::No) {
+                    continue;
+                }
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(nameOf(card));
+                }
             }
             if (hasValid) {
                 const rules::Match m = validSel.matches(facts);
@@ -870,9 +934,15 @@ public:
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
         // "You may cast up to X of them": an optional Play of several cards takes any number up to the amount.
         const bool anyNumber = optional && candidates.size() > 1 && (castAll || amount > 1);
+        // WITH-TOTAL-CMC: the cast cards' mana values may add up to this at most, so the player always picks which.
+        bool hasCmcLimit = false;
+        int cmcLimit = 0;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+            return QStringLiteral("this Play's WithTotalCMC$ can't be worked out; resolve it by hand");
+        }
         QList<Candidate> chosen;
         bool pickedWithMinZero = false;
-        if (!anyNumber && (castAll || candidates.size() <= amount)) {
+        if (!anyNumber && !hasCmcLimit && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
@@ -880,14 +950,16 @@ public:
             spec.responderId = otherController ? player->getPlayerId() : -1;
             const int shownMax = qMin(amount, int(candidates.size()));
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
-            spec.text = anyNumber && !castAll ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
-                        : anyNumber           ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
-                        : amount == 1         ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
-                                              : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            spec.text = anyNumber && !castAll
+                            ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                        : anyNumber   ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
+                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(shownMax).arg(free)
+                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
-            spec.min = anyNumber || optional ? 0 : amount;
-            spec.max = castAll ? int(candidates.size()) : shownMax;
+            spec.min = anyNumber || optional || hasCmcLimit ? 0 : amount;
+            spec.max =
+                hasCmcLimit ? qMin(amount, int(candidates.size())) : (castAll ? int(candidates.size()) : shownMax);
             pickedWithMinZero = spec.min == 0;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
@@ -896,14 +968,25 @@ public:
                 const QString zname = z ? z->getName() : QString();
                 // A library is addressed by position: a card id there would preview some other card.
                 const int ref = zname == QLatin1String(ZoneNames::DECK) ? int(z->getCards().indexOf(c)) : c->getId();
-                spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName(), pid, zname, ref});
+                spec.options.append({effectsupport::cardOptionKey(c), c->getName(), pid, zname, ref});
+            }
+            if (hasCmcLimit) {
+                spec.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
+                QList<Server_Card *> cards;
+                for (const Candidate &cand : std::as_const(candidates)) {
+                    cards.append(cand.card);
+                }
+                if (!effectsupport::budgetPromptByManaValue(spec, cmcLimit, ctx, cards)) {
+                    return QStringLiteral("a card's mana value can't be read, so the WithTotalCMC$ limit can't be "
+                                          "checked; resolve it by hand");
+                }
             }
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
                 return {}; // resolver checks halted / prompt cursor
             }
             for (const Candidate &cand : candidates) {
-                if (keys.contains(QStringLiteral("c%1").arg(cand.card->getId()))) {
+                if (keys.contains(effectsupport::cardOptionKey(cand.card))) {
                     chosen.append(cand);
                 }
             }
@@ -914,7 +997,12 @@ public:
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) ||
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController || (computedAmount && !pickedWithMinZero)) &&
+             link.has(QStringLiteral("RememberPlayed")) ||
+             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary") || otherController ||
+             // `Controller$` names who may cast it (a RepeatEach pass's player can be the caster): the resolver left
+             // the "may" to this handler for any Controller$ but You, so it is asked here for the caster's own too.
+             (!controllerParam.isEmpty() && controllerParam != QLatin1String("You")) ||
+             (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
@@ -922,6 +1010,8 @@ public:
             QStringList names;
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
+                // #3761: a card only this player has seen (the top of their library) is named to nobody else.
+                spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(cand.card);
             }
             spec.text = QStringLiteral("Cast %1%2?")
                             .arg(names.join(QStringLiteral(", ")),
@@ -1031,6 +1121,37 @@ public:
         return {};
     }
 
+    static QString planNamedRandom(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        QStringList names;
+        for (const QString &part : link.param(QStringLiteral("AnySupportedCard"))
+                                       .trimmed()
+                                       .mid(6)
+                                       .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            names.append(part.trimmed());
+        }
+        if (names.isEmpty() || !ctx.caster || !ctx.library ||
+            link.param(QStringLiteral("RandomCopied")).trimmed() != QLatin1String("True") ||
+            link.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True") ||
+            link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True")) {
+            return QStringLiteral("this random cast isn't automated; resolve it by hand");
+        }
+        const QString name = names.at(int(QRandomGenerator::global()->bounded(quint32(names.size()))));
+        if (!ctx.library->find(name)) {
+            return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(name);
+        }
+        if (ctx.tokensPlanned) {
+            if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this action would create more than %1 copies, which exceeds the %1-token cap "
+                                      "and must be resolved manually")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            ++*ctx.tokensPlanned;
+        }
+        out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, name, QString()));
+        return {};
+    }
+
     static QString planNoted(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         const QStringList noted = ctx.sourcePermanent ? ctx.sourcePermanent->getNotedCards() : QStringList();
@@ -1065,6 +1186,9 @@ public:
         QString name;
         if (ctx.remembered && ctx.remembered->plannedChosenName) {
             name = *ctx.remembered->plannedChosenName;
+            if (name.isEmpty()) {
+                return {}; // every name is already chosen: there is nothing to copy (#2806)
+            }
         } else if (ctx.sourcePermanent) {
             name = ctx.sourcePermanent->getChosenName();
         }

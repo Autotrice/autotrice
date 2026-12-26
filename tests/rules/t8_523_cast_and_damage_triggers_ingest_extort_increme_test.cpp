@@ -1,7 +1,7 @@
 // t8-523: cast and damage triggers written from keywords. `K:Ingest` expands to the combat-damage trigger that
 // exiles the damaged player's top card; `K:Increment` to the spell-cast trigger gated on the mana spent against the
-// creature's power, capped at its toughness. `K:Extort` stays a bare keyword: the gain-life amount Forge writes
-// (AFLifeLost, the life the drain lost) has no server reader. Scripts are made-up cards.
+// creature's power, capped at its toughness. `K:Extort` expands too: the gain-life amount Forge writes
+// (AFLifeLost, the life the drain lost) is read from the LoseLife link's record. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -97,11 +97,22 @@ TEST(T8523CastAndDamageTriggers, IncrementCountersWhenTheSpellCostMoreThanItsPow
     expectSupported(script);
 }
 
-TEST(T8523CastAndDamageTriggers, ExtortStaysManualWithoutTheLifeLostAmount)
+TEST(T8523CastAndDamageTriggers, ExtortDrainsOnSpellCastAndGainsTheLifeLost)
 {
-    // Extort's gain-life amount is the life its drain actually took (AFLifeLost). No server reader remembers it,
-    // so the keyword is not expanded rather than draining without the matching gain.
-    expectManual("K:Extort", "keyword:Extort.aflifelost");
+    // Extort: whenever you cast a spell you may pay {W/B}; each opponent loses 1 and you gain what the drain took
+    // (AFLifeLost).
+    const CardScript script = parse("K:Extort");
+    ASSERT_EQ(script.faces[0].triggers.size(), 1);
+    const ScriptAbility &trigger = triggerAt(script);
+    EXPECT_EQ(trigger.api, QStringLiteral("SpellCast"));
+    EXPECT_EQ(trigger.param(QStringLiteral("ValidActivatingPlayer")), QStringLiteral("You"));
+    const ScriptAbility drain = effectOf(script, trigger);
+    EXPECT_EQ(drain.api, QStringLiteral("LoseLife"));
+    EXPECT_EQ(drain.param(QStringLiteral("UnlessCost")), QStringLiteral("W/B"));
+    const ScriptAbility gain = ScriptAbility::parse(script.faces[0].svars.value(drain.param(QStringLiteral("SubAbility"))));
+    EXPECT_EQ(gain.api, QStringLiteral("GainLife"));
+    EXPECT_EQ(script.faces[0].svars.value(gain.param(QStringLiteral("LifeAmount"))), QStringLiteral("Count$AFLifeLost"));
+    expectSupported(script);
 }
 
 TEST(T8523CastAndDamageTriggers, SeveralInstancesAreSeparateTriggers)

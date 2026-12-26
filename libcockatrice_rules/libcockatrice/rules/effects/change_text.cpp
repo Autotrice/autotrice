@@ -23,8 +23,8 @@ namespace
 
 QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts",      "TgtZone",  "ChangeColorWord",
-                                          "ChangeTypeWord", "Duration", "Defined"};
+    static const QSet<QString> allowed = {"ValidTgts", "TgtZone", "ChangeColorWord",  "ChangeTypeWord",
+                                          "Duration",  "Defined", "ForbiddenNewTypes"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // A ChangeText reached from a parent link reads that link's target (`Defined$ ParentTarget`); its own
     // ValidTgts$ names one directly. chain checks whether a parent target exists.
@@ -56,6 +56,17 @@ QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, con
     } else if (ability.has(QStringLiteral("ChangeColorWord")) ? !colorOk : !typeOk) {
         reasons.append(QStringLiteral("param:ChangeText.%1")
                            .arg(ability.has(QStringLiteral("ChangeColorWord")) ? "ChangeColorWord" : "ChangeTypeWord"));
+    }
+    // ForbiddenNewTypes$ limits the replacement the caster picks (Artificial Evolution: not Wall). Only a chosen
+    // creature type has such a pick; the server drops the named types from the offered words.
+    if (ability.has(QStringLiteral("ForbiddenNewTypes"))) {
+        const bool chosenCreatureReplacement = typeWords.size() == 2 &&
+                                               typeWords[0] == QLatin1String("ChooseCreatureType") &&
+                                               typeWords[1] == QLatin1String("ChooseCreatureType");
+        bool named = !ability.param(QStringLiteral("ForbiddenNewTypes")).trimmed().isEmpty();
+        if (!chosenCreatureReplacement || !named) {
+            reasons.append(QStringLiteral("param:ChangeText.ForbiddenNewTypes"));
+        }
     }
     // Duration$ Permanent is the only span the server keeps: the text change is an annotation on the card, kept as
     // long as the object stays where it is, and nothing reverts it at end of turn. An absent Duration is Forge's

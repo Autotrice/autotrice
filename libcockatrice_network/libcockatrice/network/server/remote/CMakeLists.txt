@@ -16,6 +16,7 @@ set(HEADERS
     game/undo_entries.h
     game/rewind_vote.h
     game/server_card_effects.h
+    game/left_effects.h
     game/server_effect_statics.h
     game/server_combat.h
     game/server_turn_hooks.h
@@ -90,6 +91,7 @@ add_library(
   game/effects/copy_spell_handler.cpp
   game/effects/change_targets_handler.cpp
   game/effects/change_text_handler.cpp
+  game/effects/exchange_text_box_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
@@ -120,10 +122,15 @@ add_library(
   game/effects/empower_handler.cpp
     game/effects/manifest_handler.cpp
   game/effects/protection_handler.cpp
+  game/effects/ripple_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/day_time_handler.cpp
+  game/effects/restart_game_handler.cpp
+  game/effects/vote_done_handler.cpp
+  game/effects/change_speed_handler.cpp
+  game/effects/noted_players_handler.cpp
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/charm_memory_handler.cpp
@@ -133,6 +140,7 @@ add_library(
   game/effects/combat_block_handler.cpp
   game/effects/learn_handler.cpp
   game/effects/connive_handler.cpp
+  game/effects/control_player_handler.cpp
   game/effects/detain_handler.cpp
   game/effects/soulbond_handler.cpp
   game/effects/endure_handler.cpp
@@ -140,6 +148,7 @@ add_library(
   game/effects/each_damage_handler.cpp
   game/effects/remove_from_combat_handler.cpp
   game/effects/add_phase_handler.cpp
+  game/effects/put_sticker_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
@@ -187,6 +196,7 @@ add_library(
   game/server_mana.cpp
   game/server_morph.cpp
   game/server_granted_abilities.cpp
+  game/server_ignore_effect.cpp
   game/server_control_statics.cpp
   game/server_keyword_statics.cpp
   game/server_lost_abilities.cpp
@@ -271,3 +281,8 @@ target_precompile_headers(
 )
 
 target_precompile_headers(libcockatrice_network_server_remote REUSE_FROM cockatrice_pch_server_remote)
+
+# server_card_effects.cpp outgrew MSVC's default object-section limit (C1128).
+if(MSVC)
+  set_source_files_properties(game/server_card_effects.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+endif()

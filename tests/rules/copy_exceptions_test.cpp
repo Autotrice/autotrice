@@ -47,8 +47,9 @@ TEST(CopyNewName, NearMissesStayManual)
     // A Clone that ends later than this turn must go back to what it was: a Duration$ the server can't end stays
     // manual with a reason (UntilEndOfTurn reverts at cleanup since #1160; UntilYourNextTurn is automated by #1550).
     EXPECT_TRUE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilYourNextTurn").isEmpty());
-    EXPECT_FALSE(
-        checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilHostLeavesPlay").isEmpty());
+    // #3682: UntilHostLeavesPlay is tied to the source.
+    EXPECT_TRUE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilHostLeavesPlay").isEmpty());
+    EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilTargetedUntaps").isEmpty());
     // CopyPermanent keeps a literal NewName$ as a copy exception too.
     EXPECT_TRUE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NewName$ Foo").isSupported());
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NewName$ ChosenName").isSupported());

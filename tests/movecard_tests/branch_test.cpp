@@ -148,6 +148,40 @@ const char *kScripts[][2] = {
                   "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
                   "SVar:X:Remembered$Valid Card\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | "
                   "LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // T8-384: both arms of a Branch on remembered cards end in a Cleanup.
+    {"digcleanup", "Name:Test Dig Cleanup\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+                   "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                   "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
+                   "SVar:X:Remembered$Valid Card\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3 | "
+                   "SubAbility$ DBCleanup\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4 | SubAbility$ "
+                   "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // T8-384: the Cleanup follows the Branch itself (Lorehold Excavation's shape) instead of ending each arm.
+    {"cleanuptail", "Name:Test Cleanup Tail\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+                    "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                    "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain | SubAbility$ "
+                    "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
+                    "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
+                    "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // T8-384: an arm's amount reads the remembered cards although the Cleanup after the Branch has cleared them.
+    {"cleanupamount",
+     "Name:Test Cleanup Amount\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+     "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+     "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain | SubAbility$ "
+     "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
+     "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ Y\n"
+     "SVar:Y:Remembered$Valid Card\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // T8-384: nothing remembered matches, so the false arm (a registered family) runs.
+    {"falsearm", "Name:Test False Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+                 "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                 "BranchConditionSVar$ X | TrueSubAbility$ DBGain | FalseSubAbility$ DBTap\n"
+                 "SVar:X:Remembered$Valid Planeswalker\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature\n"
+                 "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // T8-384: an arm that asks (a Scry) would prompt for a step the gate may skip, so the Branch stays manual.
+    {"scryarm", "Name:Test Scry Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
+                "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
+                "BranchConditionSVar$ X | TrueSubAbility$ DBScry | FalseSubAbility$ DBGain\n"
+                "SVar:X:Remembered$Valid Card\nSVar:DBScry:DB$ Scry | ScryNum$ 1\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
     // A Branch after a bounce: the condition counts the creatures you control, which the bounce changes.
     {"bouncebranch", "Name:Test Bounce Branch\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | "
                      "Origin$ Battlefield | Destination$ Hand | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
@@ -181,9 +215,12 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fork", "Test Fork Two", "Test Fork Two", "Test Late", "Test Nested", "Test Aim",
-                             "Test Aim", "Test Legend", "Test Wiped", "Test Pause", "Test Wurm", "Test Stadium",
-                             "Test Dig Branch", "Test Bounce Branch", "Test Turn Gate", "Test Svar Gate"}) {
+    for (const char *name : {"Test Fork",       "Test Fork Two",    "Test Fork Two",      "Test Late",
+                             "Test Nested",     "Test Aim",         "Test Aim",           "Test Legend",
+                             "Test Wiped",      "Test Pause",       "Test Wurm",          "Test Stadium",
+                             "Test Dig Branch", "Test Dig Cleanup", "Test Cleanup Tail",  "Test Cleanup Amount",
+                             "Test False Arm",  "Test Scry Arm",    "Test Bounce Branch", "Test Turn Gate",
+                             "Test Svar Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -370,10 +407,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -436,7 +471,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 TEST_F(BranchTest, TrueSideRunsWithItsWholeChainThenTheTail)
 {
@@ -586,16 +623,73 @@ TEST_F(BranchTest, BranchAfterACounterCountsTheNewCounters)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// A Branch that counts what a Dig remembered stays manual: the remembered cards are not re-read when the arm is
-// reached (design-f1-step-conditions.md, rule 1).
-TEST_F(BranchTest, BranchAfterADigStaysManual)
+// T8-384: a Branch that counts what a Dig remembered is measured when its first arm is reached, from the cards the
+// plan handed the guard (design-f1-step-conditions.md): the dug card was remembered, so the true arm runs.
+TEST_F(BranchTest, BranchAfterADigReadsTheRememberedCards)
 {
     startGame();
     CAST(spell, "Test Dig Branch", players[0]);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("branch:after-dig"))) << refusalOf(ges).toStdString();
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// T8-384: the Cleanup that ends one arm is not run for the other, so the true arm reads the remembered card.
+TEST_F(BranchTest, BranchArmsEndingInACleanupStillReadTheRememberedCards)
+{
+    startGame();
+    CAST(spell, "Test Dig Cleanup", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// T8-384: a Cleanup that follows the Branch (not each arm) clears the cards after the gate has been measured.
+TEST_F(BranchTest, CleanupAfterTheBranchStillLetsTheGateReadTheRememberedCards)
+{
+    startGame();
+    CAST(spell, "Test Cleanup Tail", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// T8-384: an arm's amount that reads the remembered cards is measured from the planned set, not the cleared one.
+TEST_F(BranchTest, ArmAmountReadsTheRememberedCardsAfterACleanup)
+{
+    startGame();
+    CAST(spell, "Test Cleanup Amount", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 1) << "one card was remembered";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// T8-384: the gate fails, so only the false arm's handler effect runs, and undo takes it back.
+TEST_F(BranchTest, FalseHandlerArmRunsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test False Arm", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "the true arm is skipped";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// T8-384: an arm that asks the player something is not planned ahead of its gate.
+TEST_F(BranchTest, ArmThatAsksStaysManual)
+{
+    startGame();
+    CAST(spell, "Test Scry Arm", players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 

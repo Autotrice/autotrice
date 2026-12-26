@@ -106,6 +106,52 @@ TEST(MemorySpecTest, UnsupportedRememberingAbilityIsFlagged)
     EXPECT_TRUE(use.writerUnsupported);
 }
 
+TEST(MemorySpecTest, ChapterDoneByHandIsFlagged)
+{
+    const MemoryUse use = useOf("K:Chapter:2:DBOne,DBTwo\n"
+                                "SVar:DBOne:DB$ Frobnicate | RememberDrawn$ True\n"
+                                "SVar:DBTwo:DB$ Draw | Defined$ You | NumCards$ X\n"
+                                "SVar:X:Remembered$Amount\n");
+    EXPECT_TRUE(use.persistsRemembered);
+    EXPECT_TRUE(use.writerUnsupported);
+}
+
+TEST(MemorySpecTest, AutomatedChapterIsNotFlagged)
+{
+    // The second chapter also reads the memory before it adds to it, which alone doesn't make it one to do by hand.
+    const MemoryUse use = useOf("K:Chapter:2:DBOne,DBTwo\n"
+                                "SVar:DBOne:DB$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True\n"
+                                "SVar:DBTwo:DB$ Draw | Defined$ You | NumCards$ 1 | ConditionDefined$ Remembered | "
+                                "ConditionPresent$ Card | RememberDrawn$ True\n");
+    EXPECT_TRUE(use.persistsRemembered);
+    EXPECT_FALSE(use.writerUnsupported);
+    EXPECT_FALSE(use.writesAsItEnters);
+}
+
+TEST(MemorySpecTest, ReplacementThatRemembersIsFlagged)
+{
+    const MemoryUse use = useOf("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | "
+                                "ReplaceWith$ DBCounters\n"
+                                "SVar:DBCounters:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | "
+                                "CounterNum$ 1 | RememberRemoved$ True\n"
+                                "A:AB$ Draw | Cost$ T | NumCards$ X\n"
+                                "SVar:X:Remembered$Amount\n");
+    EXPECT_TRUE(use.persistsRemembered);
+    EXPECT_TRUE(use.writerUnsupported);
+}
+
+TEST(MemorySpecTest, StepDoneAsItEntersIsNoted)
+{
+    const MemoryUse use = useOf("K:ETBReplacement:Copy:ChooseSpell\n"
+                                "SVar:ChooseSpell:DB$ ChangeZone | ChangeType$ Instant.YouOwn | ChangeNum$ 1 | "
+                                "Hidden$ True | Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | "
+                                "Mandatory$ True\n"
+                                "A:AB$ Draw | Cost$ T | NumCards$ X\n"
+                                "SVar:X:Remembered$Amount\n");
+    EXPECT_TRUE(use.persistsRemembered);
+    EXPECT_TRUE(use.writesAsItEnters);
+}
+
 TEST(MemorySpecTest, ChainRemembersFollowsTheChain)
 {
     const CardScript script = CardScript::parse(

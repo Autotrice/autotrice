@@ -115,6 +115,7 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
                                           "NumPhases",
                                           "ConditionPlayerTurn",
                                           "ConditionPhases",
+                                          "BeforeFirstPostCombatMainEnd",
                                           "ExtraPhaseDelayedTrigger",
                                           "ExtraPhaseDelayedTriggerExecute"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
@@ -125,13 +126,6 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
     if (ability.has(QStringLiteral("AfterPhase")) &&
         !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.AfterPhase"));
-    }
-    // An insertion after the end step (Y'shtola Rhul's extra end step) would have to begin at the turn change, which
-    // does not consult the extra-phase queue: the entry would never fire, so the link stays manual.
-    int afterNumber = -1;
-    if (ability.has(QStringLiteral("AfterPhase")) &&
-        addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &afterNumber) && afterNumber == 10) {
-        reasons.append(QStringLiteral("param:AddPhase.AfterPhase"));
     }
     if (ability.has(QStringLiteral("FollowedBy")) &&
         !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
@@ -155,6 +149,15 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
     if (ability.has(QStringLiteral("ConditionPhases")) &&
         !parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
         reasons.append(QStringLiteral("param:AddPhase.ConditionPhases"));
+    }
+    // BeforeFirstPostCombatMainEnd$ True (World at War): the insertion only happens while no postcombat main phase has
+    // ended this turn, and only makes sense after the second main phase (`AfterPhase$ Main2`).
+    if (ability.has(QStringLiteral("BeforeFirstPostCombatMainEnd"))) {
+        int after = -1;
+        if (ability.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed() != QLatin1String("True") ||
+            !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &after) || after != 9) {
+            reasons.append(QStringLiteral("param:AddPhase.BeforeFirstPostCombatMainEnd"));
+        }
     }
     reasons.append(checkDelayedTrigger(ability, svars));
     return reasons;

@@ -45,7 +45,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -110,6 +109,9 @@ const char *kScripts[][2] = {
                "SVar:DBGainLife:DB$ GainLife | Defined$ You | LifeAmount$ X | SpellDescription$ Gain X life.\n"
                "SVar:DBPreventDamage:DB$ PreventDamage | Defined$ You | Amount$ X | SpellDescription$ Prevent X.\n"
                "SVar:X:Count$xPaid\n"},
+    {"healer", "Name:Test Healing\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Any | Amount$ "
+               "X\nSVar:X:Targeted$Valid Creature.Green/Plus.1\n"},
+    {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -117,8 +119,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name :
-             {"Test X Ward", "Test K Ward", "Test C Ward", "Test All Ward", "Test Potion", "Test Bear"}) {
+        for (const char *name : {"Test X Ward", "Test K Ward", "Test C Ward", "Test All Ward", "Test Potion",
+                                 "Test Bear", "Test Healing", "Test Golem"}) {
             deck.addCard(name, "main");
         }
     }
@@ -323,7 +325,9 @@ TEST_F(PreventDamageAmountTest, SupportCheck)
     EXPECT_FALSE(reasons("0").isEmpty()) << "a literal below one stays refused";
     EXPECT_FALSE(reasons("-2").isEmpty());
     EXPECT_TRUE(reasons("Bad").contains("count:Bogus")) << "an unknown head keeps its reason";
-    EXPECT_FALSE(reasons("T").isEmpty()) << "a count of the target stays refused";
+    EXPECT_EQ(reasons("T"), QStringList{}) << "the target is chosen before the amount is read";
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Self | Amount$ T"), false, &svars)
+                    .contains("amount:PreventDamage.target"));
     EXPECT_FALSE(reasons("Nope").isEmpty());
     // Without the face's SVars nothing computed is known.
     EXPECT_FALSE(
@@ -422,4 +426,25 @@ TEST_F(PreventDamageAmountTest, XPaidReachesAPreventModeInsideACharm)
     ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, ges2), Response::RespOk);
     EXPECT_EQ(refusalOf(ges2), QString());
     EXPECT_EQ(game->preventShieldOf(0, -1), 4);
+}
+
+// Elvish Healer's amount: 2 for a green creature, 1 for any other target, a player included.
+TEST_F(PreventDamageAmountTest, AmountReadFromTheTargetCoversPlayers)
+{
+    startGame();
+    Server_Card *green = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    const auto cast = [this](Server_ArrowTarget *target) {
+        Server_Card *spell = put(players[0], "Test Healing", ZoneNames::STACK);
+        EXPECT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_EQ(refusalOf(ges), QString());
+    };
+    cast(green);
+    EXPECT_EQ(game->preventShieldOf(1, green->getId()), 2);
+    cast(golem);
+    EXPECT_EQ(game->preventShieldOf(1, golem->getId()), 1);
+    cast(players[0]);
+    EXPECT_EQ(game->preventShieldOf(0, -1), 1);
 }

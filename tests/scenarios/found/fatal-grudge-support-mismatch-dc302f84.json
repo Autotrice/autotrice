@@ -1,0 +1,137 @@
+{
+    "cards": [
+        "Mountain",
+        "Island",
+        "Fatal Grudge",
+        "Forest",
+        "Grizzly Bears",
+        "Plains",
+        "Swamp"
+    ],
+    "name": "fatal-grudge-support-mismatch-dc302f84",
+    "origin": "found by sim_runner --probe-card \"Fatal Grudge\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Fatal Grudge code 11: can't tell whether Grizzly Bears is Permanent.sharesCardTypeWith Sacrificed; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Fatal Grudge"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 9
+    },
+    "steps": [
+        {
+            "card": "Fatal Grudge",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Fatal Grudge",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "r": 1
+            }
+        },
+        {
+            "card": "Fatal Grudge",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "dc302f84 support_mismatch (Fatal Grudge): RESOLVE_REFUSED: Fatal Grudge code : can't tell whether Fatal Grudge is Permanent.sharesCardTypeWith Sacrificed; resolve it by hand"
+}

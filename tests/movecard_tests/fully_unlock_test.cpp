@@ -41,6 +41,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -590,6 +591,180 @@ TEST_F(RoomTest, LockingADoorShowsTheHalfThatStaysUnlockedAndUndoes)
     ASSERT_EQ(undoCmd(), Response::RespOk);
     EXPECT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
     EXPECT_EQ(room->getActiveFace(), QString("Test Cellar"));
+}
+
+/// ROOM-UNLOCK: Command_ActivateAbility.unlock_door is the paid special action.
+class RoomUnlockTest : public RoomTest
+{
+protected:
+    static int pool(Server_Player *player, const QString &name)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static void setPool(Server_Player *player, const QString &name, int value)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                c->setCount(value);
+                return;
+            }
+        }
+        ADD_FAILURE() << "no pool counter " << name.toStdString();
+    }
+
+    int totalPool(Server_Player *player) const
+    {
+        int total = 0;
+        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+            total += pool(player, name);
+        }
+        return total;
+    }
+
+    Response::ResponseCode unlock(Server_Player *player, Server_Card *card, const char *door, bool pay = true)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_unlock_door(door);
+        cmd->set_pay_cost(pay);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode undoMana(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// A Room with its first door unlocked, in player 0's precombat main phase with an empty stack.
+    Server_Card *readyRoom()
+    {
+        startGame();
+        place(players[0], "Test Watcher", ZoneNames::TABLE);
+        Server_Card *room = castRoom("Test Lobby");
+        game->setActivePhase(3);
+        for (Server_Card *offer : offers(players[0])) {
+            resolveOffer(offer);
+        }
+        setPool(players[0], "b", 1);
+        setPool(players[0], "x", 2);
+        return room;
+    }
+};
+
+TEST_F(RoomUnlockTest, PayingForTheSecondDoorUnlocksItAndFullyUnlocks)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    setPool(players[0], "x", 5); // more than the {2}{B} the door costs
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    EXPECT_EQ(room->getActiveFace(), QString("Test Cellar"));
+    EXPECT_EQ(pool(players[0], "b"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 3) << "exactly the door's cost is spent";
+    EXPECT_EQ(offersFrom("Test Watcher"), 1) << "FullyUnlock fires once " << offers(players[0]).size();
+    EXPECT_EQ(offersFrom("Test Lobby"), 1) << "the new door's own trigger";
+}
+
+TEST_F(RoomUnlockTest, UndoManaRefundsAndLocksTheDoorAgain)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    ASSERT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1) << pool(players[0], "x");
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(room->getActiveFace(), QString("Test Lobby"));
+}
+
+TEST_F(RoomUnlockTest, WithoutPayCostTheDoorOpensForFree)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar", false), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    EXPECT_EQ(totalPool(players[0]), 3);
+}
+
+TEST_F(RoomUnlockTest, RefusedOnTheOpponentsTurnAndNothingIsPaid)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    game->setActivePlayer(1);
+    setPool(players[0], "b", 1);
+    setPool(players[0], "x", 2);
+    EXPECT_NE(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(totalPool(players[0]), 3);
+}
+
+TEST_F(RoomUnlockTest, RefusedOutsideAMainPhase)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    game->setActivePhase(5);
+    setPool(players[0], "b", 1);
+    setPool(players[0], "x", 2);
+    EXPECT_NE(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3) << "phase " << game->getActivePhase();
+}
+
+TEST_F(RoomUnlockTest, RefusedWithAnythingOnTheStack)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_NE(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(totalPool(players[0]), 3);
+}
+
+TEST_F(RoomUnlockTest, RefusedForAnAlreadyUnlockedDoorAndForANameThatIsNoDoor)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    EXPECT_NE(unlock(players[0], room, "Test Lobby"), Response::RespOk);
+    EXPECT_NE(unlock(players[0], room, "Nonsense"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
+}
+
+TEST_F(RoomUnlockTest, RefusedForAnOpponentsRoom)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    setPool(players[1], "b", 1);
+    setPool(players[1], "x", 2);
+    EXPECT_NE(unlock(players[1], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(totalPool(players[1]), 3);
+}
+
+TEST_F(RoomUnlockTest, RefusedWhenTheManaIsShortAndNothingIsPaid)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    setPool(players[0], "x", 1);
+    EXPECT_NE(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 1);
 }
 
 } // namespace

@@ -208,13 +208,10 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
 {
-    // Another chooser, remembered or imprinted picks, and a non-player target keep the refusal.
-    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
-                            "ChangeType$ Card | Chooser$ Opponent")
-                    .contains(QStringLiteral("param:ChangeZone.Chooser")) ||
-                zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
-                            "ChangeType$ Card | Chooser$ Opponent")
-                    .contains(kDefinedPlayer));
+    // Another chooser is read since #3084; imprinted picks and other forms keep the refusal.
+    EXPECT_EQ(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                          "ChangeType$ Card | Chooser$ Opponent"),
+              QStringList{});
     EXPECT_FALSE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                              "ChangeType$ Card | Imprint$ True")
                      .isEmpty());
@@ -338,6 +335,10 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
          "WithCountersType$ STUN\n",
          ""},
+        // #3216: the found card enters under the targeted player's control
+        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
+         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
+         ""},
         // already worked before J4d: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
@@ -345,6 +346,8 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
         {"A:AB$ ChangeZone | Cost$ 1 | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
          "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True\n",
          ""},
+        // #4050: exiling the Effects a permanent imprinted ends them (Furious Rise)
+        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n", ""},
     };
     for (const auto &c : supported) {
         EXPECT_TRUE(chainReasons(c.script).isEmpty())
@@ -365,13 +368,10 @@ TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
          "GainControl"},
-        {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
-         "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
-         "GainControl"},
         {"A:AB$ ChangeZoneAll | Cost$ 2 T | ChangeType$ Card.IsCommander+YouOwn | Origin$ Command,Graveyard | "
          "Destination$ Hand\n",
          "ChangeZoneAll.Origin.Command"},
-        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n",
+        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Hand\n",
          "ChangeZone.Origin.Command"},
     };
     for (const auto &c : refused) {

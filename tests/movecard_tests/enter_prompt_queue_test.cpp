@@ -13,6 +13,7 @@
 #include "game/server_game.h"
 #include "game/server_mutators.h"
 #include "game/server_player.h"
+#include "game/undo_entries.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -105,6 +106,12 @@ const char *kScripts[][2] = {
                 "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
                 "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"painted",
+     "Name:Test Painted\nManaCost:no cost\nTypes:Land\n"
+     "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | ReplacementResult$ "
+     "Updated | Description$ As CARDNAME enters, you may pay 2 life. If you don't, it enters tapped.\n"
+     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
               "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
     {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"},
@@ -753,4 +760,24 @@ TEST_F(EnterPromptQueueTest, ADeclinedAnswersTriggersAreWithdrawnWithTheResolveT
     undo();
     EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(land));
     EXPECT_TRUE(offers(players[2]).isEmpty());
+}
+
+// #3695: a concession clears the history between two questions about one card. The second answer finds no record to
+// join, so its change gets an entry of its own.
+TEST_F(EnterPromptQueueTest, AnAnswerWhoseRecordIsGoneMakesItsOwnEntry)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Painted", ZoneNames::HAND);
+    drag(land, ZoneNames::TABLE);
+    ASSERT_EQ(asked(), 0);
+    answer({optionLabels().first()}); // the colour
+    ASSERT_EQ(asked(), 0) << "the life is asked next";
+    undoentries::forgetHistory(game);
+    ASSERT_FALSE(game->hasUndoEntries());
+    cancel();
+    EXPECT_EQ(asked(), -1);
+    ASSERT_TRUE(land->getTapped());
+    ASSERT_TRUE(game->hasUndoEntries());
+    undo();
+    EXPECT_FALSE(land->getTapped());
 }

@@ -1,0 +1,75 @@
+{
+  "name": "issue-2849-training-trigger-source-leaves",
+  "origin": "#2849: Gryff Rider (training) attacks with Hill Giant; Gryff Rider itself leaves before its trigger resolves. The trigger must resolve and do nothing, not be refused and stay on the stack",
+  "cards": [
+    "Gryff Rider",
+    "Hill Giant"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "declare_attackers",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Gryff Rider",
+          "ready": true
+        },
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Gryff Rider",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Gryff Rider"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Gryff Rider",
+      "from": "battlefield",
+      "to": "graveyard",
+      "ui": "the trigger source leaves in response"
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Gryff Rider",
+      "expect": {
+        "accepted": true,
+        "offers": []
+      }
+    }
+  ],
+  "xfail": "#2849 (open): when Gryff Rider leaves before its training trigger resolves, resolve_offer is refused ('PutCounter needs its own permanent on the battlefield') and the offer stays"
+}

@@ -96,6 +96,9 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"reselector", "Name:Test Reselector\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nA:AB$ ChangeCombatants | Cost$ 0 | "
                    "Defined$ Self | Attacking$ Player.OpponentOf CardController\n"},
+    {"optreselector",
+     "Name:Test Optional Reselector\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nA:AB$ ChangeCombatants | "
+     "Cost$ 0 | Defined$ Self | Attacking$ True | Optional$ True\n"},
     {"signpost", "Name:Test Signpost\nManaCost:2 U\nTypes:Artifact\nA:AB$ ChangeCombatants | Cost$ 0 | ValidTgts$ "
                  "Creature.attacking | Attacking$ True\n"},
     {"fortress", "Name:Test Fortress\nManaCost:3\nTypes:Battle Siege\nDefense:4\n"},
@@ -107,6 +110,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Reselector", "main");
+        deck.addCard("Test Optional Reselector", "main");
         deck.addCard("Test Signpost", "main");
         deck.addCard("Test Walker", "main");
         deck.addCard("Test Fortress", "main");
@@ -287,6 +291,7 @@ TEST_F(ChangecombatantsTest, SelfReselectsAnOpponentAndUndoes)
     ASSERT_EQ(resolve(players[0], ability, asked), Response::RespOk);
     const Event_PromptRequest prompt = lastPrompt(asked);
     ASSERT_EQ(prompt.prompt().options_size(), 1) << "only the other opponent is offered";
+    EXPECT_EQ(prompt.prompt().min(), 1u) << "a mandatory ChangeCombatants makes the controller pick";
     Command_PromptResponse answer;
     answer.set_prompt_id(prompt.prompt().prompt_id());
     answer.add_option(0);
@@ -302,6 +307,34 @@ TEST_F(ChangecombatantsTest, SelfReselectsAnOpponentAndUndoes)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderPlayerId, 1);
     EXPECT_TRUE(elf->getAttacking());
+}
+
+// "You may reselect": an Optional$ link is asked once, as the pick itself, which may take none.
+TEST_F(ChangecombatantsTest, OptionalReselectIsOnePickThatMayTakeNone)
+{
+    startGame();
+    game->setActivePhase(5);
+    Server_Card *elf = put(players[0], "Test Optional Reselector");
+    ASSERT_NE(elf, nullptr);
+    Command_DeclareAttacker declare;
+    declare.set_card_id(elf->getId());
+    declare.set_defender_player_id(1);
+    declare.set_defender_card_id(-1);
+    ResponseContainer rc(0);
+    GameEventStorage declared;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, declared), Response::RespOk);
+    Command_ActivateAbility activate;
+    activate.set_card_id(elf->getId());
+    activate.set_ability_index(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
+    Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], ability, asked), Response::RespOk);
+    const Event_PromptRequest prompt = lastPrompt(asked);
+    ASSERT_TRUE(prompt.has_prompt());
+    EXPECT_EQ(prompt.prompt().options_size(), 1);
+    EXPECT_EQ(prompt.prompt().min(), 0u) << "the controller can keep the defender";
 }
 
 TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsItsBlockers)
@@ -357,9 +390,8 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, -1);
 }
 
-// CR 508.1b: the attacking creature's controller chooses its new defender, not the player who activated
-// ChangeCombatants.
-TEST_F(ChangecombatantsTest, TheAttackersControllerAnswersNotTheActivator)
+// The ability's controller (the caster) chooses the new defender, not the attacking creature's controller.
+TEST_F(ChangecombatantsTest, TheCasterAnswersNotTheAttackersController)
 {
     startGame();
     game->setActivePhase(5);
@@ -385,8 +417,8 @@ TEST_F(ChangecombatantsTest, TheAttackersControllerAnswersNotTheActivator)
     ASSERT_EQ(resolve(players[1], ability, asked), Response::RespOk);
     const Event_PromptRequest prompt = lastPrompt(asked);
     ASSERT_TRUE(prompt.has_prompt());
-    EXPECT_EQ(prompt.prompt().responder_player_id(), players[0]->getPlayerId())
-        << "the attacker's controller, not the activator";
+    EXPECT_EQ(prompt.prompt().responder_player_id(), players[1]->getPlayerId())
+        << "the activator, not the attacker's controller";
 }
 
 TEST_F(ChangecombatantsTest, OpponentOfFormOffersEveryOtherPlayerAndAPlaneswalker)

@@ -52,11 +52,20 @@ CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability, const Q
     if (!out.present) {
         return out;
     }
-    static const QSet<QString> known = {"Mode", "Description", "Secondary", "IsCombat", "ValidSource", "EffectZone"};
+    static const QSet<QString> known = {"Mode",        "Description", "Secondary", "IsCombat",
+                                        "ValidSource", "EffectZone",  "Affected"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (!known.contains(key) && !StaticCondition::isGateKey(key)) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    if (ability.has(QStringLiteral("Affected"))) {
+        const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+        if (affected == QLatin1String("Creature.IsRemembered") || affected == QLatin1String("Card.IsRemembered")) {
+            out.affectedRemembered = true;
+        } else {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Affected")));
         }
     }
     // S5a: `EffectZone$ Stack` is a spell's own line (Banefire, Demonfire): it works while the card is on the stack.
@@ -111,10 +120,11 @@ cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &lin
         return reasons; // the spell's own damage is never combat damage
     }
     bool unread = false;
-    if (link.kind != QLatin1String("SP")) {
-        // A mode, a trigger or an ability: what else resolves with this link isn't known here.
-        unread = std::any_of(svars.begin(), svars.end(), dealsDamage);
-    } else {
+    // A mode, a trigger or an ability: the damage it deals after the Effect in the same resolve is read by the
+    // resolver (effectStopsAllPrevention) when it is this link's own sub-ability chain; any other damage line on the
+    // face may resolve with it and isn't known here. An Effect that only covers remembered cards deals none.
+    const bool special = link.kind != QLatin1String("SP");
+    {
         // A condition the resolver measures itself (LinkGate) isn't in the link any more: preventionStopper()'s caller
         // measures it for the spell's own damage.
         const bool conditional = std::any_of(link.params.begin(), link.params.end(), [](const auto &param) {
@@ -130,7 +140,7 @@ cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &lin
                 const bool bySpell =
                     (line.api == QLatin1String("DealDamage") || line.api == QLatin1String("DamageAll")) &&
                     !line.has(QStringLiteral("DamageSource"));
-                unread = !bySpell || conditional;
+                unread = !bySpell || conditional || spec.affectedRemembered;
             }
             static const QRegularExpression separator(QStringLiteral("[^A-Za-z0-9_]+"));
             for (const auto &[key, value] : line.params) {
@@ -143,6 +153,12 @@ cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &lin
                 }
             }
             next = line.param(QStringLiteral("SubAbility")).trimmed();
+        }
+        if (special) {
+            // Damage on the face outside this link's chain.
+            for (auto it = svars.begin(); !unread && it != svars.end(); ++it) {
+                unread = !links.contains(it.key()) && dealsDamage(it.value());
+            }
         }
     }
     if (unread) {
@@ -166,11 +182,48 @@ const ScriptAbility *preventionStopper(const CardFace &face)
             effect.reasons.isEmpty() &&
             std::any_of(effect.abilities.begin(), effect.abilities.end(), [&](const ScriptAbility &line) {
                 const CantPreventStatic spec = CantPreventStatic::parse(line, &face.svars);
-                return spec.supported() && spec.source == CantPreventStatic::Any && !spec.combatOnly;
+                return spec.supported() && spec.source == CantPreventStatic::Any && !spec.combatOnly &&
+                       !spec.affectedRemembered;
             });
         return stops ? &ability : nullptr;
     }
     return nullptr;
+}
+
+bool effectStopsAllPrevention(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    const EffectStaticSpec effect = EffectStaticSpec::parse(LinkGate::without(link), svars);
+    return effect.reasons.isEmpty() &&
+           std::any_of(effect.abilities.begin(), effect.abilities.end(), [&](const ScriptAbility &line) {
+               const CantPreventStatic spec = CantPreventStatic::parse(line, &svars);
+               return spec.supported() && spec.source == CantPreventStatic::Any && !spec.combatOnly &&
+                      !spec.affectedRemembered && !spec.stackOnly && !spec.condition.conditional;
+           });
+}
+
+bool charmModeStopsPrevention(const CardFace &face, const QStringList *chosen)
+{
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.kind != QLatin1String("SP")) {
+            continue;
+        }
+        if (ability.api != QLatin1String("Charm")) {
+            return false;
+        }
+        QStringList modes = ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (chosen) {
+            modes = *chosen;
+        }
+        return std::any_of(modes.begin(), modes.end(), [&](const QString &name) {
+            const QString key = name.trimmed();
+            if (!face.svars.contains(key)) {
+                return false;
+            }
+            const ScriptAbility mode = ScriptAbility::parse(face.svars.value(key));
+            return mode.isValid() && mode.api == QLatin1String("Effect") && effectStopsAllPrevention(mode, face.svars);
+        });
+    }
+    return false;
 }
 
 } // namespace rules

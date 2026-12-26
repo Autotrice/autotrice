@@ -1,0 +1,194 @@
+{
+    "cards": [
+        "Apothecary White",
+        "Mountain",
+        "Plains",
+        "Forest",
+        "Island",
+        "Swamp"
+    ],
+    "name": "apothecary-white-support-mismatch-b29d3c66",
+    "origin": "found by sim_runner --probe-card \"Apothecary White\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Apothecary White code 11: X was not paid through Pay Cost; use Pay Cost on the stack to set X or resolve this manually)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Apothecary White"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 25
+    },
+    "steps": [
+        {
+            "card": "Apothecary White",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Apothecary White",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 4
+            },
+            "x": 1
+        },
+        {
+            "card": "Apothecary White",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Apothecary White",
+            "do": "resolve"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Apothecary White",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true,
+            "x": 1
+        }
+    ],
+    "tokens": [
+        "c_a_food_sac",
+        "w_1_1_human"
+    ],
+    "xfail": "b29d3c66 support_mismatch (Apothecary White): RESOLVE_REFUSED: Apothecary White code : X was not paid through Pay Cost; use Pay Cost on the stack to set X or resolve this manually"
+}

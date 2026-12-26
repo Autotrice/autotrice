@@ -31,12 +31,14 @@
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
 #include "../server_mutators.h"
+#include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
 #include "exiled_with.h"
 #include "server_response_containers.h"
 
+#include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
@@ -57,9 +59,11 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -67,12 +71,15 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
 
+using effecthandlers::enterCounterCount;
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
 using effectsupport::forgeZone;
 using effectsupport::moveCards;
 using effectsupport::snapshotCard;
+
+Q_DECLARE_METATYPE(serverrules::PlayPermission) // T8-917: an ended imprinted permission rides in its undo step
 
 namespace
 {
@@ -170,23 +177,7 @@ QSet<QString> creatureSubtypesForLimit(const EffectPlanContext &ctx, const Serve
 /// off the stack counts its front face). False when it can't be told (no script).
 bool manaValueForLimit(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {
-    if (!ctx.library) {
-        return false;
-    }
-    if (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty() && !card->getFaceDown()) {
-        const auto lookup = ctx.library->find(card->getName());
-        const Server_CardZone *zone = card->getZone();
-        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
-        if (lookup && lookup.script->faces.size() == 2 &&
-            (lookup.script->alternateMode == QLatin1String("DoubleFaced") ||
-             (lookup.script->alternateMode == QLatin1String("Modal") && !onTable))) {
-            value = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
-            return true;
-        }
-    }
-    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
-    value = facts.cmc;
-    return facts.cmcKnown;
+    return effectsupport::pickManaValue(ctx, card, value);
 }
 
 bool hasTypeWord(const rules::CardFace *face, const QString &type)
@@ -272,9 +263,10 @@ public:
                            QString _destination,
                            int _x,
                            QString _counterType = QString(),
-                           int _counterAmount = 0)
+                           int _counterAmount = 0,
+                           bool _faceDown = false)
         : card(_card), battlefield(_battlefield), owner(_owner), destination(std::move(_destination)), x(_x),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount)
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), faceDown(_faceDown)
     {
     }
 
@@ -308,12 +300,23 @@ public:
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 undoStep.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                     battlefield->getPlayerId(), card->getId()});
+                                                     battlefield->getPlayerId(), card->getId(),
+                                                     attached->isBestowed()});
             }
         }
-        effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
+        if (faceDown && destination == QLatin1String(ZoneNames::EXILE)) {
+            // t8-954 `ExileFaceDown$ True` on a battlefield pick: exiled face down (known to its owner alone). The
+            // moves primitive is used directly, as moveCards() cannot set face_down (zone_all_handler's moveOneCard).
+            const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
+            CardToMove move;
+            move.set_card_id(card->getId());
+            move.set_face_down(true);
+            mutators::moveCard(owner, ges, table, {&move}, to, x, 0);
+        } else {
+            effectsupport::leaveBattlefield(ges, battlefield, owner, {card}, destination, x);
+        }
         ResolveSnapshotCard &snap = undoStep.leftBattlefield.last();
-        if (!snap.wasToken && destination != QLatin1String(ZoneNames::DECK)) {
+        if (!snap.wasToken) { // for a library too: a stolen card gets a new id on the way, and undo looks for it
             snap.movedCardId = card->getId();
         }
         undoSteps.append(undoStep);
@@ -331,6 +334,7 @@ private:
     int x;
     QString counterType;
     int counterAmount;
+    bool faceDown;
 };
 
 /// CHANGEZONE-DURATION: after the exile, the card is linked to the host (`Duration$ UntilHostLeavesPlay`). Skipped when
@@ -339,8 +343,20 @@ private:
 class ExileLinkEffect : public PlannedEffect
 {
 public:
-    ExileLinkEffect(Server_Game *_game, Server_Card *_host, Server_Card *_card) : game(_game), host(_host), card(_card)
+    /// @p _haunt makes a KW-HAUNT link instead: the exiled card haunts @p _host (it never returns when the host
+    /// leaves; the link simply ends), and the `HauntedBy` selector reads it.
+    ExileLinkEffect(Server_Game *_game, Server_Card *_host, Server_Card *_card, bool _haunt = false)
+        : game(_game), host(_host), card(_card), haunt(_haunt)
     {
+    }
+
+    /// t8-777: the link also carries the trigger @p _player gets when the card returns (`ReturnAbility$`).
+    void setReturnTrigger(const QString &svar, const QString &valid, const QString &text, int player)
+    {
+        returnSvar = svar;
+        returnValid = valid;
+        returnText = text;
+        returnPlayerId = player;
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
@@ -369,11 +385,28 @@ public:
         entry.sourceCardId = host->getId();
         entry.sourceCard = host;
         entry.sourceZoneChanges = host->getZoneChanges();
-        entry.exileLink = true;
-        entry.exileOnMoved = true;
-        entry.remembers = true;
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append(exiled);
+        if (haunt) {
+            // KW-HAUNT: the link ends with either card. exileOnMoved drops it when the exiled card leaves exile;
+            // hostZoneChanges drops it once the haunted creature leaves the battlefield, as for UntilHostLeavesPlay.
+            entry.hauntLink = true;
+            entry.hostZoneChanges = host->getZoneChanges();
+            entry.exileOnMoved = true;
+        } else {
+            entry.exileLink = true;
+            entry.exileOnMoved = true;
+            entry.remembers = true;
+        }
+        if (!returnSvar.isEmpty()) {
+            entry.returnSvar = returnSvar;
+            entry.returnValid = returnValid;
+            entry.returnText = returnText;
+            entry.returnPlayerId = returnPlayerId;
+            entry.returnName = host->getName();
+            entry.returnProviderId = host->getProviderId();
+            entry.returnFace = host->getActiveFace();
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -386,6 +419,11 @@ private:
     Server_Game *game;
     Server_Card *host;
     Server_Card *card;
+    bool haunt;
+    QString returnSvar;
+    QString returnValid;
+    QString returnText;
+    int returnPlayerId = -1;
 };
 
 /// R1b: links every card in @p cards (other than the host itself) to the source permanent once they are exiled.
@@ -414,8 +452,14 @@ bool readsExiledWith(const rules::CardFace *face)
         return false;
     }
     const auto reads = [](const rules::ScriptAbility &line) {
+        // T8-815: a Manifest/Cloak whose players are named by what the source exiled (`DefinedPlayer$ Player.
+        // HasCardsInExile_Card.ExiledWithSource_GE1`).
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
+               line.param(QStringLiteral("DefinedPlayer")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+               // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
+               (line.api == QLatin1String("ManaReflected") &&
+                line.param(QStringLiteral("Valid")).trimmed() == QLatin1String("Defined.ExiledWith")) ||
                // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
                line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
                line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
@@ -435,13 +479,24 @@ bool readsExiledWith(const rules::CardFace *face)
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
                (line.api == QLatin1String("CopyPermanent") &&
                 line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
+               // t8-764: a cost that puts the host's exiled cards into their graveyards (`ExiledMoveToGrave<1/Card.
+               // ExiledWithSource/...>`).
+               (line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledMoveToGrave<")) &&
+                line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledWithSource"))) ||
                ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
            std::any_of(face->statics.cbegin(), face->statics.cend(), reads) ||
-           std::any_of(face->svars.cbegin(), face->svars.cend(),
-                       [&](const QString &line) { return reads(rules::ScriptAbility::parse(line)); });
+           std::any_of(face->svars.cbegin(), face->svars.cend(), [&](const QString &line) {
+               // A cost static's amount (`Count$TypesSharedWith ValidExile Card.ExiledWithSource`).
+               return line.contains(QLatin1String("TypesSharedWith ValidExile Card.ExiledWithSource")) ||
+                      // An amount counted over them (`Count$ValidExile Card.ExiledWithSource$CardPower`, Bishop of
+                      // Binding).
+                      (line.trimmed().startsWith(QLatin1String("Count$ValidExile ")) &&
+                       line.contains(QLatin1String("ExiledWithSource"))) ||
+                      reads(rules::ScriptAbility::parse(line));
+           });
 }
 
 QList<Server_Card *> cardsInExile(Server_Game *game)
@@ -567,31 +622,6 @@ private:
     EndOfTurnBuff buff;
     std::shared_ptr<QSet<const Server_Card *>> moved;
 };
-
-/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
-/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
-/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
-int enterCounterCount(Server_Game *game,
-                      const Server_Card *card,
-                      const Server_Player *enterer,
-                      const QString &type,
-                      int amount)
-{
-    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
-                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                  : nullptr;
-    if (!library || !game->getAutomateCardEffects()) {
-        return amount;
-    }
-    QList<Server_Player *> players;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        if (auto *p = qobject_cast<Server_Player *>(each)) {
-            players.append(p);
-        }
-    }
-    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
-                                               enteringWith(game, card));
-}
 
 /// ENTER-COUNTERS: why a permanent entering the battlefield with counters is left to the player: a counter
 /// replacement the server can't apply is on the board. Empty when the counters may be put.
@@ -765,6 +795,41 @@ private:
     Server_Player *attachPlayer;   ///< `AttachedToPlayer$`: the player the card enters attached to, or null
 };
 
+/// `ForetoldCost$ True`: the foretell cost of @p card, its mana cost reduced by {2} (only generic mana is reduced,
+/// CR 118.7a), written as mana text; `0` for a {1} or {2} card because an empty string means no cost was given.
+/// Empty when the effect gives no cost or the card's mana cost can't be read.
+QString foretoldCostText(const EffectPlanContext &ctx, const Server_Card *card, const rules::ZoneMoveSpec &spec)
+{
+    if (!spec.foretold || !spec.foretoldCost || !ctx.library) {
+        return {};
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*ctx.library, card);
+    if (!choice) {
+        return {};
+    }
+    rules::ManaCost mana = rules::ManaCost::parse(choice.script->faces[choice.face].manaCost);
+    if (mana.noCost || !mana.valid || mana.shards.isEmpty()) {
+        return {};
+    }
+    int left = 2;
+    for (rules::ManaShard &shard : mana.shards) {
+        if (shard.kind != rules::ManaShard::Generic || left <= 0) {
+            continue;
+        }
+        const int take = qMin(shard.generic, left);
+        shard.generic -= take;
+        shard.text = QString::number(shard.generic);
+        left -= take;
+    }
+    QStringList parts;
+    for (const rules::ManaShard &shard : mana.shards) {
+        if (shard.kind != rules::ManaShard::Generic || shard.generic != 0) {
+            parts << shard.text;
+        }
+    }
+    return parts.isEmpty() ? QStringLiteral("0") : parts.join(QLatin1Char(' '));
+}
+
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
 /// slot in the hand, and is refused once the card has left the destination again.
 class LeaveHandEffect : public PlannedEffect
@@ -782,10 +847,17 @@ public:
                     QString _origin = QString(ZoneNames::HAND),
                     bool _faceDown = false,
                     Server_Player *_taker = nullptr,
-                    Server_Player *_mayLook = nullptr)
+                    Server_Player *_mayLook = nullptr,
+                    bool _foretold = false,
+                    QString _foretoldCost = QString(),
+                    bool _hasFaceDownPT = false,
+                    int _faceDownPower = 0,
+                    int _faceDownToughness = 0)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
-          origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook)
+          origin(std::move(_origin)), faceDown(_faceDown), taker(_taker), mayLook(_mayLook), foretold(_foretold),
+          foretoldCost(std::move(_foretoldCost)), hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower),
+          faceDownToughness(_faceDownToughness)
     {
     }
 
@@ -803,16 +875,34 @@ public:
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
         // A commander put onto the battlefield from the command zone by an ability was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
+        const bool wasCommander = card->isCommander();
         if (faceDown) {
             // Q2c: exiled face down (the card gets a new id; the undo step names both).
             CardToMove move;
             move.set_card_id(card->getId());
             move.set_face_down(true);
-            mutators::moveCard(enterer, ges, hand, {&move}, to, x, 0);
+            const bool toTable = destination == QLatin1String(ZoneNames::TABLE);
+            mutators::moveCard(enterer, ges, hand, {&move}, to, x, toTable ? kAutoTableRow : 0);
+            if (toTable && hasFaceDownPT) {
+                // The same override LeaveGraveyardEffect gives: recomputePtStatics leaves a ptOverride card alone.
+                const QString ptString =
+                    QString::number(faceDownPower) + QLatin1Char('/') + QString::number(faceDownToughness);
+                enterer->setCardAttrHelper(ges, enterer->getPlayerId(), to->getName(), card->getId(), AttrPT, ptString);
+                card->setBasePT(ptString);
+                card->setPtOverride(true);
+            }
         } else {
             moveCards(ges, enterer, hand, {card}, to, x);
         }
         owner->commanderMoveIsNotACast = false;
+        // Entering a command zone designates the card as a commander (tax and damage counters included); this
+        // resolve made it one, so undo takes the designation back after moving the card out again.
+        const bool becameCommander = !wasCommander && card->isCommander() && enterer->ownsCommander(card);
+        if (foretold) {
+            // `Foretold$ True` (CR 702.143): castable from exile on a later turn; a move out of exile clears it.
+            card->setForetoldEpoch(game->getTurnEpoch());
+            card->setForetoldGrantedCost(foretoldCost);
+        }
         if (mayLook) {
             // Z6 `WithMayLook$ True`: the chooser may look at the face-down exiled cards (Scroll Rack). The
             // permission lives on the card and ends when it moves again (server_card.cpp).
@@ -854,6 +944,15 @@ public:
             undoStep.data.insert(QStringLiteral("holder"), enterer->getPlayerId());
         }
         undoSteps.append(undoStep);
+        if (becameCommander) {
+            ResolveUndoStep commanderStep;
+            commanderStep.kind = ResolveUndoStep::Handler;
+            commanderStep.handler = QStringLiteral("AlterAttribute");
+            commanderStep.playerId = enterer->getPlayerId();
+            commanderStep.cardId = card->getId();
+            commanderStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Commander"));
+            undoSteps.append(commanderStep);
+        }
     }
 
 private:
@@ -869,7 +968,12 @@ private:
     QString origin;
     bool faceDown;          ///< Q2c `ExileFaceDown$ True`: the card goes to exile face down
     Server_Player *taker;   ///< Q2d `GainControl$ True`: who receives the card on the battlefield
+    bool foretold;          ///< `Foretold$ True`: the exiled card becomes foretold
+    QString foretoldCost;   ///< `ForetoldCost$ True`: the foretell cost it is given (empty: the printed one)
     Server_Player *mayLook; ///< Z6 `WithMayLook$ True`: who may look at the face-down exiled card
+    bool hasFaceDownPT;     ///< T8-466 `FaceDownPower$`/`FaceDownToughness$`: a custom P/T for a face-down entry
+    int faceDownPower;
+    int faceDownToughness;
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -926,6 +1030,25 @@ private:
     Server_Card *card;
     Server_Player *owner;
     int defenderPlayerId;
+};
+
+/// CollectEvidence cost (`MinTotalCMC$` on a graveyard exile pick): the cards were exiled as collecting evidence
+/// (CR 701.59), which `Mode$ CollectEvidence` triggers hear.
+class CollectEvidenceEffect : public PlannedEffect
+{
+public:
+    CollectEvidenceEffect(Server_Game *_game, int _playerId) : game(_game), playerId(_playerId)
+    {
+    }
+
+    void execute(GameEventStorage & /*ges*/, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        game->notePlayerEvent(rules::TriggerSpec::Event::CollectEvidence, playerId);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
 };
 
 /// param:ChangeZone.Blocking (`Blocking$ TriggeredAttacker`): the creature that just entered the battlefield blocks
@@ -1080,11 +1203,12 @@ public:
                           int _counterAmount = 0,
                           Server_Card *_attachHost = nullptr,
                           Server_Player *_hostController = nullptr,
-                          Server_Player *_attachPlayer = nullptr)
+                          Server_Player *_attachPlayer = nullptr,
+                          bool _revealOutside = false)
         : game(_game), card(_card), owner(_owner), origin(std::move(_origin)), destination(std::move(_destination)),
           x(_x), tapped(_tapped), enterFace(std::move(_enterFace)), anyOrigin(_anyOrigin), taker(_taker),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), attachHost(_attachHost),
-          hostController(_hostController), attachPlayer(_attachPlayer)
+          hostController(_hostController), attachPlayer(_attachPlayer), revealOutside(_revealOutside)
     {
     }
 
@@ -1108,11 +1232,24 @@ public:
         }
         const int slot = int(from->getCards().indexOf(card));
         const QString name = card->getName();
+        // A card that lay face down in exile goes back face down on undo, shown to the players who could look at it.
+        const bool wasFaceDown = card->getFaceDown();
+        QVariantList lookers;
+        for (const Server_AbstractPlayer *each : game->getPlayers()) {
+            if (wasFaceDown && card->mayLookFaceDown(each->getPlayerId())) {
+                lookers.append(each->getPlayerId());
+            }
+        }
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
         // A commander an ability takes out of the command zone was not cast: no tax.
         owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
+        // CR 701.20: a card taken from outside the game (the sideboard) is revealed before it moves only when the
+        // effect says to reveal it (`Reveal$ True`); a plain pick (Death Wish) stays secret.
+        if (revealOutside && origin == QLatin1String(ZoneNames::SIDEBOARD)) {
+            owner->revealCards(from, {card}, {fromId}, false, -1, false, ges);
+        }
         // A hidden source zone (a library) addresses its cards by position, not by id.
         CardToMove move;
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : card->getId());
@@ -1177,6 +1314,10 @@ public:
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
+        if (wasFaceDown) {
+            undoStep.data.insert(QStringLiteral("faceDown"), true);
+            undoStep.data.insert(QStringLiteral("lookers"), lookers);
+        }
         undoStep.data.insert(QStringLiteral("bottom"), x == -1);
         if (destination == QLatin1String(ZoneNames::DECK) && x >= 1) {
             // T6: the card was put N cards down from the top; undo takes it from that index.
@@ -1208,6 +1349,7 @@ private:
     Server_Card *attachHost;       ///< `AttachedTo$`: the permanent the card enters attached to, or null
     Server_Player *hostController; ///< whose battlefield attachHost is on
     Server_Player *attachPlayer;   ///< `AttachedToPlayer$`: the player the card enters attached to, or null
+    bool revealOutside;            ///< `Reveal$ True`: a card taken from outside the game is revealed first
 };
 
 /// I-009: the zones (ZoneNames) a targeted link picks its target in when it names the stack (`TgtZone$ Stack`, or
@@ -1602,6 +1744,45 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
     return {};
 }
 
+/// T8-917: `ChangeZone | Defined$ Imprinted | Origin$ Command | Destination$ Exile`. The Effects a host imprinted
+/// (`ImprintOnHost$ True`) are the stored permissions it made; exiling them ends those permissions. The undo step
+/// carries the whole book as it was, so undo puts back exactly what this took.
+class EndImprintedPermissionsEffect : public PlannedEffect
+{
+public:
+    EndImprintedPermissionsEffect(Server_Game *_game, Server_Card *_host) : game(_game), host(_host)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const QList<serverrules::PlayPermission> before = game->getPlayBook().snapshot();
+        QList<serverrules::PlayPermission> kept = before;
+        kept.removeIf([this](const serverrules::PlayPermission &g) {
+            return g.imprintHost == host && g.imprintHostChanges == host->getZoneChanges();
+        });
+        if (kept.size() == before.size()) {
+            return; // nothing imprinted: nothing ended, nothing to undo
+        }
+        game->getPlayBook().restore(kept);
+        QVariantList saved;
+        for (const serverrules::PlayPermission &g : before) {
+            saved.append(QVariant::fromValue(g));
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = host->getZone() ? host->getZone()->getPlayer()->getPlayerId() : -1;
+        step.cardId = host->getId();
+        step.data.insert(QStringLiteral("imprintedPermissions"), saved);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *host;
+};
+
 class ZoneHandler : public EffectHandler
 {
 public:
@@ -1629,6 +1810,11 @@ public:
         if (!stackZones.isEmpty()) {
             return stackZones;
         }
+        // KW-HAUNT: a Haunting link targets the creature to haunt, on the battlefield; the card it exiles is
+        // Defined$, not a target.
+        if (link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")) {
+            return {ZoneNames::TABLE};
+        }
         // A graveyard-origin link picks from graveyards only: a listed battlefield card could be chosen, and the
         // resolve then refused it ("is not in a graveyard") after the prompt had closed.
         // ZONE-EXILE-TARGET: an exile-origin link picks from exile only, for the same reason.
@@ -1650,7 +1836,11 @@ public:
                       Response_ValidTargets &out) const override
     {
         const QStringList stackZones = stackLinkZones(link);
-        const QString origin = originZone(link);
+        // KW-HAUNT: the creature a Haunting link haunts is on the battlefield, whatever zone the exiled card came
+        // from.
+        const QString origin = link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")
+                                   ? QString(ZoneNames::TABLE)
+                                   : originZone(link);
         const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
         const bool allowX = ctx.svars && ctx.svars->contains(QStringLiteral("X")) &&
                             rules::CountExpr::parseAmount(QStringLiteral("X"), *ctx.svars).isSupported();
@@ -1683,7 +1873,7 @@ public:
             for (Server_Player *player : ctx.players) {
                 Server_CardZone *zone = player->getZones().value(zoneName);
                 for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (card == spell) {
+                    if (card == spell || !serverrules::exists(card)) {
                         continue;
                     }
                     if (zoneName == QLatin1String(ZoneNames::STACK) && !stackTargetOk(ctx, card, spell)) {
@@ -1697,6 +1887,9 @@ public:
                         facts.youOwn = player == ctx.caster;
                     }
                     fillOwnedByIds(facts, ctx);
+                    // `RememberedPlayerCtrl` and the cast-time `IsCorrupted` read what the spell remembered.
+                    effectsupport::applyTargetPlayerRefFacts(facts, player->getGame(), ctx.players, ctx.caster, spell,
+                                                             player);
                     facts.xValue = xValue;
                     const rules::Match m =
                         (zoneName == QLatin1String(ZoneNames::STACK) ? stackSpec : spec).cards.matches(facts);
@@ -1746,7 +1939,66 @@ public:
         if (ctx.remembered && ctx.remembered->pendingConjure) {
             return planDraftedMove(link, ctx);
         }
-        return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        if (link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted") &&
+            link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+            // A host that is gone (a token copy that ceased to exist) holds no earlier permission to end.
+            if (ctx.sourcePermanent) {
+                out.effects.append(std::make_shared<EndImprintedPermissionsEffect>(ctx.game, ctx.sourcePermanent));
+            }
+            return {};
+        }
+        if (link.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True")) {
+            return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
+        }
+        // `Unimprint$ True`: what was imprinted before this move is dropped from the source and this resolve's
+        // memory; cards this very move imprints (Duplicant's `Imprint$`) stay. One plan, so one undo unit. A move
+        // that did not happen (declined `Optional$`, a question still pending) forgets nothing.
+        const QList<Server_Card *> before = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>{};
+        QList<Server_Card *> old = before;
+        Server_Card *holder = ctx.sourcePermanent;
+        const bool holds =
+            holder && holder->getZone() && holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (holds) {
+            for (Server_Card *each : holder->getImprintedCards()) {
+                if (!old.contains(each)) {
+                    old.append(each);
+                }
+            }
+        }
+        // Measured around planMove itself: planRecordingExile may append its own exile-record effects even when the
+        // move declines or pauses, and those must not count as the move happening.
+        qsizetype moveStart = 0;
+        qsizetype moveEnd = 0;
+        const QString reason = effecthandlers::planRecordingExile(link, ctx, out, [&] {
+            moveStart = out.effects.size();
+            const QString moveReason = planMove(link, ctx, out);
+            moveEnd = out.effects.size();
+            return moveReason;
+        });
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        if (moveEnd == moveStart) {
+            return {};
+        }
+        const auto effectsBefore = moveStart;
+        if (holds && !old.isEmpty()) {
+            // Ahead of the move's own effects, so a card the move imprints again is not removed after it is added.
+            out.effects.insert(effectsBefore, effecthandlers::makeImprintEffect(holder, old, false,
+                                                                                effecthandlers::RememberMode::Remove));
+        }
+        if (ctx.remembered) {
+            // Only the cards this move imprinted: whatever planMove forgot or kept of the old ones is dropped.
+            QList<Server_Card *> fresh;
+            for (Server_Card *each : ctx.remembered->imprinted) {
+                if (!before.contains(each)) {
+                    fresh.append(each);
+                }
+            }
+            ctx.remembered->imprinted = fresh;
+        }
+        return {};
     }
 
     /// DRAFT-REMEMBER: `Origin$ Hand | Destination$ Battlefield (or Exile) | Defined$ Remembered` right after a
@@ -1765,6 +2017,7 @@ public:
         }
         PlannedEffect *drafted = ctx.remembered->pendingConjure;
         ctx.remembered->pendingConjure = nullptr;
+        ctx.remembered->conjured = drafted;
         const QString zoneName =
             destination == QLatin1String("Battlefield") ? QString(ZoneNames::TABLE) : QString(ZoneNames::EXILE);
         if (!drafted->foldConjureMove(zoneName, tapped)) {
@@ -1972,7 +2225,7 @@ public:
                 }
                 return QString();
             };
-            for (Server_Card *card : table->getCards()) {
+            for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
                 if (taken.contains(card->getId()) || card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
                     continue;
                 }
@@ -2065,12 +2318,38 @@ public:
             rules::ScriptAbility::parse(QStringLiteral("DB$ SetState | Mode$ Transform | Defined$ Self")), ctx, out);
     }
 
+    /// T8-308-S3: the move reads one origin only, the caster's sideboard ("outside the game").
+    static bool originIsSideboardOnly(const rules::ZoneMoveSpec &spec)
+    {
+        return spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Sideboard;
+    }
+
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         if (link.api == QLatin1String("Craft")) {
             return planCraft(link, ctx, out);
         }
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        // T8-910: `Origin$ Graveyard,Exile` that names no card moves the source card itself (Quagnoth, Mister
+        // Immortal): the same as `Defined$ Self`. The support check (selfFromGraveyardOrExile) judges the same shape.
+        if (!ctx.targeted && link.kind == QLatin1String("AB") && spec.defined.isEmpty() && spec.changeType.isEmpty() &&
+            spec.chooser.isEmpty() && spec.origins.size() == 2 &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && !link.has(QStringLiteral("ValidTgts")) &&
+            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ChooseFromDefined")) &&
+            !spec.atRandom && !spec.hasChangeNum) {
+            spec.defined = QStringLiteral("Self");
+        }
+        // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
+        // has nothing left to check.
+        if (link.has(QStringLiteral("ValidTgts")) &&
+            link.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True")) {
+            spec.unsupported.removeAll(QStringLiteral("zone-param:TargetUnique"));
+        }
+        // t8-777: `TargetsWithDifferentControllers$` is enforced for every API where the targets are read, too.
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            spec.unsupported.removeAll(QStringLiteral("zone-param:TargetsWithDifferentControllers"));
+        }
         // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.
         if (!spec.libraryPositionExpr.isEmpty()) {
@@ -2081,6 +2360,43 @@ public:
             spec.libraryPosition = position;
             spec.libraryPositionExpr.clear();
         }
+        // T8-442: `DestAltSVar$ [MANDATORY] <expr>` on a targeted return from a graveyard (Zuko's Conviction, Emeria
+        // Shepherd): the expression picks the destination once, here, and the rest of the plan reads a plain move.
+        // Without MANDATORY the mover is asked when the alternative applies; the answer is kept for a re-plan.
+        // A library search makes the same choice itself (planLibrarySearch).
+        const bool searchesLibrary =
+            spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
+        if (!searchesLibrary && !spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+            if (!ctx.targeted || spec.origins.size() != 1 ||
+                spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) {
+                return QStringLiteral("this ChangeZone's DestAltSVar is not resolved by the server yet");
+            }
+            int value = 0;
+            if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+                return QStringLiteral("can't work out where the card goes; resolve it by hand");
+            }
+            bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+            if (useAlternative && !spec.destAltSVarMandatory) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Put the card into the alternative zone?");
+                prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                  {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the question is pending
+                }
+                useAlternative = keys.value(0) == QLatin1String("yes");
+            }
+            if (useAlternative) {
+                spec.destination = *spec.alternativeDestination;
+            }
+            spec.destAltSVar.clear();
+            spec.alternativeDestination.reset();
+        }
         // B1: Forge reads a move with no ValidTgts$ and no Defined$ as a hidden pick even without Hidden$.
         if (!ctx.targeted && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Defined"))) {
@@ -2089,7 +2405,8 @@ public:
         // B4: `Origin$ Stack | Defined$ Parent`: the resolving spell moves itself (Beacon of Creation, Time
         // Warp-likes). Q2d: with no Defined$ too ("exile CARDNAME with three time counters on it").
         if (!ctx.targeted && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Stack &&
-            (spec.defined == QLatin1String("Parent") || spec.defined.isEmpty())) {
+            (spec.defined == QLatin1String("Parent") || spec.defined == QLatin1String("Self") ||
+             spec.defined.isEmpty())) {
             return planOwnSpell(link, ctx, spec, out);
         }
         // L474: a spell on the stack named by an earlier link or target (Narset's Reversal, Krark, Knowledge Pool).
@@ -2126,12 +2443,17 @@ public:
         if (spec.exileFaceDown && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand &&
             spec.destination == rules::ZoneMoveSpec::Zone::Exile) {
             unsupported.removeAll(QStringLiteral("zone-param:WithMayLook"));
+            // `Foretold$ True` / `ForetoldCost$ True` on that same hand pick: planChosen marks the exiled card.
+            // (A non-pick shape is refused by the ExileFaceDown check below.)
+            unsupported.removeAll(QStringLiteral("zone-param:Foretold"));
+            unsupported.removeAll(QStringLiteral("zone-param:ForetoldCost"));
         }
         // RAMP-SEARCH: a library move reads these itself (planLibrarySearch, planLibraryRemembered).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
             for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"),
                                        QStringLiteral("ForgetChanged"), QStringLiteral("ConditionDefined"),
-                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
+                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare"),
+                                       QStringLiteral("RandomOrder"), QStringLiteral("ShuffleChangedPile")}) {
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
@@ -2139,6 +2461,14 @@ public:
         // it).
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand) {
             unsupported.removeAll(QStringLiteral("zone-param:NoReveal"));
+        }
+        // t8-308-s2: `TargetingPlayer$ TriggeredPlayer` is read where the targets are picked (the trigger's player
+        // chooses them), beside the triggered player's own library search (triggeredOwnSearch below).
+        if (ctx.targeted &&
+            link.param(QStringLiteral("TargetingPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer")) {
+            unsupported.removeAll(QStringLiteral("zone-param:TargetingPlayer"));
         }
         // W13-CHOOSER: a link that targets a player picks cards from that player's zone; the cards are not targets.
         bool playerPick = false;
@@ -2192,15 +2522,25 @@ public:
         const bool graveOrExile = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile);
-        // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library), no
-        // DefinedPlayer$ / Chooser$: the hidden zone's cards are shown only to the chooser (planChosen).
-        const bool ownTwoZone =
-            !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
-            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser")) &&
-            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
-                return zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Graveyard ||
-                       zone == rules::ZoneMoveSpec::Zone::Library;
-            });
+        // T8-952: `Origin$ Sideboard,Exile` to the hand: one untargeted pick across the caster's sideboard and face-up
+        // exile (Karn, the Great Creator); planChosen reads the pool from both.
+        const bool sideOrExile = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
+                                 spec.origins.contains(rules::ZoneMoveSpec::Zone::Sideboard) &&
+                                 spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && spec.hasDestination &&
+                                 spec.destination == rules::ZoneMoveSpec::Zone::Hand && spec.hidden &&
+                                 !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser"));
+        // Q2b: one untargeted pick across two of the caster's own zones (hand, graveyard, library; or hand and command
+        // zone), no DefinedPlayer$ / Chooser$: the hidden zone's cards are shown only to the chooser (planChosen).
+        const bool ownTwoZone = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
+                                !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("Chooser")) &&
+                                (std::all_of(spec.origins.cbegin(), spec.origins.cend(),
+                                             [](rules::ZoneMoveSpec::Zone zone) {
+                                                 return zone == rules::ZoneMoveSpec::Zone::Hand ||
+                                                        zone == rules::ZoneMoveSpec::Zone::Graveyard ||
+                                                        zone == rules::ZoneMoveSpec::Zone::Library;
+                                             }) ||
+                                 (spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+                                  spec.origins.contains(rules::ZoneMoveSpec::Zone::Command)));
         // The zone the pick's pool is read from first: the hand, then the library, then the graveyard.
         const QString ownTwoZoneZone = spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) ? QString(ZoneNames::HAND)
                                        : spec.origins.contains(rules::ZoneMoveSpec::Zone::Library)
@@ -2215,15 +2555,41 @@ public:
             spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
             (pickDefined == QLatin1String("Targeted") || pickDefined == QLatin1String("TargetedPlayer")) &&
             spec.chooser == QLatin1String("You");
+        // T8-308 s1: each acting player (the caster, or every player for `DefinedPlayer$ Player`) picks X cards of
+        // their own across the battlefield, hand (and graveyard) and exiles them together (planChosen reads the
+        // battlefield as one more zone of the pool). Only a mandatory pick to exile.
+        const QString acrossWho = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const bool acrossBattlefield =
+            !ctx.targeted && spec.defined.isEmpty() && spec.chooser.isEmpty() && !link.has(QStringLiteral("Chooser")) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield) &&
+            spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+            (spec.origins.size() == 2 ||
+             (spec.origins.size() == 3 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard))) &&
+            spec.hasDestination && spec.destination == rules::ZoneMoveSpec::Zone::Exile &&
+            (acrossWho.isEmpty() || acrossWho == QLatin1String("You") || acrossWho == QLatin1String("Player")) &&
+            link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+            link.has(QStringLiteral("ChangeNum")) && !spec.tapped && !spec.attacking && !spec.hasLibraryPosition &&
+            !spec.reorder && !spec.shuffle && spec.withCountersType.isEmpty() && !spec.atRandom &&
+            spec.attachedTo.isEmpty() && !spec.imprint && !spec.forgetOtherRemembered && !spec.gainControl &&
+            !spec.faceDown && !spec.exileFaceDown && !spec.rememberChanged && !spec.untilHostLeaves;
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (picking && spec.defined.isEmpty() &&
-            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick) &&
-            (graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick || exilePick ||
-             spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+            (spec.origins.size() == 1 || graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick ||
+             acrossBattlefield || sideOrExile) &&
+            (graveOrExile || handOrGrave || threeZone || ownTwoZone || otherTwoZonePick || acrossBattlefield ||
+             sideOrExile || exilePick || spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
             unsupported.removeAll(QStringLiteral("expr:ChangeZone.ChangeNum"));
+        }
+        // WITH-TOTAL-CMC: an untargeted pick of the caster's hand, graveyard or library bounds the summed mana value of
+        // the cards it takes (planChosen, planLibrarySearch); no other form reads it.
+        if (picking && !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+            (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
+             spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
+            unsupported.removeAll(QStringLiteral("zone-param:WithTotalCMC"));
         }
         // I-009: a targeted link naming the stack takes a spell off it (alone, or with the battlefield).
         const bool stackLink = ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Stack);
@@ -2240,27 +2606,39 @@ public:
             !spec.defined.isEmpty() &&
             std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
                 return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
-                       zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any;
+                       zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any ||
+                       zone == rules::ZoneMoveSpec::Zone::Command;
             });
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
-             !threeZone && !ownTwoZone && !otherTwoZonePick) ||
-            !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
+             !threeZone && !ownTwoZone && !otherTwoZonePick && !acrossBattlefield && !sideOrExile) ||
+            (!spec.hasDestination && !(spec.exactly && originIsSideboardOnly(spec))) ||
+            (spec.exactly && (spec.hasDestination || !link.has(QStringLiteral("Hidden")))) ||
+            (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = spec.origins.isEmpty()             ? QString()
                                : graveOrExile                     ? QString(ZoneNames::GRAVE)
                                : (handOrGrave || threeZone)       ? QString(ZoneNames::HAND)
                                : (ownTwoZone || otherTwoZonePick) ? ownTwoZoneZone
+                               : sideOrExile                      ? QString(ZoneNames::SIDEBOARD)
+                               : acrossBattlefield                ? QString(ZoneNames::HAND)
                                                                   : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        if (spec.haunting) {
+            // KW-HAUNT: the targets are the haunt hosts; the card Defined$ names is the one exiled.
+            return planHaunting(link, spec, ctx, origin, destination, out);
+        }
         // Q2c: `ExileFaceDown$ True` is read by the hand pick (planChosen), the library search (planLibrarySearch)
         // and the named top card (planLibraryRemembered); any other move stays manual rather than exiling face up.
         if (spec.exileFaceDown &&
             (destination != QLatin1String(ZoneNames::EXILE) ||
              !((picking && spec.defined.isEmpty() && spec.origins.size() == 1 &&
                 (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::DECK))) ||
+               // t8-954: an untargeted pick off the battlefield (planPickFromBattlefield) exiles face down too.
+               (picking && !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+                origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) ||
                (!ctx.targeted && spec.defined == QLatin1String("TopOfLibrary") &&
                 origin == QLatin1String(ZoneNames::DECK))))) {
             return QStringLiteral("this ChangeZone's ExileFaceDown is not resolved by the server yet");
@@ -2330,8 +2708,16 @@ public:
             !ctx.targeted && spec.defined == QLatin1String("Self") && spec.transformed &&
             origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE) &&
             !spec.faceDown && !spec.attacking && !spec.imprint && !spec.shuffle && spec.staticEffect.isEmpty();
+        // t8-800: remembered Curses (a delayed trigger's cards) return from a graveyard attached to the caster
+        // (`AttachedToPlayer$ You`, Lynde): planCards checks each can enchant a player.
+        const bool attachedRememberedToYou = !ctx.targeted && spec.defined == QLatin1String("Remembered") &&
+                                             spec.attachedToPlayer == QLatin1String("You") && !spec.transformed &&
+                                             origin == QLatin1String(ZoneNames::GRAVE) &&
+                                             destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown &&
+                                             !spec.attacking && !spec.imprint && !spec.shuffle &&
+                                             spec.staticEffect.isEmpty() && !spec.tapped && !spec.gainControl;
         if (!attachedSearch && !attachedSelfReturn && !attachedTargetedReturn && !attachedRememberedTransform &&
-            !attachedTriggeredTransform && !attachedSelfTransform &&
+            !attachedTriggeredTransform && !attachedSelfTransform && !attachedRememberedToYou &&
             (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -2347,8 +2733,9 @@ public:
                                     origin == QLatin1String(ZoneNames::GRAVE) ||
                                     origin == QLatin1String(ZoneNames::SIDEBOARD) ||
                                     (origin == QLatin1String(ZoneNames::DECK) && !ctx.targeted);
-        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
-                              (!boundedRandom && !randomOriginOk))) {
+        if (spec.atRandom &&
+            ((ctx.targeted && !(playerPick && origin == QLatin1String(ZoneNames::GRAVE))) || !spec.defined.isEmpty() ||
+             graveOrExile || !spec.chooser.isEmpty() || (!boundedRandom && !randomOriginOk))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
@@ -2361,12 +2748,21 @@ public:
                                 spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Opponent") ||
                                 spec.chooser == QLatin1String("Player.Opponent"));
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
-        const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
-        // J4b: "target player searches ... library" read by `You` (the caster) or the target: planLibrarySearch.
+        // T8-908: `Chooser$ TargetedController` is read the same way: the targeted card's controller answers the "may"
+        // before the plan (server_card_effects.cpp), so the move itself needs no chooser.
+        const bool targetedYou =
+            ctx.targeted && !playerPick &&
+            (spec.chooser == QLatin1String("You") ||
+             (spec.chooser == QLatin1String("TargetedController") &&
+              link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
+              link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")));
+        // J4b: "target player searches ... library" read by `You` (the caster), an opponent of the caster or the
+        // target: planLibrarySearch.
         const bool targetedSearch =
             playerPick && origin == QLatin1String(ZoneNames::DECK) &&
             (spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Targeted") ||
-             spec.chooser == QLatin1String("TargetedPlayer"));
+             spec.chooser == QLatin1String("TargetedPlayer") || spec.chooser == QLatin1String("Opponent") ||
+             spec.chooser == QLatin1String("Player.Opponent"));
         // R1b: a battlefield pick (Glorious Protector) or a hand pick (Brain Maggot) into exile carries the link.
         const bool hostPick = (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::HAND)) &&
                               destination == QLatin1String(ZoneNames::EXILE);
@@ -2388,8 +2784,16 @@ public:
         // `DefinedPlayer$ Targeted`, so its imprint is kept on the source the same way (Parallax Nexus).
         const bool chooserKeepsPick =
             playerPick && pickOwner.isEmpty() && origin == QLatin1String(ZoneNames::HAND) &&
-            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer"));
-        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer") ||
+             (spec.chooser == QLatin1String("You") && destination == QLatin1String(ZoneNames::EXILE) &&
+              !spec.rememberChanged)); // t8-813: the caster looks at the target's hand and exiles from it
+        // t8-308-s2: `Chooser$ TriggeredPlayer | DefinedPlayer$ TriggeredPlayer` on a targeted library search: the
+        // trigger's player searches their own library and the target (chosen by them) only gates the search.
+        const bool triggeredOwnSearch = ctx.targeted && playerPick && origin == QLatin1String(ZoneNames::DECK) &&
+                                        spec.chooser == QLatin1String("TriggeredPlayer") &&
+                                        pickOwner == QLatin1String("TriggeredPlayer");
+        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch &&
+             !triggeredOwnSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before). Q2a: or a library card
             // the caster searches for and remembers in place (Knowledge Exploitation).
@@ -2410,9 +2814,15 @@ public:
                              origin == QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        // ORIGIN-ALT: only the caster's own library search reads the extra zones.
+        // ORIGIN-ALT: only the caster's own library search reads the extra zones. t8-800: or a targeted player's own
+        // search into their hand (`ValidTgts$ Player | Chooser$ Targeted`, Auditore Ambush).
+        const bool targetedOwnSearch =
+            ctx.targeted && playerPick && targetedSearch &&
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer")) &&
+            destination == QLatin1String(ZoneNames::HAND);
         if (!spec.originAlternatives.isEmpty() &&
-            (ctx.targeted || !spec.defined.isEmpty() || origin != QLatin1String(ZoneNames::DECK) ||
+            ((ctx.targeted && !targetedOwnSearch) || !spec.defined.isEmpty() ||
+             origin != QLatin1String(ZoneNames::DECK) ||
              (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::TABLE)) ||
              link.has(QStringLiteral("DefinedPlayer")) ||
              link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("False"))) {
@@ -2436,8 +2846,14 @@ public:
             (destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::EXILE));
         // "When this dies, return it": Defined$ names the card that set the trigger off, in a graveyard.
         const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(spec.defined).kind;
+        // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
+        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the shared reader accepts it.
+        const bool auxiliaryPlayerTarget =
+            ctx.targeted && rules::definedBesidePlayerTarget(link) && !ctx.targets.isEmpty() &&
+            std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
+                        [](const EffectTarget &each) { return each.player && !each.card; });
         const bool triggeredGrave =
-            !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+            (!ctx.targeted || auxiliaryPlayerTarget) && origin == QLatin1String(ZoneNames::GRAVE) &&
             (definedKind == rules::DefinedSpec::Triggered || definedKind == rules::DefinedSpec::TriggeredNew);
         // Q6b: the card returns transformed from a graveyard: the trigger's card, or the card itself
         // (`Defined$ Self`, a saga or a creature whose dies-trigger returns it: Skin Invasion, Journey to Eternity),
@@ -2448,7 +2864,10 @@ public:
                                       destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
         // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
         // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
-        const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
+        // Mari, the Killing Quill: the dead creature is exiled with counters (LeaveGraveyardEffect keeps them in
+        // exile).
+        const bool triggeredGraveCounters = triggeredGrave && (destination == QLatin1String(ZoneNames::TABLE) ||
+                                                               destination == QLatin1String(ZoneNames::EXILE));
         // B3: the card's own return from a graveyard (`Defined$ Self`), with or without `AttachedTo$`.
         const bool selfGraveCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                                        origin == QLatin1String(ZoneNames::GRAVE) &&
@@ -2497,10 +2916,19 @@ public:
         const bool selfExileCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                                        origin == QLatin1String(ZoneNames::TABLE) &&
                                        destination == QLatin1String(ZoneNames::EXILE);
-        if (hasCounters && (!(handSelf || selfExileCounters || graveCounters || definedCounters ||
-                              definedGraveCounters || chosenGraveCounters || triggeredGraveCounters ||
-                              selfGraveCounters || pickCounters || targetedExileCounters || searchCounters) ||
-                            spec.withCountersType.isEmpty())) {
+        // T8-629: a targeted card returned from exile to the battlefield with counters (The Darkness Crystal):
+        // planCards hands them to planFromExile. And a permanent the caster picks on the battlefield, exiled with
+        // counters (The Master, Formed Anew): planPickFromBattlefield hands them to planFromBattlefield.
+        const bool exileReturnCounters =
+            ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE);
+        const bool battlefieldPickCounters =
+            picking && !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::TABLE) &&
+            destination == QLatin1String(ZoneNames::EXILE) && !spec.changeType.isEmpty();
+        if (hasCounters &&
+            (!(handSelf || selfExileCounters || graveCounters || definedCounters || definedGraveCounters ||
+               chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
+               targetedExileCounters || searchCounters || exileReturnCounters || battlefieldPickCounters) ||
+             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -2539,11 +2967,15 @@ public:
         // for remembered, imprinted or chosen cards returned from a graveyard.
         if (!spec.staticEffect.isEmpty() &&
             (anyOrigin || handSelf || stackLink || spec.transformed || destination != QLatin1String(ZoneNames::TABLE) ||
-             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
-             (!ctx.targeted && (spec.defined.isEmpty() || ((spec.defined == QLatin1String("Remembered") ||
-                                                            spec.defined == QLatin1String("Imprinted") ||
-                                                            spec.defined == QLatin1String("ChosenCard")) &&
-                                                           origin != QLatin1String(ZoneNames::GRAVE)))))) {
+             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) &&
+              !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted &&
+                (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("Imprinted") ||
+                 spec.defined == QLatin1String("ChosenCard")))) ||
+             (!ctx.targeted &&
+              (spec.defined.isEmpty() ||
+               ((spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("Imprinted") ||
+                 spec.defined == QLatin1String("ChosenCard")) &&
+                origin != QLatin1String(ZoneNames::GRAVE) && origin != QLatin1String(ZoneNames::EXILE)))))) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
         if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
@@ -2572,7 +3004,12 @@ public:
             // t8-628: a remembered card found wherever an earlier link left it (`Origin$ All`) reads one too.
             const bool rememberedAnywhere = spec.defined == QLatin1String("Remembered") && definedAnywhere &&
                                             destination == QLatin1String(ZoneNames::TABLE) && !playerPick;
-            if (!rememberedAnywhere &&
+            // t8-684: a delayed trigger that carries the card and a player (Plague Reaver: `RememberObjects$ Targeted &
+            // SacrificedCards`) returns the remembered card under the remembered player's control.
+            const bool delayedTaker = controller == QLatin1String("DelayTriggerRemembered") &&
+                                      spec.defined == QLatin1String("Remembered") && ctx.remembered &&
+                                      origin == QLatin1String(ZoneNames::GRAVE) && !playerPick;
+            if (!rememberedAnywhere && !delayedTaker &&
                 (origin != QLatin1String(ZoneNames::GRAVE) || playerPick || (!ctx.targeted && spec.defined.isEmpty()) ||
                  spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("ExiledWith"))) {
                 return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -2580,8 +3017,9 @@ public:
             QList<Server_Player *> named;
             if (controller == QLatin1String("ParentTarget")) {
                 effecthandlers::parentTargetPlayers(ctx, named);
-            } else if (const QString reason =
-                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(controller), ctx, named);
+            } else if (const QString reason = definedresolver::resolvePlayers(
+                           rules::PlayerSpec::parse(delayedTaker ? QStringLiteral("Remembered") : controller), ctx,
+                           named);
                        !reason.isEmpty()) {
                 return reason;
             }
@@ -2591,7 +3029,12 @@ public:
             taker = named.first();
         }
         // FACEDOWN: only the graveyard-to-battlefield path below turns the card face down.
-        if (spec.faceDown &&
+        // T8-466: or the untargeted pick from the caster's own hand (planChosen), Tezzeret's "put cards from your hand
+        // onto the battlefield face down".
+        const bool faceDownHandPick = origin == QLatin1String(ZoneNames::HAND) &&
+                                      destination == QLatin1String(ZoneNames::TABLE) && !ctx.targeted &&
+                                      spec.defined.isEmpty() && spec.origins.size() == 1 && !spec.gainControl;
+        if (spec.faceDown && !faceDownHandPick &&
             (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::TABLE) ||
              (!ctx.targeted && spec.defined.isEmpty()) || spec.defined == QLatin1String("Remembered"))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
@@ -2653,15 +3096,18 @@ public:
             }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
         }
+        // T8-778: imprinted cards going to the bottom of the library are placed by the same planner.
         if (!ctx.targeted &&
-            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary")) &&
+            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary") ||
+             spec.defined == QLatin1String("BottomOfLibrary") ||
+             (spec.defined == QLatin1String("Imprinted") && rules::isRandomLibraryBottom(link))) &&
             origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
         const bool rememberedLeaves =
             !ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::TABLE);
         if (!rememberedLeaves && !ctx.targeted && spec.defined == QLatin1String("Remembered")) {
-            return planRemembered(spec, ctx, origin, destination, libraryX(spec), out, taker);
+            return planRemembered(link, spec, ctx, origin, destination, libraryX(spec), out, taker);
         }
         if (anyOrigin && spec.defined.isEmpty()) {
             return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
@@ -2692,12 +3138,6 @@ public:
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped) instead of an arrow of
         // this link, then move exactly like targeted ones.
         QList<EffectTarget> named;
-        // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
-        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the shared reader accepts it.
-        const bool auxiliaryPlayerTarget =
-            ctx.targeted && rules::definedBesidePlayerTarget(link) && !ctx.targets.isEmpty() &&
-            std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
-                        [](const EffectTarget &each) { return each.player && !each.card; });
         const bool useDefined = (!ctx.targeted || auxiliaryPlayerTarget) && !spec.defined.isEmpty();
         if (useDefined) {
             const bool exileSelf = spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::EXILE);
@@ -2750,6 +3190,18 @@ public:
                        !reason.isEmpty()) {
                 return reason;
             }
+            // T8-910: the source card named by a two-zone origin has left both zones: nothing to move (CR 400.7).
+            // Only when the listed origins are exactly Graveyard and Exile: a list that also reads Hand (or Any) still
+            // moves a named card that sits there.
+            if (definedAnywhere && spec.origins.size() == 2 &&
+                spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
+                spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) && named.size() == 1 && named.first().card &&
+                named.first().card->getZone() &&
+                named.first().card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) &&
+                named.first().card->getZone()->getName() != QLatin1String(ZoneNames::EXILE)) {
+                forgetOthers(spec, ctx);
+                return {};
+            }
             // ZONE-SELF: the source card returns from exile like a remembered one.
             if (exileSelf) {
                 Server_Card *card = named.first().card;
@@ -2760,6 +3212,12 @@ public:
                 }
                 return planCards(spec, ctx, {card}, origin, destination, libraryX(spec), out);
             }
+        }
+        // T8-308 s1: one pick across the battlefield, hand (and graveyard) for each acting player; the pick asks first.
+        if (!useDefined && acrossBattlefield) {
+            return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
+            });
         }
         if (!useDefined && picking && origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) {
             if (link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Chooser")) || playerPick) {
@@ -2788,12 +3246,19 @@ public:
         }
         // A wish: an untargeted pick out of the caster's sideboard ("outside the game"), to the hand, a library or
         // exile (planChosen reads it like a hand pick; the sideboard is a hidden zone addressed by position).
+        // The cards are revealed (T8-308-S3: no Destination$) or an opponent chooses among them (Chooser$ Opponent).
         if (!useDefined && picking && !ctx.targeted && origin == QLatin1String(ZoneNames::SIDEBOARD) &&
-            spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+            (spec.chooser.isEmpty() || rules::chooserNamesOnePlayer(spec.chooser)) &&
+            !link.has(QStringLiteral("DefinedPlayer"))) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
+        // ZONE-EXILE-PICK: an untargeted hidden pick from exile (or the command zone). planChosen reads Chooser$ itself
+        // (chooserOrAsk); a Chooser$ naming several players stays manual.
         if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
-            spec.hidden && spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+            spec.hidden && !link.has(QStringLiteral("DefinedPlayer"))) {
+            if (!spec.chooser.isEmpty() && !rules::chooserNamesOnePlayer(spec.chooser)) {
+                return QStringLiteral("ChangeZone from Exile with Chooser$ %1 is not supported yet").arg(spec.chooser);
+            }
             QList<Server_Card *> moved;
             const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
             // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
@@ -2805,6 +3270,10 @@ public:
         }
         if (imprintOn && !useDefined && !ctx.targeted) {
             return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
+        }
+        // T8-952: the sideboard-or-exile pick reads its pool in planChosen (origin is the sideboard).
+        if (!useDefined && picking && sideOrExile) {
+            return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
         // Q2b: a two-zone own pick reads its pool in planChosen, whichever of the zones comes first.
         if (!useDefined && picking && ownTwoZone) {
@@ -3092,8 +3561,7 @@ public:
                 prompt.max = 1;
                 prompt.text = QStringLiteral("Choose a permanent to attach %1 to").arg(nameOf(returning));
                 for (Server_Player *p : ctx.players) {
-                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
                         if (permanent->isOfferedTrigger() || permanent->getFaceDown() || permanent == returning) {
                             continue;
                         }
@@ -3107,7 +3575,8 @@ public:
                             continue;
                         }
                         bool unsure = false;
-                        if (!effecthandlers::attachedToRefusal(ctx, returning, targets.first().controller, permanent, p,
+                        if (!effecthandlers::attachedToRefusal(ctx, returning,
+                                                               taker ? taker : targets.first().controller, permanent, p,
                                                                nullptr, &unsure)
                                  .isEmpty()) {
                             if (unsure) {
@@ -3167,7 +3636,11 @@ public:
             const QString optional = link.param(QStringLiteral("Optional")).trimmed();
             const bool allCards = std::all_of(targets.cbegin(), targets.cend(),
                                               [](const EffectTarget &each) { return each.card != nullptr; });
-            if (!targets.isEmpty() && allCards && ctx.caster &&
+            // T8-908: with `Chooser$ TargetedController` the targeted card's controller was asked before the plan
+            // (server_card_effects.cpp); the caster has no "may" of their own.
+            const bool controllerAnswered =
+                link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController");
+            if (!targets.isEmpty() && allCards && ctx.caster && !controllerAnswered &&
                 (optional == QLatin1String("True") || optional == QLatin1String("You"))) {
                 PromptSpec may;
                 may.kind = PromptSpec::Confirm;
@@ -3184,6 +3657,12 @@ public:
                 }
             }
         }
+        // T8-953: a stack link that also names the graveyard (Endless Detour: `Origin$ Battlefield,Stack,Graveyard`)
+        // takes a graveyard card out of its owner's graveyard the way a plain graveyard move does.
+        const bool graveListed = stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard);
+        auto graveTargetOfStackLink = [&](const Server_Card *card) {
+            return graveListed && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE);
+        };
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -3221,8 +3700,12 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
-            } else if (origin == QLatin1String(ZoneNames::TABLE) ||
-                       (stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield))) {
+            } else if (!graveTargetOfStackLink(each.card) &&
+                       (origin == QLatin1String(ZoneNames::TABLE) ||
+                        (stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield)))) {
+                if (const QString reason = mergedReturnReason(spec, each.card); !reason.isEmpty()) {
+                    return reason;
+                }
                 if (const QString reason = planFromBattlefield(ctx, each.card, each.controller, destination, x, out,
                                                                spec.withCountersType, counterAmount);
                     !reason.isEmpty()) {
@@ -3244,7 +3727,11 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
                                                            spec.withCountersType, counterAmount));
                 }
-            } else if (origin == QLatin1String(ZoneNames::GRAVE) ||
+            } else if (graveTargetOfStackLink(each.card) ||
+                       (origin == QLatin1String(ZoneNames::GRAVE) &&
+                        // T8-910: a listed Graveyard,Exile origin names the card's real zone: one in exile leaves it
+                        !(definedAnywhere && spec.origins.size() > 1 && each.card->getZone() &&
+                          each.card->getZone()->getName() == QLatin1String(ZoneNames::EXILE))) ||
                        (definedAnywhere && each.card->getZone() &&
                         each.card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE))) {
                 // DEFINED-ANYWHERE: the named card was found in a graveyard, planned like an explicit graveyard origin.
@@ -3393,7 +3880,15 @@ public:
         if (untilHost) {
             for (const EffectTarget &each : targets) {
                 if (each.card != untilHost) {
-                    out.effects.append(std::make_shared<ExileLinkEffect>(ctx.game, untilHost, each.card));
+                    auto link = std::make_shared<ExileLinkEffect>(ctx.game, untilHost, each.card);
+                    if (!spec.returnAbility.isEmpty()) {
+                        const QString body = ctx.svars ? ctx.svars->value(spec.returnAbility) : QString();
+                        link->setReturnTrigger(
+                            spec.returnAbility, spec.returnValid,
+                            rules::ScriptAbility::parse(body).param(QStringLiteral("SpellDescription")),
+                            ctx.caster->getPlayerId());
+                    }
+                    out.effects.append(link);
                 }
             }
         }
@@ -3453,7 +3948,7 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = animate.keywords;
-        buff.addTypes = animate.types + animate.subTypes + spec.faceDownSetType;
+        buff.addTypes = animate.types + animate.subTypes;
         buff.newName = animate.newName;
         buff.duration = serverrules::Duration::permanent();
         buff.exileIfLeaves = animate.exileIfLeaves;
@@ -3493,7 +3988,18 @@ public:
                 affected.append(card);
             }
         }
-        out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff, std::move(moved)));
+        if (wanted) {
+            out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff, moved));
+        }
+        if (!spec.faceDownSetType.isEmpty()) {
+            // A buff of its own, after the animation: these types go when the permanent is turned face up.
+            EndOfTurnBuff faceDownTypes;
+            faceDownTypes.sourceName = buff.sourceName;
+            faceDownTypes.addTypes = spec.faceDownSetType;
+            faceDownTypes.whileFaceDown = true;
+            faceDownTypes.duration = serverrules::Duration::permanent();
+            out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, faceDownTypes, moved));
+        }
         return {};
     }
 
@@ -3514,6 +4020,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("imprintedPermissions"))) {
+            return {}; // the book is put back as it was; nothing on a card to check
+        }
         if (step.data.contains(QStringLiteral("exileLinkId"))) {
             return {}; // a link already returned or dropped leaves nothing to take back
         }
@@ -3561,6 +4070,14 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(QStringLiteral("imprintedPermissions"))) {
+            QList<serverrules::PlayPermission> saved;
+            for (const QVariant &each : step.data.value(QStringLiteral("imprintedPermissions")).toList()) {
+                saved.append(each.value<serverrules::PlayPermission>());
+            }
+            game->getPlayBook().restore(saved);
+            return;
+        }
         if (step.data.contains(QStringLiteral("exileLinkId"))) {
             game->removeEffectStaticById(step.data.value(QStringLiteral("exileLinkId")).toInt());
             return;
@@ -3575,6 +4092,9 @@ public:
         Server_CardZone *grave = owner->getZones().value(originOf(step)); // where the card came from
         Server_CardZone *from = holder->getZones().value(zoneName);
         CardToMove back;
+        if (step.data.value(QStringLiteral("faceDown")).toBool()) {
+            back.set_face_down(true); // it lay face down in exile: nobody else is shown it now
+        }
         if (zoneName == QLatin1String(ZoneNames::DECK)) {
             // The library addresses cards by position. T6: a single card put N down from the top sits at index N.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
@@ -3593,15 +4113,35 @@ public:
             back.set_card_id(moved ? moved->getId() : step.cardId);
             const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
             mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
+            backFaceDown(game, step, moved, grave);
             return;
         } else {
             back.set_card_id(step.cardId);
         }
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
+        Server_Card *moved = zoneName == QLatin1String(ZoneNames::DECK) ? from->getCards().value(back.card_id())
+                                                                        : from->getCard(back.card_id());
         mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
+        backFaceDown(game, step, moved, grave);
     }
 
 private:
+    /// After undo moved @p card back to @p origin: a card that lay face down there is again the one the players who
+    /// could look at it know. The face-down move gave it a new id, but the undo entries of earlier resolves (the one
+    /// that exiled it) name the id it had, so it gets that back and the clients are sent the state anew.
+    static void
+    backFaceDown(Server_Game *game, const ResolveUndoStep &step, Server_Card *card, const Server_CardZone *origin)
+    {
+        if (!step.data.value(QStringLiteral("faceDown")).toBool() || !card || card->getZone() != origin) {
+            return;
+        }
+        for (const QVariant &playerId : step.data.value(QStringLiteral("lookers")).toList()) {
+            card->addMayLookFaceDown(playerId.toInt());
+        }
+        card->setId(step.data.value(QStringLiteral("fromId")).toInt());
+        game->markRewindResync();
+    }
+
     /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
     /// the bottom) must still be where the move left it.
     static Server_Card *libMoved(Server_Game *game, const ResolveUndoStep &step)
@@ -3794,7 +4334,7 @@ private:
     static QString planSelfExile(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
     {
         Server_Card *card = ctx.sourcePermanent;
-        if (!spec.rememberChanged || !ctx.remembered) {
+        if (spec.rememberChanged && !ctx.remembered) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
@@ -3804,12 +4344,17 @@ private:
         if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
-        forgetOthers(spec, ctx);
-        ctx.remembered->cards.append(card);
-        ctx.remembered->produced = true;
+        if (spec.rememberChanged) {
+            forgetOthers(spec, ctx);
+            ctx.remembered->cards.append(card);
+            ctx.remembered->produced = true;
+        }
         int counterAmount = 0;
         if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
+        }
+        if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {
+            return reason;
         }
         return planFromBattlefield(ctx, card, controller, QString(ZoneNames::EXILE), 0, out, spec.withCountersType,
                                    counterAmount);
@@ -3878,7 +4423,8 @@ private:
                                        int x,
                                        EffectPlan &out,
                                        const QString &counterType = QString(),
-                                       int counterAmount = 0)
+                                       int counterAmount = 0,
+                                       bool faceDown = false)
     {
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
@@ -3907,7 +4453,18 @@ private:
             ctx.markLeaving(card, destination);
         }
         out.effects.append(std::make_shared<LeaveBattlefieldEffect>(card, controller, owner, destination, x,
-                                                                    counterType, counterAmount));
+                                                                    counterType, counterAmount, faceDown));
+        return {};
+    }
+
+    /// KW-MUTATE (CR 730.3): an effect that brings a moved permanent back finds every component of a merged one. The
+    /// remembered and linked lists hold only the card on the battlefield, so such a move is left to the player.
+    static QString mergedReturnReason(const rules::ZoneMoveSpec &spec, const Server_Card *card)
+    {
+        if (card->isMerged() && (spec.rememberChanged || spec.untilHostLeaves)) {
+            return QStringLiteral("%1 is a merged permanent this effect may bring back; resolve it by hand")
+                .arg(nameOf(card));
+        }
         return {};
     }
 
@@ -3977,9 +4534,16 @@ private:
         // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
         const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
+        // T8-308-S3: a sideboard pick with no Destination$ only reveals and remembers (Extrapolate the Impossible).
+        const bool revealPick = fromSideboard && spec.exactly && !spec.hasDestination && spec.rememberChanged &&
+                                spec.differentNames && who == nullptr;
+        if (spec.exactly && !revealPick) {
+            return manual;
+        }
         const bool destinationOk =
-            oppExilePick || graveExilePick ||
+            revealPick || oppExilePick || graveExilePick ||
             (fromHand && destination == QLatin1String(ZoneNames::GRAVE) && spec.origins.size() == 1) ||
+            (fromHand && destination == QLatin1String(ZoneNames::COMMAND) && spec.origins.size() == 1) ||
             destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
             destination == QLatin1String(ZoneNames::EXILE) ||
             (destination == QLatin1String(ZoneNames::HAND) && (!fromHand || spansNonHand));
@@ -3994,6 +4558,16 @@ private:
             wanted < 0) {
             return manual;
         }
+        // WITH-TOTAL-CMC: the picked cards' mana values may add up to this at most.
+        bool hasCmcLimit = false;
+        int cmcLimit = 0;
+        if (!effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+            return manual;
+        }
+        if (hasCmcLimit &&
+            !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
+            return manual; // an EACH pick asks once per type: the limit is on all of them together
+        }
         Server_Player *caster =
             who ? who : ctx.caster; // CHANGEZONE-V5: DefinedPlayer$ names whose zone and choice it is
         Server_CardZone *source = caster ? caster->getZones().value(origin) : nullptr;
@@ -4003,7 +4577,8 @@ private:
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
         const QStringList each = rules::eachChangeTypes(valid);
         if (!each.isEmpty() &&
-            (fromHand || origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
+            ((fromHand && destination != QLatin1String(ZoneNames::TABLE)) || fromSideboard ||
+             origin == QLatin1String(ZoneNames::COMMAND) || caster != ctx.caster || spec.gainControl ||
              spec.atRandom || spec.reorder || spec.attacking || wanted != 1 || link.has(QStringLiteral("Mandatory")))) {
             return manual;
         }
@@ -4031,7 +4606,7 @@ private:
         rules::CardFacts selectorRefs;
         for (const rules::ValidSelector &selector : std::as_const(selectors)) {
             serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                              ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                              ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         }
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
@@ -4052,9 +4627,20 @@ private:
             !std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("YouOwn")) || each.contains(QLatin1String("YouCtrl"));
             });
+        // SHARES-OWNER: `sharesOwnerWith TriggeredCard` names the trigger card's owner, who may be an opponent
+        // (Reincarnation on their creature): the pick reads every graveyard, and the owner filter narrows it.
+        const bool sharesOwnerPick = !fromHand && (ctx.triggeredCard || (ctx.spell && ctx.spell->isOfferedTrigger())) &&
+                                     origin == QLatin1String(ZoneNames::GRAVE) &&
+                                     std::any_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
+                                         return each.contains(QLatin1String("sharesOwnerWith TriggeredCard"));
+                                     });
         const bool rememberedPick =
             !fromHand && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
-                return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
+                // T8-799: `IsImprinted` names the cards a Mill link kept on the source (Blanchwood Prowler); it is
+                // read like the remembered cards.
+                return (each.contains(QLatin1String("IsRemembered")) &&
+                        !each.contains(QLatin1String("!IsRemembered"))) ||
+                       (each.contains(QLatin1String("IsImprinted")) && !each.contains(QLatin1String("!IsImprinted")));
             });
         // M2-1 / Q2a: a pick across the holder's hand, graveyard and library reads every zone in `extraZones`.
         const bool graveOrExile = spec.origins.size() == 2 &&
@@ -4063,9 +4649,14 @@ private:
         // The other zone(s) of a multi-zone pick, in a fixed order: the hand's cards first, then the graveyard's, then
         // the library's.
         QStringList extraZones;
-        for (const auto &[each, name] : {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
-                                         std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)}}) {
+        for (const auto &[each, name] :
+             {std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QString(ZoneNames::GRAVE)},
+              std::pair{rules::ZoneMoveSpec::Zone::Library, QString(ZoneNames::DECK)},
+              std::pair{rules::ZoneMoveSpec::Zone::Hand, QString(ZoneNames::HAND)},
+              std::pair{rules::ZoneMoveSpec::Zone::Command, QString(ZoneNames::COMMAND)},
+              // T8-308 s1: the permanents the holder controls (to exile only; planMove
+              // reads the shape).
+              std::pair{rules::ZoneMoveSpec::Zone::Battlefield, QString(ZoneNames::TABLE)}}) {
             if (spec.origins.contains(each) && name != origin) {
                 extraZones.append(name);
             }
@@ -4073,6 +4664,14 @@ private:
         // Q2b: a pick that spans the caster's library is private to the chooser (no reveal of the cards it names).
         const bool ownLibraryPick = !ctx.targeted && spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
         if (graveOrExile && (!rememberedPick || destination == QLatin1String(ZoneNames::EXILE))) {
+            return manual;
+        }
+        // T8-952: the caster's sideboard and face-up exile, to the hand (Karn, the Great Creator).
+        const bool sideOrExile = fromSideboard && spec.origins.size() == 2 &&
+                                 spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile) &&
+                                 destination == QLatin1String(ZoneNames::HAND) && !who && !spec.gainControl &&
+                                 !spec.atRandom && !spec.reorder && !spec.shuffle && !spec.exactly;
+        if (fromSideboard && spec.origins.size() == 2 && !sideOrExile) {
             return manual;
         }
         const bool commandOnly = origin == QLatin1String(ZoneNames::COMMAND);
@@ -4096,7 +4695,7 @@ private:
                     owners.append(p);
                 }
             }
-        } else if (anyGrave || exiledWithPick || graveExilePick || !choosePool.isEmpty()) {
+        } else if (anyGrave || sharesOwnerPick || exiledWithPick || graveExilePick || !choosePool.isEmpty()) {
             for (Server_Player *p : ctx.players) {
                 if (p != caster) {
                     owners.append(p);
@@ -4119,6 +4718,7 @@ private:
             } else {
                 cards = zone ? zone->getCards() : QList<Server_Card *>();
             }
+            cards.removeIf([](const Server_Card *card) { return !serverrules::exists(card); });
             if (commandOnly) {
                 // The command zone also holds emblems, the ring and dungeons; only commanders are cards to move.
                 cards.erase(std::remove_if(cards.begin(), cards.end(),
@@ -4128,13 +4728,20 @@ private:
             for (const QString &extraName : std::as_const(extraZones)) {
                 Server_CardZone *extra = p->getZones().value(extraName);
                 for (Server_Card *card : extra ? extra->getCards() : QList<Server_Card *>()) {
-                    if (!cards.contains(card)) {
+                    if (!serverrules::exists(card)) {
+                        continue;
+                    }
+                    const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
+                    // A permanent already set to leave this resolve can't be picked a second time.
+                    const bool leaving =
+                        extraName == QLatin1String(ZoneNames::TABLE) && ctx.isLeaving && ctx.isLeaving(card);
+                    if (!emblem && !leaving && !cards.contains(card)) {
                         otherZone.insert(card, extraName);
                         cards.append(card);
                     }
                 }
             }
-            Server_CardZone *exiled = graveOrExile ? p->getZones().value(ZoneNames::EXILE) : nullptr;
+            Server_CardZone *exiled = (graveOrExile || sideOrExile) ? p->getZones().value(ZoneNames::EXILE) : nullptr;
             for (Server_Card *card : exiled ? exiled->getCards() : QList<Server_Card *>()) {
                 if (!card->getFaceDown()) {
                     otherZone.insert(card, QString(ZoneNames::EXILE));
@@ -4144,7 +4751,14 @@ private:
             // The plan is made before anything moves: a remembered card still in the library is one an earlier Mill
             // link is about to put into the graveyard (CR 701.17c).
             if (rememberedPick && ctx.remembered) {
-                for (Server_Card *card : ctx.remembered->cards) {
+                // Imprinted cards join the pool here; the facts loop below sets imprintedKnown / isImprinted for them.
+                QList<Server_Card *> named = ctx.remembered->cards;
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!named.contains(card)) {
+                        named.append(card);
+                    }
+                }
+                for (Server_Card *card : std::as_const(named)) {
                     Server_CardZone *at = card->getZone();
                     if (!at || at->getPlayer() != p) {
                         continue;
@@ -4173,6 +4787,14 @@ private:
                     }
                 }
             }
+            // A graveyard card an earlier link of this resolve (an earlier pass of a Repeat) already exiles is gone;
+            // it can't be offered or picked again.
+            if (ctx.isExiledFromGrave && origin == QLatin1String(ZoneNames::GRAVE) &&
+                destination == QLatin1String(ZoneNames::EXILE)) {
+                cards.erase(std::remove_if(cards.begin(), cards.end(),
+                                           [&](const Server_Card *card) { return ctx.isExiledFromGrave(card); }),
+                            cards.end());
+            }
             for (Server_Card *card : cards) {
                 if (p != caster) {
                     holders.insert(card, p);
@@ -4193,21 +4815,50 @@ private:
                 return reason;
             }
         }
+        // The card whose trigger this is, when it just died: it is the source of its own graveyard pick, so `Other`
+        // leaves it out (CR 400.7: the same object, found by its zone-change count).
+        const Server_Card *triggerSource =
+            ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, card == triggerSource);
             // `ChangeType$ ...ControlledByTargeted`: the holder is the link's player target.
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer != nullptr && holderOf(card) == ctx.targetPlayer;
+            // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
+            facts.targetedCardKnown = ctx.targetCard != nullptr;
+            facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
             facts.exiledWithSourceKnown = readsExiledWithSource;
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.ownerId = holderOf(card)->getPlayerId();
-            facts.youOwn = yours;
+            // A pick from the targeted player's own zone: "YouOwn" / "OppOwn" are read from the ability's controller,
+            // not from whoever's zone is picked. Other picks keep the picker as "you" (an opponent paying a cost).
+            facts.youOwn = ctx.targetPlayer && ctx.caster && holderOf(card) == ctx.targetPlayer
+                               ? holderOf(card) == ctx.caster
+                               : yours;
+            if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().owner >= 0) {
+                facts.triggeredCardOwnerId = ctx.spell->getOfferedEvent().owner; // recorded when the card moved
+            } else if (ctx.triggeredCard && ctx.triggeredCard->getZone() && ctx.triggeredCard->getZone()->getPlayer()) {
+                facts.triggeredCardOwnerId = ctx.triggeredCard->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
+                                                 ? ctx.triggeredCard->getOwnerPlayerId()
+                                                 : ctx.triggeredCard->getZone()->getPlayer()->getPlayerId();
+            }
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            // `Card.ChosenCard`: the cards an earlier ChooseCard of this resolve planned (a RepeatEach pass narrows
+            // them to its own card).
+            if (ctx.remembered && ctx.remembered->chosenProduced) {
+                facts.chosenCardKnown = true;
+                facts.isChosenCard = ctx.remembered->chosen.contains(card);
+            }
+            // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (e.g. Invasion of Alara).
+            facts.imprintedKnown = ctx.remembered != nullptr;
+            facts.isImprinted = facts.imprintedKnown &&
+                                (ctx.remembered->imprinted.contains(card) ||
+                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
@@ -4229,6 +4880,52 @@ private:
         }
         if (ctx.remembered) {
             ctx.remembered->produced = true;
+        }
+        // `MinTotalCMC$ N` (a CollectEvidence cost): the pick is any number of the cards whose mana values total at
+        // least N. A pool that cannot reach N refuses the whole payment, so nothing moves.
+        int minTotalCmc = 0;
+        if (link.has(QStringLiteral("MinTotalCMC"))) {
+            if (!effectsupport::amountOf(link, QStringLiteral("MinTotalCMC"), ctx, &minTotalCmc) || minTotalCmc < 1 ||
+                origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
+                return manual;
+            }
+            // A card an earlier link of this cost already exiles can't be exiled again.
+            if (ctx.isExiledFromGrave) {
+                candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                                [&](const Server_Card *card) { return ctx.isExiledFromGrave(card); }),
+                                 candidates.end());
+            }
+            // A card whose mana value can't be read is left out of the pick; known cards that already reach N still
+            // pay.
+            int available = 0;
+            const Server_Card *unreadable = nullptr;
+            QList<Server_Card *> readable;
+            for (Server_Card *card : std::as_const(candidates)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, holderOf(card) == caster, false);
+                if (!facts.cmcKnown) {
+                    unreadable = unreadable ? unreadable : card;
+                    continue;
+                }
+                available += facts.cmc;
+                readable.append(card);
+            }
+            if (available < minTotalCmc && unreadable) {
+                return QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(nameOf(unreadable));
+            }
+            candidates = readable;
+            // Neither a card the cost exiles first nor an unreadable one may be offered or counted by the pick.
+            for (QList<Server_Card *> &list : matching) {
+                list.erase(std::remove_if(list.begin(), list.end(),
+                                          [&](Server_Card *card) { return !candidates.contains(card); }),
+                           list.end());
+            }
+            if (available < minTotalCmc) {
+                return QStringLiteral("the graveyard has mana value %1, not the %2 needed to collect evidence")
+                    .arg(available)
+                    .arg(minTotalCmc);
+            }
+            wanted = int(candidates.size());
         }
         if (candidates.isEmpty() || wanted == 0) {
             forgetOthers(spec, ctx);
@@ -4271,10 +4968,28 @@ private:
                 }
             }
         }
-        const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
+        // `AnyNumber$ True`: the chooser takes none up to all of the candidates (up to ChangeNum$ when it is given);
+        // never forced.
+        const bool anyNumber = link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
+        if (anyNumber && !link.has(QStringLiteral("ChangeNum"))) {
+            wanted = int(candidates.size());
+        }
+        const bool mustChoose = !anyNumber &&
+                                link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
+        // Exactly the number named, or none: too few cards with different names reveals nothing.
+        if (revealPick) {
+            QSet<QString> distinct;
+            for (const Server_Card *each : std::as_const(candidates)) {
+                distinct.insert(each->getName());
+            }
+            if (wanted < 2 || int(distinct.size()) < wanted) {
+                forgetOthers(spec, ctx);
+                return {};
+            }
+        }
         // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked. Q6b: a pool bounded by
         // cards the effect knows (ExiledWithSource, ChooseFromDefined) may hold another player's cards.
         // A random pick across every graveyard (Call from the Grave) enters under the caster's control like the
@@ -4283,7 +4998,7 @@ private:
             (!ctx.spell || !rng || spec.reorder || graveOrExile || (!holders.isEmpty() && !boundedPool && !anyGrave))) {
             return manual;
         }
-        const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
+        const bool forced = !spec.atRandom && !hasCmcLimit && mustChoose && candidates.size() <= wanted;
         Server_Player *decider = nullptr;
         // Q2d: a card taken from another player's hand under the caster's control (GainControl$ True) is chosen by the
         // caster, not by the hand's owner.
@@ -4309,7 +5024,7 @@ private:
         auto keyOf = [&](const Server_Card *card) {
             // card ids are per player, so a card of another graveyard names its holder too
             const Server_Player *holder = holderOf(card);
-            const QString where = ownLibraryPick ? originOf(card) + QLatin1Char(':') : QString();
+            const QString where = (ownLibraryPick || sideOrExile) ? originOf(card) + QLatin1Char(':') : QString();
             return holder == caster
                        ? QStringLiteral("%1c%2").arg(where).arg(slotOf(card))
                        : QStringLiteral("p%1%2c%3").arg(holder->getPlayerId()).arg(where).arg(slotOf(card));
@@ -4340,7 +5055,8 @@ private:
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
             QList<QPair<int, Server_Card *>> ranked;
             for (Server_Card *card : candidates) {
-                const int key = -(5000000 + caster->getPlayerId() * 100000 + card->getId() + 1);
+                // Card ids are only unique per player: the key names the player holding the card.
+                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
                 std::optional<int> rank = ctx.spell->getRolledResult(key);
                 if (!rank) {
                     rank = static_cast<int>(rng->rand(0, 1000000));
@@ -4379,29 +5095,35 @@ private:
                     std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
                         return zone == rules::ZoneMoveSpec::Zone::Hand ||
                                zone == rules::ZoneMoveSpec::Zone::Graveyard ||
-                               zone == rules::ZoneMoveSpec::Zone::Library;
+                               zone == rules::ZoneMoveSpec::Zone::Library || zone == rules::ZoneMoveSpec::Zone::Command;
                     })) {
                     QStringList zoneNames;
                     for (const auto &[each, name] :
                          {std::pair{rules::ZoneMoveSpec::Zone::Hand, QStringLiteral("hand")},
                           std::pair{rules::ZoneMoveSpec::Zone::Graveyard, QStringLiteral("graveyard")},
-                          std::pair{rules::ZoneMoveSpec::Zone::Library, QStringLiteral("library")}}) {
+                          std::pair{rules::ZoneMoveSpec::Zone::Library, QStringLiteral("library")},
+                          std::pair{rules::ZoneMoveSpec::Zone::Command, QStringLiteral("command zone")}}) {
                         if (spec.origins.contains(each)) {
                             zoneNames.append(name);
                         }
                     }
                     zonesText = QStringLiteral(" ") + zoneNames.join(QStringLiteral(" or "));
                 }
-                const QString where = oppExilePick ? QStringLiteral("an opponent's exile")
-                                      : anyGrave   ? QStringLiteral("a graveyard")
-                                                   : whose + (!zonesText.isEmpty() ? zonesText
-                                                              : fromHand           ? QStringLiteral(" hand")
-                                                              : fromSideboard      ? QStringLiteral(" sideboard")
-                                                              : graveOrExile       ? QStringLiteral(" graveyard or exile")
-                                                              : commandOnly        ? QStringLiteral(" command zone")
-                                                                                   : QStringLiteral(" graveyard"));
+                const QString where = oppExilePick     ? QStringLiteral("an opponent's exile")
+                                      : graveExilePick ? QStringLiteral("exile")
+                                      : anyGrave       ? QStringLiteral("a graveyard")
+                                                       : whose + (!zonesText.isEmpty() ? zonesText
+                                                                  : fromHand           ? QStringLiteral(" hand")
+                                                                  : sideOrExile        ? QStringLiteral(" sideboard or exile")
+                                                                  : fromSideboard      ? QStringLiteral(" sideboard")
+                                                                  : graveOrExile       ? QStringLiteral(" graveyard or exile")
+                                                                  : commandOnly        ? QStringLiteral(" command zone")
+                                                                                       : QStringLiteral(" graveyard"));
                 prompt.text =
-                    destination == QLatin1String(ZoneNames::TABLE)
+                    revealPick ? QStringLiteral("Reveal exactly %1 cards you own with different names from outside the "
+                                                "game, or none")
+                                     .arg(wanted)
+                    : destination == QLatin1String(ZoneNames::TABLE)
                         ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
                     : destination == QLatin1String(ZoneNames::HAND)
                         ? QStringLiteral("Choose %1 from %2 to return to %3 hand")
@@ -4410,6 +5132,8 @@ private:
                         ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
                     : destination == QLatin1String(ZoneNames::GRAVE)
                         ? QStringLiteral("Choose %1 from %2 to put into its owner's graveyard").arg(what, where)
+                    : destination == QLatin1String(ZoneNames::COMMAND)
+                        ? QStringLiteral("Choose %1 from %2 to put into the command zone").arg(what, where)
                         : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
                               .arg(what, where,
                                    x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
@@ -4417,8 +5141,19 @@ private:
                 if (spec.differentNames && most > 1) {
                     prompt.text += QStringLiteral(" (different names)");
                 }
+                if (link.has(QStringLiteral("DifferentCMC"))) {
+                    prompt.text += QStringLiteral(" (different mana values)");
+                }
                 for (const Server_Card *card : std::as_const(offered)) {
                     prompt.options.append(optionFor(card));
+                }
+                if (hasCmcLimit) {
+                    prompt.min = 0;
+                    prompt.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
+                    if (!effectsupport::budgetPromptByManaValue(prompt, cmcLimit, ctx, offered)) {
+                        return QStringLiteral("a card's mana value can't be read, so the WithTotalCMC$ limit can't be "
+                                              "checked; resolve it by hand");
+                    }
                 }
                 QStringList keys;
                 if (!askAbout(prompt, offered, keys)) {
@@ -4443,8 +5178,55 @@ private:
                 }
             }
         }
+        if (hasCmcLimit) {
+            int total = 0;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                int value = 0;
+                if (!effectsupport::pickManaValue(ctx, picked, value)) {
+                    return QStringLiteral("a chosen card's mana value can't be read, so the WithTotalCMC$ limit can't "
+                                          "be checked");
+                }
+                total += value;
+            }
+            if (total > cmcLimit) {
+                return QStringLiteral("the chosen cards' mana values total %1, more than %2").arg(total).arg(cmcLimit);
+            }
+        }
+        if (minTotalCmc > 0) {
+            int total = 0;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, picked, holderOf(picked) == caster, false);
+                total += facts.cmcKnown ? facts.cmc : 0;
+            }
+            if (total < minTotalCmc) {
+                return QStringLiteral("the chosen cards total mana value %1, less than the %2 needed")
+                    .arg(total)
+                    .arg(minTotalCmc);
+            }
+        }
         // `DifferentNames$ True` (Eerie Ultimatum): no two of the picked cards share a name. The pick is refused, so
         // nothing moves; the player picks again.
+        // `DifferentCMC$`, `WithTotalPower$`, `WithTotalCardTypes$`: the picks as one set.
+        rules::SetConstraint constraint;
+        constraint.differentCmcs = link.has(QStringLiteral("DifferentCMC"));
+        constraint.minTotalCardTypes = link.param(QStringLiteral("WithTotalCardTypes")).trimmed().toInt();
+        if (link.has(QStringLiteral("WithTotalPower"))) {
+            int most = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("WithTotalPower"), ctx, &most, QStringLiteral("0"))) {
+                return manual;
+            }
+            constraint.maxTotalPower = most;
+        }
+        if (constraint.differentCmcs || constraint.minTotalCardTypes > 0 || constraint.maxTotalPower) {
+            QList<rules::CardFacts> facts;
+            for (const Server_Card *picked : std::as_const(chosen)) {
+                facts.append(serverrules::factsOf(*ctx.library, picked, holderOf(picked) == caster, false));
+            }
+            if (const QString bad = constraint.violation(facts); !bad.isEmpty()) {
+                return bad;
+            }
+        }
         if (spec.differentNames) {
             QSet<QString> names;
             for (const Server_Card *picked : std::as_const(chosen)) {
@@ -4453,6 +5235,23 @@ private:
                 }
                 names.insert(picked->getName());
             }
+        }
+        if (revealPick) {
+            // Exactly ChangeNum$ cards or none. The cards stay in the sideboard; the next link reads them as the
+            // remembered ones (nothing moves, so there is nothing to undo here).
+            if (!chosen.isEmpty() && int(chosen.size()) != wanted) {
+                return QStringLiteral("exactly %1 cards must be revealed, or none").arg(wanted);
+            }
+            forgetOthers(spec, ctx);
+            if (ctx.remembered) {
+                for (Server_Card *card : std::as_const(chosen)) {
+                    if (!ctx.remembered->cards.contains(card)) {
+                        ctx.remembered->cards.append(card);
+                    }
+                }
+                ctx.remembered->produced = true;
+            }
+            return {};
         }
         // Q6c: the top or the bottom of the library for the picked cards (Dream Cache): asked once, after the pick.
         if (spec.hasAlternative && destination == QLatin1String(ZoneNames::DECK) && !chosen.isEmpty()) {
@@ -4597,18 +5396,35 @@ private:
                 return reason;
             }
             const bool leavesHand = originOf(card) == QLatin1String(ZoneNames::HAND);
+            // T8-308 s1: a permanent picked across the zones leaves the battlefield like any other (a token ceases to
+            // exist); one the server can't bring back faithfully stays manual.
+            if (originOf(card) == QLatin1String(ZoneNames::TABLE)) {
+                if (card->getFaceDown() || card->isMerged()) {
+                    return QStringLiteral("%1 is a copy, face-down or merged card; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                if (const QString reason = planFromBattlefield(ctx, card, holderOf(card), destination, x, out);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                continue;
+            }
             // Q2d `GainControl$ True`: a card taken from another player's hand enters the caster's battlefield.
             Server_Player *enterer =
                 fromHand ? (spec.gainControl ? ctx.caster : caster) : (spec.gainControl ? ctx.caster : holderOf(card));
             if (leavesHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(
                     ctx.game, card, caster, destination, x, spec.tapped, pickCounterType, pickCounterAmount, depth,
-                    QString(ZoneNames::HAND), spec.exileFaceDown, spec.gainControl ? ctx.caster : nullptr,
-                    link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr));
+                    QString(ZoneNames::HAND), spec.exileFaceDown || spec.faceDown,
+                    spec.gainControl ? ctx.caster : nullptr,
+                    link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True") ? caster : nullptr,
+                    spec.foretold, foretoldCostText(ctx, card, spec), spec.faceDown && spec.hasFaceDownPower,
+                    spec.faceDownPower, spec.faceDownToughness));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
-                    spec.gainControl ? ctx.caster : nullptr, pickCounterType, pickCounterAmount));
+                    spec.gainControl ? ctx.caster : nullptr, pickCounterType, pickCounterAmount, nullptr, nullptr,
+                    nullptr, link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")));
             }
             // Remembered once its move is planned: a card the plan does not move has no LKI to keep. It marks the
             // set produced so a later link of this resolve reads it (a `Remembered$Amount` gate included).
@@ -4619,9 +5435,14 @@ private:
                 ctx.remembered->produced = true;
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
-                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
-                                                       pickCounterAmount));
-                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty()) {
+                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), spec.faceDown, spec.tapped,
+                                                       pickCounterType, pickCounterAmount));
+                // A later link reading the remembered card (a declined unless cost sacrificing it) finds it entering.
+                if (spec.rememberChanged && ctx.remembered) {
+                    ctx.remembered->enteringBattlefield.insert(card, enterer);
+                }
+                // A face-down entry shows no name, so the "enters" notice stays out of the log.
+                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty() && !spec.faceDown) {
                     out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));
                 }
             }
@@ -4637,6 +5458,9 @@ private:
                 ctx.remembered->cards.removeAll(const_cast<Server_Card *>(card));
                 ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(card));
             }
+        }
+        if (minTotalCmc > 0 && !chosen.isEmpty()) {
+            out.effects.append(std::make_shared<CollectEvidenceEffect>(ctx.game, caster->getPlayerId()));
         }
         bool enterPending = false;
         if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending, spec.atEot, spec.leaveExile);
@@ -4685,6 +5509,13 @@ private:
             if (doShuffle) {
                 out.effects.append(effecthandlers::makeShuffleEffect(owner));
             }
+        }
+        // T8-466 `FaceDownSetType$`: types beyond the face-down "Creature" (Tezzeret's artifact creatures), added once
+        // the picked cards are on the battlefield.
+        if (spec.faceDown && destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty() &&
+            std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
+                        [](const QString &type) { return type != QLatin1String("Creature"); })) {
+            return planStaticEffect(spec, ctx, chosen, out);
         }
         return {};
     }
@@ -4743,13 +5574,12 @@ private:
         // SHARES-VALID-REF: the nested `Valid <selector>` references a ChangeType$ shares test names.
         rules::CardFacts selectorRefs;
         serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
-                                          ctx.caster ? ctx.caster->getPlayerId() : -1);
+                                          ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         for (Server_Player *p : ctx.players) {
             if (who && p != who) {
                 continue;
             }
-            Server_CardZone *zone = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(p)) {
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
@@ -4760,6 +5590,9 @@ private:
                 facts.xValue = selectorX;
                 facts.selectorRefs = selectorRefs.selectorRefs;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
+                // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
+                facts.targetedCardKnown = ctx.targetCard != nullptr;
+                facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
@@ -4837,13 +5670,23 @@ private:
             }
         }
         forgetOthers(spec, ctx);
+        // T8-629: counters the picked permanents are exiled with.
+        int counterAmount = 0;
+        if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
+            return QStringLiteral("the number of counters can't be worked out; do it by hand");
+        }
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            // A token may be picked too: it leaves and ceases to exist. Only one that would be brought back is left.
+            if (card->getFaceDown() || (card->getDestroyOnZoneChange() && spec.untilHostLeaves)) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
-            if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out);
+            if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {
+                return reason;
+            }
+            if (const QString reason = planFromBattlefield(ctx, card, controller, destination, x, out,
+                                                           spec.withCountersType, counterAmount, spec.exileFaceDown);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -4923,7 +5766,8 @@ private:
     /// Every remembered card, from a graveyard or exile, to the hand, battlefield, graveyard, exile or library. No
     /// choice is asked: all of them move. The cards are where earlier links of this resolve will have put them, so
     /// each is checked at execute time (LeaveRememberedEffect); a card that isn't there is skipped.
-    static QString planRemembered(const rules::ZoneMoveSpec &spec,
+    static QString planRemembered(const rules::ScriptAbility &link,
+                                  const rules::ZoneMoveSpec &spec,
                                   const EffectPlanContext &ctx,
                                   const QString &origin,
                                   const QString &destination,
@@ -4937,6 +5781,22 @@ private:
                                   "resolve it by hand");
         }
         forgetOthers(spec, ctx);
+        // The "may" about a card an earlier step showed: "no" moves nothing, and the old memory is gone either way.
+        if (rules::asksRememberedExileMove(link) && !cards.isEmpty()) {
+            QStringList names;
+            for (const Server_Card *card : std::as_const(cards)) {
+                names.append(card->getName());
+            }
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.text = QStringLiteral("Put %1 onto the battlefield?").arg(names.join(QStringLiteral(", ")));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                return {};
+            }
+        }
         const QString reason = planCards(spec, ctx, cards, origin, destination, x, out, controllerTaker);
         if (!reason.isEmpty()) {
             return reason;
@@ -4961,6 +5821,110 @@ private:
         if (spec.imprint && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
             imprint(ctx, ctx.sourcePermanent, cards, out, spec.imprintLast);
+        }
+        return {};
+    }
+
+    /// KW-HAUNT: `Haunting$ True` on a targeted ChangeZone moves the card `Defined$` names (the haunted card's last
+    /// known object, in a graveyard) to exile and links it to the creatures this link targets. The targets are the
+    /// haunt hosts only: they are never moved.
+    static QString planHaunting(const rules::ScriptAbility &link,
+                                const rules::ZoneMoveSpec &spec,
+                                const EffectPlanContext &ctx,
+                                const QString &origin,
+                                const QString &destination,
+                                EffectPlan &out)
+    {
+        const bool untargeted = !ctx.targeted && !link.has(QStringLiteral("ValidTgts"));
+        if (!ctx.targeted && !untargeted) {
+            return QStringLiteral("this Haunting move needs a target creature; resolve it by hand");
+        }
+        if (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
+            return QStringLiteral("this Haunting move is only resolved from a graveyard to exile; resolve it by hand");
+        }
+        // The card that set the trigger off: once it has left the graveyard again, nothing happens (CR 400.7).
+        const TriggerEventRecord *event =
+            ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+        Server_Card *moved = event ? event->newCardPtr() : nullptr;
+        Server_CardZone *movedZone = moved ? moved->getZone() : nullptr;
+        if (!movedZone || movedZone->getName() != QLatin1String(ZoneNames::GRAVE)) {
+            return {};
+        }
+        QList<Server_Card *> hosts;
+        if (untargeted) {
+            // CR 702.99a: encoding is untargeted; the "may" is the Optional$ question, then the controller picks a
+            // creature.
+            if (!ctx.caster || !ctx.library || !ctx.ask) {
+                return QStringLiteral("can't choose a creature to encode on; resolve it by hand");
+            }
+            const rules::ValidSelector hostSelector = rules::ValidSelector::parse(QStringLiteral("Creature.YouCtrl"));
+            QMap<QString, Server_Card *> byKey;
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = 1; // the "may" is the generic Optional$ question asked before the plan
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Choose a creature you control to encode the card on");
+            Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (permanent->isOfferedTrigger() || permanent->getFaceDown()) {
+                    continue;
+                }
+                const rules::Match m = hostSelector.matches(serverrules::factsOf(*ctx.library, permanent, true));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand")
+                        .arg(nameOf(permanent));
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                PromptOption option;
+                option.key = QStringLiteral("c%1").arg(permanent->getId());
+                option.label = nameOf(permanent);
+                option.playerId = ctx.caster->getPlayerId();
+                option.zoneName = ZoneNames::TABLE;
+                option.cardId = permanent->getId();
+                prompt.options.append(option);
+                byKey.insert(option.key, permanent);
+            }
+            if (prompt.options.isEmpty()) {
+                return {}; // no creature to encode on: the card stays in the graveyard
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question
+            }
+            if (keys.size() != 1 || !byKey.contains(keys.first())) {
+                return QStringLiteral("pick a creature to encode the card on");
+            }
+            hosts.append(byKey.value(keys.first()));
+        }
+        for (const EffectTarget &each : ctx.targets) {
+            if (!each.card) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            hosts.append(each.card);
+        }
+        if (hosts.isEmpty()) {
+            return {}; // no creature to haunt: the card stays in the graveyard
+        }
+        QList<EffectTarget> named;
+        if (const QString reason =
+                definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx, origin, named);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : named) {
+            if (!each.card || !each.controller) {
+                return QStringLiteral("can't find the card this effect exiles; resolve it by hand");
+            }
+            if (const QString reason = planFromGraveyard(ctx, each.card, each.controller, destination, 0, out);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (Server_Card *host : hosts) {
+                out.effects.append(std::make_shared<ExileLinkEffect>(ctx.game, host, each.card, true));
+            }
         }
         return {};
     }
@@ -5015,6 +5979,8 @@ private:
         } else if (!spec.attachedToPlayer.isEmpty()) {
             if (spec.attachedToPlayer == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
                 attachPlayer = ctx.parentTargets.first().player;
+            } else if (spec.attachedToPlayer == QLatin1String("You") && !spec.transformed) {
+                attachPlayer = ctx.caster; // t8-800: the controller of the (delayed) ability
             }
             if (!attachPlayer || attachPlayer->getConceded()) {
                 return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
@@ -5048,7 +6014,11 @@ private:
                     return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
                 }
             }
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            // t8-934: a face-down card in exile (Ugin, the Ineffable's Dig) is no copy: it turns face up as it leaves.
+            const bool faceDownOutsideExile =
+                card->getFaceDown() &&
+                !(card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::EXILE));
+            if (card->getDestroyOnZoneChange() || faceDownOutsideExile) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             // On the battlefield the owner is found from the card; in any other zone the zone's player owns it.
@@ -5109,6 +6079,24 @@ private:
                     }
                 }
             }
+            if (attachPlayer && !spec.transformed) {
+                // t8-800: the card itself must be an Aura that enchants a player (a Curse), or it would enter
+                // attached to somebody it can't enchant.
+                const auto lookup = ctx.library->find(card->getName());
+                const rules::CardFace *face =
+                    lookup && !lookup.script->faces.isEmpty() ? &lookup.script->faces[0] : nullptr;
+                if (!face || !hasTypeWord(face, QStringLiteral("Aura"))) {
+                    return QStringLiteral("%1 is not an Aura, so it can't enter attached to a player; resolve it by "
+                                          "hand")
+                        .arg(nameOf(card));
+                }
+                const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
+                if (attach.enchants.size() != 1 || !attach.enchants.first().playerTarget ||
+                    !attach.enchants.first().isSupported()) {
+                    return QStringLiteral("the server can't tell that %1 can enchant a player; attach it by hand")
+                        .arg(nameOf(card));
+                }
+            }
             if (destination == QLatin1String(ZoneNames::TABLE) && !spec.transformed) {
                 manualEnterReason = entersBattlefieldReason(ctx, card);
             }
@@ -5130,6 +6118,13 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+            // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
+            // (a CollectEvidence pick after `ExileAnyGrave`), which must not count or pick it again. It isn't marked as
+            // leaving: a later link may still use the exiled card.
+            if (ctx.markExiledFromGrave && origin == QLatin1String(ZoneNames::GRAVE) &&
+                destination == QLatin1String(ZoneNames::EXILE)) {
+                ctx.markExiledFromGrave(card);
+            }
             auto leave = std::make_shared<LeaveRememberedEffect>(
                 ctx.game, card, owner, origin, destination, x, spec.tapped, enterFace, anyOrigin, taker,
                 spec.withCountersType, rememberedCounterAmount, attachHost, attachHostController, attachPlayer);
@@ -5142,6 +6137,11 @@ private:
                 }
                 enterItems.append(makePreMoveEnterItem(card, entererCtl, enterFace, false, spec.tapped,
                                                        spec.withCountersType, rememberedCounterAmount));
+                // T8-918: a later link reading the remembered card (the delayed return's `Pump | Defined$ Remembered
+                // | KW$ Haste`) finds it entering the battlefield, not still in exile.
+                if (ctx.remembered && spec.defined.trimmed() == QLatin1String("Remembered")) {
+                    ctx.remembered->enteringBattlefield.insert(card, entererCtl);
+                }
                 if (spec.attacking) {
                     attackers.append({card, entererCtl});
                 }
@@ -5239,7 +6239,8 @@ private:
         if (destination == QLatin1String(ZoneNames::EXILE) || destination.isEmpty()) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+        // t8-934: a face-down card in exile (Ugin, the Ineffable) is no copy: it turns face up as it leaves.
+        if (card->getDestroyOnZoneChange()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (const Server_Card *replacer =
@@ -5336,13 +6337,20 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         if (attachHost) {
-            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, owner, attachHost, hostController);
+            if (const QString reason =
+                    effecthandlers::attachedToRefusal(ctx, card, taker ? taker : owner, attachHost, hostController);
                 !reason.isEmpty()) {
                 return reason;
             }
         }
         if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
             return reason;
+        }
+        // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost
+        // (`ExileAnyGrave<1/Card.TriggeredNewCard>` then a CollectEvidence pick), which must not count or pick it
+        // again. It isn't marked as leaving: a later link may still use the exiled card (Dimir Doppelganger).
+        if (ctx.markExiledFromGrave && destination == QLatin1String(ZoneNames::EXILE)) {
+            ctx.markExiledFromGrave(card);
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
@@ -5356,6 +6364,31 @@ private:
 };
 
 } // namespace
+
+/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
+/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
+/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
+int effecthandlers::enterCounterCount(Server_Game *game,
+                                      const Server_Card *card,
+                                      const Server_Player *enterer,
+                                      const QString &type,
+                                      int amount)
+{
+    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    if (!library || !game->getAutomateCardEffects()) {
+        return amount;
+    }
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (auto *p = qobject_cast<Server_Player *>(each)) {
+            players.append(p);
+        }
+    }
+    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
+                                               enteringWith(game, card));
+}
 
 QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                                              const EffectPlanContext &ctx,
@@ -5425,6 +6458,11 @@ QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
     // The first check the server can't answer. A later check that surely forbids the host wins over it.
     QString uncertain;
     const rules::CardFace *face = enterFace ? enterFace : serverrules::faceOf(*ctx.library, card);
+    // t8-411: an `Event$ Attached` colour choice (Sanctuary Blade) is made by the attach handler, which this path
+    // doesn't go through, so the card would enter attached with no colour: attach it by hand.
+    if (face && !rules::ReplacementSpec::attachedChooseColorSvar(*face).isEmpty()) {
+        return QStringLiteral("%1 asks for a choice as it becomes attached; attach it by hand").arg(nameOf(card));
+    }
     const QString types = face ? face->types : QString();
     const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
     rules::Match match = rules::Match::Unknown;
@@ -5506,9 +6544,87 @@ void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,
     ges.enqueueGameEvent(notice, casterPlayerId);
 }
 
+std::shared_ptr<PlannedEffect>
+effecthandlers::makeGraveyardExileEffect(Server_Game *game, Server_Card *card, Server_Player *owner)
+{
+    return std::make_shared<LeaveGraveyardEffect>(game, card, owner, QString::fromLatin1(ZoneNames::EXILE), 0);
+}
+
 std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 {
     return std::make_shared<ZoneHandler>();
+}
+
+bool exilelinks::hostStays(const Server_Game *game, const EffectStatic &link)
+{
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
+        if (table && table->getCards().contains(const_cast<Server_Card *>(link.sourceCard))) {
+            // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
+            return link.sourceZoneChanges < 0 || link.sourceCard->getZoneChanges() == link.sourceZoneChanges;
+        }
+    }
+    return false;
+}
+
+/// t8-777: the `ReturnAbility$` trigger for @p card, just returned: offered to the player who exiled it when the card
+/// matches `ReturnValid$` as they see it. @p record withdraws the offer when the return is undone.
+static void offerReturnTrigger(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const EffectStatic &entry,
+                               Server_Card *card,
+                               GameEventStorage &ges,
+                               ResolveRecord &record)
+{
+    Server_Player *player = nullptr;
+    Server_Player *controller = nullptr;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *seat = qobject_cast<Server_Player *>(each);
+        if (!seat) {
+            continue;
+        }
+        if (seat->getPlayerId() == entry.returnPlayerId && !seat->getConceded()) {
+            player = seat;
+        }
+        const Server_CardZone *table = seat->getZones().value(ZoneNames::TABLE);
+        if (table && table->getCards().contains(card)) {
+            controller = seat;
+        }
+    }
+    Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+    if (!stack || !controller) {
+        return;
+    }
+    if (!entry.returnValid.isEmpty()) {
+        rules::CardFacts facts = serverrules::factsOf(library, card, controller == player);
+        facts.rememberedKnown = true;
+        facts.isRemembered = true;
+        if (rules::ValidSelector::parse(entry.returnValid).matches(facts) != rules::Match::Yes) {
+            return;
+        }
+    }
+    Server_Card *offer = player->createTokenCard(
+        stack, {entry.returnName, entry.returnProviderId}, stack->getCards().size(), 0, entry.returnText, true, ges,
+        false, QString(), QString(),
+        AbilityTokenMark{qobject_cast<Server_Card *>(entry.sourceObject.data()), -1, rules::kImmediateTriggerOffer});
+    if (!offer) {
+        return;
+    }
+    if (!entry.returnFace.isEmpty()) {
+        offer->setActiveFace(entry.returnFace);
+    }
+    offer->setOfferedTriggerSvar(entry.returnSvar);
+    TriggerEventRecord event;
+    event.player = controller->getPlayerId();
+    event.cardController = controller->getPlayerId();
+    event.card = card;
+    event.cardZoneChanges = card->getZoneChanges();
+    event.newCard = card;
+    event.newCardZoneChanges = card->getZoneChanges();
+    event.returnedFromExile = true;
+    offer->setOfferedEvent(event);
+    offer->setRemembered({card}, {}, true);
+    record.offeredTokens.append({player->getPlayerId(), offer->getId()});
 }
 
 void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
@@ -5526,16 +6642,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         if (!entry.exileLink || entry.remembered.isEmpty()) {
             continue;
         }
-        bool hostOnBattlefield = false;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-            if (table && table->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
-                // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
-                hostOnBattlefield =
-                    entry.sourceZoneChanges < 0 || entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges;
-            }
-        }
-        if (hostOnBattlefield) {
+        if (hostStays(game, entry)) {
             continue;
         }
         game->removeEffectStaticById(entry.id);
@@ -5574,6 +6681,9 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         if (!manualReason.isEmpty() && to->getCard(card->getId()) == card) {
             effecthandlers::emitManualEnterNotice(ges, owner->getPlayerId(), card, manualReason);
         }
+        if (!entry.returnSvar.isEmpty() && library) {
+            offerReturnTrigger(game, *library, entry, card, ges, record);
+        }
         if (casterId < 0) {
             casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo
         }
@@ -5594,7 +6704,10 @@ static bool exilesUnrecorded(const rules::CardFace *face)
         return true;
     }
     const auto unrecorded = [](const rules::ScriptAbility &line) {
-        if (line.param(QStringLiteral("Cost")).contains(QLatin1String("Exile"))) {
+        // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
+        QString cost = line.param(QStringLiteral("Cost"));
+        cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
+        if (cost.contains(QLatin1String("Exile"))) {
             return true;
         }
         if (line.api == QLatin1String("ChangeZone") || line.api == QLatin1String("ChangeZoneAll")) {
@@ -5608,7 +6721,8 @@ static bool exilesUnrecorded(const rules::CardFace *face)
                        [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
 }
 
-QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out)
+QString
+effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
     const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
@@ -5626,7 +6740,7 @@ QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet
     if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("ExiledWith")),
                                                              ctx, ZoneNames::EXILE, named);
         !reason.isEmpty()) {
-        return reason;
+        return noneIsFine && reason == definedresolver::kNoExiledWithRecord ? QString() : reason;
     }
     for (const EffectTarget &each : named) {
         out.insert(each.card);

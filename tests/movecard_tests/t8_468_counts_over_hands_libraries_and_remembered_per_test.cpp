@@ -151,6 +151,14 @@ const char *kScripts[][2] = {
                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                   "SVar:X:Count$ValidGraveyard Land.IsRemembered\n"},
+    // T8-651: exiles the top three cards of its caster's library, then counts the exiled lands where they landed.
+    {"exiler",
+     "Name:Test Exiler\nManaCost:3 U\nTypes:Sorcery\n"
+     "A:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
+     "SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Count$ValidExile Land.IsRemembered\n"},
 };
 
 std::string makeDeck()
@@ -158,7 +166,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Rememberer", "Test Training Relic", "Test Counter Bear", "Test Revealer", "Test Peeker",
-          "Test Goblin", "Test Salvation", "Test Rebuilder", "Test Confession"}) {
+          "Test Goblin", "Test Salvation", "Test Rebuilder", "Test Confession", "Test Exiler"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -635,6 +643,27 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, RememberedCardsAreAske
     expectDrawPerMilledLand("Test Confession");
 }
 
+// T8-651: a Dig that takes everything exiles its cards, then the draw counts the exiled lands.
+TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, ExiledCardsOfADigAreCountedWhereTheyLanded)
+{
+    startGame();
+    for (const char *name : {"Mountain", "Mountain", "Test Bear"}) {
+        ASSERT_TRUE(moveOneFromDeck(players[0], name, ZoneNames::DECK));
+    }
+    int lands = 0;
+    for (int i = 0; i < 3; ++i) {
+        lands += zone(players[0], ZoneNames::DECK)->getCards().at(i)->getName() == QLatin1String("Mountain") ? 1 : 0;
+    }
+    ASSERT_GE(lands, 1);
+    Server_Card *spell = put(players[0], "Test Exiler", ZoneNames::STACK);
+    ASSERT_TRUE(spell);
+    const int before = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 3);
+    EXPECT_EQ(handSize(players[0]), before + lands);
+}
+
 // #2758: which chains the server says it can run.
 TEST(RememberedCountsAfterAMove, OnlyAChainTheResolverCanPauseIsAccepted)
 {
@@ -652,12 +681,11 @@ TEST(RememberedCountsAfterAMove, OnlyAChainTheResolverCanPauseIsAccepted)
     const char *inGrave = "Count$ValidGraveyard Creature.IsRemembered";
     EXPECT_EQ(reasons(inGrave, mill, "DB$ GainLife | LifeAmount$ X"), "");
     EXPECT_EQ(reasons(inGrave, mill, "DB$ Token | TokenScript$ w_1_1_soldier | TokenAmount$ X"), "");
-    // The resolver can't pause behind a Dig (Discerning Taste, Dihada's -3): it would count 0.
-    EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ X"), "amount:after-dig");
-    EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"), "amount:after-dig");
+    // T8-651: the resolver pauses behind a Dig (Discerning Taste, Dihada's -3) and counts once the cards have moved.
+    EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ X"), "");
+    EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"), "");
     EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", mill, "DB$ GainLife | LifeAmount$ X"), "");
-    EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", dig, "DB$ GainLife | LifeAmount$ X"),
-              "amount:after-dig");
+    EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", dig, "DB$ GainLife | LifeAmount$ X"), "");
     // Recorded moves don't know which cards are remembered (Werewolf Ransacker).
     EXPECT_EQ(reasons("Count$ThisTurnEntered_Graveyard_from_Battlefield_Artifact.IsRemembered",
                       "SP$ Destroy | ValidTgts$ Artifact | RememberTargets$ True | SubAbility$ Next",

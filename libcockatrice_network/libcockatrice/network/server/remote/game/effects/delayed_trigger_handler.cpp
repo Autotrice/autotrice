@@ -271,8 +271,7 @@ public:
                                                  "remembers; do it by hand"));
                 }
                 for (Server_Player *player : ctx.players) {
-                    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(player)) {
                         if (ctx.isLeaving && ctx.isLeaving(permanent)) {
                             continue;
                         }
@@ -462,6 +461,9 @@ public:
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        if (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            entry.sourceZoneChanges = source->getZoneChanges(); // tells a source that left and came back
+        }
         entry.triggers = {spec.svar};
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();

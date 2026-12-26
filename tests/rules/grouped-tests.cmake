@@ -172,6 +172,7 @@ set(RULES_GROUPED_TESTS
     animate_remove_keywords_spec_test
     assimilate_spec_test
     attach_defined_host_spec_test
+    attacking_player_defined_spec_test
     attacks_player_spec_test
     awakenkw_spec_test
     bargainkw_spec_test

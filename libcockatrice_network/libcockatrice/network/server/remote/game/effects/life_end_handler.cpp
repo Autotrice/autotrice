@@ -20,6 +20,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_life_statics.h"
+#include "../server_lost_abilities.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -79,8 +80,7 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
         return spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events);
     };
     for (Server_Player *holder : ctx.players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
             const rules::CardFace *face =
                 permanent->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, permanent);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -127,8 +127,7 @@ bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, 
                                                        *ctx.library) == rules::Match::Yes;
     };
     for (Server_Player *holder : ctx.players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
             if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
                 continue;
             }
@@ -141,6 +140,36 @@ bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, 
         }
     }
     if (ctx.game) {
+        // An Animate-granted shield (The Book of Exalted Deeds): the permanent's controller can't lose and their
+        // opponents can't win while the buff, which ends when the permanent leaves the battlefield, lasts.
+        for (const EndOfTurnBuff &buff : ctx.game->getEotBuffs()) {
+            if (!buff.cantLoseShield || buff.targetCardId < 0 || buff.targetPlayerId < 0 ||
+                buff.keptOnZoneChanges >= 0 || (buff.targetPlayerId == player->getPlayerId()) == win) {
+                continue;
+            }
+            // The permanent must still be on the battlefield and phased in (CR 702.26b), and the grant must outlast
+            // any later ability-removal effect (CR 613.1f, 613.7).
+            const Server_Card *holder = nullptr;
+            for (const Server_Player *candidate : ctx.players) {
+                if (candidate->getPlayerId() != buff.targetPlayerId) {
+                    continue;
+                }
+                const Server_CardZone *table = candidate->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (card->getId() == buff.targetCardId) {
+                        holder = card;
+                        break;
+                    }
+                }
+            }
+            if (!holder || !serverrules::exists(holder) || holder->getFaceDown()) {
+                continue;
+            }
+            const AbilityLoss loss = abilityLossOf(ctx.game, *ctx.library, holder);
+            if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
+                return true;
+            }
+        }
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
             for (const rules::ScriptAbility &line : source.lines) {
@@ -167,6 +196,27 @@ QString lifeChangeRefusal(const EffectPlanContext &ctx, const Server_Player *pla
     }
     return {};
 }
+
+/// t8-832: an Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
+/// Effect back.
+class RetireGameLossEffect : public PlannedEffect
+{
+public:
+    RetireGameLossEffect(Server_Game *_game, int _effectId) : game(_game), effectId(_effectId)
+    {
+    }
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Game *game;
+    int effectId;
+};
 
 /// Posts the notice for every affected player and concedes those who accepted, after the current command finishes.
 class GameEndEffect : public PlannedEffect
@@ -223,8 +273,8 @@ private:
 class RedistributeLifeEffect : public PlannedEffect
 {
 public:
-    RedistributeLifeEffect(QList<Server_Player *> _players, QList<int> _totals)
-        : players(std::move(_players)), totals(std::move(_totals))
+    RedistributeLifeEffect(QList<Server_Player *> _players, QList<int> _totals, Server_Game *_game, int _causeId)
+        : players(std::move(_players)), totals(std::move(_totals)), game(_game), causeId(_causeId)
     {
     }
 
@@ -233,6 +283,7 @@ public:
         for (int i = 0; i < players.size(); ++i) {
             Server_Player *p = players.at(i);
             const int before = p->getLifeTotal();
+            const Server_Game::LifeLossCauseScope cause(game, causeId);
             mutators::changeLife(p, ges, totals.at(i) - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
@@ -248,13 +299,16 @@ public:
 private:
     QList<Server_Player *> players;
     QList<int> totals;
+    Server_Game *game;
+    int causeId; ///< ValidCause$: the controller of the spell or ability (-1: none)
 };
 
 /// SetLife: puts each player's life total at the amount. Undone by the resolver's own life step.
 class SetLifeEffect : public PlannedEffect
 {
 public:
-    SetLifeEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
+    SetLifeEffect(QList<Server_Player *> _players, int _amount, Server_Game *_game, int _causeId)
+        : players(std::move(_players)), amount(_amount), game(_game), causeId(_causeId)
     {
     }
 
@@ -262,6 +316,7 @@ public:
     {
         for (Server_Player *p : players) {
             const int before = p->getLifeTotal();
+            const Server_Game::LifeLossCauseScope cause(game, causeId);
             mutators::changeLife(p, ges, amount - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
@@ -277,6 +332,8 @@ public:
 private:
     QList<Server_Player *> players;
     int amount;
+    Server_Game *game;
+    int causeId; ///< ValidCause$: the controller of the spell or ability (-1: none)
 };
 
 /// ExchangeLife: the two players swap life totals (CR 701.12). All or nothing: the totals are read when it runs, both
@@ -284,7 +341,8 @@ private:
 class ExchangeLifeEffect : public PlannedEffect
 {
 public:
-    ExchangeLifeEffect(Server_Player *_first, Server_Player *_second) : first(_first), second(_second)
+    ExchangeLifeEffect(Server_Player *_first, Server_Player *_second, Server_Game *_game, int _causeId)
+        : first(_first), second(_second), game(_game), causeId(_causeId)
     {
     }
 
@@ -303,6 +361,7 @@ public:
         }
         for (Server_Player *p : {first, second}) {
             const int before = p->getLifeTotal();
+            const Server_Game::LifeLossCauseScope cause(game, causeId);
             mutators::changeLife(p, ges, (p == first ? b : a) - before);
             const int delta = p->getLifeTotal() - before;
             if (delta != 0) {
@@ -318,6 +377,8 @@ public:
 private:
     Server_Player *first;
     Server_Player *second;
+    Server_Game *game;
+    int causeId; ///< ValidCause$: the controller of the spell or ability (-1: none)
 };
 
 /// ExchangeLifeVariant: one player's life total and the source permanent's power (or toughness) are exchanged (CR
@@ -365,6 +426,7 @@ public:
             return; // a lock stops half of the exchange: nothing changes
         }
         ResolveUndoStep lifeStep;
+        const Server_Game::LifeLossCauseScope cause(game, caster ? caster->getPlayerId() : -1);
         mutators::changeLife(player, ges, delta, &lifeStep);
         if (lifeStep.lifeDelta == 0) {
             return;
@@ -439,6 +501,14 @@ public:
             step.data.insert(QStringLiteral("delta"), now->getCount() - before);
             step.data.insert(QStringLiteral("after"), now->getCount());
             undoSteps.append(step);
+            if (Server_Game *game = p->getGame()) {
+                const int change = now->getCount() - before;
+                if (change > 0) {
+                    game->notePlayerCounterEvent(p->getPlayerId(), QStringLiteral("poison"), change);
+                } else {
+                    game->notePlayerCountersRemoved(p->getPlayerId(), QStringLiteral("poison"), -change);
+                }
+            }
         }
     }
 
@@ -519,13 +589,10 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("LosesGame"),
-                QStringLiteral("WinsGame"),
-                QStringLiteral("SetLife"),
-                QStringLiteral("Poison"),
-                QStringLiteral("Draw"),
-                QStringLiteral("ExchangeLife"),
-                QStringLiteral("ExchangeLifeVariant")};
+        return {QStringLiteral("LosesGame"),    QStringLiteral("WinsGame"),
+                QStringLiteral("GameDrawn"),    QStringLiteral("SetLife"),
+                QStringLiteral("Poison"),       QStringLiteral("Draw"),
+                QStringLiteral("ExchangeLife"), QStringLiteral("ExchangeLifeVariant")};
     }
 
     bool multipleTargets() const override
@@ -548,6 +615,18 @@ public:
         }
         if (link.api == QLatin1String("SetLife") && link.has(QStringLiteral("Redistribute"))) {
             return planRedistribute(link, ctx, out);
+        }
+        if (link.api == QLatin1String("GameDrawn")) {
+            // The game is drawn: like WinsGame it never ends the game itself. Every player gets the notice and
+            // nothing changes, so there is nothing to undo.
+            QList<int> everyone;
+            for (const Server_Player *p : ctx.players) {
+                everyone.append(p->getPlayerId());
+            }
+            const Server_Card *sourceCard = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            out.effects.append(std::make_shared<GameEndEffect>(ctx.game, sourceCard ? nameOf(sourceCard) : link.api,
+                                                               QStringLiteral("draws"), everyone, QList<int>()));
+            return {};
         }
         if (ctx.targets.size() > 1) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
@@ -612,7 +691,8 @@ public:
                     return why; // nothing has changed yet
                 }
             }
-            out.effects.append(std::make_shared<SetLifeEffect>(affected, target));
+            out.effects.append(std::make_shared<SetLifeEffect>(affected, target, ctx.game,
+                                                               ctx.caster ? ctx.caster->getPlayerId() : -1));
         } else {
             // Poison counters put on a player go through the player-counter replacements (CR 122.6); removal doesn't.
             QList<int> amounts;
@@ -750,7 +830,8 @@ private:
                 return refuse(why);
             }
         }
-        out.effects.append(std::make_shared<RedistributeLifeEffect>(chosen, totals));
+        out.effects.append(std::make_shared<RedistributeLifeEffect>(chosen, totals, ctx.game,
+                                                                    ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 
@@ -815,7 +896,8 @@ private:
                 ctx.remembered->produced = true;
             }
         }
-        out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1]));
+        out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1], ctx.game,
+                                                                ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 
@@ -903,8 +985,9 @@ private:
         const bool remember = ctx.remembered && link.has(QStringLiteral("RememberDrawn"));
         const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QHash<const Server_Player *, int> taken;                // cards each library has given up, as planned
-        QSet<const Server_Player *> touched;                    // libraries a planned body may have changed
-        bool touchedAll = false;
+        QSet<const Server_Player *> ownTouched;
+        // Libraries a planned body may have changed, including by an earlier link.
+        QSet<const Server_Player *> &touched = ctx.libraryTouched ? *ctx.libraryTouched : ownTouched;
         const auto cantFollow = [&]() {
             const QString reason = QStringLiteral("a draw replacement changes this draw in a way the server "
                                                   "can't follow here; draw by hand");
@@ -915,18 +998,19 @@ private:
         };
         const auto rememberDrawn = [&](const Server_Player *who, int count) {
             const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
-            const int start = taken.value(who);
+            const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0;
+            const int start = earlier + taken.value(who);
             const int size = deck ? int(deck->getCards().size()) : 0;
             for (int i = start; i < qMin(size, start + count); ++i) {
                 ctx.remembered->cards.append(deck->getCards().at(i));
             }
-            taken[who] = start + qMax(0, qMin(count, size - start));
+            taken[who] += qMax(0, qMin(count, size - start));
         };
         for (int idx = 0; idx < drawers.size(); ++idx) {
             Server_Player *p = drawers.at(idx);
             const effectsupport::DrawReplacementPlan &drawPlan = drawPlans.at(idx);
             if (drawPlan.outcomes.isEmpty()) {
-                if (remember && drawPlan.draws > 0 && (touchedAll || touched.contains(p))) {
+                if (remember && drawPlan.draws > 0 && touched.contains(p)) {
                     return cantFollow();
                 }
                 if (remember) {
@@ -954,14 +1038,24 @@ private:
                 if (outcome.body) {
                     touched.insert(p);
                     touched.insert(outcome.bodyController);
+                    if (ctx.libraryBodyRan) {
+                        ctx.libraryBodyRan->insert(p);
+                    }
                     const rules::CardFace *bodyFace =
                         ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
                     static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
                     for (const QString &svar : bodyFace ? bodyFace->svars.values() : QList<QString>()) {
-                        touchedAll = touchedAll || svar.contains(otherPlayers);
+                        if (!svar.contains(otherPlayers)) {
+                            continue;
+                        }
+                        for (auto *participant : ctx.game->getPlayers()) {
+                            if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
+                                touched.insert(any);
+                            }
+                        }
                     }
                 } else if (remember && outcome.draws > 0) {
-                    if (touchedAll || touched.contains(drawnFor)) {
+                    if (touched.contains(drawnFor)) {
                         return cantFollow();
                     }
                     rememberDrawn(drawnFor, outcome.draws);
@@ -1043,10 +1137,63 @@ private:
                 return {};
             }
         }
-        const QList<Server_Player *> drawersNow = decider.isEmpty() ? drawers : willDraw;
+        QList<Server_Player *> drawersNow = decider.isEmpty() ? drawers : willDraw;
+        // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards; one who picks 0 draws nothing (no step, nothing
+        // remembered), the others draw what they picked. A question still open stops the plan until it is answered.
+        QHash<const Server_Player *, int> pickedAmount;
+        if (link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True")) {
+            QList<Server_Player *> drawing;
+            for (Server_Player *p : drawersNow) {
+                if (!ctx.ask) {
+                    const QString why =
+                        QStringLiteral("this draw is up to a player the server can't ask; draw by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                PromptSpec howMany;
+                howMany.kind = PromptSpec::PickMode;
+                howMany.min = 1;
+                howMany.max = 1;
+                howMany.responderId = p->getPlayerId();
+                howMany.text = QStringLiteral("Draw up to %1 cards for %2").arg(amount).arg(nameOf(ctx.spell));
+                for (int n = 0; n <= amount; ++n) {
+                    howMany.options.append({QString::number(n), QString::number(n)});
+                }
+                QStringList howKeys;
+                if (!ctx.ask(howMany, howKeys)) {
+                    return {}; // the resolver reports the question and plans again with the answer
+                }
+                bool howOk = false;
+                const int picked = howKeys.value(0).toInt(&howOk);
+                if (!howOk || picked < 0 || picked > amount) {
+                    const QString why = QStringLiteral("the number chosen is not on offer; draw by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                if (picked > 0) {
+                    pickedAmount.insert(p, picked);
+                    drawing.append(p);
+                }
+            }
+            drawersNow = drawing;
+            if (drawersNow.isEmpty()) {
+                if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
+                    ctx.remembered->produced = true; // "nobody drew" still remembers an empty set
+                }
+                return {};
+            }
+        }
         for (Server_Player *p : drawersNow) {
+            // Earlier links' cards are still in the library here, but count as drawn for this one.
+            effectsupport::DrawCheckContext check;
+            const int drawnEarlier = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+            check.handSizeDelta = drawnEarlier;
+            check.drawnThisTurnDelta = drawnEarlier;
+            check.librarySizeDelta = ctx.libraryTaken ? -ctx.libraryTaken->value(p) : 0;
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-                ctx.game, *ctx.library, p, amount, {}, effectsupport::DrawBodies::Allow);
+                ctx.game, *ctx.library, p, pickedAmount.value(p, amount), check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                                   drawPlan.refusalReason, QStringLiteral("resolve"));
@@ -1061,12 +1208,25 @@ private:
             return planReplacedDraws(link, ctx, out, drawersNow, drawPlans);
         }
         if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
+            bool topUnknown = false;
+            for (int idx = 0; idx < drawersNow.size() && ctx.libraryTouched; ++idx) {
+                topUnknown = topUnknown || (drawCounts.at(idx) > 0 && ctx.libraryTouched->contains(drawersNow.at(idx)));
+            }
+            if (topUnknown) {
+                const QString why = QStringLiteral("a draw replacement changed a library earlier in this effect; "
+                                                   "draw by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+                return why;
+            }
             ctx.remembered->produced = true;
             for (int idx = 0; idx < drawersNow.size(); ++idx) {
                 const Server_Player *p = drawersNow.at(idx);
                 const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int taken = deck ? qBound(0, drawCounts.at(idx), int(deck->getCards().size())) : 0;
-                for (int i = 0; i < taken; ++i) {
+                // Earlier links of this plan take their cards off the top first.
+                const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(p) : 0;
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                for (int i = earlier; i < qMin(size, earlier + drawCounts.at(idx)); ++i) {
                     ctx.remembered->cards.append(deck->getCards().at(i));
                 }
             }
@@ -1105,6 +1265,60 @@ private:
         // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: no notice and no concede offer for
         // them. An effect that says "lose the game" names no reason, so only a shield for every reason applies.
         losers.removeIf([&](Server_Player *p) { return gameEndShielded(ctx, p, {}, false); });
+        // t8-832: a player an Effect holds a GameLoss body for ("the next time you would lose the game this turn,
+        // instead draw three cards and your life total becomes 5") does not lose: the body runs and the Effect is
+        // used up. No notice and no concede offer for them.
+        if (!wins && ctx.game && ctx.library) {
+            QSet<int> usedEffects;
+            QList<Server_Player *> keptLosers;
+            for (Server_Player *p : losers) {
+                bool replaced = false;
+                for (const serverrules::EffectReplacementSource &held :
+                     serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
+                    if (replaced || held.controller != p || usedEffects.contains(held.effectId)) {
+                        continue;
+                    }
+                    for (qsizetype i = 0; i < held.lines.size() && !replaced; ++i) {
+                        const rules::ScriptAbility &line = held.lines.at(i);
+                        if (line.api != QLatin1String("GameLoss")) {
+                            continue;
+                        }
+                        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*held.face, line);
+                        if (!(spec.events & rules::ReplacementSpec::GameLossEvent) || !spec.runChain ||
+                            !held.retiresEffect.value(i) || !spec.bodySupported(*held.face)) {
+                            continue;
+                        }
+                        effecthandlers::ReplacementBodyRequest request{
+                            ctx, const_cast<Server_Card *>(held.card), held.controller, p, *held.face, spec};
+                        request.enforceAllowList = false; // bodySupported was checked just above
+                        request.retireEffectId = held.effectId;
+                        request.effectRetiredByCaller = true;
+                        request.heldEffectId = held.effectId;
+                        request.hasRemembered = true;
+                        request.rememberedPlayers = held.rememberedPlayers;
+                        for (const Server_Card *card : held.remembered) {
+                            request.rememberedCards.append(const_cast<Server_Card *>(card));
+                        }
+                        request.seededChosenNumber = held.chosenNumber;
+                        QList<std::shared_ptr<PlannedEffect>> body;
+                        if (const QString why = effecthandlers::planReplacementBody(request, body); !why.isEmpty()) {
+                            return why; // the gap is recorded by the planner
+                        }
+                        out.effects.append(body);
+                        out.effects.append(std::make_shared<RetireGameLossEffect>(ctx.game, held.effectId));
+                        usedEffects.insert(held.effectId);
+                        replaced = true;
+                    }
+                }
+                if (!replaced) {
+                    keptLosers.append(p);
+                }
+            }
+            losers = keptLosers;
+            if (!wins && losers.isEmpty()) {
+                return {};
+            }
+        }
         QList<Server_Player *> notified;
         if (wins) {
             notified = winners;

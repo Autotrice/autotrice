@@ -47,13 +47,39 @@ option(
   ON
 )
 
-# Shared PCH for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC).
-add_executable(cockatrice_pch_tests EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
-target_link_libraries(cockatrice_pch_tests PRIVATE Threads::Threads ${GTEST_BOTH_LIBRARIES} ${QT_CORE_MODULE})
-if(NOT GTEST_FOUND)
-  add_dependencies(cockatrice_pch_tests gtest gtest_main)
+# Programs with timing checks (cockatrice_add_test tells them by their file names) ignore this and keep the build
+# type's own level, so that a time limit means the same everywhere.
+set(COCKATRICE_TEST_OPTIMIZATION
+    ""
+    CACHE STRING "Optimization flag for the test programs' own sources, such as -O1 (empty keeps the build type's own)"
+)
+
+# The Server Tests workflow turns this on. Other builds keep the one small header all tests share.
+option(COCKATRICE_TEST_PRECOMPILE_HEADERS
+       "Precompile what most rules and server tests include, even if CMAKE_DISABLE_PRECOMPILE_HEADERS is on" OFF
+)
+if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+  set(CMAKE_DISABLE_PRECOMPILE_HEADERS OFF)
 endif()
-target_precompile_headers(cockatrice_pch_tests PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h>)
+
+# Shared PCHs for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC). Each links what
+# its users link and is declared in their folder, because a PCH only works for sources with the same definitions
+# (Qt6::Test defines the build folder). GCC ignores one that doesn't fit, which is slower than having none; with
+# COCKATRICE_TEST_PRECOMPILE_HEADERS that is an error.
+function(cockatrice_add_test_pch NAME)
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "HEADERS;LIBS")
+  add_executable(${NAME} EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
+  target_link_libraries(${NAME} PRIVATE ${ARG_LIBS} Threads::Threads ${GTEST_BOTH_LIBRARIES})
+  if(NOT GTEST_FOUND)
+    add_dependencies(${NAME} gtest gtest_main)
+  endif()
+  target_precompile_headers(${NAME} PRIVATE ${ARG_HEADERS})
+  target_compile_options(${NAME} PRIVATE ${COCKATRICE_TEST_OPTIMIZATION})
+endfunction()
+
+cockatrice_add_test_pch(
+  cockatrice_pch_tests HEADERS "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h> LIBS ${QT_CORE_MODULE}
+)
 
 # --- Test registration ----------------------------------------------------------
 #
@@ -179,8 +205,38 @@ function(cockatrice_add_test)
     add_dependencies(${ARG_NAME} gtest gtest_main)
   endif()
 
+  # The whole program counts, not only the timed file: the linker keeps one copy of each shared inline function, and
+  # that copy may come from any of the program's files.
+  set(_optimization "${COCKATRICE_TEST_OPTIMIZATION}")
+  set(_run_alone "")
+  if(ARG_SOURCES MATCHES "(_perf_test|_performance_test|benchmark[a-z_]*|sim_runner)\\.cpp")
+    set(_optimization "")
+    # CTest runs these without other tests beside them, so that a time limit measures the server and not the neighbours.
+    set(_run_alone RUN_SERIAL TRUE)
+  endif()
+  target_compile_options(${ARG_NAME} PRIVATE ${_optimization})
+
   if(NOT ARG_DEFINITIONS AND NOT ARG_NO_SANITIZE AND NOT ARG_NAME STREQUAL "gap_guard_test")
-    target_precompile_headers(${ARG_NAME} REUSE_FROM cockatrice_pch_tests)
+    set(_pch cockatrice_pch_tests)
+    if(NOT COCKATRICE_TEST_PRECOMPILE_HEADERS)
+      # Keep the shared one.
+    elseif(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/movecard_tests" AND "libcockatrice_network_server_remote"
+                                                                                        IN_LIST ARG_LIBS
+    )
+      set(_pch cockatrice_pch_movecard_tests)
+    elseif(CMAKE_CURRENT_SOURCE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/tests/rules" AND ARG_LIBS STREQUAL "libcockatrice_rules")
+      set(_pch cockatrice_pch_rules_tests)
+    endif()
+    if("${_optimization}" STREQUAL "${COCKATRICE_TEST_OPTIMIZATION}")
+      target_precompile_headers(${ARG_NAME} REUSE_FROM ${_pch})
+      if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+        target_compile_options(${ARG_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Werror=invalid-pch>)
+      endif()
+    else()
+      # A precompiled header only works for sources with the same optimization level.
+      get_target_property(_headers ${_pch} PRECOMPILE_HEADERS)
+      target_precompile_headers(${ARG_NAME} PRIVATE ${_headers})
+    endif()
   endif()
 
   # MANUAL targets are built but deliberately kept out of ctest: benchmarks that need a card
@@ -221,7 +277,7 @@ function(cockatrice_add_test)
   gtest_discover_tests(
     ${ARG_NAME} DISCOVERY_MODE POST_BUILD DISCOVERY_TIMEOUT ${_discovery_timeout}
     PROPERTIES LABELS "${ARG_LABELS}"
-    TIMEOUT 60
+    TIMEOUT 60 ${_run_alone}
   )
 endfunction()
 
@@ -898,6 +954,18 @@ cockatrice_add_test(
   server_test_players_test
   SOURCES
   server_test_players_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  keyword_status_test
+  SOURCES
+  keyword_status_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

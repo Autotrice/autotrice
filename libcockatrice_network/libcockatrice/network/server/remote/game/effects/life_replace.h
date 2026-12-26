@@ -53,12 +53,14 @@ inline rules::Match lifeReplacementCondition(const rules::StaticCondition &condi
 /// gain with a loss of that much life (Plague Drone, Tainted Remedy); the caller applies the loss's own replacements.
 /// When a line the server can't apply (an unreadable GainLife replacement, or any such line held by an Effect) could
 /// apply, or the order can't be settled, @p amount is returned unchanged and @p unknownReplacer names the card, so the
-/// caller can say so.
+/// caller can say so. A "draw that many cards instead" line makes the result 0 and sets @p drawInstead to the cards.
 inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                             const QList<Server_Player *> &players,
                             int amount,
                             const Server_Player *gainer,
-                            const Server_Card **unknownReplacer)
+                            const Server_Card **unknownReplacer,
+                            int causeController = -1,
+                            int *drawInstead = nullptr)
 {
     struct Line
     {
@@ -82,6 +84,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     QList<Line> lines;
     const Server_Card *unknown = nullptr;
     bool prevented = false;
+    const Server_Card *drawLine = nullptr; ///< a line that draws that many cards instead (Nefarious Lich)
     for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -101,6 +104,17 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                     if ((gain.you && holder != gainer) || (gain.opponent && holder == gainer)) {
                         continue;
                     }
+                    // `ValidSource$ SpellAbility`: a spell or ability causes its controller to gain life. With no
+                    // cause named the server can't tell, which is said like any line it can't apply.
+                    if (gain.spellAbilityCause) {
+                        if (causeController < 0) {
+                            unknown = unknown ? unknown : permanent;
+                            continue;
+                        }
+                        if (!gainer || causeController != gainer->getPlayerId()) {
+                            continue;
+                        }
+                    }
                     const rules::Match condition =
                         lifeReplacementCondition(gain.condition, *face, players, holder, permanent, library);
                     if (condition == rules::Match::Unknown) {
@@ -108,6 +122,8 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                     } else if (condition == rules::Match::Yes) {
                         if (gain.prevent) {
                             prevented = true;
+                        } else if (gain.drawInstead) {
+                            drawLine = drawLine ? drawLine : permanent;
                         } else {
                             lines.append({gain.add, gain.multiplier, 0,
                                           QStringLiteral("%1%2x%3+%4")
@@ -126,8 +142,18 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     if (!players.isEmpty() && players.first()->getGame()) {
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
-            for (const rules::ScriptAbility &r : source.lines) {
+            for (int lineIndex = 0; lineIndex < source.lines.size(); ++lineIndex) {
+                const rules::ScriptAbility &r = source.lines[lineIndex];
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                // "That player gains no life instead" over the players the Effect remembered (Flames of the Blood
+                // Hand): it stops exactly their gain, and says nothing about anyone else's.
+                if (lineIndex < source.needsRememberedPlayer.size() && source.needsRememberedPlayer[lineIndex] &&
+                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine && spec.lifeGain.prevent) {
+                    if (gainer && source.rememberedPlayers.contains(gainer->getPlayerId())) {
+                        prevented = true;
+                    }
+                    continue;
+                }
                 if ((spec.events & rules::ReplacementSpec::LifeGainEvent) &&
                     spec.kind != rules::ReplacementSpec::Inert && couldNameGainer(r, source.controller)) {
                     unknown = unknown ? unknown : source.card; // an Effect's line is never applied
@@ -143,6 +169,18 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     }
     if (prevented) {
         return 0; // "that player gains no life instead"
+    }
+    if (drawLine) {
+        // CR 614.1a: the life is not gained and that many cards are drawn. Another line changing the amount would need
+        // the player's order choice, and a caller that can't draw leaves the gain: both are said like an unread line.
+        if (!lines.isEmpty() || !drawInstead) {
+            if (unknownReplacer) {
+                *unknownReplacer = drawLine;
+            }
+            return amount;
+        }
+        *drawInstead = amount;
+        return 0;
     }
     if (lines.isEmpty()) {
         return amount;

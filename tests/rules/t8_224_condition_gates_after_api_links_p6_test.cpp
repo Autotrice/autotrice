@@ -107,13 +107,15 @@ TEST(T8224ConditionGatesAfterApiLinksP6, TokenThenGatedCounterReadIsSupported)
     EXPECT_TRUE(supported(script)) << abilityReasons(script).join(' ').toStdString();
 }
 
-TEST(T8224ConditionGatesAfterApiLinksP6, RealEdgarMarkovsCoffinLeavesTheTokenGate)
+TEST(T8224ConditionGatesAfterApiLinksP6, RealEdgarMarkovsCoffinStaysManualForItsRememberedCount)
 {
     if (qEnvironmentVariable("FORGE_CARDSFOLDER").isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
+    // The real gated RemoveCounter also remembers how many it removed and an unbound link reads that, which the
+    // server's guard refuses (#3522).
     const QStringList reasons = reasonsOf(QStringLiteral("Edgar Markov's Coffin"));
-    EXPECT_FALSE(reasons.contains(afterToken)) << reasons.join(' ').toStdString();
+    EXPECT_TRUE(reasons.contains(afterToken)) << reasons.join(' ').toStdString();
 }
 
 // The control: a gate on the tokens an earlier Token link remembered still waits for them (their groups are only

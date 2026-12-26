@@ -319,6 +319,21 @@ protected:
         game->addEotBuffs({buff});
     }
 
+    /// Pay No Heed: prevents all damage @p source would deal this turn, to anyone.
+    void shieldFrom(const Server_Card *source)
+    {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = 0;
+        buff.targetCardId = -1;
+        buff.preventAmount = EndOfTurnBuff::kPreventAll;
+        buff.preventAnyVictim = true;
+        buff.preventSourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
+        buff.preventSourceCardId = source->getId();
+        buff.preventSourceZoneChanges = source->getZoneChanges();
+        buff.sourceName = "Test Heed";
+        game->addEotBuffs({buff});
+    }
+
     /// A 2/2 with @p counters +1/+1 counters.
     Server_Card *creature(int player, const QString &name, int counters = 0)
     {
@@ -537,6 +552,37 @@ TEST_F(DamageToCounterRemovalTest, ThatManyCounters)
     EXPECT_EQ(plus(ooze), 3);
 }
 
+TEST_F(DamageToCounterRemovalTest, AShieldAgainstOneOfTwoSourcesStopsOnlyItsDamage)
+{
+    startGame();
+    Server_Card *ooze = creature(0, "Test Ooze", 5);
+    Server_Card *named = creature(1, "Test Bear");
+    declare({{ooze, 1, {named, creature(1, "Test Bear")}}});
+    shieldFrom(named);
+    dealDividing();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the shield saves two of the four counters: ask";
+    EXPECT_EQ(game->getPendingResolve()->responderId, 0);
+    ASSERT_EQ(answer(0, "shield"), Response::RespOk);
+    EXPECT_EQ(ooze->getDamage(), 0);
+    EXPECT_EQ(plus(ooze), 3);
+}
+
+TEST_F(DamageToCounterRemovalTest, AShieldAgainstEachSourceSavesTheCounter)
+{
+    startGame();
+    Server_Card *ghost = creature(0, "Test Ghost", 3);
+    Server_Card *first = creature(1, "Test Bear");
+    Server_Card *second = creature(1, "Test Bear");
+    declare({{ghost, 1, {first, second}}});
+    shieldFrom(first);
+    shieldFrom(second);
+    dealDividing();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(0, "shield"), Response::RespOk);
+    EXPECT_EQ(ghost->getDamage(), 0);
+    EXPECT_EQ(plus(ghost), 3);
+}
+
 TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
 {
     startGame();
@@ -573,6 +619,26 @@ TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(shieldOn(ghost), 3);
     EXPECT_NE(onTable(0, "Test Bear"), nullptr);
+}
+
+TEST_F(DamageToCounterRemovalTest, CombatOnlyShieldStillAnswersTheQuestion)
+{
+    startGame();
+    Server_Card *ghost = creature(1, "Test Ghost", 2);
+    shield(1, ghost, 3);
+    EndOfTurnBuff combatOnly = game->getEotBuffs().first();
+    game->removeEotBuffs({combatOnly});
+    combatOnly.preventCombatOnly = true; // a `CombatDamage$ True` shield counts only while combat damage is dealt
+    game->addEotBuffs({combatOnly});
+    declare({{creature(0, "Test Bear"), 1, {ghost}}});
+    EXPECT_NE(deal(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr); // asked: the shield is in play during the combat damage step
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, "shield", done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_TRUE(hasNotice(done, Event_GameLogNotice::COMBAT_DAMAGE_DEALT));
+    EXPECT_EQ(plus(ghost), 2);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
 }
 
 TEST_F(DamageToCounterRemovalTest, CombatCounterInsteadOfTheShield)

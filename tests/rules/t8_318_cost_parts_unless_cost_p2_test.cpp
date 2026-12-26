@@ -129,13 +129,15 @@ TEST(T8318CostPartsUnlessCostP2, AddCounterOnAnotherPermanentForTheTriggersPlaye
     EXPECT_EQ(own.paymentLinks().first().param(QStringLiteral("Choices")), QStringLiteral("Creature.YouCtrl"));
 }
 
-TEST(T8318CostPartsUnlessCostP2, CollectEvidenceWaitsForItsPicker)
+TEST(T8318CostPartsUnlessCostP2, CollectEvidenceIsAGraveyardPick)
 {
-    // Memory Vampire: collect evidence 9 exiles cards whose mana values total 9. The server has no such pick yet,
-    // so it keeps its reason (a later part of this mechanism adds the picker).
+    // Memory Vampire: collect evidence 9 exiles graveyard cards whose mana values total at least 9.
     const UnlessSpec spec = specOf(QStringLiteral("CollectEvidence<9>"), "",
                                    QStringLiteral("DB$ ImmediateTrigger | UnlessPayer$ You | UnlessSwitched$ True"));
-    EXPECT_FALSE(spec.isSupported());
-    EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("unless:cost:CollectEvidence<9>")))
-        << spec.unsupported.join(",").toStdString();
+    ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    const QList<ScriptAbility> links = spec.paymentLinks();
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links[0].api, QStringLiteral("ChangeZone"));
+    EXPECT_EQ(links[0].param(QStringLiteral("Origin")), QStringLiteral("Graveyard"));
+    EXPECT_EQ(links[0].param(QStringLiteral("MinTotalCMC")), QStringLiteral("9"));
 }

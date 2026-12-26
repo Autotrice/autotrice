@@ -97,9 +97,10 @@ TEST(T8_106EffectAbilitiesSupport, NoCommandZoneStaysManual)
 
 TEST(T8_106EffectAbilitiesSupport, EndOfTurnEffectStaysManual)
 {
-    // Only a permanent Effect keeps the emblem card its abilities live on.
+    // Only a permanent or end-of-turn Effect carries the emblem card its abilities live on (T8-834).
     EXPECT_TRUE((faceReasons("Name:Test Short Idol\nManaCost:2\nTypes:Artifact\n"
-                             "A:AB$ Effect | Cost$ T | Abilities$ IdolPing | SpellDescription$ Short emblem.\n"
+                             "A:AB$ Effect | Cost$ T | Duration$ UntilYourNextTurn | Abilities$ IdolPing "
+                             "| SpellDescription$ Short emblem.\n"
                              "SVar:IdolPing:AB$ DealDamage | Cost$ 1 | ActivationZone$ Command | ValidTgts$ Any "
                              "| NumDmg$ 1\n"))
                     .contains(QStringLiteral("param:Effect.Abilities")));

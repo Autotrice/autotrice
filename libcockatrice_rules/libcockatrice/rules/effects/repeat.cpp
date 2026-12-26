@@ -21,6 +21,8 @@
 #include "../script_support.h"
 #include "../static_condition.h"
 
+#include <algorithm>
+
 namespace rules
 {
 
@@ -75,17 +77,31 @@ bool plainInt(const QString &text)
 
 /// A pass link whose stop-condition read can't be modelled by planned splicing: the pass is spliced raw, so anything
 /// that needs an answer, a roll or its own loop is left to RP2.
-bool splicedPassBlocker(const ScriptAbility &link)
+bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 {
-    static const QSet<QString> rolls = {"RollDice", "FlipCoin", "Clash", "GenericChoice", "RepeatEach", "Repeat"};
+    if (asksRememberedExileMove(link)) {
+        return false; // its handler asks it in every pass, spliced ones included
+    }
+    static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late (t8-818b)
     if (rolls.contains(link.api)) {
         return true;
+    }
+    if (lateAnswers) {
+        return false; // t8-818c: an Optional / UnlessCost link is asked when its pass is expanded at the marker
     }
     if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
         link.has(QStringLiteral("UnlessPayer")) || link.has(QStringLiteral("UnlessSwitched"))) {
         return true;
     }
     return false;
+}
+
+/// t8-818a: an API whose pass is only worked out by expanding it (a coin or die picks a branch, a choice asks), so
+/// the resolver expands the later passes at the marker (`__RepeatLate`) instead of splicing the raw SVars.
+bool lateExpandableApi(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin") ||
+           link.api == QLatin1String("GenericChoice") || link.api == QLatin1String("RepeatEach");
 }
 
 /// Planned remembered producers: which Remember/Imprint keys a pass link may use, by API.
@@ -265,7 +281,14 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
         } else {
             selector.clear();
         }
-        if (!setForm.match(text).hasMatch() || chainSet.match(selector).hasMatch()) {
+        // `Card.nonLand+SharesColorWithOther Remembered` (Grindstone): each remembered card against the rest of the set
+        static const QRegularExpression otherColor(QStringLiteral("[.+]SharesColorWithOther Remembered$"));
+        if (selector.contains(otherColor)) {
+            selector.remove(otherColor);
+        }
+        QString shape = text;
+        shape.remove(otherColor);
+        if (!setForm.match(shape).hasMatch() || chainSet.match(selector).hasMatch()) {
             why = QStringLiteral("set-shape");
             return CheckShape::Refused;
         }
@@ -309,9 +332,30 @@ bool checkStop(const ScriptAbility &repeat,
     const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {
-        if (splicedPassBlocker(link)) {
+        if (splicedPassBlocker(link, !isOptionalRepeat(repeat))) {
             reasons << QStringLiteral("repeat:until.spliced-pass");
             break;
+        }
+    }
+    const bool lateExpanded = std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) {
+        return lateExpandableApi(link) || link.has(QStringLiteral("Optional")) ||
+               link.has(QStringLiteral("UnlessCost"));
+    });
+    if (lateExpanded) {
+        // t8-818a: the later passes are expanded when the marker is reached; a pass link with targets of its own is
+        // not modelled by that expansion.
+        for (const ScriptAbility &link : pass) {
+            QSet<QString> seenBranches;
+            if (linkOrBranchTargets(link, svars, seenBranches)) {
+                reasons << QStringLiteral("repeat:late-pass:ValidTgts");
+                break;
+            }
+        }
+        // #4002: the question of a pass is asked while it is planned, before the look has been shown, and a later look
+        // reads the library as it was before the earlier passes (Lim-Dul's Vault).
+        if (std::any_of(pass.cbegin(), pass.cend(),
+                        [](const ScriptAbility &link) { return link.api == QLatin1String("PeekAndReveal"); })) {
+            reasons << QStringLiteral("repeat:late-pass:PeekAndReveal");
         }
     }
     bool setCheck = false;
@@ -349,10 +393,10 @@ bool checkStop(const ScriptAbility &repeat,
             refuse(QStringLiteral("present-missing"));
         }
     }
-    // the compare: RepeatCompare$ for RepeatDefined/RepeatPresent, RepeatSVarCompare$ otherwise; default GE1
-    const QString compareKey = (svarKey.isEmpty() && repeat.has(QStringLiteral("RepeatCompare")))
-                                   ? QStringLiteral("RepeatCompare")
-                                   : QStringLiteral("RepeatSVarCompare");
+    // the compare: RepeatCompare$ for RepeatDefined/RepeatPresent (Forge reads no other key there), RepeatSVarCompare$
+    // for RepeatCheckSVar; default GE1
+    const QString compareKey =
+        svarKey.isEmpty() ? QStringLiteral("RepeatCompare") : QStringLiteral("RepeatSVarCompare");
     const QString compare = repeat.has(compareKey) ? repeat.param(compareKey).trimmed() : QStringLiteral("GE1");
     ConditionCompare parsed;
     if (!ConditionCompare::parse(compare, parsed)) {
@@ -406,7 +450,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
                                           // T8-514: a pass, then "repeat?" between passes
                                           "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
-                                          "__RepeatPass", "__RepeatLinks"};
+                                          "__RepeatPass", "__RepeatLinks", "__RepeatLate"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString head = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
     QList<ScriptAbility> pass;
@@ -435,7 +479,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     if (repeatOptional) {
         // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
         for (const ScriptAbility &link : pass) {
-            if (splicedPassBlocker(link) || !plainInOptionalPass(link.api)) {
+            if (splicedPassBlocker(link) || !(lateExpandableApi(link) || plainInOptionalPass(link.api))) {
                 reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);
             }
         }
@@ -469,6 +513,10 @@ QStringList checkRepeat(const ScriptAbility &ability,
     }
     // Two passes back to back, checked as one chain: a later pass's picks are asked when the spell is planned, before
     // the earlier pass has run, so the ordinary "pick after an effect that changes it" rules apply across passes.
+    // A pass that asks an optional discard (rules::passAsks) is planned alone: the resolver runs it and pauses before
+    // planning the next one, so a later pass's pick is asked against the hands the earlier pass left.
+    const bool lazyPasses = passAsks(ability, *svars);
+    const int rounds = lazyPasses ? 1 : 2;
     CardFace twice;
     twice.svars = *svars;
     QStringList keys;
@@ -476,9 +524,15 @@ QStringList checkRepeat(const ScriptAbility &ability,
         // the Repeat's own targets are picked once, before the first pass (effectsupport::repeatPasses)
         keys << QStringLiteral("__RepeatTargets");
     }
-    for (int round = 0; round < 2; ++round) {
+    for (int round = 0; round < rounds; ++round) {
         for (int i = 0; i < pass.size(); ++i) {
             keys << QStringLiteral("__Repeat%1_%2").arg(round).arg(i);
+        }
+    }
+    // A remembered draw may follow another in one chain, but a later pass's remember isn't vetted: stays manual.
+    for (const ScriptAbility &link : pass) {
+        if (link.has(QStringLiteral("RememberDrawn"))) {
+            reasons << QStringLiteral("param:Draw.RememberDrawn");
         }
     }
     const int lead = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;

@@ -153,6 +153,19 @@ const char *kScripts[][2] = {
                "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | LifeAmount$ 3 | "
                "SubAbility$ DBMore\n"
                "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+    // t8-712: the dying card is exiled by the first part, so it can't be collected as evidence by the second.
+    {"evrector", "Name:Test Evrector\nManaCost:3 W\nTypes:Creature Cleric\nPT:1/2\n"
+                 "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
+                 "Execute$ TrigA\n"
+                 "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<3> | "
+                 "LifeAmount$ 3\n"},
+    // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it" (#3470).
+    {"times", "Name:Test Times\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
+              "SVar:TrigPay:AB$ ImmediateTrigger | Cost$ Mana<1 R\\NumTimes> | Announce$ NumTimes | "
+              "ConditionCheckSVar$ NumTimes | RememberSVarAmount$ NumTimes | Execute$ TrigPutCounter\n"
+              "SVar:TrigPutCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ X\n"
+              "SVar:X:Count$TriggerRememberAmount\n"},
     {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
@@ -163,10 +176,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile",  "Test Sub",   "Test Ret",
-          "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",   "Test Mand",  "Test Nick",
-          "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand",  "Test Clife", "Test Csac",
-          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Mover", "Test Xrmana"}) {
+         {"Test Mana",  "Test Sac",    "Test Disc",     "Test Life",   "Test Exile",  "Test Sub",
+          "Test Ret",   "Test Both",   "Test Selfsac",  "Test Energy", "Test Free",   "Test Draw",
+          "Test Mand",  "Test Nick",   "Test Xenergy",  "Test Xlife",  "Test Xdisc",  "Test Xmana",
+          "Test Xmand", "Test Clife",  "Test Csac",     "Test Mdisc",  "Test Mtwo",   "Test Saga",
+          "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",  "Test Xrmana", "Test Times"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -975,6 +989,57 @@ TEST_F(TriggerCostTest, ExileAnyGraveExilesTheDiedCardThenRunsTheChain)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
+TEST_F(TriggerCostTest, ExileAnyGraveWithEvidenceDoesNotCountTheDiedCardTowardTheEvidence)
+{
+    startGame();
+    Server_Card *rector = place(players[0], QStringLiteral("Test Evrector"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    const QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_FALSE(offered.isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], offered[0]), Response::RespOk);
+    // Its own mana value (4) would reach 3 if the card could be collected after it was exiled: it can't, so the cost
+    // is unpayable and no Pay / Don't pay question is left open (the offered event reaches the payability check).
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Evrector")), 0);
+}
+
+TEST_F(TriggerCostTest, EvidencePickDoesNotOfferTheCardTheCostExilesFirst)
+{
+    startGame();
+    // Two bears (mana value 2 each) can reach 3 without the dying card; its own value (4) must not be offered or
+    // counted, so the pick lists exactly the bears.
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *rector = place(players[0], QStringLiteral("Test Evrector"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], rector, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    const QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_FALSE(offered.isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], offered[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost is payable by the bears: it is asked";
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    bool sawPick = false;
+    for (int guard = 0; guard < 6 && game->getPendingResolve() != nullptr; ++guard) {
+        const PromptSpec spec = game->getPendingResolve()->spec;
+        QList<int> picks = {0};
+        if (spec.kind == PromptSpec::PickCards && spec.options.size() > 1) {
+            sawPick = true;
+            EXPECT_EQ(spec.options.size(), 2) << "only the two bears are offered";
+            for (const PromptOption &option : spec.options) {
+                EXPECT_NE(option.cardId, rector->getId()) << "the dying card is exiled by the first part";
+            }
+            picks = {0, 1};
+        }
+        ASSERT_EQ(answer(picks), Response::RespOk);
+    }
+    EXPECT_TRUE(sawPick);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 2);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
 TEST_F(TriggerCostTest, DecliningExileAnyGraveLeavesTheCardAndTheEffect)
 {
     startGame();
@@ -1117,6 +1182,43 @@ TEST_F(TriggerCostTest, PaidXManaIsLimitedToThePoolAndSpentFromIt)
     undoOne();
     EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, AManaCostPaidSeveralTimesReachesTheReflexiveTrigger)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Times"));
+    Server_Counter *red = players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('R')));
+    Server_Counter *colorless = players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('C')));
+    ASSERT_TRUE(red->setCount(2));
+    ASSERT_TRUE(colorless->setCount(5));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(2); // {1}{R} each: the two red mana allow two payments
+    ASSERT_EQ(answerAmount(2), Response::RespOk);
+    finish();
+    EXPECT_EQ(red->getCount(), 0);
+    EXPECT_EQ(colorless->getCount(), 3);
+    const int plus = source->counterIdForType(QStringLiteral("+1/+1"));
+    EXPECT_EQ(source->getCounter(plus), 0) << "the counters wait for the reflexive trigger";
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(source->getCounter(plus), 2);
+}
+
+TEST_F(TriggerCostTest, AManaCostPaidZeroTimesMakesNoReflexiveTrigger)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Times"));
+    giveMana(players[0], QStringLiteral("RC"));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(1);
+    ASSERT_EQ(answerAmount(0), Response::RespOk);
+    finish();
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('R')) + manaOf(players[0], QLatin1Char('C')), 2);
+    EXPECT_TRUE(source->getCounters().isEmpty());
 }
 
 TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)

@@ -155,6 +155,12 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
         result.set_test_player(true);
         result.set_test_player_controller_id(testPlayerControllerId);
     }
+    if (const int controller = game->turnControllerOf(playerId); controller >= 0) {
+        result.set_turn_controller_id(controller);
+        if (game->turnControlIsCombatOnly(playerId)) {
+            result.set_turn_control_combat_only(true);
+        }
+    }
     getPlayerProperties(result);
 }
 
@@ -1164,31 +1170,55 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const rules::CardScriptLibrary *perfLib =
         g->getRoom() ? g->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     std::optional<serverrules::BoardEvalScope> postCmdScope;
-    if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
-        postCmdScope.emplace(g, *perfLib);
-    }
+    const auto openPostCmdScope = [&]() {
+        if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
+            postCmdScope.emplace(g, *perfLib);
+        }
+    };
+    openPostCmdScope();
     g->recomputeStatics(ges);
+    if (response == Response::RespOk && !isUndo && !justPaused &&
+        (commandOffersTriggers(type) || commandOffersZoneBatches(type))) {
+        // What the recompute itself did (a held permanent phasing in tapped as its holder left) raised events after the
+        // offers above; they are offered with this command, not left to the next one's clear.
+        g->offerTriggers(ges);
+    }
     const qint64 recomputeNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    if (response == Response::RespOk && !justPaused &&
+        ((type == GameCommand::SET_CARD_ATTR && command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
+         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER ||
+         undoentries::keepsEntry(g))) {
+        // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
+        undoentries::closeSegment(g);
+    }
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
-    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE) {
+    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE &&
+        (g->handSizeHeldPlayer() != -1 || g->cleanupTriggerHeldPlayer() != -1)) {
+        // #3903: a release changes the turn, and the view of the board read above belongs to the turn that ends. The
+        // steps of the new turn open their own, as they do for a passed turn.
+        postCmdScope.reset();
         if (g->handSizeHeldPlayer() != -1) {
             cleanupHoldReleased = g->releaseHandSizeHoldIfMet(ges);
         }
         if (g->cleanupTriggerHeldPlayer() != -1) {
             cleanupHoldReleased = g->releaseCleanupTriggerHoldIfMet(ges) || cleanupHoldReleased;
         }
+        openPostCmdScope();
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    // Before the step advance below, which closes this command's undo entry: a later change would get one of its own.
+    effectsupport::refreshOfferNames(g, ges);
     serverrules::flushPlayState(g, ges);
     postCmdScope.reset();
     const qint64 playStateNs = stageTimer.nsecsElapsed();
@@ -1196,6 +1226,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     g->flushRulesState(ges);
     const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
+        // KW-OPENING-HAND: the first step change or turn pass is when the mulligans are over (once per game).
+        if (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN) {
+            g->offerOpeningHandEffects(ges);
+        }
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
         const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
         const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
@@ -1215,7 +1249,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
             g->heldHopReady()) {
+            const int phaseBefore = g->getActivePhase();
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed, turnStart);
+            if (g->getActivePhase() != phaseBefore) {
+                g->applySbasAfterStepChange(ges); // the checks above ran before the step changed
+            }
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;
@@ -1229,7 +1267,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        undoScope->finish(!justPaused && !g->getPendingResolve() && getManaActionsRecorded() == manaBefore);
+        undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
+                          (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);
@@ -1238,6 +1277,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
     g->flushRewindResync(ges); // UNDO-S5: after every event this command queued
+    if (!isUndo) {
+        undoScope.reset(); // finished above: the restart starts a new game's history, no scope may diff across it
+        g->runPendingRestart(ges);
+    }
     const qint64 totalNs = totalTimer.nsecsElapsed();
     const double totalMs = static_cast<double>(totalNs) / 1e6;
     if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {

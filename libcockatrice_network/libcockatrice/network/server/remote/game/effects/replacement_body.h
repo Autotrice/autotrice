@@ -13,6 +13,7 @@
 #include <QString>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace rules
 {
@@ -82,6 +83,12 @@ struct ReplacementBodyRequest
     /// t8-484: the number an earlier part of the replacement remembered (the counters a damage-removal line took
     /// off), read by the body's `Count$RememberedNumber` / `Count$RememberedSize` / `Remembered$Amount`. -1: none.
     int seededRememberedAmount = -1;
+    /// t8-438d: the number an Effect holding the replacement line stamped with `SetChosenNumber$`, read by the body
+    /// as `Count$ChosenNumber`.
+    std::optional<int> seededChosenNumber;
+    /// t8-438d: the caller retires the Effect holding the line after the body, so the body's own self-exile tail
+    /// link is not planned.
+    bool effectRetiredByCaller = false;
     /// S2b: the damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
     /// elsewhere).
     int replacedAmount = 0;
@@ -99,6 +106,8 @@ struct ReplacementBodyRequest
     bool hasRemembered = false;
     /// t8-597: the Effect that holds the line (-1: a permanent's own). A body ending in the self-exile tail retires it.
     int retireEffectId = -1;
+    /// t8-832: the Effect that holds a Draw line, so a body reading `Imprinted` finds what that Effect imprinted.
+    int heldEffectId = -1;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from
@@ -129,6 +138,8 @@ struct DamageRedirectBodyPlan
     /// t8-482: the body updates the event instead of replacing it (`ReplacementResult$ Updated`): its effects run
     /// and the damage is still dealt afterwards.
     bool updated = false;
+    /// The Effect of a "the next time" line, which the caller uses up with this damage event; -1 when none is.
+    int retireEffectId = -1;
     QString refusal; ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
 };
@@ -140,6 +151,7 @@ struct DamageRedirectBodyPlan
 /// @p combat: the damage is combat damage (the line's `IsCombat$` filter).
 /// @p damageSource: the card that deals the damage, when it is not @p source (an Effect-held line's holder is the
 /// Effect's card, not the damage's source): the held-set selectors are matched against it.
+/// @p spent: the once-only Effects the caller used up already in this resolve; their lines no longer apply.
 DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const rules::CardScriptLibrary &library,
                                               const QList<Server_Player *> &players,
@@ -150,7 +162,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               const Server_Card *victimCard,
                                               int amount,
                                               bool combat,
-                                              const Server_Card *damageSource);
+                                              const Server_Card *damageSource,
+                                              const QList<int> &spent = {});
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.

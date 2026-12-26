@@ -66,11 +66,13 @@ TEST(T6GrantsAnimate, CantRegenerateOnCombatRelationStaysManual)
                   "SVar:St:Mode$ CantRegenerate | ValidCard$ Creature.blockingSource");
 }
 
-// A granted CantSacrifice has no reader for an animation buff's static.
-TEST(T6GrantsAnimate, CantSacrificeStaysManual)
+// A granted CantSacrifice protects the permanent itself; one about other permanents is not read.
+TEST(T6GrantsAnimate, CantSacrificeOnlyForThePermanentItself)
 {
+    expectSupported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                    "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self");
     expectRefused("grants:staticAbilities.CantSacrifice", "Animate | ValidTgts$ Creature | staticAbilities$ St",
-                  "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self");
+                  "SVar:St:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl");
 }
 
 // Abilities$ whose cost the payer can read: an X mana cost (Lavaclaw Reaches). The X is announced by the
@@ -81,11 +83,10 @@ TEST(T6GrantsAnimate, AbilityCostX)
                     "SVar:A:AB$ Pump | Cost$ X | Defined$ Self | NumAtt$ +X\nSVar:X:Count$xPaid");
 }
 
-// Removing a counter from the permanent as a cost (Life Matrix) is not paid by the activate path yet.
-TEST(T6GrantsAnimate, AbilityCostSubCounterStaysManual)
+// Removing a counter from the permanent as a cost (Life Matrix) is paid by the granted activation.
+TEST(T6GrantsAnimate, AbilityCostSubCounter)
 {
-    expectRefused("grants:Abilities.cost", "Animate | Defined$ Targeted | Abilities$ A",
-                  "SVar:A:AB$ Regenerate | Cost$ SubCounter<1/MATRIX>");
+    expectSupported("Animate | Defined$ Targeted | Abilities$ A", "SVar:A:AB$ Regenerate | Cost$ SubCounter<1/MATRIX>");
 }
 
 // A static's ReduceCost is priced for the receiver like a Continuous AddStaticAbility$ one.

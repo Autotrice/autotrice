@@ -380,9 +380,11 @@ TEST_F(ProliferateReplacementTest, PlayerCountersIgnoreAPermanentOnlyReplacement
     put(players[0], "Test Scales", ZoneNames::TABLE);
     Server_Counter *energy = makeCounter(players[0], "energy", 3);
     Server_Counter *rad = makeCounter(players[1], "rad", 1);
+    Server_Counter *ticket = makeCounter(players[1], "ticket", 2);
     proliferateEverything(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK));
     EXPECT_EQ(energy->getCount(), 4); // not doubled
     EXPECT_EQ(rad->getCount(), 2);
+    EXPECT_EQ(ticket->getCount(), 3);
 }
 
 TEST_F(ProliferateReplacementTest, TwoRoundsThenUndoRestoresAll)

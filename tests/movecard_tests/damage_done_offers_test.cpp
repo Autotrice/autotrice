@@ -164,6 +164,12 @@ const char *kScripts[][2] = {
                "Execute$ TrigDestroy | TriggerDescription$ Whenever CARDNAME deals damage to a player, destroy target "
                "artifact that player controls.\n"
                "SVar:TrigDestroy:DB$ Destroy | ValidTgts$ Artifact.ControlledBy TriggeredTarget\n"},
+    {"souls", "Name:Test Souls\nManaCost:1 B\nTypes:Creature Spirit\nPT:1/4\n"
+              "T:Mode$ DamageDone | ValidSource$ Card | ValidTarget$ Card.Self | CombatDamage$ True | "
+              "Execute$ TrigDrain | TriggerDescription$ Whenever CARDNAME is dealt combat damage, the attacking "
+              "player loses that much life.\n"
+              "SVar:TrigDrain:DB$ LoseLife | Defined$ AttackingPlayer | LifeAmount$ X\n"
+              "SVar:X:TriggerCount$DamageAmount\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -175,7 +181,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
                              "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre",
-                             "Test Bear", "Test Biter", "Test Basilisk", "Test Ruiner", "Test Rock"}) {
+                             "Test Bear", "Test Biter", "Test Basilisk", "Test Ruiner", "Test Souls", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -286,7 +292,7 @@ protected:
                         // The server only knows P/T from the client's card database; tests set it.
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
-                                                                   {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
+                                                                   {"Test Guard Dog", "1/4"}, {"Test Souls", "1/4"}, {"Test Ogre", "4/4"},
                                                                    {"Test Biter", "3/3"},     {"Test Specter", "2/2"},
                                                                    {"Test Basilisk", "1/1"},  {"Test Ruiner", "2/2"}};
                         card->setPT(pts.value(name));
@@ -519,6 +525,26 @@ TEST_F(DamageDoneOffersTest, ADamagedCreatureSeesItself)
     ASSERT_EQ(deal(), Response::RespOk);
     EXPECT_EQ(offers(players[1]).size(), 1);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// Defined$ AttackingPlayer on combat damage: the turn player, recorded even though the scope never flags it.
+TEST_F(DamageDoneOffersTest, AttackingPlayerIsTheTurnPlayerOnCombatDamageToABlocker)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = attack("Test Bear");
+    Server_Card *souls = place(players[1], "Test Souls", ZoneNames::TABLE);
+    toDamage(bear, souls);
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[1]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getOfferedEvent().attackerController, players[0]->getPlayerId());
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "the attacking player loses the 2 damage dealt";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
 TEST_F(DamageDoneOffersTest, OnceOffersOncePerDealAndEachSourceOffersTheOtherMode)

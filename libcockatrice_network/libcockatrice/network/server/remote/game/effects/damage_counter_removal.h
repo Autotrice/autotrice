@@ -4,6 +4,7 @@
 #include "../server_prompt.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -37,6 +38,15 @@ struct Hit
     bool unpreventable = false;
 };
 
+/// One prevention shield on the creature, for an event with several sources (Pay No Heed stops only the chosen one's).
+struct Shield
+{
+    int left = 0;            ///< how much damage it still stops
+    QSet<int> covers;        ///< the hits it can stop, by index; empty: every hit
+    bool wholeEvent = false; ///< used up by the event, not by the amount: it stops @p left of each hit
+    bool once = false;       ///< gone after the first hit it stops, whatever it had left
+};
+
 struct Outcome
 {
     bool applies = false;   ///< the line replaces this event: what is left of its preventable damage is prevented
@@ -54,7 +64,8 @@ struct Outcome
 bool lineActive(const rules::CardScriptLibrary &library, const Server_Card *card, int alreadyRemoved = 0);
 
 /// What the line does to one damage event. When the creature's controller could either spend its prevention @p shield
-/// or lose (more) counters, neither is better for sure, so @p ask puts the question to them (CR 616.1).
+/// or lose (more) counters, neither is better for sure, so @p ask puts the question to them (CR 616.1). With several
+/// sources @p shields lists the shields one by one, in the order they are used, and @p shield is not read.
 Outcome decide(Server_Game *game,
                const rules::CardScriptLibrary &library,
                const Server_Player *victim,
@@ -63,7 +74,8 @@ Outcome decide(Server_Game *game,
                bool combat,
                int shield,
                int alreadyRemoved,
-               const std::function<bool(const PromptSpec &, QStringList &)> &ask);
+               const std::function<bool(const PromptSpec &, QStringList &)> &ask,
+               const QList<Shield> &shields = {});
 
 } // namespace damagecounters
 

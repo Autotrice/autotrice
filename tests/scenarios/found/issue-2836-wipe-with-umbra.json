@@ -1,0 +1,79 @@
+{
+  "name": "issue-2836-wipe-with-umbra",
+  "origin": "#2836: Nevinyrral's Disk with a creature wearing Hyena Umbra and two other creatures. The Umbra goes (it saves its creature) and every other creature, the Disk and the other artifact must be destroyed too.",
+  "cards": [
+    "Nevinyrral's Disk",
+    "Grizzly Bears",
+    "Runeclaw Bear",
+    "Hill Giant",
+    "Hyena Umbra",
+    "Forest"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Grizzly Bears",
+          "ready": true
+        },
+        {
+          "name": "Hyena Umbra",
+          "attach_to": "Grizzly Bears"
+        },
+        {
+          "name": "Runeclaw Bear",
+          "ready": true
+        },
+        {
+          "name": "Hill Giant",
+          "ready": true
+        },
+        {
+          "name": "Nevinyrral's Disk",
+          "ready": true
+        },
+        {
+          "name": "Forest",
+          "ready": true
+        }
+      ]
+    },
+    "B": {}
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Forest",
+      "index": 0
+    },
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Nevinyrral's Disk",
+      "index": 0,
+      "pay_cost": true
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Nevinyrral's Disk",
+      "expect": {
+        "zones": {
+          "A.battlefield": [
+            "Grizzly Bears",
+            "Forest"
+          ],
+          "A.graveyard": [
+            "Hyena Umbra",
+            "Runeclaw Bear",
+            "Hill Giant",
+            "Nevinyrral's Disk"
+          ]
+        }
+      }
+    }
+  ]
+}

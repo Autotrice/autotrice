@@ -186,8 +186,7 @@ public:
                                                                                : QStringLiteral("the attacker"));
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(p)) {
                 if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
                     continue;
                 }

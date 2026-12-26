@@ -1,6 +1,7 @@
 /** @file counter_pick_test.cpp
  *  @brief Tests for RemoveCounter (CounterType$ Any) and MoveCounter (CNT-S5): the support check, the counter-kind
- *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards.
+ *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards,
+ *         apart from Lavabrink Floodgates' real one.
  *  @ingroup Tests
  */
 
@@ -34,11 +35,13 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
 
+// The global `RNG_Abstract *rng` is defined once in movecard_rng.cpp (movecard_rng_obj), not here.
 namespace
 {
 
@@ -95,20 +98,33 @@ const char *kScripts[][2] = {
               "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 2\n"},
     {"stripone", "Name:Test Strip One\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 1\n"},
-    {"mover", "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
+    {"eachtoggle", "Name:Test Each Toggle\nManaCost:1\nTypes:Sorcery\n"
+                   "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | EachExistingCounter$ True | CounterNum$ 1\n"},
+    {"mover",
+     "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
     {"keeper", "Name:Test Keeper\nManaCost:1 U\nTypes:Creature Nymph\nPT:1/3\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn\n"
-               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | "
+               "CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True "
+               "| CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | "
+               "CounterType$ EachNotOn\n"
                "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                "SVar:X:Remembered$Amount\n"},
-    {"shifter", "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
-                "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
+    {"shifter",
+     "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
+    {"toggletrig", "Name:Test Toggle Trig\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Opponent | TriggerZones$ Battlefield | "
+                   "Execute$ TrigToggle\n"
+                   "SVar:TrigToggle:DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | "
+                   "CounterType$ OIL | CounterNum$ 1 | Optional$ True | SubAbility$ DBMark\n"
+                   "SVar:DBMark:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"toggleplus", "Name:Test Toggle Plus\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"toggletwo", "Name:Test Toggle Two\nManaCost:1 U\nTypes:Sorcery\n"
@@ -121,14 +137,32 @@ const char *kScripts[][2] = {
                 "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Lavabrink Floodgates' Forge script, verbatim apart from the AI/deck hints.
+    {"floodgates",
+     "Name:Lavabrink Floodgates\nManaCost:3 R\nTypes:Artifact\n"
+     "A:AB$ Mana | Cost$ T | Produced$ R R | SpellDescription$ Add {R}{R}.\n"
+     "T:Mode$ Phase | Phase$ Upkeep | TriggerZones$ Battlefield | Execute$ TrigDoom | TriggerDescription$ At the "
+     "beginning of each player's upkeep, that player may put a doom counter on CARDNAME or remove a doom counter from "
+     "it. Then if it has three or more doom counters on it, sacrifice CARDNAME. When you do, it deals 6 damage to each "
+     "creature.\n"
+     "SVar:TrigDoom:DB$ AddOrRemoveCounter | Defined$ Self | DefinedPlayer$ TriggeredPlayer | CounterType$ DOOM | "
+     "CounterNum$ 1 | Optional$ True | SubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionPresent$ Card.Self+counters_GE3_DOOM | RememberSacrificed$ "
+     "True | SubAbility$ DBTrigger\n"
+     "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ TrigDamage | RememberObjects$ RememberedCard | ConditionDefined$ "
+     "Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup | TriggerDescription$ When you do, it deals 6 damage "
+     "to each creature.\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:TrigDamage:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 6\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
-                                  "Test Toggle", "Test Toggle", "Test Toggle Plus", "Test Toggle Two",
-                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler"}) {
+    for (const char *name :
+         {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter", "Test Toggle",
+          "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two", "Test Toggle Pick",
+          "Test Toggle Pick", "Test Each Toggle", "Test Counter Doubler", "Lavabrink Floodgates"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -265,6 +299,8 @@ protected:
     {
         return ids(player->getZones().value(ZoneNames::DECK));
     }
+
+    Server_Card *offerToggleTrigger();
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
@@ -465,7 +501,19 @@ TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Convoked | CounterType$ OIL | CounterNum$ 2"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse(
+                        "DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
+                    .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | "
+                                                       "EachExistingCounter$ True | CounterType$ OIL | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ False | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | "
+                                                       "RemoveConditionSVar$ X | CounterType$ OIL | CounterNum$ 1"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | CounterType$ OIL | CounterNum$ 1")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ All | CounterNum$ 1"))
@@ -528,6 +576,187 @@ TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemoveAndRemoveUndoes)
     EXPECT_EQ(countOf(bear2, "oil"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear2, "oil"), 1);
+}
+
+TEST_F(CounterPickTest, AddOrRemoveEachExistingCounterAsksOncePerKindAndUndoesAsOne)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "oil", 2);
+    setCounter(players[1], bear, "p1p1", 1);
+    Server_Card *spell = put(players[0], "Test Each Toggle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 2);
+    GameEventStorage mid;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0}, mid), Response::RespOk); // first kind: put on
+    const Event_PromptRequest second = requestOf(mid);
+    ASSERT_EQ(second.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], second.prompt().prompt_id(), {1}, done), Response::RespOk); // second kind: remove
+    EXPECT_EQ(countOf(bear, "oil") + countOf(bear, "p1p1"), 3); // one kind gained, the other lost one
+    EXPECT_NE(countOf(bear, "oil"), 2);
+    EXPECT_NE(countOf(bear, "p1p1"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 2);
+    EXPECT_EQ(countOf(bear, "p1p1"), 1);
+}
+
+/// Player 0's Test Toggle Trig with two oil counters, its upkeep trigger (for player 1's upkeep) on player 0's stack.
+Server_Card *CounterPickTest::offerToggleTrigger()
+{
+    Server_Card *gate = put(players[0], "Test Toggle Trig", ZoneNames::TABLE);
+    setCounter(players[0], gate, "oil", 2);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    EXPECT_EQ(stack.size(), 1);
+    return stack.isEmpty() ? nullptr : stack.first();
+}
+
+TEST_F(CounterPickTest, OptionalAddOrRemoveConfirmGoesToTheDefinedTriggeredPlayer)
+{
+    startGame();
+    Server_Card *trigger = offerToggleTrigger();
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *gate = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    // The question names the counter and the card, not the bare API word.
+    EXPECT_EQ(ask.prompt().text(), "Do you want to put an oil counter on Test Toggle Trig or remove one from it?");
+    // The triggered player's "may" is theirs to answer, not the controller's.
+    GameEventStorage wrong;
+    EXPECT_NE(answer(players[0], ask.prompt().prompt_id(), {0}, wrong), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    GameEventStorage right;
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {0}, right), Response::RespOk);
+    // The add-or-remove question goes to the same player; only their answer changes the counters.
+    const Event_PromptRequest modeAsk = requestOf(right);
+    ASSERT_EQ(modeAsk.prompt().options_size(), 2);
+    GameEventStorage wrongMode;
+    EXPECT_NE(answer(players[0], modeAsk.prompt().prompt_id(), {1}, wrongMode), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], modeAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 1);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 0);
+}
+
+TEST_F(CounterPickTest, OptionalAddOrRemoveDeclinedByTheDefinedTriggeredPlayerStillRunsTheRest)
+{
+    startGame();
+    Server_Card *trigger = offerToggleTrigger();
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *gate = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage no;
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {1}, no), Response::RespOk);
+    EXPECT_EQ(requestOf(no).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 1);
+}
+
+TEST_F(CounterPickTest, OptionalAddOrRemoveSkipsWhenTheTriggeredPlayerHasLeftButRunsTheRest)
+{
+    startGame();
+    Server_Card *trigger = offerToggleTrigger();
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *gate = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    players[1]->setConceded(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(gate, "oil"), 2);
+    EXPECT_EQ(countOf(gate, "+1/+1"), 1);
+}
+
+// Lavabrink Floodgates (real script): on an opponent's upkeep that player puts the third doom counter on, the
+// Floodgates is sacrificed, and the "when you do" trigger deals 6 damage to each creature.
+TEST_F(CounterPickTest, LavabrinkFloodgatesThirdDoomCounterSacrificesAndDealsSixToEachCreature)
+{
+    startGame();
+    Server_Card *gates = put(players[0], "Lavabrink Floodgates", ZoneNames::TABLE);
+    ASSERT_NE(gates, nullptr);
+    const int gatesId = gates->getId();
+    setCounter(players[0], gates, "doom", 2);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    auto bearsOnTable = [&](Server_Player *who) {
+        int n = 0;
+        for (const Server_Card *c : zone(who, ZoneNames::TABLE)->getCards()) {
+            n += c->getName() == QLatin1String("Test Bear") ? 1 : 0;
+        }
+        return n;
+    };
+    ASSERT_EQ(bearsOnTable(players[0]), 1);
+    ASSERT_EQ(bearsOnTable(players[1]), 1);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    EXPECT_NE(
+        QString::fromStdString(ask.prompt().text()).indexOf(QLatin1String("doom counter on Lavabrink Floodgates")), -1)
+        << ask.prompt().text();
+    GameEventStorage notMine;
+    EXPECT_NE(answer(players[0], ask.prompt().prompt_id(), {0}, notMine), Response::RespOk);
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[1], ask.prompt().prompt_id(), {0}, yes), Response::RespOk);
+    const Event_PromptRequest modeAsk = requestOf(yes);
+    ASSERT_EQ(modeAsk.prompt().options_size(), 2);
+    GameEventStorage put3;
+    ASSERT_EQ(answer(players[1], modeAsk.prompt().prompt_id(), {0}, put3), Response::RespOk)
+        << refusalOf(put3).toStdString();
+
+    // Three doom counters: the Floodgates is sacrificed, and the reflexive trigger waits on its controller's stack.
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(gatesId), nullptr);
+    Server_Card *reflexive = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger() && c->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+            reflexive = c;
+        }
+    }
+    ASSERT_NE(reflexive, nullptr);
+    GameEventStorage damage;
+    ASSERT_EQ(resolve(players[0], reflexive, damage), Response::RespOk) << refusalOf(damage).toStdString();
+    EXPECT_EQ(bearsOnTable(players[0]), 0);
+    EXPECT_EQ(bearsOnTable(players[1]), 0);
+}
+
+// Lavabrink Floodgates: removing a doom counter leaves it below three, so nothing is sacrificed and no damage follows.
+TEST_F(CounterPickTest, LavabrinkFloodgatesRemovingADoomCounterKeepsIt)
+{
+    startGame();
+    Server_Card *gates = put(players[0], "Lavabrink Floodgates", ZoneNames::TABLE);
+    ASSERT_NE(gates, nullptr);
+    setCounter(players[0], gates, "doom", 2);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], stack.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage yes;
+    ASSERT_EQ(answer(players[1], requestOf(ges).prompt().prompt_id(), {0}, yes), Response::RespOk);
+    GameEventStorage removed;
+    ASSERT_EQ(answer(players[1], requestOf(yes).prompt().prompt_id(), {1}, removed), Response::RespOk);
+    EXPECT_EQ(countOf(gates, "doom"), 1);
+    EXPECT_EQ(gates->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
 }
 
 TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKindAndUndoes)

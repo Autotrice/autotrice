@@ -116,6 +116,9 @@ const char *kScripts[][2] = {
                    "Card.Self | Execute$ TrigLife | TriggerDescription$ When you cycle this, gain 1 "
                    "life.\nSVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd\nManaCost:2\nTypes:Artifact\nK:Cycling:PayLife<2>\n"},
+    {"heartstone", "Name:Test Heartstone\nManaCost:3\nTypes:Artifact\n"
+                   "S:Mode$ ReduceCost | ValidCard$ Creature | Type$ Ability | Activator$ You | Amount$ 1 | "
+                   "Description$ Activated abilities of creatures cost {1} less.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"winrep", "Name:Test Win Rep\nManaCost:1 U\nTypes:Enchantment\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Win\n"
@@ -129,6 +132,8 @@ const char *kScripts[][2] = {
     {"optrep", "Name:Test Opt Rep\nManaCost:1 U\nTypes:Enchantment\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ Win\n"
                "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"stabilizer", "Name:Test Stabilizer\nManaCost:2\nTypes:Enchantment\n"
+                   "S:Mode$ CantBeActivated | ValidSA$ Activated.Cycling | Description$ Players can't cycle cards.\n"},
     {"oddrep", "Name:Test Odd Rep\nManaCost:1 U\nTypes:Enchantment\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
                "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
@@ -137,9 +142,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Watcher", "Test Self Cycler", "Test Bear",
-          "Test Win Rep", "Test Cause Rep", "Test Dig Rep", "Test Opt Rep", "Test Odd Rep"}) {
+    for (const char *name : {"Test Cycler", "Test Fetcher", "Test Plain", "Test Odd", "Test Heartstone", "Test Watcher",
+                             "Test Self Cycler", "Test Bear", "Test Win Rep", "Test Cause Rep", "Test Dig Rep",
+                             "Test Opt Rep", "Test Odd Rep", "Test Stabilizer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -335,8 +340,6 @@ protected:
     }
 };
 
-
-
 class CyclingTest : public ActivateAbilityTest
 {
 protected:
@@ -426,6 +429,20 @@ TEST_F(CyclingTest, PaysDiscardsAndDraws)
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 1);
 }
 
+// CR 109.2: a creature card in hand is not a creature, so a battlefield "creatures' abilities cost less" static does
+// not make its Cycling cheaper.
+TEST_F(CyclingTest, CreatureAbilityDiscountDoesNotReachACardInHand)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Heartstone")), nullptr);
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    addPool("g", 2);
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
 TEST_F(CyclingTest, ShortPoolChangesNothing)
 {
     startGame();
@@ -474,7 +491,8 @@ TEST_F(CyclingTest, TypeCyclingPutsTheSearchOnTheStackAndFindsALand)
     addPool("g", 1);
     const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    ASSERT_EQ(cycle(card, ges, true), Response::RespOk) << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk)
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     const auto notices = noticesOf(ges, Event_GameLogNotice::CYCLED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].value(), 0); // nothing drawn: the search waits on the stack
@@ -495,6 +513,28 @@ TEST_F(CyclingTest, TypeCyclingPutsTheSearchOnTheStackAndFindsALand)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED).size(), 1);
     EXPECT_TRUE(stack->getCards().isEmpty());
+}
+
+// t8-730: `CantBeActivated | ValidSA$ Activated.Cycling` (Stabilizer) stops both keyword forms, K:Cycling and
+// K:TypeCycling, from the hand at runtime.
+TEST_F(CyclingTest, StabilizerRefusesCyclingAndTypeCycling)
+{
+    startGame();
+    ASSERT_NE(put(players[1], QStringLiteral("Test Stabilizer")), nullptr);
+    addPool("g", 4);
+    for (const char *name : {"Test Cycler", "Test Fetcher"}) {
+        Server_Card *card = inHand(QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr);
+        const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+        GameEventStorage ges;
+        EXPECT_EQ(cycle(card, ges, true), Response::RespContextError) << name;
+        EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CYCLED).isEmpty()) << name;
+        EXPECT_NE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("Test Stabilizer")), -1)
+            << name;
+        EXPECT_EQ(totalPool(players[0]), 4) << name;
+        EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr) << name;
+        EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore) << name;
+    }
 }
 
 TEST_F(CyclingTest, CycledSelfTriggerAndWatcherAreOffered)

@@ -112,6 +112,10 @@ void populateSourceBoard(rules::BoardView &board,
                          std::optional<int> chosenPlayerId = std::nullopt,
                          bool listLibrary = false)
 {
+    // t8-638: a characteristic-defining amount may be the number the permanent keeps (the life paid as it entered).
+    if (card && !card->getFaceDown() && card->getChosenNumber()) {
+        board.chosenNumber = card->getChosenNumber();
+    }
     if (listLibrary) {
         QList<rules::CardFacts> libraryFacts;
         if (const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK)) {
@@ -169,6 +173,7 @@ void populateSourceBoard(rules::BoardView &board,
         if (countersKnown) {
             board.sourceCounters = std::move(counters);
         }
+        board.sourceStoredRolls = card->getStoredDice(); // Count$MaxSameStoredRolls
         if (includeSourceFacts) {
             const rules::CardFacts own = serverrules::factsOf(library, card, true, true);
             board.sourceCard = own;

@@ -20,6 +20,8 @@ std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 // API-ADD-PHASE: defined in effects/add_phase_handler.cpp
 std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
+// STICKERSHEET: defined in effects/put_sticker_handler.cpp
+std::shared_ptr<const EffectHandler> makePutStickerHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -55,6 +57,10 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeVoteDoneHandler());
+    add(effecthandlers::makeRestartGameHandler());
+    add(effecthandlers::makeChangeSpeedHandler());
+    add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
@@ -75,6 +81,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
+    add(effecthandlers::makeMutateMergeHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeChooseSourceHandler());
@@ -88,11 +95,13 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
+    add(effecthandlers::makeRippleHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeBalanceHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
+    add(effecthandlers::makeControlPlayerHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
@@ -107,6 +116,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeChangeTextHandler());
+    add(effecthandlers::makeExchangeTextBoxHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makeAttackEnlistHandler());
@@ -130,7 +140,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProtectionAllHandler()); // API-SMALL-3
     add(effecthandlers::makeEachDamageHandler());
     add(effecthandlers::makeRemoveFromCombatHandler());
-    add(effecthandlers::makeAddPhaseHandler()); // API-ADD-PHASE
+    add(effecthandlers::makeAddPhaseHandler());   // API-ADD-PHASE
+    add(effecthandlers::makePutStickerHandler()); // STICKERSHEET
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

@@ -21,6 +21,10 @@ struct PlayerSpec;
 namespace definedresolver
 {
 
+/// The refusal resolveCards gives when `ExiledWith` names no card (nothing recorded, or all left exile).
+inline const QString kNoExiledWithRecord =
+    QStringLiteral("the server has no record of a card exiled with this; resolve it by hand");
+
 /// Finds the cards @p spec names for a link whose cards are in the zone @p zoneName (ZoneNames::TABLE or GRAVE) and
 /// appends them to @p out with the player whose zone each is in. Returns the refusal reason (the resolve stays
 /// manual, nothing has changed) or an empty string. A `Remembered` link with nothing remembered, or a `Valid`

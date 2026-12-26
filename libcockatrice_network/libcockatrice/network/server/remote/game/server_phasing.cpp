@@ -6,6 +6,8 @@
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -201,8 +203,8 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     QList<Server_Card *> changed;
     const QList<Server_Card *> cards = table->getCards();
     for (Server_Card *card : cards) {
-        if (!card->getPhasedOut()) {
-            continue;
+        if (!card->getPhasedOut() || card->getPhasedOutHeld()) {
+            continue; // held: "phases out until ...", only the effect that ends it phases it in
         }
         // A `Mode$ CantPhaseIn` static keeps it phased out (with whatever phased out attached to it).
         if (!serverrules::canPhaseIn(card)) {
@@ -222,6 +224,52 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     if (!changed.isEmpty()) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::PHASED_IN);
+        notice.set_card_name(changed.first()->getName().toStdString());
+        notice.set_value(static_cast<int>(changed.size()) - 1);
+        ges.enqueueGameEvent(notice, player->getPlayerId());
+        Q_UNUSED(game);
+    }
+    return static_cast<int>(changed.size());
+}
+
+QList<Server_Card *> keywordPhasingOut(Server_Game *game, Server_Player *player)
+{
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    const rules::CardScriptLibrary *library =
+        game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    QList<Server_Card *> found;
+    if (!table || !library) {
+        return found;
+    }
+    // Nothing changes while the keywords are read, so the cards share one view of the board. Without it, every card
+    // works through the whole board again, which takes most of a minute on a large one.
+    serverrules::BoardEvalScope evalScope(game, *library);
+    for (Server_Card *card : table->getCards()) {
+        bool unknown = false;
+        if (!card->getPhasedOut() && serverrules::canPhaseOut(card) &&
+            combatKeywordsOf(*library, card, &unknown).contains(QStringLiteral("Phasing"))) {
+            found.append(card);
+        }
+    }
+    return found;
+}
+
+int phaseOutKeywordForPlayer(Server_Game *game,
+                             Server_Player *player,
+                             const QList<Server_Card *> &candidates,
+                             GameEventStorage &ges)
+{
+    const QSet<Server_Card *> direct(candidates.cbegin(), candidates.cend());
+    QList<Server_Card *> changed;
+    for (Server_Card *card : candidates) {
+        if (!card->getPhasedOut()) { // may have phased out already
+            out(ges, card, false, direct, changed);
+        }
+    }
+    if (!changed.isEmpty()) {
+        notePhaseOutAll(changed);
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::PHASED_OUT);
         notice.set_card_name(changed.first()->getName().toStdString());
         notice.set_value(static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());

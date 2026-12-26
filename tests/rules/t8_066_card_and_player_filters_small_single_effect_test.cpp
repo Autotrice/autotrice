@@ -44,13 +44,12 @@ QStringList presenceReasons(const QString &present, bool withX)
 
 } // namespace
 
-// History this turn: a card that dealt damage to you. The turn history tallies damage per source but keeps no
-// recipient, so the selector can only answer the any-target form.
-TEST(T8_066Filters, DealtDamageToYouThisTurnStaysManual)
+// History this turn: a card that dealt damage to you. The turn history's damage events keep the recipient, so the
+// server reads it (t8-634).
+TEST(T8_066Filters, DealtDamageToYouThisTurnIsRead)
 {
     const ValidSelector sel = ValidSelector::parse(QStringLiteral("Creature.dealtDamageToYouThisTurn"));
-    EXPECT_TRUE(sel.unsupported.contains(QStringLiteral("dealtDamageToYouThisTurn")))
-        << sel.unsupported.join(",").toStdString();
+    EXPECT_TRUE(sel.unsupported.isEmpty()) << sel.unsupported.join(",").toStdString();
 }
 
 // Compare with X: `counters_GEX_CHARGE` reads the face's SVar X on a trigger gate (Darksteel Reactor).
@@ -109,8 +108,9 @@ TEST(T8_066Filters, MoveCounterWithASelectorSourceStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("targets:MoveCounter"))) << reasons.join(",").toStdString();
 }
 
-// Filter passed to an effect: Play casts a card chosen by ValidSA$, where the mana-value limit is an SVar.
-TEST(T8_066Filters, PlayValidSAWithASVarLimitStaysManual)
+// Filter passed to an effect: Play casts a card chosen by ValidSA$, where the mana-value limit is an SVar. Since T8-600
+// the sum of a targeted spell's and a targeted permanent's mana value (Press the Enemy) is a computable limit.
+TEST(T8_066Filters, PlayValidSAWithASVarLimitOverTargetedValuesIsSupported)
 {
     const QMap<QString, QString> svars = {{"X", QStringLiteral("SpellTargeted$CardManaCostLKI")},
                                           {"Y", QStringLiteral("Targeted$CardManaCostLKI")},
@@ -119,7 +119,7 @@ TEST(T8_066Filters, PlayValidSAWithASVarLimitStaysManual)
         linkReasons(QStringLiteral("DB$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | "
                                    "ValidSA$ Instant.cmcLEZ,Sorcery.cmcLEZ | WithoutManaCost$ True | Optional$ True"),
                     &svars);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Play.ValidSA"))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:Play.ValidSA"))) << reasons.join(",").toStdString();
 }
 
 // Filter passed to an effect: `PlayerChoices$` on PreventDamage, a key the allowed-key table does not know and

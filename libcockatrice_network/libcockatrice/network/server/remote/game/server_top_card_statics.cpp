@@ -245,7 +245,10 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
             }
             if (spec.coversZone(QStringLiteral("Hand")) && spec.handScope != rules::LookTopStatic::HandScope::None) {
                 for (Server_Player *owner : players) {
-                    if (spec.handScope == rules::LookTopStatic::HandScope::All || owner != controller) {
+                    const bool own = owner == controller;
+                    const bool covered = spec.handScope == rules::LookTopStatic::HandScope::All ||
+                                         (spec.handScope == rules::LookTopStatic::HandScope::Own ? own : !own);
+                    if (covered) {
                         wanted[owner->getPlayerId()].hand = true;
                     }
                 }

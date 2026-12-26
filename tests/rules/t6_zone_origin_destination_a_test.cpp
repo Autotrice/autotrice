@@ -103,11 +103,11 @@ TEST(T6ZoneOriginDestinationA, NoDefinedCardAndNoOriginStaysManual)
 
 TEST(T6ZoneOriginDestinationA, MultiZoneOriginsStayManual)
 {
-    // `Origin$ Graveyard,Exile` picks: the server only reads a type that is entirely IsRemembered, and moves to a
-    // destination other than exile.
+    // `Origin$ Graveyard,Exile` picks: the server only reads a type that is entirely IsRemembered or IsImprinted, and
+    // moves to a destination other than exile.
     EXPECT_TRUE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Card.IsRemembered"));
-    EXPECT_FALSE(supported(
+    EXPECT_TRUE(supported(
         "DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Land.YouOwn+IsImprinted"));
     EXPECT_FALSE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Exile | ChangeType$ Card.IsRemembered"));
@@ -124,15 +124,16 @@ TEST(T6ZoneOriginDestinationA, MultiZoneOriginsStayManual)
 TEST(T6ZoneOriginDestinationA, ChangeZoneAllMultiOriginNeedsUseAllOriginZones)
 {
     // Archival Whorl / Midnight Clock: shuffle your hand and graveyard into your library. The server moves every
-    // listed origin only when the script says so explicitly.
-    EXPECT_FALSE(
+    // listed origin: a plain distinct hand/graveyard list shuffled into the library is the same move as the explicit
+    // form.
+    EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
                   "Shuffle$ True"));
     EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
                   "Shuffle$ True | UseAllOriginZones$ True"));
-    // The remembered cards from among a mill, from two zones, are not resolved either.
-    EXPECT_FALSE(
+    // Two origin zones moved one after the other (t8-216): resolved as one move per origin.
+    EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Elf.IsRemembered"));
     // A single origin keeps working.
     EXPECT_TRUE(supported("SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"));

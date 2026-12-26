@@ -274,10 +274,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -356,7 +354,6 @@ protected:
         }
     }
 };
-
 
 TEST_F(DigMultipleTest, TakesOneCardForEachKindAndSendsTheRestToTheGraveyard)
 {
@@ -640,8 +637,12 @@ TEST_F(DigMultipleTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
                                                       "ChangeLater$ True"))
                     .contains(QStringLiteral("param:DigMultiple.ChangeLater")));
+    // T8-740: ChosenZone$ with the one-card ChooseAmount$ is read; alone (no ChooseAmount$) it stays manual.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
+                                                      "ChooseAmount$ 1 | ChosenZone$ Battlefield"))
+                    .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | "
-                                                       "ChooseAmount$ 1 | ChosenZone$ Battlefield"))
+                                                       "ChosenZone$ Battlefield"))
                      .isEmpty());
     const QMap<QString, QString> svars{{"X", "Number$2"}};
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ X"), false, &svars),

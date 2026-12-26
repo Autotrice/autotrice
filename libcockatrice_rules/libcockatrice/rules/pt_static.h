@@ -113,6 +113,8 @@ struct ColorStatic
     bool present = false;  ///< `SetColor$` on a Continuous line
     bool defining = false; ///< `CharacteristicDefining$ True` (applies in all zones unless EffectZone$ Battlefield)
     bool cdaBattlefieldOnly = false; ///< defining static restricted to `EffectZone$ Battlefield`
+    /// non-defining `EffectZone$ All` on `Affected$ Card.Self`: the card has the colour in every zone (CR 113.6b)
+    bool selfAllZones = false;
     bool all = false;                ///< `All`: every colour
     bool chosen = false;             ///< `ChosenColor`: the colour the source chose
     QStringList colors;              ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless

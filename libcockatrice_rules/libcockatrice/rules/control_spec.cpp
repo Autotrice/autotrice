@@ -7,6 +7,7 @@
 #include "script_support.h"
 #include "target_spec.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <utility>
 
@@ -152,6 +153,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
             s.endOfTurn = true;
         } else if (v == QLatin1String("UntilTheEndOfYourNextTurn")) {
             s.untilNextTurnEnd = true;
+        } else if (v == QLatin1String("EndOfCombat")) {
+            s.endOfCombat = true;
         } else if (v == QLatin1String("LeavesPlay")) {
             s.leavesPlay = true;
         } else if (v == QLatin1String("LoseControl")) {
@@ -168,6 +171,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
         s.duration = ControlSpec::Duration::UntilEndOfTurn;
     } else if (s.untilNextTurnEnd) {
         s.duration = ControlSpec::Duration::UntilYourNextTurnEnd;
+    } else if (s.endOfCombat) {
+        s.duration = ControlSpec::Duration::UntilEndOfCombat;
     } else if (s.leavesPlay || s.loseControlCondition || s.untapCondition || s.staticCommandCheck) {
         s.duration = ControlSpec::Duration::WhileSource;
     }
@@ -248,7 +253,9 @@ ControlSpec parseGainControl(const ScriptAbility &line,
 
     if (line.has(QStringLiteral("NewController"))) {
         s.newController = line.param(QStringLiteral("NewController")).trimmed();
-        if (!isPlayerRef(s.newController)) {
+        // T8-653: `Opponent` is the one opponent of a two-player game; newControllerOf refuses at resolve when more
+        // than one player qualifies. The mass take (parseGainControlMassTake) keeps refusing it.
+        if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Opponent")) {
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
@@ -324,7 +331,16 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     if (line.has(QStringLiteral("ValidTgts")) && !s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:massTakeCardTarget"));
     }
-    if (s.allValid.contains(QStringLiteral("Triggered")) ||
+    // `Artifact.ControlledBy TriggeredTarget` (Hellkite Tyrant): the trigger's own player is read from the offered
+    // event by the mass scan, so a `ControlledBy Triggered<player>` property is not an unnamed player. Any other
+    // Triggered word (a card, a spell) still is.
+    static const QRegularExpression triggeredControllerRe(
+        QStringLiteral("ControlledBy Triggered(Target|Player|DefendingPlayer)(?![A-Za-z])"));
+    QString allValidOtherTriggered = s.allValid;
+    if (s.allSelector.isSupported()) {
+        allValidOtherTriggered.remove(triggeredControllerRe);
+    }
+    if (allValidOtherTriggered.contains(QStringLiteral("Triggered")) ||
         (s.allValid.contains(QStringLiteral("Targeted")) && !s.targetsPlayer)) {
         addReason(s, QStringLiteral("valid:") + s.allValid); // names a player no one has chosen here
     }
@@ -349,10 +365,11 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
         readLoseControl(line, s);
         if (s.staticCommandCheck) {
             addReason(s, QStringLiteral("loseControl:StaticCommandCheck"));
-        } else if (s.untilNextTurnEnd) {
+        } else if (s.untilNextTurnEnd || s.endOfCombat) {
+            // the mass handler reads only EOT and the while-source forms; the end-of-combat form is the single-card one
             addReason(s, QStringLiteral("loseControl:") + line.param(QStringLiteral("LoseControl")).trimmed());
         }
-        if ((s.endOfTurn || s.untilNextTurnEnd) && s.loseControl.size() > 1) {
+        if ((s.endOfTurn || s.untilNextTurnEnd || s.endOfCombat) && s.loseControl.size() > 1) {
             addReason(s, QStringLiteral("loseControl:combined"));
         }
     }
@@ -393,11 +410,22 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
                        QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
-                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged")},
+                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged"),
+                       // True only: the ability still resolves when its target is illegal (read by the resolve).
+                       QStringLiteral("CantFizzle"),
+                       // The resolver's generic "may" asks the caster before the link runs (True only).
+                       QStringLiteral("Optional")},
                       s);
+    if (line.has(QStringLiteral("Optional")) &&
+        line.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:Optional")));
+    }
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     s.rememberExchanged = isTrue(line, "RememberExchanged");
+    if (line.has(QStringLiteral("CantFizzle")) && !isTrue(line, "CantFizzle")) {
+        addReason(s, QStringLiteral("param:ExchangeControl.CantFizzle"));
+    }
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
@@ -437,15 +465,20 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     if (s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:playerTarget"));
     }
-    if (s.validTgts.isEmpty()) {
+    if (s.validTgts.isEmpty() && s.defined == QLatin1String("Remembered") && s.targetMin < 0 && s.targetMax < 0) {
+        // No-target exchange of the chain's Remembered pair (two cards picked by earlier links); the server swaps them
+        // only when exactly two remembered permanents have different controllers.
+    } else if (s.validTgts.isEmpty()) {
         addReason(s, QStringLiteral("shape:noTarget"));
     } else if (s.defined.isEmpty()) {
         // Two targets, chosen together.
         if (s.targetMin != 2 || s.targetMax != 2) {
             addReason(s, QStringLiteral("shape:exchangeTargetCount"));
         }
-    } else if (s.targetMin >= 0 || s.targetMax >= 0) {
-        // The defined card swaps with one target; a variable target count is not modelled.
+    } else if ((s.targetMin >= 0 || s.targetMax >= 0) &&
+               !(s.targetMax == 1 && (s.targetMin == 0 || s.targetMin == 1))) {
+        // The defined card swaps with one target (up to one is read: with no target nothing is exchanged); a larger
+        // target count is not modelled.
         addReason(s, QStringLiteral("shape:exchangeTargetCount"));
     }
     return s;
@@ -457,7 +490,17 @@ ControlSpec parseControlPlayer(const ScriptAbility &line)
     s.api = ControlSpec::Api::ControlPlayer;
     s.kind = line.kind;
     s.duration = ControlSpec::Duration::NextTurn;
-    flagUnknownParams(line, {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller")}, s);
+    flagUnknownParams(line,
+                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller"),
+                       QStringLiteral("Combat")},
+                      s);
+    if (line.has(QStringLiteral("Combat"))) {
+        if (line.param(QStringLiteral("Combat")).trimmed() == QLatin1String("True")) {
+            s.combatOnly = true;
+        } else {
+            addReason(s, QStringLiteral("param:Combat"));
+        }
+    }
     readValidTgts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     if (line.has(QStringLiteral("Controller"))) {
@@ -494,7 +537,8 @@ ControlSpec parseStatic(const ScriptAbility &line)
         addReason(s, attributedParamReason(line.api, QStringLiteral("param:EffectZone")));
     }
     s.newController = line.param(QStringLiteral("GainControl")).trimmed();
-    if (!isPlayerRef(s.newController)) {
+    // `GainControl$ Player.isMonarch`: the monarch holds the permanent while the static applies (Fealty to the Realm).
+    if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Player.isMonarch")) {
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
     s.affected = line.param(QStringLiteral("Affected")).trimmed();
@@ -573,6 +617,15 @@ bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
             } else if (value.compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
                 refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
             }
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            // t8-644: the targeted spell must itself target what the filter names; the server judges it on the
+            // offered spells and the drawn arrow, so only a targeted link with a readable filter is accepted.
+            out.targetValidTargeting = value;
+            if (line.param(QStringLiteral("ValidTgts")).trimmed().isEmpty() ||
+                !targetValidTargetingReasons(value, QStringLiteral("param:ControlSpell.TargetValidTargeting"))
+                     .isEmpty()) {
+                refuse(QStringLiteral("param:ControlSpell.TargetValidTargeting"));
+            }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             bool ok = false;
             const int amount = value.toInt(&ok);
@@ -619,6 +672,12 @@ bool isSinglePlayerRef(const QString &value)
     // controller: gain_control_handler refuses it).
     switch (PlayerSpec::parse(value).kind) {
         case PlayerSpec::Kind::ChosenPlayer:
+        // BID-LIFE: the remembered player (the high bidder, a Clash's other clasher). script_support still asks for an
+        // earlier link that remembers one; several remembered players are refused at resolve.
+        case PlayerSpec::Kind::RememberedPlayers:
+        // A RepeatEach pass's own player (`RepeatEachPlayer:<id>`): the pass loop writes the one it picked (Dack
+        // Fayden's per-card opponent) in place of ChosenPlayer.
+        case PlayerSpec::Kind::RememberedPlayer:
         case PlayerSpec::Kind::HighestLife: // a tie names several: the handler refuses it at resolve
         case PlayerSpec::Kind::SourceController:
         case PlayerSpec::Kind::CardOwner:

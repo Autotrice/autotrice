@@ -105,6 +105,12 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever a creature enters, gain 2 life.\n"
      "SVar:TrigLife:DB$ Draw | NumCards$ 2\n"},
+    // Puts a counter on itself, like Sazh's Chocobo.
+    {"grower",
+     "Name:Test Grower\nManaCost:G\nTypes:Creature Bird\nPT:0/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigGrow | TriggerDescription$ Put a +1/+1 counter on this creature.\n"
+     "SVar:TrigGrow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     // ActivationLimit$ 3 and ResolvedLimit$ 2 watchers.
     {"watcher_lim",
      "Name:Test Watcher Lim\nManaCost:1 G\nTypes:Enchantment\n"
@@ -151,6 +157,7 @@ std::string makeDeck()
     deck.addCard("Test Watcher Lim", "main");
     deck.addCard("Test Watcher Res", "main");
     deck.addCard("Test Banner", "main");
+    deck.addCard("Test Grower", "main");
     deck.addCard("Test Maker", "main");
     deck.addCard("Test Watcher D", "main");
     return deck.writeToString_Native().toStdString();
@@ -705,8 +712,12 @@ TEST_F(TriggerGroupFixture, ResolveAllUndoesAsOneUnitAndRebuildsTheGroup)
     EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 4);
     EXPECT_EQ(offers(players[0]).first()->getOfferedEventCard(), firstMember);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    // The whole command was one record: next is the play that set the triggers off.
+    const int table = zone(players[0], ZoneNames::TABLE)->getCards().size();
     GameEventStorage again;
-    EXPECT_NE(undoResolve(players[0], again), Response::RespOk) << "the whole command was one record";
+    ASSERT_EQ(undoResolve(players[0], again), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), table - 4);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(TriggerGroupFixture, ResolveNUndoesAsOneUnit)
@@ -803,6 +814,71 @@ TEST_F(TriggerGroupFixture, ACountOtherThanOneOnANonOfferIsRefused)
     EXPECT_NE(resolveCount(players[0], bear, 0, ges), Response::RespOk);
     EXPECT_EQ(notices(ges, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
     EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(bear->getId()), nullptr) << "nothing changed";
+}
+
+/// #1761: a Resolve sent again after the first one finished names a stack entry that is gone. It is refused and
+/// touches nothing else, whichever of the two entries was resolved.
+TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTheNextEntry)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *grower = put(p, "Test Grower");
+    ASSERT_NE(grower, nullptr);
+    ASSERT_NE(put(p, "Test Watcher A"), nullptr);
+
+    const auto counters = [grower]() {
+        return grower->getCounter(grower->counterIdForType(QStringLiteral("P1P1")));
+    };
+    const auto handSize = [p]() { return zone(p, ZoneNames::HAND)->getCards().size(); };
+    // Sent the way a client's command arrives, so everything that runs after a command runs here too.
+    const auto sendResolve = [p](int cardId) {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(cardId);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return p->processGameCommand(command, rc, ges);
+    };
+
+    for (const bool growerFirst : {true, false}) {
+        SCOPED_TRACE(growerFirst ? "the counter trigger first" : "the draw trigger first");
+        GameEventStorage enterGes;
+        ASSERT_EQ(enterMany(p, 1, enterGes), Response::RespOk);
+        const int hand = handSize();
+        const int table = zone(p, ZoneNames::TABLE)->getCards().size();
+        const QList<Server_Card *> both = offers(p);
+        ASSERT_EQ(both.size(), 2);
+        ASSERT_EQ(both[0]->getOfferCount(), 1);
+        ASSERT_EQ(both[1]->getOfferCount(), 1);
+        const bool growerIsFirst = both[0]->getName() == QStringLiteral("Test Grower");
+        ASSERT_NE(growerIsFirst, both[1]->getName() == QStringLiteral("Test Grower"));
+        const int resolvedId = both[growerIsFirst == growerFirst ? 0 : 1]->getId();
+        const int otherId = both[growerIsFirst == growerFirst ? 1 : 0]->getId();
+        const int wantCounters = growerFirst ? 1 : 0;
+        const int wantHand = growerFirst ? hand : hand + 1;
+
+        ASSERT_EQ(sendResolve(resolvedId), Response::RespOk);
+        EXPECT_EQ(counters(), wantCounters);
+        EXPECT_EQ(handSize(), wantHand);
+
+        EXPECT_EQ(sendResolve(resolvedId), Response::RespNameNotFound);
+        EXPECT_EQ(counters(), wantCounters) << "the trigger happened once";
+        EXPECT_EQ(handSize(), wantHand) << "the other entry was not resolved in its place";
+        ASSERT_EQ(offers(p).size(), 1);
+        EXPECT_EQ(offers(p).first()->getId(), otherId);
+
+        GameEventStorage undoGes;
+        ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
+        EXPECT_EQ(counters(), 0) << "one undo takes it all back";
+        EXPECT_EQ(handSize(), hand);
+        EXPECT_EQ(offers(p).size(), 2);
+        // The refused request left no entry of its own: next is the play that set both triggers off. One of the two
+        // offers is a new object since the undo above, and goes with that play all the same.
+        GameEventStorage playGes;
+        ASSERT_EQ(undoResolve(p, playGes), Response::RespOk) << noticeText(playGes).toStdString();
+        EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), table - 1);
+        EXPECT_EQ(handSize(), hand + 1);
+        EXPECT_TRUE(offers(p).isEmpty());
+    }
 }
 
 } // namespace

@@ -150,9 +150,17 @@ TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, CompoundActivated
 TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, ActivationKindsTheCheckCannotReadStayManual)
 {
     using rules::CastRestrictionStatic;
-    // Cycling is activated through its own path, which does not consult the activation check: accepting it here
-    // would claim the restriction is enforced. It stays a reason.
-    for (const char *text : {"Mode$ CantBeActivated | ValidSA$ Activated.Cycling",
+    // Cycling is read and enforced since #3469 (cycling_test refuses it under a Stabilizer line).
+    const CastRestrictionStatic cycling =
+        CastRestrictionStatic::parse(line("Mode$ CantBeActivated | ValidSA$ Activated.Cycling"));
+    EXPECT_TRUE(cycling.isSupported()) << cycling.reasons.join(',').toStdString();
+    rules::SpellAbilityFacts facts;
+    facts.isActivatedAbility = true;
+    EXPECT_EQ(cycling.saSelector.matches(facts), rules::Match::No);
+    facts.isCyclingAbility = true;
+    EXPECT_EQ(cycling.saSelector.matches(facts), rules::Match::Yes);
+    // A kind the activation check has no fact for would claim a restriction nothing enforces: it stays a reason.
+    for (const char *text : {"Mode$ CantBeActivated | ValidSA$ Activated.Equip",
                              "Mode$ CantBeActivated | ValidSA$ Activated.nonLand,Activated.ManaAbilityCantPaidFor"}) {
         const CastRestrictionStatic parsed = CastRestrictionStatic::parse(line(text));
         EXPECT_FALSE(parsed.isSupported()) << text;

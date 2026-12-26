@@ -106,13 +106,20 @@ struct TriggerScope
     bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
+    /// TriggeredCounterMap$: the trigger is a card-counter CounterAddedOnce one, whose record names the kind put on
+    bool hasCounterMap = false;
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
+    bool hasRollHighest = false;   ///< TriggerCountMax$Result: the trigger is a RolledDieOnce one
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
+    bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
+    /// Defined$ TriggeredOpponentVotedSame / Diff and TriggeredPlayersOpponentVotedDiff$Amount: a Vote trigger
+    bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
@@ -120,6 +127,7 @@ struct TriggerScope
     bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
     bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
     bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredTappedCards = false; ///< Defined$ TriggeredSpellAbility>TappedCards: an AbilityCast event
     bool hasTriggeredSpellAbilityTargets =
         false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
     /// LKI-TRIGGERED: whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
@@ -183,11 +191,25 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// A `Static$ True` line on a permanent entering the battlefield whose chain is one `AB$ PutCounter` on itself paying a
+/// Cost$ (an as-enters optional cost). The server offers it as an ordinary enters trigger instead of a static run.
+bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger);
+
+/// A `Origin$ Battlefield | ValidCard$ Card.Self` line (with or without `Static$ True`) whose chain is only
+/// `Cleanup | ClearImprinted$ True`: a permanent that leaves is a new object holding no imprints (Server_Card), so
+/// there is nothing to run and the line must not reach the stack as an offer.
+bool selfLeaveClearsImprintTrigger(const CardFace &face, const ScriptAbility &trigger);
+
 /// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
 /// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
 /// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
 /// stay in step.
 bool definedBesidePlayerTarget(const ScriptAbility &ability);
+
+/// A Token link whose only use of its targets is to count what the targeted players control: `ValidTgts$` names
+/// players alone, the tokens are the caster's, `TokenAmount$` is a `Count$Valid <X>.TargetedPlayerCtrl` SVar and no
+/// later link reads the targets. Such a link takes any number of target players and counts over all of them.
+bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 /// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
 /// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
@@ -201,11 +223,6 @@ bool chooserNamesOnePlayer(const QString &who);
 /// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
-
-/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
-/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
-/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
-bool ignoreEffectCostReadable(const QString &text);
 
 /// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
@@ -267,6 +284,15 @@ bool isPlayerKeywordPump(const ScriptAbility &ability);
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
 
+/// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
+/// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
+/// hosting zone) is not read; @p reasons (when given) gets why.
+bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
+
+/// T8-848: a `Mode$ WitherDamage` static with nothing but its description: all damage is dealt as though its source had
+/// wither. A line with a `ValidSource$`, a gate or any other key is not read, so it stays manual.
+bool isWitherDamageStatic(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
@@ -317,10 +343,12 @@ struct ActivationRestriction
         Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
         ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
         EnchantedController, ///< `Player.EnchantedController`: the controller of the permanent this one is attached to
+        Owner,               ///< `Player.Owner`: the owner of the permanent (Personal Incarnation)
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false) const;
+    bool
+    activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false, bool isOwner = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
@@ -329,6 +357,11 @@ struct ActivationRestriction
     /// limitText instead of being refused.
     static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// `ConditionActivationLimit$` (Dragon Whelp: "if this ability has been activated four or more times this turn"):
+/// true when @p ability or a link of its SubAbility chain carries one, so the activation must be counted even though
+/// the ability has no `ActivationLimit$`.
+bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 } // namespace rules
 

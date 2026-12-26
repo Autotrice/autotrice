@@ -69,9 +69,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+            }
+        }
     }
+    QList<int> notices;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -96,6 +102,9 @@ const char *kScripts[][2] = {
     {"fast", "Name:Test Fast\nManaCost:1\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"market", "Name:Test Market\nManaCost:1\nTypes:Enchantment\n"
+               "S:Mode$ CantPlayLand | ValidCard$ Land.nonBasic+sharesNameWith NonToken | Description$ x\n"},
+    {"wonder", "Name:Test Wonder\nTypes:Land\n"},
     {"gated", "Name:Test Gated\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE2 | Description$ x\n"},
     {"originlock", "Name:Test Origin Lock\nManaCost:1\nTypes:Enchantment\n"
@@ -108,8 +117,9 @@ std::string makeDeck()
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast", "Test Gated",
-                             "Test Origin Lock", "Test Forest", "Test Forest"}) {
+    for (const char *name :
+         {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast", "Test Gated", "Test Origin Lock",
+          "Test Forest", "Test Forest", "Test Market", "Test Wonder", "Test Wonder", "Test Wonder"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -215,6 +225,31 @@ protected:
         return nullptr;
     }
 
+    /// A manual Command_MoveCard hand -> battlefield through the command path, as a client sends it: the land is judged
+    /// by finishManualPlay after it has moved.
+    Response::ResponseCode playLand(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(ZoneNames::TABLE);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    int limitNotices(int playerIndex) const
+    {
+        return int(uis[playerIndex]->notices.count(Event_GameLogNotice::LAND_PLAY_LIMIT));
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -295,6 +330,53 @@ TEST_F(CantplaylandTest, NamedFormStaysManualAndChangesNothing)
     startGame();
     put(players[0], "Test Named");
     EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1);
+}
+
+TEST_F(CantplaylandTest, PlayedLandSharingANameWithAPermanentIsForbidden)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    ASSERT_NE(put(players[0], "Test Market"), nullptr);
+    ASSERT_NE(put(players[1], "Test Wonder"), nullptr); // a nontoken permanent named Test Wonder
+    Server_Card *sameName = put(players[0], "Test Wonder", ZoneNames::HAND);
+    Server_Card *forest = put(players[0], "Test Forest", ZoneNames::HAND);
+    ASSERT_NE(sameName, nullptr);
+    ASSERT_NE(forest, nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), sameName), 0);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), forest), 1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // no land to judge: nothing is forbidden
+    // A real play: the land is judged after it moved, and is flagged only because another permanent has its name.
+    ASSERT_EQ(playLand(players[0], sameName), Response::RespOk);
+    EXPECT_EQ(limitNotices(0), 1);
+}
+
+TEST_F(CantplaylandTest, SharedNameLandIsAllowedWhenNoPermanentHasItsName)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    ASSERT_NE(put(players[0], "Test Market"), nullptr);
+    Server_Card *wonder = put(players[0], "Test Wonder", ZoneNames::HAND);
+    ASSERT_NE(wonder, nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), wonder), 1);
+    // A real play: once on the battlefield the land must not count as a permanent sharing its own name.
+    ASSERT_EQ(playLand(players[0], wonder), Response::RespOk);
+    ASSERT_EQ(wonder->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(serverrules::maxLandPlays(game, me, QStringLiteral("Hand"), wonder), 1);
+    EXPECT_EQ(limitNotices(0), 0);
+}
+
+TEST_F(CantplaylandTest, CopyPermanentMakesTheNameSetUnreadableSoAPlayedLandIsNotForbidden)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Market"), nullptr);
+    Server_Card *copy = put(players[1], "Test Wonder"); // CR 707.2: a copy's name can't be read from its script
+    ASSERT_NE(copy, nullptr);
+    copy->setCopyOf(QStringLiteral("Test Wonder"));
+    Server_Card *wonder = put(players[0], "Test Wonder", ZoneNames::HAND);
+    ASSERT_NE(wonder, nullptr);
+    ASSERT_EQ(playLand(players[0], wonder), Response::RespOk);
+    ASSERT_EQ(wonder->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(limitNotices(0), 0) << "an unreadable name set never forbids the play";
 }
 
 TEST_F(CantplaylandTest, GateRestrictsOnlyWhileItsConditionHolds)

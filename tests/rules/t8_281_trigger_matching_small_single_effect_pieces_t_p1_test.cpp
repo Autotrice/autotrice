@@ -95,6 +95,18 @@ TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, PayLifeCarriesTheLifeAmount
     EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(", ").toStdString();
 }
 
+// Erestor of the Council, Grudge Keeper, Model of Unity: the server notes a finished vote, with the opponents who voted
+// the same and differently. A list it doesn't keep stays refused.
+TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, VoteReadsOnlyTheListsTheServerKeeps)
+{
+    const TriggerSpec spec =
+        specOf("Mode$ Vote | TriggerZones$ Battlefield | Execute$ X | List$ OppVotedSame,OppVotedDiff");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Vote));
+    EXPECT_EQ(specOf("Mode$ Vote | TriggerZones$ Battlefield | Execute$ X | List$ AllVotes").unsupported,
+              QStringList{"trigger-param:Vote.List"});
+}
+
 // The reasons this part does not read stay refused with their own mode reason, never accepted as a trigger that
 // could not fire. Each line is the shape of a real card (the cards are named per reason).
 TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, UnreadModesStayRefused)
@@ -108,8 +120,6 @@ TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, UnreadModesStayRefused)
     const Case cases[] = {
         {"Mode$ Forage | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ X", "Forage",
          "Corpseberry Cultivator"},
-        {"Mode$ Vote | TriggerZones$ Battlefield | Execute$ X | List$ OppVotedSame,OppVotedDiff", "Vote",
-         "Erestor of the Council, Grudge Keeper, Model of Unity"},
         {"Mode$ NewGame | TriggerZones$ Command | Execute$ X", "NewGame",
          "Elvish Champion Avatar, Ink-Eyes Servant of Oni Avatar, Worldknit"},
     };

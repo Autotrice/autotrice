@@ -358,7 +358,7 @@ TEST(AffectedXParse, UnsupportedShapesStayManual)
 {
     using namespace rules;
     const char *line = "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX";
-    for (const char *svar : {"Count$Valid Equipment.Attached/Times.2", "ChosenCard$TotalValue Toxic"}) {
+    for (const char *svar : {"Count$Valid Card.AttachedBy", "ChosenCard$TotalValue Toxic"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(QString::fromLatin1(line)),
                                            {{"AffectedX", QString::fromLatin1(svar)}});
         EXPECT_EQ(s.kind, PtStatic::Unsupported) << svar;

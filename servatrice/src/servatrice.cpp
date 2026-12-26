@@ -1369,12 +1369,12 @@ bool Servatrice::getRegistrationEnabled() const
 
 bool Servatrice::getRequireEmailForRegistrationEnabled() const
 {
-    return settingsCache->value("registration/requireemail", false).toBool();
+    return settingsCache->value("registration/requireemail", true).toBool();
 }
 
 bool Servatrice::getRequireEmailActivationEnabled() const
 {
-    return settingsCache->value("registration/requireemailactivation", false).toBool();
+    return settingsCache->value("registration/requireemailactivation", true).toBool();
 }
 
 QString Servatrice::getRequiredFeatures() const

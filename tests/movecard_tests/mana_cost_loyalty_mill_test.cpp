@@ -22,12 +22,16 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
@@ -40,6 +44,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -111,13 +116,18 @@ const char *kScripts[][2] = {
     {"riderMiller", "Name:Test Rider Miller\nTypes:Land\n"
                     "A:AB$ Mana | Cost$ T Mill<1> | Produced$ U | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    {"domri", "Name:Test Domri\nManaCost:1 R G\nTypes:Legendary Planeswalker Domri\nLoyalty:3\n"
+              "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ Combo R G | "
+              "AddsKeywords$ Riot | AddsKeywordsValid$ Spell.Creature\n"},
+    {"bear", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Walker", "Test Minus Walker", "Test Energy Land", "Test Miller", "Test Rider Miller",
-                             "Test Dual Miller"}) {
+                             "Test Dual Miller", "Test Domri", "Test Bear", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -273,11 +283,70 @@ protected:
         return result;
     }
 
+    static Response::ResponseCode activate(Server_Player *player,
+                                          const Server_Card *card,
+                                          GameEventStorage &ges,
+                                          int ability = 0,
+                                          bool payCost = true)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        cmd.set_ability_index(ability);
+        cmd.set_pay_cost(payCost);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, const Server_Card *token, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(token ? token->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Server_Card *stackTop(Server_Player *player)
+    {
+        const QList<Server_Card *> cards = zone(player, ZoneNames::STACK)->getCards();
+        return cards.isEmpty() ? nullptr : cards.last();
+    }
+
+    static Server_Card *toStack(Server_Player *player, const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, ZoneNames::STACK)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::STACK), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, ZoneNames::STACK)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
     static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoMana cmd;
         ResponseContainer rc(0);
         return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
     }
 
     static QString reasonOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
@@ -345,24 +414,37 @@ TEST_F(ManaCostLoyaltyMillTest, LoyaltyGainIsPaidOncePerTurnAndUndoes)
     startGame();
     Server_Card *walker = put(players[0], "Test Walker");
     ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 3, nullptr));
+    // CR 605.1a: a loyalty ability that adds mana goes on the stack instead of running through TapForMana.
     GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], walker, ges).code, Response::RespOk);
+    ASSERT_EQ(activate(players[0], walker, ges), Response::RespOk);
     EXPECT_EQ(loyalty(walker), 4);
-    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_FALSE(walker->getTapped()) << "the cost has no {T}";
+    Server_Card *token = stackTop(players[0]);
+    ASSERT_NE(token, nullptr);
 
     GameEventStorage again;
-    EXPECT_EQ(tap(players[0], walker, again).code, Response::RespContextError);
-    EXPECT_TRUE(reasonOf(again, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("loyalty ability")));
+    EXPECT_EQ(activate(players[0], walker, again), Response::RespContextError);
+    EXPECT_TRUE(reasonOf(again, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("loyalty ability")));
     EXPECT_EQ(loyalty(walker), 4) << "one loyalty ability a turn";
+    EXPECT_EQ(pool(players[0], "g"), 0);
+
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(players[0], token, resolved), Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
 
-    GameEventStorage undo;
-    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    GameEventStorage undoRes;
+    ASSERT_EQ(undoResolve(players[0], undoRes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(loyalty(walker), 4);
+
+    GameEventStorage undoAct;
+    ASSERT_EQ(undoMana(players[0], undoAct), Response::RespOk);
     EXPECT_EQ(loyalty(walker), 3);
     EXPECT_EQ(pool(players[0], "g"), 0);
+
     GameEventStorage redo;
-    EXPECT_EQ(tap(players[0], walker, redo).code, Response::RespOk) << "undo gave the turn's activation back";
+    EXPECT_EQ(activate(players[0], walker, redo), Response::RespOk) << "undo gave the turn's activation back";
     EXPECT_EQ(loyalty(walker), 4);
 }
 
@@ -372,21 +454,131 @@ TEST_F(ManaCostLoyaltyMillTest, LoyaltyLossIsPaidRefusedWhenItWouldEmptyAndUndoe
     Server_Card *walker = put(players[0], "Test Minus Walker");
     ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 3, nullptr));
     GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], walker, ges).code, Response::RespOk);
+    ASSERT_EQ(activate(players[0], walker, ges), Response::RespOk);
     EXPECT_EQ(loyalty(walker), 1);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(players[0], stackTop(players[0]), resolved), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 1);
 
-    GameEventStorage undo;
-    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    GameEventStorage undoRes;
+    ASSERT_EQ(undoResolve(players[0], undoRes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    GameEventStorage undoAct;
+    ASSERT_EQ(undoMana(players[0], undoAct), Response::RespOk);
     EXPECT_EQ(loyalty(walker), 3);
     EXPECT_EQ(pool(players[0], "r"), 0);
 
-    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 2, nullptr));
-    GameEventStorage empty;
-    EXPECT_EQ(tap(players[0], walker, empty).code, Response::RespContextError);
-    EXPECT_TRUE(reasonOf(empty, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("2 loyalty")));
-    EXPECT_EQ(loyalty(walker), 2) << "a refusal changes nothing";
+    // CR 606.6: short loyalty is refused without changing anything.
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 1, nullptr));
+    GameEventStorage shortGes;
+    EXPECT_EQ(activate(players[0], walker, shortGes), Response::RespContextError);
+    EXPECT_TRUE(reasonOf(shortGes, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("loyalty")));
+    EXPECT_EQ(loyalty(walker), 1) << "a refusal changes nothing";
     EXPECT_EQ(pool(players[0], "r"), 0);
+
+    // Exact loyalty is allowed on the stack path and resolves to add mana.
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 2, nullptr));
+    GameEventStorage exact;
+    ASSERT_EQ(activate(players[0], walker, exact), Response::RespOk);
+    EXPECT_EQ(loyalty(walker), 0);
+    GameEventStorage exactRes;
+    ASSERT_EQ(resolve(players[0], stackTop(players[0]), exactRes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+}
+
+TEST_F(ManaCostLoyaltyMillTest, DomriPlusOneAddsRiotManaForCreatureSpellsAndUndoes)
+{
+    startGame();
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(3); // first main phase, empty stack
+    const auto domriLookup = server.library.find(QStringLiteral("Test Domri"));
+    ASSERT_NE(domriLookup.script, nullptr);
+    EXPECT_TRUE(rules::manaAbilities(domriLookup.script->faces[domriLookup.face]).isEmpty());
+    const rules::FaceSupport support = rules::checkSupport(domriLookup.script->faces[domriLookup.face]);
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(',').toStdString();
+
+    // Activate Domri +1, resolve picking green, and pay for a creature spell: it gets Riot permanently.
+    Server_Card *domri = put(players[0], "Test Domri");
+    ASSERT_TRUE(domri->setCounterByType(QStringLiteral("loyalty"), 3, nullptr));
+    ResponseContainer rcPickG(0);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], domri, act), Response::RespOk);
+    EXPECT_EQ(loyalty(domri), 4);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], stackTop(players[0]), res), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse pickG;
+    pickG.set_prompt_id(game->getPendingResolve()->promptId);
+    pickG.add_option(1); // R G: pick green
+    GameEventStorage pickedG;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickG, rcPickG, pickedG), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    ASSERT_EQ(players[0]->restrictedMana().provenance().size(), 1);
+    EXPECT_EQ(players[0]->restrictedMana().provenance().first().keywords, QStringList{"Riot"});
+    EXPECT_TRUE(game->getStackOrder().isEmpty());
+
+    Server_Card *bear = toStack(players[0], "Test Bear");
+    Command_PayCost payBear;
+    payBear.set_card_id(bear->getId());
+    ResponseContainer rcBear(0);
+    GameEventStorage paidBear;
+    ASSERT_EQ(players[0]->cmdPayCost(payBear, rcBear, paidBear), Response::RespOk);
+    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), QStringList{"Riot"});
+    bool permanent = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetCardId == bear->getId() && buff.addKeywords.contains(QStringLiteral("Riot"))) {
+            permanent = buff.duration.kind == serverrules::Duration::Kind::Permanent;
+        }
+    }
+    EXPECT_TRUE(permanent) << "no AddsKeywordsUntil$: Riot stays";
+
+    // Spending Domri's mana on a non-creature spell grants no keyword.
+    domri->undoLoyaltyAct(0);
+    GameEventStorage act2;
+    ASSERT_EQ(activate(players[0], domri, act2), Response::RespOk);
+    GameEventStorage res2;
+    ASSERT_EQ(resolve(players[0], stackTop(players[0]), res2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse pickR;
+    pickR.set_prompt_id(game->getPendingResolve()->promptId);
+    pickR.add_option(0); // red
+    ResponseContainer rcPickR(0);
+    GameEventStorage pickedR;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickR, rcPickR, pickedR), Response::RespOk);
+    Server_Card *bolt = toStack(players[0], "Test Bolt");
+    Command_PayCost payBolt;
+    payBolt.set_card_id(bolt->getId());
+    ResponseContainer rcBolt(0);
+    GameEventStorage paidBolt;
+    ASSERT_EQ(players[0]->cmdPayCost(payBolt, rcBolt, paidBolt), Response::RespOk);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bolt->getId()).isEmpty());
+
+    // Undo removes both the floating mana and its provenance lot, then gives back the loyalty.
+    domri->undoLoyaltyAct(0);
+    GameEventStorage act3;
+    ASSERT_EQ(activate(players[0], domri, act3), Response::RespOk);
+    EXPECT_EQ(loyalty(domri), 6);
+    GameEventStorage res3;
+    ASSERT_EQ(resolve(players[0], stackTop(players[0]), res3), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse pickUndo;
+    pickUndo.set_prompt_id(game->getPendingResolve()->promptId);
+    pickUndo.add_option(1);
+    ResponseContainer rcPickUndo(0);
+    GameEventStorage pickedUndo;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickUndo, rcPickUndo, pickedUndo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    ASSERT_EQ(players[0]->restrictedMana().provenance().size(), 1);
+
+    GameEventStorage undoRes;
+    ASSERT_EQ(undoResolve(players[0], undoRes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_TRUE(players[0]->restrictedMana().provenance().isEmpty());
+    GameEventStorage undoAct;
+    ASSERT_EQ(undoMana(players[0], undoAct), Response::RespOk);
+    EXPECT_EQ(loyalty(domri), 5);
 }
 
 TEST_F(ManaCostLoyaltyMillTest, EnergyIsPaidAndRefusedWhenShort)

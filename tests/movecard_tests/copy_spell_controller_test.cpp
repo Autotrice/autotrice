@@ -133,13 +133,20 @@ const char *kScripts[][2] = {
                    "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
                    "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | "
                    "Controller$ TriggeredCardController | Optional$ True\n"},
+    {"targetedwatcher", "Name:Test Targeted Watcher\nManaCost:2 U\nTypes:Enchantment\n"
+                        "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ Opponent | "
+                        "TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+                        "SVar:TrigCopy:DB$ GainLife | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 1 | LifeAmount$ 1 | "
+                        "SubAbility$ DBCopy\n"
+                        "SVar:DBCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ Targeted | "
+                        "Optional$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Twin You", "Test Twin Other", "Test Remember", "Test Watcher",
-                                "Test May Watcher"}) {
+                                "Test May Watcher", "Test Targeted Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -456,6 +463,22 @@ TEST_F(CopySpellControllerTest, OptionalCopyIsAskedOfTheNamedControllerNotTheCas
     done.sendToGame(game);
     ASSERT_EQ(copiesOn(players[1]).size(), 1) << "the copy lands on the decider's stack";
     EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+}
+
+TEST_F(CopySpellControllerTest, ArrowlessOfferedTriggerWithUpToOneTargetIsNotSilentlySkipped)
+{
+    startGame();
+    place(players[0], "Test Targeted Watcher", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    resolveCmd(players[0], offer);
+    // Targets are picked as the trigger resolves, so with no arrow it can't be answered as "no target": it stays on
+    // the stack for the players instead of resolving as a no-op.
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(offer));
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
 }
 
 TEST_F(CopySpellControllerTest, OtherControllersAndRememberNewCardStayManual)

@@ -6,6 +6,7 @@
 #include "fixed_tokens.h"
 
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -20,6 +21,15 @@ const FixedTokenMaker kMakers[] = {
 
 /// The caster's own tokens, or one player's when `ValidTgts$` names that player ("target player investigates"),
 /// in a plain integer amount. Anything else the script says keeps the link manual.
+/// `Player.withMostType<Type>`: each player who controls the most permanents of the type makes the tokens (a tie
+/// names every tied player). The `Only` spelling and the fewest forms stay manual.
+bool namesPlayersWithMost(const QString &form)
+{
+    const PlayerSpec spec = PlayerSpec::parse(form);
+    return spec.kind == PlayerSpec::Kind::MostOfType && !spec.uniqueOnly && !spec.fewest &&
+           spec.base == PlayerSpec::Kind::Each && spec.selector.isSupported();
+}
+
 QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
 {
     const FixedTokenMaker *maker = fixedTokenMaker(ability.api);
@@ -42,7 +52,10 @@ QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
         }
     }
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    if (!defined.isEmpty() && defined != QLatin1String("You")) {
+    // RememberedController: the controller of the cards an earlier link remembered (definedresolver reads it; the
+    // handler hands the tokens to that one player and leaves the resolve to the player when there are several).
+    if (!defined.isEmpty() && defined != QLatin1String("You") && defined != QLatin1String("RememberedController") &&
+        !namesPlayersWithMost(defined)) {
         const QString reason = QStringLiteral("defined:%1.%2").arg(ability.api, defined);
         if (!reasons.contains(reason)) {
             reasons.append(reason);
@@ -84,7 +97,7 @@ void registerFixedTokensChecks(EffectRegistry &registry)
         check.check = checkFixedTokens;
         // #2283: the forms fixed_tokens_handler reads; any other names no single token maker it can find.
         check.readsDefined = [](const ScriptAbility &, const QString &form) {
-            return form == QLatin1String("You") || form == QLatin1String("Targeted") ||
+            return namesPlayersWithMost(form) || form == QLatin1String("You") || form == QLatin1String("Targeted") ||
                    form == QLatin1String("ParentTarget") || form == QLatin1String("TargetedController");
         };
         check.changesBoard = true;

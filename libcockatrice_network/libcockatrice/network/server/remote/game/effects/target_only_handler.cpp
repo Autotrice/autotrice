@@ -143,7 +143,9 @@ public:
         // `ImprintCards$ Targeted` / `ThisTargetedCard`: the same own card targets go into the imprinted set, which a
         // later link reads as `Defined$ Imprinted` (and a static as `Card.IsImprinted`).
         const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
-        if ((imprint == QLatin1String("Targeted") || imprint == QLatin1String("ThisTargetedCard")) && ctx.remembered) {
+        if ((imprint == QLatin1String("Targeted") || imprint == QLatin1String("ThisTargetedCard") ||
+             imprint == QLatin1String("TargetedSource")) &&
+            ctx.remembered) {
             for (const EffectTarget &each : named) {
                 if (each.card && !ctx.remembered->imprinted.contains(each.card)) {
                     ctx.remembered->imprinted.append(each.card);
