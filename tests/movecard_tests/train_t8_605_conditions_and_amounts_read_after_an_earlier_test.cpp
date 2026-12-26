@@ -378,7 +378,8 @@ bool allSupported(const rules::FaceSupport &s, QString *why = nullptr)
 TEST_F(T8605AfterEarlierTest, BreenaShapeIsSupported)
 {
     QString why;
-    EXPECT_TRUE(allSupported(rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kBreena)).faces[0]), &why))
+    EXPECT_TRUE(
+        allSupported(rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kBreena)).faces[0]), &why))
         << why.toStdString();
 }
 

@@ -20,9 +20,9 @@
 #include "server_rules_support.h"
 #include "undo_entries.h"
 
-#include <QRegularExpression>
 #include <QHash>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -2286,10 +2286,9 @@ void offerTriggers(Server_Game *game,
                             }
                             if (!lifeProps.isEmpty()) {
                                 const QList<Server_Player *> lifePlayers = serverrules::livePlayers(game);
-                                const rules::BoardView lifeBoard =
-                                    serverrules::buildBoard(lifePlayers, *library, watcher.controller,
-                                                            watcher.card.data(),
-                                                            serverrules::anyTypeChangingStatic(lifePlayers, *library));
+                                const rules::BoardView lifeBoard = serverrules::buildBoard(
+                                    lifePlayers, *library, watcher.controller, watcher.card.data(),
+                                    serverrules::anyTypeChangingStatic(lifePlayers, *library));
                                 static const QRegularExpression lifeForm(
                                     QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(.+)$"));
                                 for (const QString &prop : lifeProps) {
