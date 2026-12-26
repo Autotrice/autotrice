@@ -37,7 +37,6 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
-using effectsupport::moveCards;
 
 namespace
 {
@@ -139,13 +138,12 @@ public:
     {
         Server_Player *player = result.player;
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-        Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE);
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
         notice.set_card_name(spellName.toStdString());
         notice.set_zone_name(ZoneNames::DECK);
-        if (!deck || !exile || !stack || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
+        if (!deck || !stack || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
             notice.set_card_id(-1);
@@ -161,18 +159,17 @@ public:
         for (int id : result.castIds) {
             rest.removeAll(id);
         }
-        for (int id : result.revealed) {
-            moveFromLibrary(player, ges, id, exile, 0);
-        }
         QList<int> cast;
         QStringList castNames;
         QList<QPair<int, int>> castOffers; // the casts' SpellCast triggers, raised here and withdrawn by the undo
         for (int i = 0; i < result.castIds.size(); ++i) {
-            Server_Card *card = exile->getCard(result.castIds.at(i));
+            // CR 702.60a: the card is cast from the library, never moved to exile first.
+            const int pos = positionOf(deck, result.castIds.at(i)); // the library addresses cards by position
+            Server_Card *card = pos < 0 ? nullptr : deck->getCards().at(pos);
             if (!card) {
                 continue;
             }
-            moveCards(ges, player, exile, {card}, stack, int(stack->getCards().size()));
+            moveFromLibrary(player, ges, card->getId(), stack, int(stack->getCards().size()));
             if (card->getZone() != stack) {
                 rest.append(result.castIds.at(i));
                 continue;
@@ -192,7 +189,7 @@ public:
         }
         QList<int> placed;
         for (int id : rest) {
-            if (exile->getCard(id) && moveToLibrary(player, ges, exile, id, int(deck->getCards().size()))) {
+            if (moveFromLibrary(player, ges, id, deck, int(deck->getCards().size()) - 1)) {
                 placed.append(id);
             }
         }
@@ -251,7 +248,7 @@ public:
     {
         Server_Player *player = ctx.caster;
         Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;
-        if (!deck || !player->getZones().value(ZoneNames::EXILE) || !player->getZones().value(ZoneNames::STACK)) {
+        if (!deck || !player->getZones().value(ZoneNames::STACK)) {
             return QStringLiteral("the library is unavailable");
         }
         bool ok = false;
@@ -272,13 +269,6 @@ public:
         }
         if (revealed.isEmpty()) {
             return {}; // an empty library reveals nothing
-        }
-        for (const Server_Card *card : revealed) {
-            if (const Server_Card *replacer =
-                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
-                                                    QStringLiteral("Library"), QStringLiteral("Exile"))) {
-                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-            }
         }
         {
             PromptSpec spec;

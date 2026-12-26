@@ -419,6 +419,13 @@ TEST_F(RippleTest, RevealCastsEachSameNameCardFreeAndBottomsTheRest)
     EXPECT_NE(stack->getCard(before[0]), nullptr) << "the first Rippler is on the stack";
     EXPECT_EQ(stack->getCard(before[2]), nullptr) << "the declined one is not";
     EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+    // CR 702.60a: cast straight from the library, and no card ever visits exile.
+    EXPECT_EQ(stack->getCard(before[0])->getCastFromZone(), QString::fromLatin1(ZoneNames::DECK));
+    for (const auto *item : done.getGameEventList()) {
+        EXPECT_FALSE(QString::fromStdString(item->getGameEvent().DebugString())
+                         .contains(QLatin1Char('"') + QString::fromLatin1(ZoneNames::EXILE) + QLatin1Char('"')))
+            << "no zone change touches exile";
+    }
     QList<int> lib = library(p);
     EXPECT_EQ(lib.mid(0, lib.size() - 3), before.mid(4));
     QList<int> bottom = lib.mid(lib.size() - 3), want{before[1], before[2], before[3]};
