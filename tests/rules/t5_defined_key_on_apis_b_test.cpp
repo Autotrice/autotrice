@@ -134,8 +134,9 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | Shuffle$ True | Origin$ Library | "
                       "ChangeNum$ 1 | Destination$ Hand | ChangeType$ Card")
                     .contains("param:ChangeZone.ChooseFromDefined"));
-    // Manifest's DefinedPlayer$ is the caster, the opponents/every player or an earlier target's controller.
-    EXPECT_TRUE(spell("ManifestDread | DefinedPlayer$ Player.HasCardsInExile_Card.ExiledWithSource_GE1")
+    // Manifest's DefinedPlayer$ is the caster, the opponents/every player, an earlier target's controller or (since
+    // #3795) the players holding a card the source exiled, but not those holding two or more.
+    EXPECT_TRUE(spell("ManifestDread | DefinedPlayer$ Player.HasCardsInExile_Card.ExiledWithSource_GE2")
                     .contains("param:ManifestDread.DefinedPlayer"));
     // #2789: or this link's own player targets, but not on ManifestDread, and not some other player beside them.
     EXPECT_EQ(spell("Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | DefinedPlayer$ Targeted"),
