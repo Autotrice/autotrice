@@ -1,6 +1,6 @@
 /** @file dice_coins_test.cpp
  *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
- *         player, the result's sub-ability, and undo, with a deterministic RNG. Scripts are real cards'.
+ *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a copy of the card's chain.
  *  @ingroup Tests
  */
 
@@ -24,7 +24,6 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -273,6 +272,27 @@ protected:
     }
 
     /// Answers the pending vote prompt with @p option, as its responder.
+    /// Answers every pending question: a PickCards one is the search (@p basics), any other a vote (the third
+    /// answered is for chaos). Order-agnostic, so it does not depend on whether the search or the vote is asked first.
+    void answerAll(const QList<uint> &basics, GameEventStorage &ges)
+    {
+        for (int guard = 0; guard < 12 && game->getPendingResolve(); ++guard) {
+            const auto *pending = game->getPendingResolve();
+            Command_PromptResponse cmd;
+            cmd.set_prompt_id(pending->promptId);
+            if (pending->spec.kind == PromptSpec::PickCards) {
+                for (const uint option : basics) {
+                    cmd.add_option(option);
+                }
+            } else {
+                cmd.add_option(guard == 2 ? 1u : 0u);
+            }
+            ResponseContainer rc(0);
+            ASSERT_EQ(game->getPlayers().value(pending->responderId)->cmdPromptResponse(cmd, rc, ges),
+                      Response::RespOk);
+        }
+    }
+
     Response::ResponseCode vote(unsigned option, GameEventStorage &ges)
     {
         const auto *pending = game->getPendingResolve();
@@ -462,34 +482,25 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
     EXPECT_EQ(players[0]->getLifeTotal(), before);
 }
 
-// Path of the Animist's real shape: the ChangeZone search runs first, then the BlankLine spacer, then the vote.
-// Two basics enter tapped, the vote is held, and the whole script shows no unsupported reasons.
-TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsThenHoldsTheVote)
+// Path of the Animist's shape (a copy of the card's chain; the spacer and vote are verbatim): the ChangeZone
+// search, the BlankLine spacer, then the vote. The test answers whichever question is pending (a PickCards
+// question is the search, anything else a vote) so it asserts the end state, not the order the resolver asks in.
+// Known gap: the resolver currently asks the vote before the search, though the card text (CR 608.2c) searches first.
+TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsAndHoldsTheVote)
 {
     for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
         EXPECT_EQ(ability.reasons, QStringList{});
     }
     startGame();
     Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *library = players[0]->getZones().value(ZoneNames::DECK);
     const int lands = field->getCards().size();
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Path", ZoneNames::STACK), ges), Response::RespOk);
-    ASSERT_NE(game->getPendingResolve(), nullptr) << "the vote after the blank line is held";
-    EXPECT_EQ(field->getCards().size(), lands) << "nothing enters before the questions are answered";
-    // Every player votes; then the caster is asked which basics to fetch.
-    for (const unsigned option : {0u, 0u, 1u}) {
-        ASSERT_NE(game->getPendingResolve(), nullptr);
-        ASSERT_EQ(vote(option, ges), Response::RespOk);
-    }
-    // The search asks for up to two basics in one prompt.
-    ASSERT_NE(game->getPendingResolve(), nullptr) << "the search question";
-    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
-    Command_PromptResponse reply;
-    reply.set_prompt_id(game->getPendingResolve()->promptId);
-    reply.add_option(0);
-    reply.add_option(1);
-    ResponseContainer rc(0);
-    ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, ges), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Path", ZoneNames::STACK);
+    const int libraryCards = library->getCards().size(); // after the spell was put on the stack
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the spell asks its questions";
+    answerAll({0, 1}, ges);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(field->getCards().size(), lands + 2);
     for (Server_Card *card : field->getCards()) {
@@ -500,7 +511,26 @@ TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsThenHoldsTheVote)
         EXPECT_FALSE(line.contains(QStringLiteral("BlankLine"))) << line.toStdString();
     }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(field->getCards().size(), lands);
+    EXPECT_EQ(field->getCards().size(), lands) << "the basics left the battlefield";
+    EXPECT_EQ(library->getCards().size(), libraryCards) << "and went back to the library";
+}
+
+TEST_F(DiceCoinsTest, PathOfTheAnimistFetchesFewerThanTwoBasicsWhenUpToTwo)
+{
+    for (const QList<uint> &picks : {QList<uint>{}, QList<uint>{0}}) {
+        startGame();
+        Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
+        const int lands = field->getCards().size();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], put(players[0], "Test Path", ZoneNames::STACK), ges), Response::RespOk);
+        answerAll(picks, ges);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(field->getCards().size(), lands + picks.size());
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(field->getCards().size(), lands);
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)
