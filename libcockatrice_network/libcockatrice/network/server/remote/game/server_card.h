@@ -1036,6 +1036,16 @@ public:
     {
         return stickers;
     }
+    void removeLastSticker()
+    {
+        if (!stickers.isEmpty()) {
+            stickers.removeLast();
+        }
+    }
+    void removeSticker(const QString &label)
+    {
+        stickers.removeOne(label);
+    }
     void addSticker(const QString &label)
     {
         stickers.append(label);
