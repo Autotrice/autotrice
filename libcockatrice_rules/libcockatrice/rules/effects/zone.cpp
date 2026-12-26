@@ -1632,8 +1632,18 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // Intervention) is wherever the earlier link left it, the same as the flicker's `Origin$ All`.
     const bool unnamedOrigin = !ability.has(QStringLiteral("Origin")) &&
                                ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+    // T8-918: `Origin$ Exile,Command` on a delayed trigger's remembered card (Norin the Wary, Obzedat): Forge lists the
+    // command zone as a fallback, the exiled card is in exile, so it reads as the plain exile origin.
+    QStringList listedOrigin;
+    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        listedOrigin.append(part.trimmed());
+    }
+    listedOrigin.sort();
+    const bool exileOrCommand = listedOrigin == QStringList{QStringLiteral("Command"), QStringLiteral("Exile")};
     const QString origin = unnamedOrigin ? QStringLiteral("All")
-                                         : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+                           : exileOrCommand
+                               ? QStringLiteral("Exile")
+                               : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.

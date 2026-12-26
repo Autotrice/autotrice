@@ -2517,7 +2517,8 @@ public:
             !spec.defined.isEmpty() &&
             std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
                 return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
-                       zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any;
+                       zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any ||
+                       zone == rules::ZoneMoveSpec::Zone::Command;
             });
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
@@ -5979,6 +5980,11 @@ private:
                 }
                 enterItems.append(makePreMoveEnterItem(card, entererCtl, enterFace, false, spec.tapped,
                                                        spec.withCountersType, rememberedCounterAmount));
+                // T8-918: a later link reading the remembered card (the delayed return's `Pump | Defined$ Remembered
+                // | KW$ Haste`) finds it entering the battlefield, not still in exile.
+                if (ctx.remembered && spec.defined.trimmed() == QLatin1String("Remembered")) {
+                    ctx.remembered->enteringBattlefield.insert(card, entererCtl);
+                }
                 if (spec.attacking) {
                     attackers.append({card, entererCtl});
                 }
