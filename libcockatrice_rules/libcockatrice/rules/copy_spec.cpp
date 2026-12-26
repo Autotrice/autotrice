@@ -543,12 +543,18 @@ struct Parser
                 refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
                 continue;
             }
-            // A cost change aimed at activated abilities (`ValidSpell$ Activated.Equip`) is never applied by the
-            // server's ability pricing, so granting it would promise a reduction nobody pays: it stays manual.
+            // A cost change aimed at activated abilities is priced by the server only for Equip abilities
+            // (`ValidSpell$ Activated.Equip`, Firion): any other ability filter would promise a reduction nobody
+            // pays, so it stays manual.
             if (CostModifier::isCostModifier(parsed) &&
                 parsed.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Activated"))) {
-                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
-                continue;
+                const CostModifier mod = CostModifier::parse(parsed, svars);
+                const QSet<QString> kinds = mod.validSpellSelector.namedActivatedKinds();
+                if (!mod.isSupported() || mod.applies != CostModifier::Applies::Ability || kinds.size() != 1 ||
+                    !kinds.contains(QStringLiteral("Equip")) || mod.validSpellSelector.namesSpell()) {
+                    refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
+                    continue;
+                }
             }
             QStringList carried;
             bool ok = true;

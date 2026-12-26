@@ -620,13 +620,16 @@ TEST(CloneSpec, AddStaticAbilitiesGrantsTheStaticLineToTheCopy)
     EXPECT_EQ(missing.unsupported, (QStringList{"value:Clone.AddStaticAbilities"}));
 }
 
-TEST(CloneSpec, AddStaticAbilitiesRefusesACostChangeAimedAtActivatedAbilities)
+TEST(CloneSpec, AddStaticAbilitiesReadsAnEquipCostChangeAndRefusesOtherActivatedFilters)
 {
-    // Firion shape: the server never applies a ReduceCost to an activated ability, so the grant stays manual.
+    // Firion shape: the server prices an Equip ability, so the grant is read.
     const QMap<QString, QString> svars{
-        {"EquipDiscount", "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Ability | ValidSpell$ Activated.Equip | "
-                          "Activator$ You | Amount$ 1"}};
+        {"EquipDiscount", "Mode$ ReduceCost | ValidCard$ Card.Self | ValidSpell$ Activated.Equip | Amount$ 2"},
+        {"LoyaltyDiscount", "Mode$ ReduceCost | ValidCard$ Card.Self | ValidSpell$ Activated.Loyalty | Amount$ 1"}};
     const CopySpec token = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ EquipDiscount", svars);
-    EXPECT_FALSE(token.isSupported());
-    EXPECT_TRUE(token.unsupported.contains("value:CopyPermanent.AddStaticAbilities"));
+    EXPECT_TRUE(token.isSupported()) << token.unsupported.join(",").toStdString();
+    // An ability kind the server does not price stays manual.
+    const CopySpec loyalty = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ LoyaltyDiscount", svars);
+    EXPECT_FALSE(loyalty.isSupported());
+    EXPECT_TRUE(loyalty.unsupported.contains("value:CopyPermanent.AddStaticAbilities"));
 }
