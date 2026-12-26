@@ -940,14 +940,13 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         static const QSet<QString> playerKeys = {"Defined", "Choices", "AILogic", "SubAbility", "SpellDescription"};
         out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
         out.svar = svar;
-        out.choosePlayer = true;
-        const QString choices = body.param(QStringLiteral("Choices"), QStringLiteral("Player")).trimmed();
         if (!onlyKeys(body, playerKeys) ||
             body.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
-            (choices != QLatin1String("Player") && choices != QLatin1String("Player.Opponent"))) {
+            body.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Player.Opponent")) {
             out.reasons.append(QStringLiteral("etbchoose:player"));
             return true;
         }
+        out.choosePlayer = true;
         const QString next = body.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
             return true;
