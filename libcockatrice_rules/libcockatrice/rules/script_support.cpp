@@ -5020,10 +5020,20 @@ void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap
     const ChooseNumberSpec number = ChooseNumberSpec::parse(ability, svars);
     // A bound that reads the game (Plunge into Darkness: Max$ the life total) may depend on an earlier link of the
     // chain (Entwine's life gain) that a late-unless chain, which is never paused at, has not applied when the
-    // number is asked (CR 608.2c), so only literal bounds are run late.
+    // number is asked (CR 608.2c), so only literal bounds are run late. Two computed bounds are safe: the energy
+    // count (the plan overlays the energy an earlier link gave, t8-796b) and the amount of the trigger event, which
+    // is fixed before any link runs. Any other SVar stays refused.
     static const QRegularExpression literal(QStringLiteral("^-?\\d+$"));
     for (const QString &key : {QStringLiteral("Min"), QStringLiteral("Max")}) {
-        if (ability.has(key) && !literal.match(ability.param(key).trimmed()).hasMatch()) {
+        if (!ability.has(key)) {
+            continue;
+        }
+        const QString text = ability.param(key).trimmed();
+        if (literal.match(text).hasMatch()) {
+            continue;
+        }
+        const QString body = svars && svars->contains(text) ? svars->value(text).trimmed() : text;
+        if (body != QLatin1String("Count$YourCountersEnergy") && body != QLatin1String("TriggerCount$LifeAmount")) {
             return;
         }
     }
