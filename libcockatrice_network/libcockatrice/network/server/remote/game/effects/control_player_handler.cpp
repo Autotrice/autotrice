@@ -19,8 +19,8 @@ const QString kFamily = QStringLiteral("ControlPlayer");
 class ControlPlayerEffect : public PlannedEffect
 {
 public:
-    ControlPlayerEffect(Server_Game *_game, int _playerId, int _controllerId)
-        : game(_game), playerId(_playerId), controllerId(_controllerId)
+    ControlPlayerEffect(Server_Game *_game, int _playerId, int _controllerId, bool _combatOnly)
+        : game(_game), playerId(_playerId), controllerId(_controllerId), combatOnly(_combatOnly)
     {
     }
 
@@ -32,7 +32,8 @@ public:
         step.playerId = playerId;
         step.data.insert(QStringLiteral("previousController"), game->pendingTurnController(playerId));
         step.data.insert(QStringLiteral("previousSerial"), game->pendingTurnControlSerial(playerId));
-        step.data.insert(QStringLiteral("serial"), game->setPendingTurnControl(playerId, controllerId));
+        step.data.insert(QStringLiteral("previousCombatOnly"), game->pendingTurnControlCombatOnly(playerId));
+        step.data.insert(QStringLiteral("serial"), game->setPendingTurnControl(playerId, controllerId, combatOnly));
         undoSteps.append(step);
     }
 
@@ -40,6 +41,7 @@ private:
     Server_Game *game;
     int playerId;
     int controllerId;
+    bool combatOnly;
 };
 
 class ControlPlayerHandler : public EffectHandler
@@ -105,8 +107,9 @@ public:
             }
             controller = controllers.first();
         }
+        const bool combatOnly = link.param(QStringLiteral("Combat")).trimmed() == QLatin1String("True");
         out.effects.append(std::make_shared<ControlPlayerEffect>(ctx.game, subjects.first()->getPlayerId(),
-                                                                 controller->getPlayerId()));
+                                                                 controller->getPlayerId(), combatOnly));
         return {};
     }
 
@@ -121,7 +124,8 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->restorePendingTurnControl(step.playerId, step.data.value(QStringLiteral("previousController")).toInt(),
-                                        step.data.value(QStringLiteral("previousSerial")).toInt());
+                                        step.data.value(QStringLiteral("previousSerial")).toInt(),
+                                        step.data.value(QStringLiteral("previousCombatOnly")).toBool());
     }
 };
 

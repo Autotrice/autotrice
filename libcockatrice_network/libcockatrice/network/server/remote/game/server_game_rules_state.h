@@ -209,16 +209,18 @@ struct Server_Game::RulesState
     struct TurnControl
     {
         int controllerId = -1;
-        int serial = 0; ///< tells undo whether this effect's entry is still the one waiting
+        int serial = 0;          ///< tells undo whether this effect's entry is still the one waiting
+        bool combatOnly = false; ///< `Combat$ True`: control starts at begin combat and ends with the combat phase
         bool operator==(const TurnControl &other) const
         {
-            return controllerId == other.controllerId && serial == other.serial;
+            return controllerId == other.controllerId && serial == other.serial && combatOnly == other.combatOnly;
         }
     };
     QHash<int, TurnControl> pendingTurnControls;
     int nextTurnControlSerial = 1;
     int turnControlledId = -1; ///< the active player while another player controls this turn
     int turnControllerId = -1;
+    bool turnControlCombatOnly = false; ///< the control in progress covers only the combat phase
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;

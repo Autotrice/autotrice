@@ -4723,6 +4723,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return;
         }
         if ((paidSource->getOptionalCostPaid() > 0) != (paidGate == rules::OptionalPaidGate::IfPaid)) {
+            // The skipped link's target was still chosen as the spell was cast (CR 601.2c): a TargetOnly link keeps it
+            // for the later links that read Defined$ Targeted.
+            const QString ownValid = rawLink.param(QStringLiteral("ValidTgts")).trimmed();
+            if (!ownValid.isEmpty()) {
+                QString carrier = QStringLiteral("DB$ TargetOnly | ValidTgts$ %1").arg(ownValid);
+                for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
+                    if (rawLink.has(key)) {
+                        carrier += QStringLiteral(" | %1$ %2").arg(key, rawLink.param(key).trimmed());
+                    }
+                }
+                chain.append(rules::ScriptAbility::parse(carrier));
+                expandedHasTarget = true;
+            }
             followSubAbility(rawLink);
             return;
         }
@@ -5991,7 +6004,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
         // together, add Modifier$ and run the branch of the total. The amount may be a count, so this comes
         // after it is worked out.
-        const int rounds = dice.isCoin ? diceCount : 1;
+        // FOREACH-OPPONENT: one flip per opponent, in seat order.
+        QList<Server_Player *> flipFor;
+        if (dice.forEachOpponent) {
+            for (Server_Player *each : std::as_const(players)) {
+                if (each != caster) {
+                    flipFor.append(each);
+                }
+            }
+        }
+        QList<Server_Player *> flipLost; // the opponents whose flip lost
+        const int rounds = dice.forEachOpponent ? int(flipFor.size()) : (dice.isCoin ? diceCount : 1);
         // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
         const int maxFlips = dice.untilLose ? 100 : rounds;
         // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
@@ -6412,9 +6435,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // once with the heads count and the Tails branch once with the tails count (each only above zero),
                 // the name bound for that branch only.
                 ++onceCounts[result];
+                if (dice.forEachOpponent && result == 2) {
+                    flipLost.append(flipFor.at(flip));
+                }
                 if (flip + 1 == maxFlips) {
                     for (const int side : {1, 2}) {
                         const int count = onceCounts.value(side);
+                        if (side == 2 && dice.loseRemembers && count > 0) {
+                            // The losing opponents are the Lose branch's Remembered players. They stay remembered for
+                            // the links after it, like Forge's remembered set.
+                            for (Server_Player *lost : std::as_const(flipLost)) {
+                                if (!expansionRemembered.players.contains(lost)) {
+                                    expansionRemembered.players.append(lost);
+                                }
+                            }
+                            expansionRemembered.playersProduced = true;
+                        }
                         const QString countName =
                             side == 2 && !dice.loseCountSVar.isEmpty() ? dice.loseCountSVar : dice.countSVar;
                         if (count <= 0) {
@@ -10095,6 +10131,7 @@ QString runResolveSegment(SegmentContext &seg,
     QHash<const Server_Card *, QString> leavingTo; // and where the first planned move sends it
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
+    QMap<Server_Card *, int> plannedMaxSingle; // the most one damage hit (one source) puts on a creature in this plan
     QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       // F2-7: +1/+1 counters lost to prevented damage in this plan
@@ -10369,13 +10406,19 @@ QString runResolveSegment(SegmentContext &seg,
     };
     // Divided amounts (damage, counters): the caster splits @p total among the targets, at least 1 each, through a
     // DIVIDE prompt. One target takes it all without asking. False: the prompt is pending or refused (prompts.refusal).
-    auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split) {
+    // @p responder answers instead of the caster (DividerOnResolution$); @p minEach 0 lets a target get none ("any
+    // number of those Wolves").
+    auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split,
+                           Server_Player *responder = nullptr, int minEach = 1) {
         if (hit.size() == 1) {
             split.append(total);
         } else if (hit.size() > 1) {
             PromptSpec spec;
             spec.kind = PromptSpec::Divide;
-            spec.min = 1; // the least any one target may get
+            if (responder) {
+                spec.responderId = responder->getPlayerId();
+            }
+            spec.min = minEach; // the least any one target may get
             spec.max = total;
             spec.total = total;
             spec.text = QStringLiteral("Divide %1 %2 among the targets").arg(total).arg(what);
@@ -10592,6 +10635,7 @@ QString runResolveSegment(SegmentContext &seg,
                     damageController.insert(permanent, battlefield);
                 }
                 plannedDamage[permanent] += amount;
+                plannedMaxSingle[permanent] = qMax(plannedMaxSingle.value(permanent), amount);
                 damageDealtByLink += amount;
                 if (!damagedByLink.contains(permanent)) {
                     damagedByLink.append(permanent);
@@ -10700,7 +10744,8 @@ QString runResolveSegment(SegmentContext &seg,
         return applyPlayerDamage({redirect.player}, amount);
     };
     // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
-    const auto markPlannedDamage = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
+    const auto markPlannedDamage = [&plannedDamage, &plannedMaxSingle, &damageOrder, &damageController](Server_Card *c,
+                                                                                                        int amount) {
         if (!plannedDamage.contains(c)) {
             if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
                 damageOrder.append(c);
@@ -10708,6 +10753,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         plannedDamage[c] += amount;
+        plannedMaxSingle[c] = qMax(plannedMaxSingle.value(c), amount);
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
@@ -11115,6 +11161,7 @@ QString runResolveSegment(SegmentContext &seg,
         QSet<const Server_Card *> leaving;
         QSet<const Server_Card *> exiledFromGrave;
         QMap<Server_Card *, int> plannedDamage;
+        QMap<Server_Card *, int> plannedMaxSingle;
         QHash<const Server_Player *, int> milledSoFar;
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
         QSet<const Server_Card *> plannedDiscarded;
@@ -11134,6 +11181,7 @@ QString runResolveSegment(SegmentContext &seg,
         leaving = armSnapshot->leaving;
         exiledFromGrave = armSnapshot->exiledFromGrave;
         plannedDamage = armSnapshot->plannedDamage;
+        plannedMaxSingle = armSnapshot->plannedMaxSingle;
         milledSoFar = armSnapshot->milledSoFar;
         plannedDrawn = armSnapshot->plannedDrawn;
         plannedDiscarded = armSnapshot->plannedDiscarded;
@@ -12008,7 +12056,8 @@ QString runResolveSegment(SegmentContext &seg,
                 // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
                 // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
                 for (Server_Card *each : subjects) {
-                    const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    const rules::CardFacts facts =
+                        factsOf(library, each, each->getZone()->getPlayer() == caster, false);
                     bool changesDamage = false;
                     for (const QString &keyword : facts.keywords) {
                         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
@@ -12200,6 +12249,7 @@ QString runResolveSegment(SegmentContext &seg,
                     armSnapshot = ArmSnapshot{leaving,
                                               exiledFromGrave,
                                               plannedDamage,
+                                              plannedMaxSingle,
                                               milledSoFar,
                                               plannedDrawn,
                                               plannedDiscarded,
@@ -15099,9 +15149,68 @@ QString runResolveSegment(SegmentContext &seg,
                 // falls back to the player-named forms (You, Opponent, ...).
                 QList<EffectTarget> definedCards;
                 QString definedReason;
-                if (resolvearms::resolveDamageDefinedCards(armContext, defined, definedCards, definedReason)) {
+                // FOREACH-OPPONENT: remembered players with no remembered card are the ones damaged (the opponents
+                // whose coin flip lost).
+                const bool rememberedPlayersOnly =
+                    defined == QLatin1String("Remembered") && remembered.playersProduced && !remembered.produced;
+                if (!rememberedPlayersOnly &&
+                    resolvearms::resolveDamageDefinedCards(armContext, defined, definedCards, definedReason)) {
                     if (!definedReason.isEmpty()) {
                         return definedReason;
+                    }
+                    if (link.has(QStringLiteral("DividerOnResolution"))) {
+                        // DIVIDER-ON-RESOLUTION: the decider (the parent target's controller) may decline, then
+                        // divides the amount among the cards as this resolves (any number of them, none included).
+                        // Support admits only ParentTargetedController for both, so the controller is read here.
+                        Server_Player *decider = handlerContext.parentTargetController;
+                        if (!decider) {
+                            const QString why =
+                                QStringLiteral("who divides this damage can't be told; deal it by hand");
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                              QStringLiteral("resolve"));
+                            return why;
+                        }
+                        QList<Target> hit;
+                        for (const EffectTarget &each : definedCards) {
+                            if (each.card && serverrules::exists(each.card)) {
+                                Target t;
+                                t.card = each.card;
+                                t.controller = each.controller;
+                                hit.append(t);
+                            }
+                        }
+                        if (hit.isEmpty() || amount <= 0) {
+                            definedCards.clear(); // nothing to divide among: nobody is asked
+                        } else {
+                            PromptSpec may;
+                            may.kind = PromptSpec::Confirm;
+                            may.responderId = decider->getPlayerId();
+                            may.text = QStringLiteral("Do you want to deal %1 damage divided among the remembered "
+                                                      "creatures for %2?")
+                                           .arg(amount)
+                                           .arg(nameOf(card));
+                            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                           {QStringLiteral("no"), QStringLiteral("No")}};
+                            QStringList mayKeys;
+                            if (!handlerContext.ask(may, mayKeys)) {
+                                return prompts.refusal; // empty when the cursor holds the question
+                            }
+                            definedCards.clear();
+                            if (mayKeys.value(0) == QLatin1String("yes")) {
+                                QList<int> split;
+                                if (!divideAmong(hit, amount, QStringLiteral("damage"), split, decider, 0)) {
+                                    return prompts.refusal;
+                                }
+                                for (int i = 0; i < hit.size() && i < split.size(); ++i) {
+                                    if (split[i] > 0) {
+                                        reason = damageCard(hit[i].card, hit[i].controller, split[i]);
+                                        if (!reason.isEmpty()) {
+                                            return halted ? prompts.refusal : reason;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     for (const EffectTarget &each : definedCards) {
                         reason = damageCard(each.card, each.controller, amount);
@@ -16404,6 +16513,16 @@ QString runResolveSegment(SegmentContext &seg,
             const int total = creature->getDamage() + plannedDamage.value(creature);
             if (!toughnessOf(library, creature, toughness)) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
+            } else if (total > 0 && total >= toughness - plannedCounterLoss.value(creature) &&
+                       combatKeywordsOf(library, creature)
+                           .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage "
+                                                    "dealt by a single source is marked on it.")) &&
+                       plannedMaxSingle.value(creature) < toughness - plannedCounterLoss.value(creature)) {
+                // Ogre Enforcer: only one source's damage counts. Damage marked before this plan has no recorded
+                // source, so that case is left to the players with a notice.
+                if (creature->getDamage() > 0) {
+                    flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
+                }
             } else if (total > 0 && total >= toughness - plannedCounterLoss.value(creature)) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 lethalAt.insert(creature, toughness - plannedCounterLoss.value(creature));
@@ -20272,10 +20391,12 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
 {
     // One entry per creature, in the order they were first damaged.
     QList<Damaged> merged;
+    QMap<const Server_Card *, int> largestSingle; // the most one damage entry (one source) marked on each creature
     for (const Damaged &d : damaged) {
         if (!d.card || !d.controller) {
             continue;
         }
+        largestSingle[d.card] = qMax(largestSingle.value(d.card), d.dealt);
         bool found = false;
         for (Damaged &m : merged) {
             if (m.card == d.card) {
@@ -20312,7 +20433,21 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
-        const bool lethal = m.deathtouch || (known && m.card->getDamage() >= toughness);
+        bool lethal = m.deathtouch || (known && m.card->getDamage() >= toughness);
+        if (lethal && !m.deathtouch &&
+            combatKeywordsOf(library, m.card)
+                .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                         "single source is marked on it."))) {
+            // Ogre Enforcer: only one source's damage counts. Damage marked before this action has no recorded
+            // source, so that case is left to the players with a notice.
+            if (largestSingle.value(m.card) < toughness) {
+                if (m.card->getDamage() > m.dealt) {
+                    flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
+                    continue;
+                }
+                lethal = false;
+            }
+        }
         if (!lethal) {
             if (!known && m.dealt > 0) {
                 flags.append({m.card, QStringLiteral("its toughness is not known")});

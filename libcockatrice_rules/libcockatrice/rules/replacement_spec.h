@@ -265,6 +265,7 @@ struct ReplacementSpec
         ScryEvent = 65536,         ///< Scry
         ProliferateEvent = 131072, ///< Proliferate: a player proliferating
         ExploreEvent = 262144,     ///< Explore: a creature exploring
+        GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
     };
 
     Kind kind = Unsupported;

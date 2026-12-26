@@ -46,4 +46,6 @@ message ServerInfo_PlayerProperties {
     // for it with CommandContainer.acting_player_id) and sees what it can see; this seat may only talk, concede,
     // leave and change its own UI preferences.
     optional sint32 turn_controller_id = 21;
+    // Set with turn_controller_id when the control covers only this player's combat phase (Secret of Bloodbending).
+    optional bool turn_control_combat_only = 22;
 }

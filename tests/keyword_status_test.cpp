@@ -49,7 +49,7 @@ class KeywordStatusTest : public ::testing::Test
 protected:
     void SetUp() override
     {
-        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Specialize\n");
+        library.addScript("squire", "Name:Test Squire\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\nK:Fuse\n");
         library.addScript("stinger",
                           "Name:Test Stinger\nManaCost:2\nTypes:Creature Insect\nPT:1/1\nK:Flying\nK:Infect\n");
         library.addScript("rograkh",
@@ -60,7 +60,7 @@ protected:
         library.addScript("wither", "Name:Test Wither\nManaCost:1\nTypes:Creature Thing\nPT:1/1\nK:Wither\n");
         library.addScript("bushi",
                           "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
-                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Specialize\n");
+                          "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Fuse\n");
     }
     Result query(const char *card, const QString &face = QString())
     {
@@ -88,8 +88,8 @@ TEST_F(KeywordStatusTest, ManualKeywordIsPartialButStillFullyAutomatedForSba)
     const Result r = query("Test Squire");
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(r.hasReason(QStringLiteral("Specialize is not automated")));
-    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Specialize by hand"))) << qPrintable(r.summary());
+    EXPECT_TRUE(r.hasReason(QStringLiteral("Fuse is not automated")));
+    EXPECT_TRUE(r.summary().contains(QStringLiteral("play Fuse by hand"))) << qPrintable(r.summary());
     const auto lookup = library.find(QStringLiteral("Test Squire"));
     ASSERT_TRUE(lookup);
     EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
@@ -112,7 +112,7 @@ TEST_F(KeywordStatusTest, GapsAreCountedPerFace)
     EXPECT_EQ(query("Test Bushi", QStringLiteral("Test Bushi")).out.status(), Response_CardSupport::AUTOMATED);
     const Result back = query("Test Bushi", QStringLiteral("Test Kenzo"));
     EXPECT_EQ(back.out.status(), Response_CardSupport::PARTIAL);
-    EXPECT_TRUE(back.hasReason(QStringLiteral("Specialize")));
+    EXPECT_TRUE(back.hasReason(QStringLiteral("Fuse")));
 }
 
 TEST_F(KeywordStatusTest, UnknownKeywordIsPartial)
@@ -224,6 +224,7 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Gravestorm",
         "Haunt:TestSvar",
         "Hideaway:4",
+        "If CARDNAME is unblocked, you may have it assign its combat damage to a creature defending player controls.",
         "Impending:4:2 W",
         "Infect",
         "Level up:1",
@@ -255,6 +256,8 @@ TEST(KeywordTable, KeywordsTheServerRunsHaveNoGap)
         "Warp:1 R",
         "Web-slinging:1 W",
         "Wither",
+        "You may assign CARDNAME's combat damage divided as you choose among defending player and/or any number of "
+        "creatures they control.",
         "You may choose not to untap CARDNAME during your untap step.",
     };
     for (const char *line : lines) {

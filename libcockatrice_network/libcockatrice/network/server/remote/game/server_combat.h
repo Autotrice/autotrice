@@ -525,6 +525,12 @@ public:
     /// first.
     QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
+    /// KW-COMBAT-DIVISION: asks the controller of an attacker with "You may assign CARDNAME's combat damage divided as
+    /// you choose among defending player and/or any number of creatures they control." (any split) or "If CARDNAME is
+    /// unblocked, you may have it assign its combat damage to a creature defending player controls." how its damage
+    /// goes, recording the answer in `keywordDivision` for the plan.
+    QString askKeywordDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
     /// Asks the attacking player how each multi-blocker attacker divides its combat damage (rule 510.1c),
     /// recording the answers in `divisionChosen` for the plan.
     QString askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
@@ -546,6 +552,10 @@ public:
     QSet<QPair<int, int>> unblockedChosen;
     /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
     QMap<QPair<int, int>, QList<int>> divisionChosen;
+    /// KW-COMBAT-DIVISION: attackers (player id, card id) whose controller divided the damage among the defending
+    /// player (first amount) and `keywordDivisionTargets` (the rest, same order), as (player id, card id).
+    QMap<QPair<int, int>, QList<int>> keywordDivision;
+    QMap<QPair<int, int>, QList<QPair<int, int>>> keywordDivisionTargets;
     /// Banding blockers (player id, card id) whose attacking player chose how its damage splits among the attackers
     /// it blocks, in attack order.
     QMap<QPair<int, int>, QList<int>> blockerDivisionChosen;

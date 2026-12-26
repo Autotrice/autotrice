@@ -30,6 +30,7 @@ struct SetStateSpec
         Flip,         ///< `Mode$ Flip`: flip card (Kamigawa), not a transform
         TurnFaceUp,   ///< `Mode$ TurnFaceUp`
         TurnFaceDown, ///< `Mode$ TurnFaceDown`
+        Specialize,   ///< `Mode$ Specialize`: the Specialize keyword (Alchemy)
         Unspecialize, ///< `Mode$ Unspecialize` (Alchemy)
         Meld,         ///< `AB$/DB$ Meld`: the Name/Primary/Secondary fields are filled
     };

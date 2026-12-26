@@ -75,7 +75,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         static const QSet<QString> coin = {
             "WinSubAbility", "LoseSubAbility",  "HeadsSubAbility",  "TailsSubAbility",    "NoCall",
             "Defined",       "Amount",          "FlipUntilYouLose", "ValidTgts",          "TgtPrompt",
-            rolledParam(),   rolledDiceParam(), rolledStoreParam(), "SaveNumFlipsToSVar", "RememberNumber"};
+            rolledParam(),   rolledDiceParam(), rolledStoreParam(), "SaveNumFlipsToSVar", "RememberNumber",
+            "ForEachPlayer"};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
@@ -211,6 +212,40 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
                 spec.headsCountOnce = true;
                 spec.countSVar = QStringLiteral("Wins");
                 spec.loseCountSVar = QStringLiteral("Losses");
+            }
+        }
+        if (ability.has(QStringLiteral("ForEachPlayer"))) {
+            // FOREACH-OPPONENT: one flip per opponent, the branches run once after every flip. Only the plain
+            // Win/Lose shape is read: the Win branch reads `Wins`, the Lose branch the opponents who lost
+            // (`Remembered`) or `Losses`; anything else keeps the per-flip meaning unknown.
+            bool ok = ability.param(QStringLiteral("ForEachPlayer")).trimmed() == QLatin1String("Opponent") &&
+                      !hasHeadsTails && hasWinLose && !ability.has(QStringLiteral("Amount")) && !spec.untilLose &&
+                      !ability.has(QStringLiteral("RememberNumber")) && !ability.has(QStringLiteral("ValidTgts"));
+            if (ok && svars) {
+                // A real SVar of that name is a clash; the support check's own declared roll result is not.
+                const auto clashes = [&](const QString &name) {
+                    return svars->contains(name) && !svars->contains(rollResultKey(name));
+                };
+                ok = !clashes(QStringLiteral("Wins")) && !clashes(QStringLiteral("Losses"));
+                for (const DiceSpec::Range &range : std::as_const(spec.ranges)) {
+                    DiceSpec one;
+                    one.ranges.append(range);
+                    if (range.low == 1) {
+                        ok = ok && branchesRead(one, *svars, QStringLiteral("Wins")) &&
+                             !branchesRead(one, *svars, QStringLiteral("Remembered"));
+                    } else {
+                        spec.loseRemembers = branchesRead(one, *svars, QStringLiteral("Remembered"));
+                        ok = ok && (spec.loseRemembers || branchesRead(one, *svars, QStringLiteral("Losses")));
+                    }
+                }
+            } // without SVars (the chain check) only the shape is judged; the check with them reads the branches
+            if (ok) {
+                spec.forEachOpponent = true;
+                spec.headsCountOnce = svars != nullptr;
+                spec.countSVar = QStringLiteral("Wins");
+                spec.loseCountSVar = QStringLiteral("Losses");
+            } else {
+                veto(QStringLiteral("ForEachPlayer"));
             }
         }
         if (ability.has(QStringLiteral("RememberNumber"))) {

@@ -131,8 +131,8 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/event_game_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
-#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/event_kicked.pb.h>
@@ -462,7 +462,8 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
 
 void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ges)
 {
-    // OPTIONAL-UNTAP: another question replacing an open untap one must not drop that permanent; it is asked again later.
+    // OPTIONAL-UNTAP: another question replacing an open untap one must not drop that permanent; it is asked again
+    // later.
     if (rules->pendingResolve && rules->pendingResolve->optionalUntap && !pending.optionalUntap) {
         rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
     }
@@ -1533,6 +1534,7 @@ void Server_Game::resetRulesForNewGame()
     rules->pendingTurnControls.clear();
     rules->turnControlledId = -1;
     rules->turnControllerId = -1;
+    rules->turnControlCombatOnly = false;
     rules->phaseSkips.clear();
     rules->lastRegularTurnPlayer = -1;
     rules->monarchId = -1;
@@ -2066,12 +2068,27 @@ Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_Abstrac
     return controlsTurnOf(controller, playerId) ? participants.value(playerId, nullptr) : nullptr;
 }
 
-int Server_Game::setPendingTurnControl(int playerId, int controllerId)
+int Server_Game::setPendingTurnControl(int playerId, int controllerId, bool combatOnly)
 {
     QMutexLocker locker(&gameMutex);
+    // CR 722.1a: a combat-only control does not replace a whole-turn one waiting for the same player.
+    const auto waiting = rules->pendingTurnControls.constFind(playerId);
+    if (combatOnly && waiting != rules->pendingTurnControls.constEnd() && !waiting->combatOnly) {
+        return waiting->serial;
+    }
     const int serial = rules->nextTurnControlSerial++;
-    rules->pendingTurnControls.insert(playerId, {controllerId, serial});
+    rules->pendingTurnControls.insert(playerId, {controllerId, serial, combatOnly});
     return serial;
+}
+
+bool Server_Game::pendingTurnControlCombatOnly(int playerId) const
+{
+    return rules->pendingTurnControls.value(playerId).combatOnly;
+}
+
+bool Server_Game::turnControlIsCombatOnly(int playerId) const
+{
+    return rules->turnControlCombatOnly && turnControllerOf(playerId) >= 0;
 }
 
 int Server_Game::pendingTurnControlSerial(int playerId) const
@@ -2093,16 +2110,17 @@ bool Server_Game::dropTurnControlOf(int playerId)
     if (rules->turnControlledId == playerId || rules->turnControllerId == playerId) {
         rules->turnControlledId = -1;
         rules->turnControllerId = -1;
+        rules->turnControlCombatOnly = false;
         changed = true;
     }
     return changed;
 }
 
-void Server_Game::restorePendingTurnControl(int playerId, int controllerId, int serial)
+void Server_Game::restorePendingTurnControl(int playerId, int controllerId, int serial, bool combatOnly)
 {
     QMutexLocker locker(&gameMutex);
     if (serial > 0) {
-        rules->pendingTurnControls.insert(playerId, {controllerId, serial});
+        rules->pendingTurnControls.insert(playerId, {controllerId, serial, combatOnly});
     } else {
         rules->pendingTurnControls.remove(playerId);
     }
@@ -3641,10 +3659,10 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     // just ceases to exist).
     for (int i = rules->abilityEmblems.size() - 1; i >= 0; --i) {
         const QPair<int, int> shown = rules->abilityEmblems.at(i);
-        const bool live = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
-                                      [&](const EffectStatic &e) {
-                                          return e.emblemCardId == shown.second && e.controllerId == shown.first;
-                                      });
+        const bool live =
+            std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&](const EffectStatic &e) {
+                return e.emblemCardId == shown.second && e.controllerId == shown.first;
+            });
         if (live) {
             continue;
         }
@@ -5616,7 +5634,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
     const bool wasControlled = rules->turnControlledId >= 0;
     const int endingControlled = rules->turnControlledId;
     const int endingController = rules->turnControllerId;
-    const RulesState::TurnControl control = rules->pendingTurnControls.take(_activePlayer);
+    // A combat-only control waits for that player's begin combat step (setActivePhase), however many turns that takes.
+    RulesState::TurnControl control;
+    if (!rules->pendingTurnControls.value(_activePlayer).combatOnly) {
+        control = rules->pendingTurnControls.take(_activePlayer);
+    }
+    rules->turnControlCombatOnly = false;
     rules->turnControlledId = control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
     rules->turnControllerId = rules->turnControlledId >= 0 ? control.controllerId : -1;
     if (wasControlled || rules->turnControlledId >= 0) {
@@ -6597,6 +6620,45 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         }
     }
     activePhase = newPhase;
+    // CR 722.1: a combat-only control starts as its player's begin combat step does and ends with the combat phase.
+    if (gameStarted && !turnChange && newPhase != previousPhase) {
+        const int beginCombat = combat::FIRST_PHASE - 1;
+        const bool inCombat = newPhase >= beginCombat && newPhase <= combat::LAST_PHASE;
+        const bool wasInCombat = previousPhase >= beginCombat && previousPhase <= combat::LAST_PHASE;
+        // A combat phase begins when combat is entered from outside it (Beginning of Combat may have been skipped) or
+        // when an extra combat phase follows the end of combat.
+        const bool newCombat = inCombat && (!wasInCombat || newPhase <= previousPhase);
+        const bool combatControlEnds =
+            rules->turnControlCombatOnly && rules->turnControlledId >= 0 && (!inCombat || newCombat);
+        const bool combatControlStarts = newCombat && (rules->turnControlledId < 0 || combatControlEnds) &&
+                                         rules->pendingTurnControls.value(activePlayer).combatOnly;
+        if (combatControlEnds || combatControlStarts) {
+            GameEventStorage controlGes;
+            if (combatControlEnds) {
+                Event_GameLogNotice ended;
+                ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
+                ended.set_value(rules->turnControllerId);
+                controlGes.enqueueGameEvent(ended, rules->turnControlledId);
+                rules->turnControlledId = -1;
+                rules->turnControllerId = -1;
+                rules->turnControlCombatOnly = false;
+            }
+            if (combatControlStarts) {
+                const RulesState::TurnControl control = rules->pendingTurnControls.take(activePlayer);
+                if (control.controllerId >= 0 && control.controllerId != activePlayer) {
+                    rules->turnControlledId = activePlayer;
+                    rules->turnControllerId = control.controllerId;
+                    rules->turnControlCombatOnly = true;
+                    Event_GameLogNotice started;
+                    started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
+                    started.set_value(control.controllerId);
+                    controlGes.enqueueGameEvent(started, activePlayer);
+                }
+            }
+            rewindResyncPending = true;
+            controlGes.sendToGame(this);
+        }
+    }
     if (turnChange) {
         rules->mainTwoEndedThisTurn = false;
     } else if (previousPhase == 9 && newPhase != 9) {
@@ -10541,9 +10603,9 @@ void Server_Game::restoreEndedEffects(const ResolveRecord &record, Server_Card *
                 Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
                 if (command && !command->getCard(entry.emblemCardId)) {
                     owner->setNextTokenId(entry.emblemCardId);
-                    Server_Card *emblem = owner->createTokenCard(command, {entry.emblemName, QString()},
-                                                                 int(command->getCards().size()), 0, entry.emblemText,
-                                                                 true, ges, false);
+                    Server_Card *emblem =
+                        owner->createTokenCard(command, {entry.emblemName, QString()}, int(command->getCards().size()),
+                                               0, entry.emblemText, true, ges, false);
                     entry.emblemCardId = emblem ? emblem->getId() : -1;
                     if (emblem && (entry.remembers || entry.remembersPlayer)) {
                         QList<Server_Card *> rememberedCards;

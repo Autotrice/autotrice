@@ -1228,7 +1228,16 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             plain = plain && line.isValid() && CostModifier::isCostModifier(line) &&
                     CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
         }
-        if (!plain) {
+        // PERPETUAL-KEYWORD-LOSS (Double team): one card perpetually loses named keywords, and the line grants nothing.
+        const bool keywordLoss =
+            !isAnimateAll && spec.defineRemembered && !spec.zoneHand && spec.perpetual &&
+            !spec.removeKeywords.isEmpty() && spec.triggers.isEmpty() && spec.abilities.isEmpty() &&
+            spec.statics.isEmpty() && spec.keywords.isEmpty() && spec.types.isEmpty() && spec.subTypes.isEmpty() &&
+            spec.colors.isEmpty() && !spec.hasPower && !spec.hasToughness && !spec.removeAllAbilities &&
+            !spec.exileIfLeaves && !spec.exileIfDies && spec.newName.isEmpty() &&
+            spec.atEot == TokenEffect::EndStep::None && !spec.addsPtStatic && !spec.remembersAffected &&
+            !spec.optional && !spec.hasTargets && spec.cantHaveKeywords.isEmpty() && spec.enchantKeywords.isEmpty();
+        if (!plain && !keywordLoss) {
             refuse(spec, spec.zoneHand ? attributedParamReason(ability.api, QStringLiteral("param:Zone"))
                                        : QStringLiteral("duration:Perpetual"));
         }
