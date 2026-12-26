@@ -346,9 +346,19 @@ TEST(T8167ChooseFromDefinedSupport, OtherPoolsOfALibrarySearchStayManual)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | "
                                                        "Origin$ Library | Destination$ Hand | ChangeType$ Card"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ChooseFromDefined$ Remembered | "
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ChooseFromDefined$ Imprinted | "
                                                        "Origin$ Library | Destination$ Hand | ChangeType$ Card"))
                      .isEmpty());
+}
+
+// Phyrexian Portal: the pick is among the cards an earlier link remembered. With none remembered the server refuses.
+TEST(T8167ChooseFromDefinedSupport, ARememberedPoolOfALibrarySearchIsSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ChooseFromDefined$ Remembered | "
+                                                    "Origin$ Library | Destination$ Hand | ChangeType$ Card")),
+              QStringList{});
 }
 
 TEST_F(TopThirdTest, OnlyTheTopThirdOfTheLibraryIsOffered)
