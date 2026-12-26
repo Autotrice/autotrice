@@ -162,9 +162,9 @@ private:
                 const int before = holder->getCounter(counterId);
                 ResolveUndoStep step;
                 step.kind = ResolveUndoStep::CardCounter;
-                if (before > 0 && mutators::setCardCounter(ges, owner->getPlayerId(), table, holder, counterId,
-                                                           Server_Card::normalizeCounterType(type), before - 1,
-                                                           &step)) {
+                if (before > 0 &&
+                    mutators::setCardCounter(ges, owner->getPlayerId(), table, holder, counterId,
+                                             Server_Card::normalizeCounterType(type), before - 1, &step)) {
                     step.playerId = owner->getPlayerId();
                     undo.append(step);
                 }
@@ -311,8 +311,7 @@ public:
         out.effects.append(std::make_shared<RollEffect>(
             ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
             link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
-            hostPlayerId, hostCardId, dice.storeResults, rerolls,
-            adjusts));
+            hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
         return {};
     }
 

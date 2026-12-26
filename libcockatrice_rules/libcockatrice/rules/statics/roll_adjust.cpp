@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-#include "static_checks.h"
-
 #include "../roll_adjust_static.h"
+#include "static_checks.h"
 
 namespace rules
 {

@@ -78,7 +78,6 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/dice_spec.h>
-#include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
@@ -93,6 +92,7 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -6246,16 +6246,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             : caster->getLifeTotal() - spent.first < 1) {
                     continue;
                 }
-                if (adjust.oncePerTurn && (spent.second > 0 || holder->getActivationCount(rules::rollAdjustActivationKey(),
-                                                                                         game->getTurnEpoch()) > 0)) {
+                if (adjust.oncePerTurn &&
+                    (spent.second > 0 ||
+                     holder->getActivationCount(rules::rollAdjustActivationKey(), game->getTurnEpoch()) > 0)) {
                     continue;
                 }
                 const int die = kept.first();
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickMode;
-                spec.text = counter ? QStringLiteral("Remove a +1/+1 counter from %1 to change the result?")
-                                          .arg(nameOf(holder))
-                                    : QStringLiteral("Pay 1 life (%1) to change the result?").arg(nameOf(holder));
+                spec.text =
+                    counter ? QStringLiteral("Remove a +1/+1 counter from %1 to change the result?").arg(nameOf(holder))
+                            : QStringLiteral("Pay 1 life (%1) to change the result?").arg(nameOf(holder));
                 spec.options.append({QStringLiteral("keep"), QStringLiteral("Keep the %1").arg(die)});
                 if (die < dice.sides) {
                     spec.options.append({QStringLiteral("up"), QStringLiteral("Make it %1").arg(die + 1)});
