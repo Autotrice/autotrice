@@ -429,6 +429,8 @@ StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &opt
             } else if (options.singleTarget &&
                        (limit == QLatin1String("singleTarget") || limit == QLatin1String("numTargets EQ1"))) {
                 term.singleTarget = true;
+            } else if (options.minTargets && limit == QLatin1String("numTargets GE1")) {
+                term.minTargets = 1;
             } else if (term.kind == Kind::Spell && !limit.isEmpty()) {
                 cardWords.append(limit);
             } else {
@@ -488,6 +490,9 @@ bool targetTypeMatches(const StackTargetKinds &spec, const StackTargetFacts &fac
             continue;
         }
         if (term.singleTarget && facts.targetCount != 1) {
+            continue;
+        }
+        if (facts.targetCount < term.minTargets) {
             continue;
         }
         const bool targetsOk = (term.targeting != StackTargetKinds::Targeting::Self || facts.targetsSelf) &&
