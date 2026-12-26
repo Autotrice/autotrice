@@ -22,9 +22,9 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -98,12 +98,14 @@ const char *kScripts[][2] = {
     {"trig", "Name:Test Trig\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
              "T:Mode$ BecomesTarget | ValidTarget$ Creature.YouCtrl | ValidSource$ Triggered | "
              "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
-               "T:Mode$ BecomesTarget | ValidSource$ Ability.Land+namedTest Maze+YouCtrl | ValidTarget$ Creature.Other | "
-               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"artisan", "Name:Test Artisan\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
-                "T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedTest Artisan | ValidTarget$ Spell | "
-                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"warden",
+     "Name:Test Warden\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
+     "T:Mode$ BecomesTarget | ValidSource$ Ability.Land+namedTest Maze+YouCtrl | ValidTarget$ Creature.Other | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"artisan",
+     "Name:Test Artisan\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
+     "T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedTest Artisan | ValidTarget$ Spell | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"backup", "Name:Test Backup\nManaCost:2\nTypes:Creature Mouse\nPT:2/2\n"
                "T:Mode$ BecomesTarget | ValidTarget$ Creature.YouCtrl | ValidSource$ Ability.Backup | "
                "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
