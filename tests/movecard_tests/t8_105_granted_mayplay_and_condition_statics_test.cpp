@@ -96,9 +96,10 @@ const char *kScripts[][2] = {
                 "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ PlayLands | Duration$ Permanent\n"
                 "SVar:PlayLands:Mode$ Continuous | Affected$ Land.YouOwn | MayPlay$ True | AffectedZone$ Graveyard | "
                 "EffectZone$ Battlefield\n"},
-    {"spire", "Name:Test Spire\nManaCost:1 G\nTypes:Instant\n"
-              "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ StFirst\n"
-              "SVar:StFirst:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ PlayerTurn\n"},
+    {"spire",
+     "Name:Test Spire\nManaCost:1 G\nTypes:Instant\n"
+     "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ StFirst\n"
+     "SVar:StFirst:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ PlayerTurn\n"},
     {"foreign", "Name:Test Foreign\nManaCost:1 G\nTypes:Instant\n"
                 "A:SP$ Animate | ValidTgts$ Creature | staticAbilities$ PlayHand\n"
                 "SVar:PlayHand:Mode$ Continuous | Affected$ Land.YouOwn | MayPlay$ True | AffectedZone$ Graveyard | "
