@@ -530,6 +530,8 @@ struct CardRulesState
     /// Server-only: the creatures CostPayer tapped to convoke it, read by `Convoked$Amount` (-1: unknown, a manual cast
     /// or no cast). Z, R, U as manaSpent.
     int convoked = -1;
+    /// The creatures tapped to convoke it, as the objects they are (`Defined$ Convoked`). Empty with `convoked`.
+    QList<RememberedObject> convokedObjects;
     /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
     /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
     bool spendMatchesPrintedCost = false;
@@ -1454,9 +1456,14 @@ public:
     {
         return rules.convoked;
     }
-    void setConvoked(int value)
+    void setConvoked(int value, QList<RememberedObject> objects = {})
     {
         rules.convoked = value;
+        rules.convokedObjects = std::move(objects);
+    }
+    const QList<RememberedObject> &getConvokedObjects() const
+    {
+        return rules.convokedObjects;
     }
     bool getSpendMatchesPrintedCost() const
     {

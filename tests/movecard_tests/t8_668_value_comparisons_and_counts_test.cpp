@@ -109,6 +109,14 @@ const char *kScripts[][2] = {
                        "Execute$ TrigGain\n"
                        "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                        "SVar:X:Convoked$Amount\n"},
+    {"counter_loxodon", "Name:Test Counter Loxodon\n"
+                        "ManaCost:4 W\n"
+                        "Types:Creature Elephant\n"
+                        "PT:4/4\n"
+                        "K:Convoke\n"
+                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                        "Execute$ TrigCounters\n"
+                        "SVar:TrigCounters:DB$ PutCounter | Defined$ Convoked | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:4 G\nTypes:Creature Giant\nPT:5/5\n"},
 };
@@ -123,7 +131,7 @@ QString readFile(const QString &path)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Counter Knight", "Knight-Errant of Eos"}) {
+    for (const char *name : {"Test Counter Knight", "Test Counter Loxodon", "Knight-Errant of Eos"}) {
         deck.addCard(name, "main");
     }
     deck.addCard(QString::fromUtf8("Grishnákh, Brash Instigator"), "main");
@@ -504,6 +512,31 @@ TEST_F(ValueComparisonsTest, ConvokedAmountIsTheNumberOfCreaturesThatConvoked)
     GameEventStorage ges2;
     ASSERT_EQ(resolveCard(p0, trigger, ges2), Response::RespOk);
     EXPECT_EQ(lifeOf(p0), before + 2);
+}
+
+// Defined$ Convoked: each creature that convoked the spell gets a counter when the ETB trigger resolves; a creature
+// that is no longer a creature by then is skipped.
+TEST_F(ValueComparisonsTest, PutCounterOnConvokedCreatures)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *bearA = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *bearB = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *bearC = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *card = moveFromDeck(p0, QStringLiteral("Test Counter Loxodon"), ZoneNames::HAND);
+    ASSERT_TRUE(bearA && bearB && bearC && card);
+    Server_Card *spell = castFromHand(p0, card);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(pay(p0, spell, 1, 2, {bearA, bearB}), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *trigger = reflexiveOnStack(p0);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, trigger, ges2), Response::RespOk);
+    const auto counters = [](Server_Card *c) { return c->getCounter(c->counterIdForType(QStringLiteral("P1P1"))); };
+    EXPECT_EQ(counters(bearA), 1);
+    EXPECT_EQ(counters(bearB), 1);
+    EXPECT_EQ(counters(bearC), 0);
 }
 
 // Undoing the payment forgets the count; paying again records the new one (mana only: zero).
