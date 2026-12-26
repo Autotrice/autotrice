@@ -184,12 +184,33 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                          k != QLatin1String("ExistingCounter") && playerCounterName(k).isEmpty();
         }
         bool otherForm = false;
-        for (const char *other :
-             {"ValidTgts", "Choices", "CounterTypes", "EachFromSource", "EachExistingCounter", "UpTo",
-              "DividedAsYouChoose", "Adapt", "Monstrosity", "Bolster", "RandomType", "UniqueType",
-              "CounterNumPerDefined", "TypeList", "RememberCards", "RememberPut", "RememberAmount", "Chooser",
-              "Subtract", "ChoiceOptional", "ChoiceAmount", "MinChoiceAmount", "ChoiceTitle", "TargetMin",
-              "TargetMax", "DividedUpTo", "MaxFromEffect"}) {
+        for (const char *other : {"ValidTgts",
+                                  "Choices",
+                                  "CounterTypes",
+                                  "EachFromSource",
+                                  "EachExistingCounter",
+                                  "UpTo",
+                                  "DividedAsYouChoose",
+                                  "Adapt",
+                                  "Monstrosity",
+                                  "Bolster",
+                                  "RandomType",
+                                  "UniqueType",
+                                  "CounterNumPerDefined",
+                                  "TypeList",
+                                  "RememberCards",
+                                  "RememberPut",
+                                  "RememberAmount",
+                                  "Chooser",
+                                  "Subtract",
+                                  "ChoiceOptional",
+                                  "ChoiceAmount",
+                                  "MinChoiceAmount",
+                                  "ChoiceTitle",
+                                  "TargetMin",
+                                  "TargetMax",
+                                  "DividedUpTo",
+                                  "MaxFromEffect"}) {
             otherForm = otherForm || ability.has(QString::fromLatin1(other));
         }
         if (ability.param(QStringLiteral("CounterTypePerDefined")).trimmed() != QLatin1String("True") || !plainKinds ||
