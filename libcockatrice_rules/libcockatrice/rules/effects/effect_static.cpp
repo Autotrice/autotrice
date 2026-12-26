@@ -1480,36 +1480,14 @@ bool effectMonarchGateEnds(const QMap<QString, QString> &svars, const QString &n
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities",
-                                          "Triggers",
-                                          "ReplacementEffects",
-                                          "IsCurse",
-                                          "Duration",
-                                          "Name",
-                                          "Defined",
-                                          "Image",
-                                          "RememberObjects",
-                                          "ExileOnMoved",
-                                          "ForgetOnMoved",
-                                          "ForgetOnPhasedIn",
-                                          "ValidTgts",
-                                          "TargetMin",
-                                          "TargetMax",
-                                          "EffectOwner",
-                                          "Stackable",
-                                          "TgtZone",
-                                          "ImprintCards",
-                                          "ForgetOnCast",
-                                          "ForgetCounter",
-                                          "SetChosenNumber",
-                                          "Boon",
-                                          "Abilities",
-                                          "sVars",
-                                          "SVars", // the SVars the Effect copies are read from the face itself
-                                          "AddSVar",
-                                          "AtEOT",
-                                          "ExileOnLost",
-                                          "__StartsOnTurnOf"};
+    static const QSet<QString> allowed = {
+        "StaticAbilities", "Triggers",     "ReplacementEffects", "IsCurse",         "Duration",      "Name",
+        "Defined",         "Image",        "RememberObjects",    "ExileOnMoved",    "ForgetOnMoved", "ForgetOnPhasedIn",
+        "ValidTgts",       "TargetMin",    "TargetMax",          "EffectOwner",     "Stackable",     "TgtZone",
+        "ImprintCards",    "ForgetOnCast", "ForgetCounter",      "SetChosenNumber", "Boon",          "Abilities",
+        "sVars",
+        "SVars", // the SVars the Effect copies are read from the face itself
+        "AddSVar",         "AtEOT",        "ExileOnLost",        "__StartsOnTurnOf"};
     spec.reasons = checkLinkParams(link, allowed, false);
     // NextTurnForEachPlayer: written by the RepeatEach pass (RepeatEachPlan::instantiate) for the owner's next turn.
     if (link.has(QStringLiteral("__StartsOnTurnOf"))) {
