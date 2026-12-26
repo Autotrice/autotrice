@@ -375,6 +375,60 @@ TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, UnearthIsRefusedWhileJailerStands)
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, UnearthGrantedAfterJailerIsAllowed)
+{
+    startGame();
+    Server_Card *phoenix = put(players[0], "Test Phoenix", ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    for (Server_Counter *c : players[0]->getCounters()) {
+        if (c->getName() == QLatin1String("r")) {
+            (void)c->setCount(1);
+        }
+    }
+    put(players[0], "Test Jailer");
+    put(players[0], "Test Unearther"); // newer than the jailer: its grant survives (CR 613.7)
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(phoenix->getId());
+    cmd.set_zone("grave");
+    cmd.set_unearth(true);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GraveyardCardCastFromThereKeepsTheLoss)
+{
+    startGame();
+    Server_Card *phoenix = put(players[0], "Test Phoenix", ZoneNames::GRAVE);
+    ASSERT_NE(phoenix, nullptr);
+    put(players[0], "Test Unearther");
+    Server_Card *jailer = put(players[0], "Test Jailer");
+    CardToMove move;
+    move.set_card_id(phoenix->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK), 0, 0),
+        Response::RespOk);
+    Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
+    spell->setCastInfo(ZoneNames::GRAVE, 0);
+    EXPECT_EQ(graveyardCastLossOf(game, server.library, spell).kind, AbilityLossKind::Lost);
+    // The spell is no longer the graveyard card, but the grant the jailer outlasts stays gone from it.
+    EXPECT_TRUE(grantedGraveyardKeywordsOf(game, server.library, spell).keywords.isEmpty());
+    // With the jailer gone the same spell has no loss, and the grant comes back.
+    CardToMove away;
+    away.set_card_id(jailer->getId());
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&away}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
+    EXPECT_EQ(graveyardCastLossOf(game, server.library, spell).kind, AbilityLossKind::None);
+    EXPECT_TRUE(grantedGraveyardKeywordsOf(game, server.library, spell).keywords.contains("Unearth:R"));
+    // A spell that was not cast from a graveyard has no such loss.
+    spell->setCastInfo(ZoneNames::HAND, 0);
+    EXPECT_EQ(graveyardCastLossOf(game, server.library, spell).kind, AbilityLossKind::None);
+}
+
 TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GrantedGraveyardKeywordFollowsTimestamps)
 {
     startGame();
@@ -384,7 +438,7 @@ TEST_F(T8614aRemoveAllAbilitiesGraveyardTest, GrantedGraveyardKeywordFollowsTime
     put(players[0], "Test Unearther");
     Server_Card *jailer = put(players[0], "Test Jailer");
     EXPECT_FALSE(grantedGraveyardKeywordsOf(game, server.library, phoenix).keywords.contains("Unearth:R"));
-    // A grant made after the jailer entered survives it.
+    // Once the jailer leaves, the grant is no longer outlasted by it.
     CardToMove move;
     move.set_card_id(jailer->getId());
     GameEventStorage ges;

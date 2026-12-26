@@ -4004,16 +4004,23 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         refusal = QStringLiteral("no card script for this card");
     } else if (!choice) {
         refusal = QStringLiteral("split card: unearth the half you mean by hand");
-    } else if (game->getAutomateCardEffects() && abilityLossOf(game, *library, card).kind == AbilityLossKind::Lost) {
-        refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
-        unsupported = false;
     } else {
-        spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        // faceOf-style printed keywords are gone under a removal; a grant newer than it (CR 613.7) is read below.
+        const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, *library, card) : AbilityLoss{};
+        if (loss.kind == AbilityLossKind::None) {
+            spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        }
         if (spec.kind == rules::AltCastSpec::None) {
             // GRAVEYARD-KEYWORDS: an Unearth a battlefield static gives the card in the graveyard.
             spec = grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Unearth);
         }
-        if (spec.kind == rules::AltCastSpec::None) {
+        if (loss.kind == AbilityLossKind::Unknown) {
+            spec = {};
+            refusal = QStringLiteral("%1 may have lost its abilities; unearth it by hand").arg(cardName);
+        } else if (spec.kind == rules::AltCastSpec::None && loss.kind == AbilityLossKind::Lost) {
+            refusal = QStringLiteral("%1 has lost all abilities").arg(cardName);
+            unsupported = false;
+        } else if (spec.kind == rules::AltCastSpec::None) {
             refusal = QStringLiteral("this card has no unearth the server can run");
             unsupported = false;
             for (const QString &line : choice.script->faces[choice.face].keywords) {

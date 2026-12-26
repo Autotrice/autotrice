@@ -949,15 +949,14 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     }
     // GRAVEYARD-KEYWORDS: a Pump that gave this graveyard card Embalm or Encore. The ability it stands for has no face
     // of its own, so a synthesized one carries it; each keyword (so each cost) is its own offer.
-    if (loss.kind == AbilityLossKind::None) {
-        for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
-            const rules::CardFace *face = grantedKeywordFace(keyword);
-            if (!face) {
-                continue;
-            }
-            result.append({card, face, kGrantedKeywordSvar, QStringLiteral("K:%1").arg(keyword),
-                           rules::grantedAbilityLine(*face, kGrantedKeywordSvar)});
+    // The grant list already drops what the removal outlasts (CR 613.7), so a newer grant stays.
+    for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
+        const rules::CardFace *face = grantedKeywordFace(keyword);
+        if (!face) {
+            continue;
         }
+        result.append({card, face, kGrantedKeywordSvar, QStringLiteral("K:%1").arg(keyword),
+                       rules::grantedAbilityLine(*face, kGrantedKeywordSvar)});
     }
     // EFFECT-ABILITIES: an Effect's `Abilities$`, carried by the emblem card it made. The key names the effect, so
     // two Effects of one card do not share a count, and it is gone with the entry.

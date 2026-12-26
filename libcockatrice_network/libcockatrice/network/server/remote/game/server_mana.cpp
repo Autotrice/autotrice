@@ -6201,10 +6201,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
                 // sent explicitly is only checked against it, so casting it another way still works.
                 if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
-                    rules::AltCastSpec alt =
-                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Flashback);
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Escape);
+                    // A graveyard removal (Yixlid Jailer) took the printed Flashback/Escape with it (LKI of the card
+                    // as it was cast); an unreadable one is left to the player.
+                    const AbilityLoss castLoss = graveyardCastLossOf(game, *library, spell);
+                    if (castLoss.kind == AbilityLossKind::Unknown) {
+                        costProblems << QStringLiteral("cost:graveyard-ability-loss");
+                    }
+                    rules::AltCastSpec alt;
+                    if (castLoss.kind == AbilityLossKind::None) {
+                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Flashback);
+                        if (alt.kind == rules::AltCastSpec::None) {
+                            alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Escape);
+                        }
                     }
                     // GRAVEYARD-KEYWORDS: an Escape a battlefield static gives the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {

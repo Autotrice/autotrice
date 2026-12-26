@@ -117,6 +117,8 @@ bool anyKeywordModifiersOnBoard(Server_Game *game,
     return false;
 }
 
+thread_local const Server_Card *graveyardLkiCard = nullptr;
+
 rules::Match evalRemoverOn(const Remover &r,
                            const QList<Server_Player *> &players,
                            const rules::CardScriptLibrary &library,
@@ -126,11 +128,21 @@ rules::Match evalRemoverOn(const Remover &r,
 {
     const Server_CardZone *targetZone = target ? target->getZone() : nullptr;
     const Server_AbstractPlayer *targetController = targetZone ? targetZone->getPlayer() : nullptr;
+    // LKI of a graveyard card that is now a spell cast from there: read as the graveyard card it was.
+    const bool graveyardLki = target && target == graveyardLkiCard;
+    if (graveyardLki) {
+        targetController = nullptr;
+        for (const Server_Player *p : players) {
+            if (p->getPlayerId() == target->getOwnerPlayerId()) {
+                targetController = p;
+            }
+        }
+    }
     if (!targetController) {
         return rules::Match::No;
     }
     // `AffectedZone$ Graveyard` lines reach cards in graveyards only; every other line reaches the battlefield only.
-    if (r.spec.graveyard != (targetZone->getName() == QLatin1String(ZoneNames::GRAVE))) {
+    if (r.spec.graveyard != (graveyardLki || targetZone->getName() == QLatin1String(ZoneNames::GRAVE))) {
         return rules::Match::No;
     }
     if (r.spec.supported() && !r.effect && r.source) {
@@ -149,6 +161,7 @@ rules::Match evalRemoverOn(const Remover &r,
             serverrules::markRemembered(facts, *r.effect, target);
         }
         facts.typesMutable = typesMutable;
+        facts.offBattlefield = graveyardLki || targetZone->getName() != QLatin1String(ZoneNames::TABLE);
         return facts;
     };
 
@@ -210,12 +223,13 @@ AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrar
     }
     const Server_CardZone *zone = card->getZone();
     // A removal reaches the battlefield, and (`AffectedZone$ Graveyard`) cards in graveyards.
-    if (!zone || (zone->getName() != ZoneNames::TABLE && zone->getName() != ZoneNames::GRAVE) ||
+    const bool lki = card == graveyardLkiCard;
+    if (!zone || (!lki && zone->getName() != ZoneNames::TABLE && zone->getName() != ZoneNames::GRAVE) ||
         !serverrules::exists(card)) {
         return result;
     }
 
-    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+    serverrules::BoardEvalCache *cache = lki ? nullptr : serverrules::activeEvalCache(game, library);
     if (cache) {
         serverrules::ensureStaticIndex(*cache);
         if (!cache->anyRemoveAllAbilities) {
@@ -435,6 +449,20 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
             ++result.removalsAtMaxStamp;
         }
     }
+    return result;
+}
+
+AbilityLoss graveyardCastLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != ZoneNames::STACK || card->getCastFromZone() != QLatin1String(ZoneNames::GRAVE) ||
+        card->isOfferedAbility() || card->isOfferedTrigger()) {
+        return {};
+    }
+    const Server_Card *const saved = graveyardLkiCard;
+    graveyardLkiCard = card;
+    const AbilityLoss result = staticAbilityLossOf(game, library, card);
+    graveyardLkiCard = saved;
     return result;
 }
 
