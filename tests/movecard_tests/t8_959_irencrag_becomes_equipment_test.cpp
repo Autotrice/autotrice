@@ -369,8 +369,8 @@ TEST_F(T8959IrencragTest, CoverageNoLongerReportsStaticGrantsForTheCard)
         bool trigger = false;
         for (const rules::AbilitySupport &ability : support.abilities) {
             trigger = trigger || ability.source.startsWith(QLatin1String("T:"));
-            EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": "
-                                           << ability.reasons.join(",").toStdString();
+            EXPECT_TRUE(ability.supported)
+                << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
         }
         EXPECT_TRUE(trigger) << name.toStdString();
     }
