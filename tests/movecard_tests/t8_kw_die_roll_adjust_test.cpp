@@ -423,6 +423,32 @@ TEST_F(DieRollAdjustTest, AMinimumResultMayGoBelowOne)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
+TEST_F(DieRollAdjustTest, AResultOfZeroCannotBeLoweredFurtherAndNeverWraps)
+{
+    startGame();
+    Server_Card *card = xeno();
+    card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 3);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {1}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(2, ges); // 1 - 1 = 0
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(pending->promptId);
+    cmd->add_option(2); // "down" is not offered at 0
+    ResponseContainer rc(0);
+    GameEventStorage bad;
+    EXPECT_NE(players[0]->processGameCommand(command, rc, bad), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(0, ges);
+    for (const QString &roll : rollsIn(ges)) {
+        EXPECT_FALSE(roll.endsWith(QStringLiteral("4294967295"))) << roll.toStdString();
+    }
+    EXPECT_EQ(counters(card), 2);
+}
+
 TEST_F(DieRollAdjustTest, SeveralCountersMayAdjustTheSameRollAndUndoRestoresThem)
 {
     startGame();

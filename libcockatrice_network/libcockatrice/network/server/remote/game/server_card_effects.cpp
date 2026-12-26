@@ -5998,6 +5998,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     const rules::RollAdjustStatic adjust = rules::RollAdjustStatic::parse(line);
                     if (adjust.isSupported()) {
                         adjusters.append({permanent, adjust});
+                    } else if (adjust.present) {
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(permanent), {}, QStringLiteral("RollDiceIncrement"),
+                                          QStringLiteral("unsupported roll adjustment"), QStringLiteral("resolve"));
+                        refuseRoll(QStringLiteral("%1 changes the result of a die in a way that isn't automated; "
+                                                  "resolve it by hand")
+                                       .arg(nameOf(permanent)));
+                        return;
                     }
                 }
             }
@@ -6016,9 +6023,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // isn't asked), a reroll, an ignored die or an exchange change which result that is.
             bool clash = dice.rerollResults || diceCount != 1 || extraDice > 0 || dice.ignoreLower > 0 ||
                          !dice.chosenSVar.isEmpty() || dice.useHighestRoll;
-            for (const auto &[holder, spec] : std::as_const(adjusters)) {
-                clash = clash || exchangers.contains(holder);
-            }
+            clash = clash || !exchangers.isEmpty();
             if (clash) {
                 refuseRoll(QStringLiteral("%1 may change the result of a die, which isn't automated for this roll; "
                                           "resolve it by hand")
@@ -6261,7 +6266,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     spec.options.append({QStringLiteral("keep"), QStringLiteral("Keep the %1").arg(die)});
                     // CR 706.2: the result may leave the die's own range.
                     spec.options.append({QStringLiteral("up"), QStringLiteral("Make it %1").arg(die + 1)});
-                    spec.options.append({QStringLiteral("down"), QStringLiteral("Make it %1").arg(die - 1)});
+                    if (die > 0) { // the event carries unsigned results: a result never goes below 0
+                        spec.options.append({QStringLiteral("down"), QStringLiteral("Make it %1").arg(die - 1)});
+                    }
                     spec.min = 1;
                     spec.max = 1;
                     if (!ask(spec, keys)) {
