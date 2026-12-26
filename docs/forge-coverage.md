@@ -482,7 +482,7 @@ From `keywordAutomationTable()`, `stillManualNotes()` and `knownProblems()` in k
 | `Chapter` | Read | 248 | nothing |
 | `Choose a Background` | Ignored | 32 | nothing |
 | `Cipher` | Manual | 15 | encode it on a creature, copy and cast it on combat damage |
-| `Companion` | Partly | 10 | pay {3} and move it to hand |
+| `Companion` | Read | 10 | nothing |
 | `Compleated` | Read | 7 | nothing |
 | `Conspire` | Manual | 11 | pay the extra cost and copy the spell |
 | `Dash` | Read | 22 | nothing |
