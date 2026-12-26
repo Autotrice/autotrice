@@ -3042,6 +3042,32 @@ CardScript CardScript::parse(const QString &text)
             }
         }
     }
+    // KW-DOUBLE-TEAM (CR 702.153): each face with a plain `K:Double team` line gets the trigger Forge builds for it:
+    // when it attacks and is not a token, conjure a duplicate of it into its controller's hand, then both cards
+    // perpetually lose the keyword. The keyword line stays, so the face still lists it; the Animate takes it away. A
+    // second line is the same keyword (it would only duplicate the trigger), so only the first is expanded.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Double team")) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self+!token+withDouble team | "
+                               "TriggerZones$ Battlefield | Execute$ DoubleTeamTrig | TriggerDescription$ Double "
+                               "team (When this creature attacks, if it's not a token, conjure a duplicate of it "
+                               "into your hand. Then both cards perpetually lose double team.)")));
+            face.svars.insert(QStringLiteral("DoubleTeamTrig"),
+                              QStringLiteral("DB$ MakeCard | DefinedName$ Self | Zone$ Hand | RememberMade$ True | "
+                                             "Conjure$ True | SubAbility$ DoubleTeamBook"));
+            face.svars.insert(QStringLiteral("DoubleTeamBook"),
+                              QStringLiteral("DB$ Bookkeeping | RememberObjects$ Self | SubAbility$ DoubleTeamLose"));
+            face.svars.insert(QStringLiteral("DoubleTeamLose"),
+                              QStringLiteral("DB$ Animate | Duration$ Perpetual | Defined$ Remembered | "
+                                             "RemoveKeywords$ Double team | SubAbility$ DoubleTeamClean"));
+            face.svars.insert(QStringLiteral("DoubleTeamClean"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            break;
+        }
+    }
     // KW-MYRIAD (CR 702.116): each plain `K:Myriad` line is "whenever this creature attacks, for each opponent other
     // than defending player, you may create a token that's a copy of this creature tapped and attacking that player
     // or a planeswalker they control; exile the tokens at end of combat". Written the way Forge scripts it, so the

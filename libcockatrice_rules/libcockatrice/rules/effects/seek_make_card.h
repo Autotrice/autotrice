@@ -35,6 +35,12 @@ QString makeCardZone(const QString &forgeZone);
 /// server runs: the made card enters combat attacking the player its controller picks (CR 508.4).
 bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QString> &svars);
 
+/// DOUBLE-TEAM: whether @p make is `MakeCard | DefinedName$ Self | Zone$ Hand | Conjure$ True | RememberMade$ True`
+/// followed by `Bookkeeping | RememberObjects$ Self`, an `Animate | Duration$ Perpetual | Defined$ Remembered |
+/// RemoveKeywords$ ...` and a `Cleanup | ClearRemembered$ True`: a duplicate of the source goes to the hand and both
+/// cards perpetually lose the keywords. The only chain in which the server reads the made card.
+bool makeCardDuplicatesSelf(const ScriptAbility &make, const QMap<QString, QString> &svars);
+
 /// Whether @p ability is the ChangeCombatants link of a chain @p makeCardEntersAttacking accepts.
 bool changeCombatantsAfterMadeCard(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
