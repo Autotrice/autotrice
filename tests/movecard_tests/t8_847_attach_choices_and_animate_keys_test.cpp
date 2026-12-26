@@ -47,7 +47,7 @@ const char *const kWatcher =
 TEST(T8_847Branch, AttackedYouTheirCurrentTurnInADelayedTriggerIsSupported)
 {
     const QStringList reasons = allReasons(QString::fromLatin1(kWatcher));
-    EXPECT_FALSE(reasons.contains("param:Branch.BranchConditionSVar")) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
 TEST(T8_847Branch, AttackedYouTheirCurrentTurnReadsTheTurnsAttacks)
