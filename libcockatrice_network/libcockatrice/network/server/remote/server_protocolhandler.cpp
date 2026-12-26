@@ -373,30 +373,54 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
 namespace
 {
 
-/// CR 722: what the turn's controller may send for the player it controls: game decisions, not that player's chat,
-/// concession or seat.
+/// CR 722: what the turn's controller may send for the player it controls: in-game actions only. An allowlist, so a
+/// command added later is refused until it is considered. Not that player's chat, concession, draw offers or
+/// acceptances, rewind votes, shortcuts or seat management (CR 722.4: no choices outside the game).
 bool isTurnControllerCommand(GameCommand::GameCommandType type)
 {
     switch (type) {
-        case GameCommand::LEAVE_GAME:
-        case GameCommand::KICK_FROM_GAME:
-        case GameCommand::JUDGE:
-        case GameCommand::ADD_TEST_PLAYER:
-        case GameCommand::REMOVE_TEST_PLAYER:
-        case GameCommand::CONCEDE:
-        case GameCommand::UNCONCEDE:
-        case GameCommand::GAME_SAY:
-        case GameCommand::DECK_SELECT:
-        case GameCommand::READY_START:
-        case GameCommand::SET_PHASE_STOPS:
-        case GameCommand::SET_PLAYMAT:
-        case GameCommand::SET_FREEFORM_BATTLEFIELD:
-        case GameCommand::SET_SIDEBOARD_PLAN:
-        case GameCommand::SET_SIDEBOARD_LOCK:
-        case GameCommand::SET_CARD_PRINTING:
-            return false;
-        default:
+        case GameCommand::SHUFFLE:
+        case GameCommand::MULLIGAN:
+        case GameCommand::ROLL_DIE:
+        case GameCommand::DRAW_CARDS:
+        case GameCommand::UNDO_DRAW:
+        case GameCommand::FLIP_CARD:
+        case GameCommand::ATTACH_CARD:
+        case GameCommand::CREATE_TOKEN:
+        case GameCommand::CREATE_ARROW:
+        case GameCommand::DELETE_ARROW:
+        case GameCommand::SET_CARD_ATTR:
+        case GameCommand::SET_CARD_COUNTER:
+        case GameCommand::INC_CARD_COUNTER:
+        case GameCommand::INC_COUNTER:
+        case GameCommand::CREATE_COUNTER:
+        case GameCommand::SET_COUNTER:
+        case GameCommand::DEL_COUNTER:
+        case GameCommand::NEXT_TURN:
+        case GameCommand::SET_ACTIVE_PHASE:
+        case GameCommand::DUMP_ZONE:
+        case GameCommand::REVEAL_CARDS:
+        case GameCommand::REVEAL_RANDOM_CARDS:
+        case GameCommand::MOVE_CARD:
+        case GameCommand::CHANGE_ZONE_PROPERTIES:
+        case GameCommand::REVERSE_TURN:
+        case GameCommand::SET_DESIGNATION:
+        case GameCommand::RESOLVE_CARD:
+        case GameCommand::UNDO_RESOLVE:
+        case GameCommand::PROMPT_RESPONSE:
+        case GameCommand::QUERY_VALID_TARGETS:
+        case GameCommand::QUERY_CARD_SUPPORT:
+        case GameCommand::DECLARE_ATTACKER:
+        case GameCommand::DECLARE_BLOCKER:
+        case GameCommand::CONFIRM_COMBAT:
+        case GameCommand::ACTIVATE_ABILITY:
+        case GameCommand::TAP_FOR_MANA:
+        case GameCommand::UNDO_MANA:
+        case GameCommand::PAY_COST:
+        case GameCommand::DEAL_COMBAT_DAMAGE:
             return true;
+        default:
+            return false;
     }
 }
 

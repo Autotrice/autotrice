@@ -1888,6 +1888,20 @@ int Server_Game::pendingTurnController(int playerId) const
     return rules->pendingTurnControls.value(playerId).controllerId;
 }
 
+bool Server_Game::dropTurnControlOf(int playerId)
+{
+    const int pendingBefore = rules->pendingTurnControls.size();
+    rules->pendingTurnControls.removeIf(
+        [playerId](const auto &entry) { return entry.key() == playerId || entry.value().controllerId == playerId; });
+    bool changed = rules->pendingTurnControls.size() != pendingBefore;
+    if (rules->turnControlledId == playerId || rules->turnControllerId == playerId) {
+        rules->turnControlledId = -1;
+        rules->turnControllerId = -1;
+        changed = true;
+    }
+    return changed;
+}
+
 void Server_Game::restorePendingTurnControl(int playerId, int controllerId, int serial)
 {
     QMutexLocker locker(&gameMutex);
@@ -4490,14 +4504,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     rules->extraTurnQueue.removeIf(
         [id = participant->getPlayerId()](const RulesState::PendingExtraTurn &entry) { return entry.playerId == id; });
     rules->turnsToSkip.remove(participant->getPlayerId());
-    rules->pendingTurnControls.removeIf([id = participant->getPlayerId()](const auto &entry) {
-        return entry.key() == id || entry.value().controllerId == id;
-    });
-    if (rules->turnControlledId == participant->getPlayerId() ||
-        rules->turnControllerId == participant->getPlayerId()) {
-        rules->turnControlledId = -1;
-        rules->turnControllerId = -1;
-    }
+    dropTurnControlOf(participant->getPlayerId());
     rules->phaseSkips.removeIf(
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
 

@@ -1110,6 +1110,9 @@ public:
     int setPendingTurnControl(int playerId, int controllerId);
     int pendingTurnControlSerial(int playerId) const;
     int pendingTurnController(int playerId) const;
+    /// CR 722: @p playerId left the game or conceded: forgets the turn control it controls or is controlled by, now
+    /// and pending. True if anything changed (the caller resends the state).
+    bool dropTurnControlOf(int playerId);
     /// Undo of setPendingTurnControl: puts the entry it replaced back (serial 0: there was none).
     void restorePendingTurnControl(int playerId, int controllerId, int serial);
     /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.

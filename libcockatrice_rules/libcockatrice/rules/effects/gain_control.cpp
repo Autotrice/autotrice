@@ -108,9 +108,6 @@ QStringList checkControlPlayer(const ScriptAbility &ability, bool)
     if (ability.has(QStringLiteral("Controller"))) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
-    if (spec.targetMax > 1) {
-        reasons.append(QStringLiteral("targets:many"));
-    }
     reasons.removeDuplicates();
     return reasons;
 }
