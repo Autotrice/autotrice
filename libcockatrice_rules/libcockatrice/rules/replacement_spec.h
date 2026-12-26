@@ -764,6 +764,9 @@ struct ReplacementSpec
         /// `ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$ ReplaceCount$LifeGained>` (Plague Drone, Tainted
         /// Remedy): the player loses that much life instead of gaining it.
         bool loseInstead = false;
+        /// `ValidSource$ SpellAbility` (Rain of Gore, with loseInstead): only a gain that a spell or ability causes
+        /// its controller to gain is replaced.
+        bool spellAbilityCause = false;
         /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
         StaticCondition condition;
     } lifeGain;

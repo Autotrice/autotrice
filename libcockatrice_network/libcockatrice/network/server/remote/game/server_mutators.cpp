@@ -207,7 +207,8 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             const Server_Card *unreadable = nullptr;
             const bool gain = delta > 0;
             if (gain) {
-                delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable);
+                delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable,
+                                                      game->lifeLossCauseController);
                 if (delta < 0) {
                     // A GainLife line replaced the gain with a loss (Plague Drone, Tainted Remedy): the loss's own
                     // lines apply to it, and it can be locked like any loss.

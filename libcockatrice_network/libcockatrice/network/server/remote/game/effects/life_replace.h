@@ -58,7 +58,8 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                             const QList<Server_Player *> &players,
                             int amount,
                             const Server_Player *gainer,
-                            const Server_Card **unknownReplacer)
+                            const Server_Card **unknownReplacer,
+                            int causeController = -1)
 {
     struct Line
     {
@@ -100,6 +101,17 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                     // with no player filter about every gain.
                     if ((gain.you && holder != gainer) || (gain.opponent && holder == gainer)) {
                         continue;
+                    }
+                    // `ValidSource$ SpellAbility`: a spell or ability causes its controller to gain life. With no
+                    // cause named the server can't tell, which is said like any line it can't apply.
+                    if (gain.spellAbilityCause) {
+                        if (causeController < 0) {
+                            unknown = unknown ? unknown : permanent;
+                            continue;
+                        }
+                        if (!gainer || causeController != gainer->getPlayerId()) {
+                            continue;
+                        }
                     }
                     const rules::Match condition =
                         lifeReplacementCondition(gain.condition, *face, players, holder, permanent, library);
