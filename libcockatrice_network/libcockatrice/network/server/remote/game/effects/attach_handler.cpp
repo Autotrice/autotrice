@@ -317,7 +317,10 @@ private:
 /// Blade), the choice is planned now (the player is asked) and rides on the equip, so it happens when its Equip or
 /// another card's `Attach` attaches the permanent, and only when the attach really takes place. The token-tail attach
 /// and `AttachedTo$` entering don't come through here: they refuse (attach by hand). Returns the refusal.
-QString appendEquip(const EffectPlanContext &ctx, EffectPlan &out, const std::shared_ptr<EquipEffect> &equip)
+QString appendEquip(const EffectPlanContext &ctx,
+                    EffectPlan &out,
+                    const std::shared_ptr<EquipEffect> &equip,
+                    bool *paused = nullptr)
 {
     out.effects.append(equip);
     if (equip->alreadyAttached()) {
@@ -335,6 +338,16 @@ QString appendEquip(const EffectPlanContext &ctx, EffectPlan &out, const std::sh
             .arg(nameOf(equip->attacher()));
     }
     EffectPlanContext choiceCtx = ctx;
+    if (paused && ctx.ask) {
+        // An unanswered prompt returns false without a refusal: tell the caller to stop planning further attaches.
+        choiceCtx.ask = [&ctx, paused](const PromptSpec &spec, QStringList &keys) {
+            const bool answered = ctx.ask(spec, keys);
+            if (!answered) {
+                *paused = true;
+            }
+            return answered;
+        };
+    }
     // CR 109.5: the Equipment's controller chooses, also when another player's effect attaches it.
     if (const Server_CardZone *zone = equip->attacher()->getZone()) {
         if (auto *owner = qobject_cast<Server_Player *>(zone->getPlayer())) {
@@ -1100,10 +1113,14 @@ public:
             return QStringLiteral("the chosen permanent is no longer there; attach it by hand");
         }
         for (const EffectTarget &object : movers.value(chosenKey)) {
-            if (const QString reason =
-                    appendEquip(ctx, out, std::make_shared<EquipEffect>(object.controller, object.card, host, side));
+            bool paused = false;
+            if (const QString reason = appendEquip(
+                    ctx, out, std::make_shared<EquipEffect>(object.controller, object.card, host, side), &paused);
                 !reason.isEmpty()) {
                 return reason;
+            }
+            if (paused) {
+                return {}; // asked: the resolver reports the question; later Equipment wait for the replan
             }
             if (remembersAttached(link, ctx)) {
                 rememberAttached(ctx, object.card);
@@ -1495,10 +1512,14 @@ public:
             if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, card, host); !rule.isEmpty()) {
                 return rule;
             }
-            if (const QString reason =
-                    appendEquip(ctx, out, std::make_shared<EquipEffect>(object.controller, card, host, hostController));
+            bool paused = false;
+            if (const QString reason = appendEquip(
+                    ctx, out, std::make_shared<EquipEffect>(object.controller, card, host, hostController), &paused);
                 !reason.isEmpty()) {
                 return reason;
+            }
+            if (paused) {
+                return {}; // asked: the resolver reports the question; later Equipment wait for the replan
             }
             // Only a real attach is remembered: an already-attached or leaving card is a no-op.
             if (remembersAttached(link, ctx) && card->getParentCard() != host &&

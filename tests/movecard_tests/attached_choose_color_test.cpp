@@ -101,6 +101,12 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
      "TriggerDescription$ When CARDNAME enters, attach target Equipment you control to it.\n"
      "SVar:TrigAttach:DB$ Attach | ValidTgts$ Equipment.YouCtrl | Object$ Targeted | Defined$ Self\n"},
+    // Attaches every Equipment you control to itself (no targets), so two Equipment ask two colour questions.
+    {"gatherer",
+     "Name:Test Gatherer\nManaCost:3\nTypes:Creature Human\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
+     "TriggerDescription$ When CARDNAME enters, attach all Equipment you control to it.\n"
+     "SVar:TrigAttach:DB$ Attach | Object$ Valid Equipment.YouCtrl | Defined$ Self\n"},
     // An opponent's effect attaches the Equipment: any Equipment, not just the caster's.
     {"thief",
      "Name:Test Thief\nManaCost:3\nTypes:Creature Human\nPT:2/2\n"
@@ -128,6 +134,7 @@ std::string makeDeck()
         deck.addCard("Test Sword", "main");
         deck.addCard("Test Armorer", "main");
         deck.addCard("Test Thief", "main");
+        deck.addCard("Test Gatherer", "main");
         deck.addCard("Test Forge Sword", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -385,6 +392,39 @@ TEST_F(AttachedChooseColorTest, AnOpponentsAttachAsksTheEquipmentsController)
     ASSERT_EQ(resolve(players[1], offer, ges), Response::RespOk);
     ASSERT_NE(pendingId(game), 0u);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+}
+
+// One Attach of two Equipment asks one colour at a time: each answer goes to its own Equipment.
+TEST_F(AttachedChooseColorTest, AttachingTwoEquipmentAsksEachInTurn)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Sword");
+    Server_Card *second = put(players[0], "Test Sword");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    Server_Card *gatherer = enter(players[0], "Test Gatherer");
+    ASSERT_NE(gatherer, nullptr);
+    if (Server_Card *offer = offerOn(players[0])) {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    }
+    auto answer = [&](int option) {
+        ASSERT_NE(pendingId(game), 0u);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId(game));
+        cmd.add_option(option);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    };
+    answer(0); // White
+    answer(2); // Black
+    EXPECT_EQ(pendingId(game), 0u);
+    EXPECT_EQ(first->getParentCard(), gatherer);
+    EXPECT_EQ(second->getParentCard(), gatherer);
+    QStringList colors{first->getChosenColor(), second->getChosenColor()};
+    colors.sort();
+    EXPECT_EQ(colors, (QStringList{"Black", "White"}));
 }
 
 // The token-tail attach doesn't go through the attach handler, so it refuses rather than attach with no colour.
