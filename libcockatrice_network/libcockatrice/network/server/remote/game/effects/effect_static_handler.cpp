@@ -1097,7 +1097,11 @@ public:
                     continue;
                 }
                 // TriggeredTarget names the damaged player when a static reads `Player.IsRemembered` (parser rule).
-                if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
+                // T8-770: a delayed trigger's carried player is this resolve's remembered player.
+                if (spec.remembersPlayer && (part.form == QLatin1String("DelayTriggerRemembered") ||
+                                             part.form == QLatin1String("DelayTriggerRememberedLKI"))) {
+                    playerForms.append(QStringLiteral("Player.IsRemembered"));
+                } else if (part.player || (spec.remembersPlayer && part.form == QLatin1String("TriggeredTarget"))) {
                     playerForms.append(part.form);
                 } else {
                     cardForms.append(part.form);

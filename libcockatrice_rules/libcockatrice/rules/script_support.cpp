@@ -2829,8 +2829,11 @@ void checkParams(const ScriptAbility &ability,
         // t5b-cost-trigger: a trigger's own cost may sacrifice or return the event's source object(s). The handler
         // resolves the record through definedresolver, so only a trigger whose event fills it names them.
         if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Sacrifice") &&
-            DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource &&
-            !DefinedSpec::parse(value).plural) {
+            DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource &&
+            (DefinedSpec::parse(value).plural
+                 // t8-763: only with an Amount$ (a trigger cost's payment link): the payer picks among the sources.
+                 ? triggerScope.hasTriggeredSources && ability.has(QStringLiteral("Amount"))
+                 : triggerScope.hasTriggeredSource)) {
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("ChangeZone") &&
@@ -6795,6 +6798,10 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // Only an Effect remembers the players this gate counts.
+    if (spec.designation == TriggerSpec::DesignationCondition::RememberedPlayerCounters && !effectHosted) {
+        reasons.append(QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".CheckDefinedPlayer"));
+    }
     // A printed SpellCast trigger fills them from the board when the cast is judged (bindSpellX).
     const bool spellCastFillsRefs =
         !effectHosted && !delayed && spec.event == TriggerSpec::Event::SpellCast && spec.spellFilter.isSupported();
