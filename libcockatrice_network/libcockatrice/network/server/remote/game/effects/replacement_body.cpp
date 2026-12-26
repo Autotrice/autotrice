@@ -852,10 +852,11 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                                   .arg(nameOf(request.source))
                                   .arg(cards.size() + rememberedPlayers.size()));
             }
-            if (cards.size() == 1) {
-                return planForCard(cards.first());
+            const QString reason = cards.size() == 1 ? planForCard(cards.first()) : planFor(rememberedPlayers.first());
+            if (reason.isEmpty()) {
+                retireWhenUsedUp(); // t8-919: "the next 1 damage" sent on to what the Effect remembers
             }
-            return planFor(rememberedPlayers.first());
+            return reason;
         }
     }
     return refuse(request, {}, QStringLiteral("this redirect names no place the server can read"));

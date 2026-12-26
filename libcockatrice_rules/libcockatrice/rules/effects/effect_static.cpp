@@ -605,6 +605,18 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             out.retiresEffect = true;
         }
     }
+    // t8-919: "the next 1 damage that would be dealt to CARDNAME this turn is dealt to <the remembered target> instead"
+    // (Zhalfirin Crusader): the split body sends one damage on, then the Effect is used up.
+    if (out.line.api == QLatin1String("DamageDone") && !out.line.has(QStringLiteral("Prevent")) &&
+        out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceSplitDamage") &&
+            body.param(QStringLiteral("DamageTarget")).trimmed() == QLatin1String("Remembered") &&
+            !body.has(QStringLiteral("VarName")) && !body.has(QStringLiteral("DivideShield"))) {
+            out.retiresEffect = true;
+        }
+    }
     // RX1: "the next time ... prevent that damage": the tail only ends the Effect. Judge the line without it, as a
     // plain prevention that retires its Effect once it prevented something.
     if (out.line.api == QLatin1String("DamageDone") &&
@@ -2491,6 +2503,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         bool chosenShield = false;
         bool amountShield = false;
         bool targetShield = false; // t8-459: a once-only shield on the link's target
+        bool splitToRemembered = false; // t8-919: the line sends part of the damage to the link's remembered target
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
         }
@@ -2671,6 +2684,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             spec.replacements.append(name);
+            splitToRemembered = splitToRemembered ||
+                                (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
+                                 parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
             chosenShield = chosenShield || parsed.prevention.chosenSource;
             amountShield = amountShield || parsed.prevention.shieldAmount > 0;
         }
@@ -2685,6 +2701,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // t8-459: `ValidTgts$ Any` beside `ExileOnMoved$ Battlefield` (Martyr's Cause): the shield sits on the target
         // object or player and no Effect outlives it, so there is nothing for the leave watch to end.
         if (targetShield && rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty() &&
+            link.param(QStringLiteral("ExileOnMoved")).trimmed() == QLatin1String("Battlefield")) {
+            spec.reasons.removeAll(QStringLiteral("valid:Player"));
+        }
+        // t8-919: `ValidTgts$ Any` beside `ExileOnMoved$ Battlefield` (Zhalfirin Crusader): the line moves damage
+        // from the host to the remembered target, a creature or a player. A creature that leaves ends the Effect; a
+        // player has no card to watch, and the Effect still ends with its host.
+        if (splitToRemembered && rememberedTarget.hasCards && rememberedTarget.unsupported.isEmpty() &&
+            link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Targeted") &&
             link.param(QStringLiteral("ExileOnMoved")).trimmed() == QLatin1String("Battlefield")) {
             spec.reasons.removeAll(QStringLiteral("valid:Player"));
         }

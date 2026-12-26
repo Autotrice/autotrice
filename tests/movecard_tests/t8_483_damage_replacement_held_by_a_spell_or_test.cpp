@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -116,6 +117,13 @@ const char *kScripts[][2] = {
              "SVar:DBTurn:DB$ DealDamage | CombatDamage$ True | NumDmg$ TurnX | Defined$ Remembered | "
              "DamageSource$ Imprinted\n"
              "SVar:TurnX:ReplaceCount$DamageAmount\n"},
+    // t8-919 (Zhalfirin Crusader): the next 1 damage to this creature is dealt to the chosen target instead.
+    {"crusader", "Name:Test Crusader\nManaCost:1 W\nTypes:Creature Knight\nPT:1/4\n"
+                 "A:AB$ Effect | Cost$ 0 | ValidTgts$ Any | ReplacementEffects$ Zhal | RememberObjects$ Targeted | "
+                 "Duration$ UntilHostLeavesPlayOrEOT | ExileOnMoved$ Battlefield\n"
+                 "SVar:Zhal:Event$ DamageDone | ValidTarget$ Creature.EffectSource | ReplaceWith$ ZhalDmg | "
+                 "DamageTarget$ Remembered\n"
+                 "SVar:ZhalDmg:DB$ ReplaceSplitDamage | DamageTarget$ Remembered\n"},
     // The targeted creature deals 1 damage to each opponent, once or in two separate damage events.
     {"kick", "Name:Test Kick\nManaCost:R\nTypes:Instant\n"
              "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBKick\n"
@@ -138,6 +146,7 @@ std::string makeDeck()
         deck.addCard("Test Turn", "main");
         deck.addCard("Test Kick", "main");
         deck.addCard("Test Two Kick", "main");
+        deck.addCard("Test Crusader", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -353,6 +362,25 @@ protected:
         return id < 0 || !card ? 0 : card->getCounter(id);
     }
 
+    /// Activates @p crusader's Effect ability aimed at @p target and resolves it.
+    Response::ResponseCode aimCrusader(Server_Player *owner, Server_Card *crusader, Server_ArrowTarget *target)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(crusader->getId());
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(false);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = owner->cmdActivateAbility(cmd, rc, ges);
+        Server_CardZone *stack = zone(owner, ZoneNames::STACK);
+        if (code != Response::RespOk || !stack || stack->getCards().isEmpty()) {
+            return code == Response::RespOk ? Response::RespContextError : code;
+        }
+        Server_Card *token = stack->getCards().last();
+        EXPECT_EQ(arrow(owner, token, target), Response::RespOk);
+        return resolve(owner, token, ges);
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -471,6 +499,56 @@ TEST_F(DamageReplacementHeldTest, OnceOnlyRedirectCoversOnlyTheFirstDamageOfASpe
     EXPECT_EQ(life(players[1]), 39);
     EXPECT_EQ(life(players[2]), 39);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+// t8-919 Zhalfirin Crusader aimed at a player: 1 of the next damage to the Crusader goes to that player, the rest
+// stays, and the Effect is spent after that damage.
+TEST_F(DamageReplacementHeldTest, SplitRedirectToRememberedPlayerMovesOneDamageAndIsSpent)
+{
+    startGame();
+    Server_Card *crusader = put(players[0], "Test Crusader");
+    ASSERT_NE(crusader, nullptr);
+    ASSERT_EQ(aimCrusader(players[0], crusader, players[1]), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[2], crusader, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39) << "one damage dealt to the chosen player";
+    EXPECT_EQ(crusader->getDamage(), 2) << "the rest stays on the Crusader";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "spent";
+    ASSERT_EQ(bolt(players[2], crusader, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+}
+
+// The same aimed at another creature.
+TEST_F(DamageReplacementHeldTest, SplitRedirectToRememberedCreatureMovesOneDamage)
+{
+    startGame();
+    Server_Card *crusader = put(players[0], "Test Crusader");
+    Server_Card *ox = put(players[1], "Test Ox");
+    ASSERT_NE(crusader, nullptr);
+    ASSERT_NE(ox, nullptr);
+    ASSERT_EQ(aimCrusader(players[0], crusader, ox), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[2], crusader, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(ox->getDamage(), 1);
+    EXPECT_EQ(crusader->getDamage(), 2);
+}
+
+// The Effect is gone at end of turn.
+TEST_F(DamageReplacementHeldTest, SplitRedirectEffectLapsesAtEndOfTurn)
+{
+    startGame();
+    Server_Card *crusader = put(players[0], "Test Crusader");
+    ASSERT_NE(crusader, nullptr);
+    ASSERT_EQ(aimCrusader(players[0], crusader, players[1]), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[2], crusader, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(crusader->getDamage(), 3);
 }
 
 } // namespace
