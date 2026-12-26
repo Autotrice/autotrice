@@ -1796,8 +1796,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             const bool declaring =
                                 blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE;
-                            const bool deferred = restriction.ifAble && attackerMatches && declaring &&
-                                                  restriction.hasMin;
+                            const bool deferred =
+                                restriction.ifAble && attackerMatches && declaring && restriction.hasMin;
                             // A minimum "if able" can only be judged once every requirement on every attacker is
                             // known (CR 509.1c), so it runs after the holders loop.
                             const auto evaluate = [&, attackPtr = &attack, attacker, source, restriction,
@@ -1820,9 +1820,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                     }
                                     auto *defendingPlayer = qobject_cast<Server_Player *>(
                                         game->getPlayers().value(attack.defenderPlayerId, nullptr));
-                                    for (const Server_Card *candidate :
-                                         defendingPlayer ? serverrules::permanentsOf(defendingPlayer)
-                                                         : QList<Server_Card *>()) {
+                                    for (const Server_Card *candidate : defendingPlayer
+                                                                            ? serverrules::permanentsOf(defendingPlayer)
+                                                                            : QList<Server_Card *>()) {
                                         if (!attack.blockers.contains({attack.defenderPlayerId, candidate->getId()}) &&
                                             !blockingRequired.contains({attack.defenderPlayerId, candidate->getId()}) &&
                                             ableToBlock(game, library, attack, attacker, candidate,
@@ -1831,8 +1831,10 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                         }
                                     }
                                 }
-                                if (attackerMatches && (restriction.ifAble ? declaring : blockersDeclared && count > 0) &&
-                                    (!restriction.ifAble || !restriction.hasMin || possible >= restriction.minBlockers) &&
+                                if (attackerMatches &&
+                                    (restriction.ifAble ? declaring : blockersDeclared && count > 0) &&
+                                    (!restriction.ifAble || !restriction.hasMin ||
+                                     possible >= restriction.minBlockers) &&
                                     ((restriction.hasMin && count < restriction.minBlockers) ||
                                      (restriction.hasMax && count > restriction.maxBlockers))) {
                                     ctx.add(attack.attackerPlayerId, attack.attackerCardId,
