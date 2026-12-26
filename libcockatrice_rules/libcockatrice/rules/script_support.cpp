@@ -4525,6 +4525,9 @@ struct ChainFlow
     bool tempChooserBare = false;
     QString hand;
     QString board;
+    /// T8-964: an earlier link other than a Sacrifice changed the board (a `Random$ True` Sacrifice, drawn when the
+    /// chain is planned, is only in step after Sacrifices that were planned the same way).
+    bool boardOther = false;
     /// T8-816: earlier ChangeZoneAll links that return only basic lands (link_facts.h basicLandsMoved). They leave
     /// `board` alone: a later Sacrifice is stale after one only when its SacValid$ can name those lands.
     QList<ScriptAbility> landMoves;
@@ -5642,7 +5645,13 @@ void checkChain(const CardFace &face,
             !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
-        if (api == QLatin1String("Sacrifice") && !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate) {
+        // T8-964: a `Random$ True` Sacrifice is drawn by the server's RNG when the chain is planned, leaving out what
+        // an earlier Sacrifice sends away, so only an earlier link that changes the board otherwise makes it stale.
+        const bool randomInStep = randomSacrificeAsksNobody(LinkGate::without(pickAbility)) && !flow.boardOther &&
+                                  flow.landMoves.isEmpty() &&
+                                  (flow.board.isEmpty() || flow.board == QLatin1String("sacrifice"));
+        if (api == QLatin1String("Sacrifice") && !unpromptedPick(LinkGate::without(pickAbility)) && !asksLate &&
+            !randomInStep) {
             if (!flow.board.isEmpty()) {
                 reasons.append(QStringLiteral("prompt:after-") + flow.board);
             } else {
@@ -5723,11 +5732,14 @@ void checkChain(const CardFace &face,
             flow.hand.isEmpty()) {
             flow.hand = name;
         }
-        if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
-             api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
-             api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
-             api == QLatin1String("Sacrifice") || (registered && registered->changesBoard)) &&
-            flow.board.isEmpty()) {
+        const bool changesBoardApi = api == QLatin1String("ChangeZone") || api == QLatin1String("Destroy") ||
+                                     api == QLatin1String("DestroyAll") || api == QLatin1String("Token") ||
+                                     api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll") ||
+                                     api == QLatin1String("Sacrifice") || (registered && registered->changesBoard);
+        if (changesBoardApi && api != QLatin1String("Sacrifice")) {
+            flow.boardOther = true;
+        }
+        if (changesBoardApi && flow.board.isEmpty()) {
             if (depth == 0 && !linkfacts::basicLandsMoved(ability).isEmpty() &&
                 !ability.has(QStringLiteral("Condition")) && !ability.has(QStringLiteral("ConditionCheckSVar"))) {
                 flow.landMoves.append(ability);
