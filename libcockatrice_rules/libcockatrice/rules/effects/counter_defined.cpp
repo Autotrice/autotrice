@@ -101,21 +101,36 @@ bool picksExistingKind(const ScriptAbility &ability)
 
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType",     "CounterNum",
-                                          "Defined",         "ValidTgts",
-                                          "Subtract",        "TargetMin",
-                                          "TargetMax",       "Adapt",
-                                          "Monstrosity",     "Choices",
-                                          "Bolster",         "CounterTypes",
-                                          "TypeList",        "EachFromSource",
-                                          "ChoiceTitle",     "RememberCards",
-                                          "RememberPut",     "ChoiceAmount",
-                                          "MinChoiceAmount", "DividedAsYouChoose",
-                                          "DividedUpTo",     "UpTo",
-                                          "MaxFromEffect",   "ChoiceOptional",
-                                          "RememberAmount",  "EachExistingCounter",
-                                          "Chooser",         "CounterNumPerDefined",
-                                          "UniqueType",      "RandomType",
+    static const QSet<QString> allowed = {"CounterType",
+                                          "CounterNum",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Subtract",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Adapt",
+                                          "Monstrosity",
+                                          "Choices",
+                                          "Bolster",
+                                          "CounterTypes",
+                                          "TypeList",
+                                          "EachFromSource",
+                                          "ChoiceTitle",
+                                          "RememberCards",
+                                          "RememberPut",
+                                          "ChoiceAmount",
+                                          "MinChoiceAmount",
+                                          "DividedAsYouChoose",
+                                          "DividedUpTo",
+                                          "UpTo",
+                                          "MaxFromEffect",
+                                          "ChoiceOptional",
+                                          "RememberAmount",
+                                          "EachExistingCounter",
+                                          "Chooser",
+                                          "CounterNumPerDefined",
+                                          "UniqueType",
+                                          "RandomType",
                                           "CounterTypePerDefined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
@@ -175,8 +190,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
               "CounterNumPerDefined", "TypeList", "RememberCards", "RememberPut", "RememberAmount"}) {
             otherForm = otherForm || ability.has(QString::fromLatin1(other));
         }
-        if (ability.param(QStringLiteral("CounterTypePerDefined")).trimmed() != QLatin1String("True") ||
-            !plainKinds || otherForm || ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
+        if (ability.param(QStringLiteral("CounterTypePerDefined")).trimmed() != QLatin1String("True") || !plainKinds ||
+            otherForm || ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("param:PutCounter.CounterTypePerDefined"));
         }
     }

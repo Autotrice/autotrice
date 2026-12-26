@@ -14037,13 +14037,12 @@ QString runResolveSegment(SegmentContext &seg,
             }
             int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
             // PER-DEFINED-KIND: only the tokens an earlier link of this resolve makes are read (below).
-            const bool perDefinedKind = api == QLatin1String("PutCounter") &&
-                                        link.param(QStringLiteral("CounterTypePerDefined")).trimmed() ==
-                                            QLatin1String("True");
-            if (perDefinedKind &&
-                !(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
-                      rules::DefinedSpec::Remembered &&
-                  !remembered.pendingTokenGroups.isEmpty() && remembered.cards.isEmpty())) {
+            const bool perDefinedKind =
+                api == QLatin1String("PutCounter") &&
+                link.param(QStringLiteral("CounterTypePerDefined")).trimmed() == QLatin1String("True");
+            if (perDefinedKind && !(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+                                        rules::DefinedSpec::Remembered &&
+                                    !remembered.pendingTokenGroups.isEmpty() && remembered.cards.isEmpty())) {
                 return QStringLiteral("a counter kind picked for each permanent is only read for new tokens; resolve "
                                       "it by hand");
             }

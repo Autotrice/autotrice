@@ -128,7 +128,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addTokenScript("g_4_5_spirit", "Name:Spirit Token\nManaCost:no cost\nColors:green\nTypes:Creature Spirit\nPT:4/5\n");
+        server.library.addTokenScript(
+            "g_4_5_spirit", "Name:Spirit Token\nManaCost:no cost\nColors:green\nTypes:Creature Spirit\nPT:4/5\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -285,9 +286,8 @@ TEST_F(T8826Test, CounterTypePerDefinedSupport)
                          "CounterTypePerDefined$ False")
                      .isEmpty());
     // The per-permanent pick needs a list of kinds and a defined set.
-    EXPECT_FALSE(
-        reasons("DB$ PutCounter | Defined$ Remembered | CounterType$ Vigilance | CounterTypePerDefined$ True")
-            .isEmpty());
+    EXPECT_FALSE(reasons("DB$ PutCounter | Defined$ Remembered | CounterType$ Vigilance | CounterTypePerDefined$ True")
+                     .isEmpty());
     // Only the tokens an earlier link made are read.
     EXPECT_FALSE(reasons("DB$ PutCounter | Defined$ Targeted | CounterType$ Vigilance,Reach | "
                          "CounterTypePerDefined$ True")
