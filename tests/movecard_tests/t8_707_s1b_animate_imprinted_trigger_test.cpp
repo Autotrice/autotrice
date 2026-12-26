@@ -514,3 +514,18 @@ TEST_F(AnimateImprintedTriggerTest, UndoingTheResolveTakesTheGrantBackWithTheTok
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Goblin")), 0);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Bear")), 1);
 }
+
+TEST_F(AnimateImprintedTriggerTest, ASecondResolveDoesNotGrantTheEarlierTokenTheTriggerAgain)
+{
+    BARON_AND_DEAD_BEAR()
+    PAY_ONCE();
+    Server_Card *first = tokenOnTable();
+    ASSERT_NE(first, nullptr);
+    Server_Card *bear2 = place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], bear2, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    PAY_ONCE();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Goblin")), 2);
+    ASSERT_EQ(attackAndDeal(first), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the earlier token's trigger is offered once, not once per resolve";
+}

@@ -5160,7 +5160,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             rules::ScriptAbility marker = link;
-            if ((rules::isOptionalRepeat(link) || rules::passAsks(link, face.svars)) && link.has(QStringLiteral("MaxRepeat"))) {
+            if ((rules::isOptionalRepeat(link) || rules::passAsks(link, face.svars)) &&
+                link.has(QStringLiteral("MaxRepeat"))) {
                 // #2900: the count is worked out once, before any pass has changed what it counts
                 repeatContext.players = players;
                 int most = 0;
@@ -16979,7 +16980,11 @@ QString runResolveSegment(SegmentContext &seg,
                     sourcePermanent->getZone() &&
                     sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
                     // IMPRINT-TOKENS: the made tokens are imprinted on the source permanent (Defined$ Imprinted).
-                    QList<Server_Card *> imprinted = sourcePermanent->getImprintedCards();
+                    // Each resolve imprints its own tokens only: tokens an earlier resolve imprinted stop being the
+                    // source's imprinted set, so a later `Defined$ Imprinted` link never reaches them again (a grant
+                    // given twice would trigger them twice, CR 611.2c). Undo puts the earlier set back.
+                    const QList<Server_Card *> earlier = sourcePermanent->getImprintedCards();
+                    QList<Server_Card *> imprinted;
                     QVariantList imprintedIds;
                     for (int tokenId : undoStep.createdTokenIds) {
                         if (Server_Card *token = table->getCard(tokenId)) {
@@ -16990,6 +16995,16 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     if (!imprintedIds.isEmpty()) {
+                        QVariantList earlierPlayerIds;
+                        QVariantList earlierCardIds;
+                        for (Server_Card *each : earlier) {
+                            if (each->getZone() && each->getZone()->getPlayer()) {
+                                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
+                                earlierCardIds.append(each->getId());
+                            }
+                        }
+                        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
+                        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
                         sourcePermanent->setImprintedCards(imprinted);
                         undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
                                              sourcePermanent->getZone()->getPlayer()->getPlayerId());
@@ -19292,7 +19307,26 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                                 keep.append(card);
                             }
                         }
-                        source->setImprintedCards(keep);
+                        // The set this resolve replaced comes back (the ones still on the battlefield).
+                        const QVariantList earlierPlayers =
+                            step.data.value(QStringLiteral("imprintEarlierPlayerIds")).toList();
+                        const QVariantList earlierCards =
+                            step.data.value(QStringLiteral("imprintEarlierCardIds")).toList();
+                        QList<Server_Card *> restored;
+                        for (int k = 0; k < earlierCards.size() && k < earlierPlayers.size(); ++k) {
+                            Server_Player *owner = findLivePlayer(game, earlierPlayers.at(k).toInt());
+                            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+                            if (Server_Card *card =
+                                    ownerTable ? ownerTable->getCard(earlierCards.at(k).toInt()) : nullptr) {
+                                restored.append(card);
+                            }
+                        }
+                        for (Server_Card *card : keep) {
+                            if (!restored.contains(card)) {
+                                restored.append(card);
+                            }
+                        }
+                        source->setImprintedCards(restored);
                     }
                 }
                 QList<Server_Card *> tokensToRemove;
