@@ -6791,6 +6791,10 @@ void checkTrigger(const CardFace &face,
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // Only an Effect remembers the players this gate counts.
+    if (spec.designation == TriggerSpec::DesignationCondition::RememberedPlayerCounters && !effectHosted) {
+        reasons.append(QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".CheckDefinedPlayer"));
+    }
     // A printed SpellCast trigger fills them from the board when the cast is judged (bindSpellX).
     const bool spellCastFillsRefs =
         !effectHosted && !delayed && spec.event == TriggerSpec::Event::SpellCast && spec.spellFilter.isSupported();
