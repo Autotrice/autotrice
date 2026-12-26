@@ -3,7 +3,8 @@
 
 // The Repeat marker of a resolve plan (RP1 / t8-818a): once the first pass is planned, the marker measures the planned
 // state and splices another pass (a late pass is expanded like the first) and the marker again, or drops itself.
-// Moved out of CardEffectResolver's segment planner as is; the planner's locals come in by reference.
+// Moved out of the free function runResolveSegment (server_card_effects.cpp) as is; the planner's locals come in by
+// reference. Header-only because a new .cpp in this target trips the CMake workaround for #3311.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -53,8 +54,10 @@ struct Context
     bool &repeatLimitHit;
     int &pausedAtLink;
     QString &pauseApiName;
+    // Copied into the std::function; equivalent, as the caller's lambda captures by reference and still updates
+    // seg.answersUsed.
     std::function<bool(const PromptSpec &, QStringList &)> ask;
-    /// SpliceAt of the planner, with every argument given.
+    /// SpliceAt of the planner, with every argument given. The caller's 4-argument call relies on keepAt defaulting to 0.
     std::function<void(int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf, int group)>
         spliceAt;
     /// Appends the planned step that pays an unless cost.
@@ -278,7 +281,8 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
             seg.repeatPassClear.insert(group + groupBase);
         }
     }
-    --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
+    // linkIndex is a by-value parameter; the caller steps its own index back so the loop's ++ lands on the first
+    // spliced link (or on what followed a dropped marker).
     return std::nullopt;
 }
 
