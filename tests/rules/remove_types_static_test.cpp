@@ -217,7 +217,8 @@ TEST(RemoveTypesStatic, RealCards)
     // Nim Deathmantle is read in full now (SetColor$ and the creature-type removal share the line), so no reason.
     EXPECT_TRUE(reasons("n/nim_deathmantle.txt").isEmpty())
         << reasons("n/nim_deathmantle.txt").join(", ").toStdString();
-    EXPECT_TRUE(reasons("h/honest_work.txt").contains("static-param:Continuous.RemoveAllAbilities"));
+    // Honest Work too since #3766: its written SetName$ shares the line with the ability loss and the type change.
+    EXPECT_TRUE(reasons("h/honest_work.txt").isEmpty()) << reasons("h/honest_work.txt").join(", ").toStdString();
     // CONT-GRANTS-4: AddAllCreatureTypes$ is read, alone or beside P/T and a keyword.
     for (const char *file :
          {"a/amorphous_axe.txt", "a/arachnoform.txt", "r/runed_stalactite.txt", "s/stalactite_dagger.txt"}) {
