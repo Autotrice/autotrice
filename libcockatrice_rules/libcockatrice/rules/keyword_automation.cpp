@@ -107,7 +107,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Teamwork)", K::Read);
     add(R"(Squad)", K::Read);
     add(R"(Fading)", K::Read);
-    add(R"(Double team)", K::Manual, R"(conjure the duplicate on attack and remove the keyword)");
+    add(R"(Double team)", K::Read);
     add(R"(Assist)", K::Read);
     add(R"(Umbra armor)", K::Read);
     add(R"(Sunburst)", K::Read);

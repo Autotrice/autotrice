@@ -199,6 +199,16 @@ public:
             }
             name = event->getName();
         }
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Self")) {
+            // A duplicate of the permanent running this effect (Double team): its name.
+            if (!ctx.sourcePermanent) {
+                const QString reason = QStringLiteral("the source card is gone; make the duplicate by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            name = ctx.sourcePermanent->getName();
+        }
         QStringList chosenNames;
         bool rememberedNames = false;
         if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
@@ -277,7 +287,8 @@ public:
             const rules::CardFace *spellFace =
                 ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-            if (!svars || !ctx.remembered || !rules::makeCardEntersAttacking(link, *svars)) {
+            if (!svars || !ctx.remembered ||
+                !(rules::makeCardEntersAttacking(link, *svars) || rules::makeCardDuplicatesSelf(link, *svars))) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                   QStringLiteral("param:MakeCard.RememberMade"), QStringLiteral("resolve"));
                 return manual; // the made cards don't exist while the chain is planned

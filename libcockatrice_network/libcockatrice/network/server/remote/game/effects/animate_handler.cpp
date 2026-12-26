@@ -290,15 +290,45 @@ public:
                             bool _note = false,
                             rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
                             bool _chosenColor = false,
-                            bool _keptInExile = false)
+                            bool _keptInExile = false,
+                            bool _perpetual = false,
+                            PlannedEffect *_made = nullptr)
         : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)),
-          chooser(_chooser), note(_note), atEot(_atEot), chosenColor(_chosenColor), keptInExile(_keptInExile)
+          chooser(_chooser), note(_note), atEot(_atEot), chosenColor(_chosenColor), keptInExile(_keptInExile),
+          perpetual(_perpetual), made(_made)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         QList<EndOfTurnBuff> buffs;
+        if (perpetual) {
+            // PERPETUAL-KEYWORD-LOSS: each remembered card (and the cards a conjure just made) holds the buff
+            // through every zone, so none needs to be on a battlefield.
+            QList<Server_Card *> every = cards;
+            for (Server_Card *card : made ? made->madeTokens() : QList<Server_Card *>()) {
+                if (!every.contains(card)) {
+                    every.append(card);
+                }
+            }
+            for (Server_Card *card : every) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder) {
+                    continue;
+                }
+                EndOfTurnBuff one = buff;
+                one.duration = serverrules::Duration::perpetualOn(card);
+                one.targetPlayerId = holder->getPlayerId();
+                one.targetCardId = zone->getName() == QLatin1String(ZoneNames::TABLE) ? card->getId()
+                                                                                       : EndOfTurnBuff::kOffBattlefield;
+                buffs.append(one);
+            }
+            if (!buffs.isEmpty()) {
+                AnimateEffect(game, buffs, chooser, atEot, chosenColor).execute(ges, undoSteps);
+            }
+            return;
+        }
         QStringList noted; // NOTED-CARD: {name, providerId, ...}
         for (Server_Card *card : cards) {
             if (note && card && !noted.contains(card->getName())) {
@@ -360,6 +390,8 @@ private:
     rules::TokenEffect::EndStep atEot;
     bool chosenColor;
     bool keptInExile;
+    bool perpetual;
+    PlannedEffect *made; ///< a conjure earlier in the plan whose cards join the remembered ones
 };
 
 constexpr int kMaxAnimated = 200;
@@ -406,6 +438,9 @@ public:
         // toughness expression may count it.
         if (!spec.isSupported() || spec.targetPtUnavailable(ctx.targetCard != nullptr)) {
             return QStringLiteral("this Animate is applied by hand");
+        }
+        if (spec.perpetual && !spec.all && !spec.defineRemembered) {
+            return QStringLiteral("this perpetual Animate is applied by hand"); // only remembered cards are read
         }
         // The permanents to animate: (controller, card).
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> chosen;
@@ -786,6 +821,14 @@ public:
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
             buff.whileFaceDown = spec.duration == rules::AnimateSpec::UntilAnimatedFaceup;
+            if (spec.perpetual && spec.defineRemembered) {
+                PlannedEffect *made = ctx.remembered->pendingConjure;
+                ctx.remembered->pendingConjure = nullptr;
+                out.effects.append(std::make_shared<AnimateRememberedEffect>(
+                    ctx.game, ctx.players, ctx.remembered->cards, buff, nullptr, false, spec.atEot, false, false, true,
+                    made));
+                return {};
+            }
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
                 readsPermanent ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,
