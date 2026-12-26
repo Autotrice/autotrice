@@ -447,10 +447,13 @@ private slots:
 
 public:
     /// Starts a game on the seated players: fresh zones, rules state reset, replay rollover, first turn. The readiness
-    /// gates stay in doStartGameIfReady. @p keep is for a restart (a later slice); it is ignored and always nullptr.
+    /// gates stay in doStartGameIfReady. @p keep is a restart: seats stay as they are, no d20, the activator goes first, and
+    /// the kept cards enter the activator's battlefield as new objects. nullptr is an ordinary start.
     void beginNewGame(const RestartRequest *keep);
 
 private:
+    void dropKeptCardsFromRebuiltZones(const RestartRequest &keep);
+    void enterKeptCards(const RestartRequest &keep);
     /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
     void resetRulesForNewGame();
 
