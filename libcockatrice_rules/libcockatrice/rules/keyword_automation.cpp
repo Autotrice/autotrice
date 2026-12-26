@@ -43,11 +43,11 @@ QList<KeywordAutomation> buildTable()
     add(R"(Partner)", K::Ignored);
     add(R"(Changeling)", K::Read);
     add(R"(Echo)", K::Read);
-    add(R"(StickerSheet)", K::Manual, R"(everything about stickers)");
+    add(R"(StickerSheet)", K::Read);
     add(R"(Protection from black)", K::Read);
     add(R"(Infect)", K::Read);
     add(R"(AlternateAdditionalCost)", K::Read);
-    add(R"(You may choose not to untap CARDNAME during your untap step.)", K::Manual, R"(tap it again after the server has untapped it)");
+    add(R"(You may choose not to untap CARDNAME during your untap step.)", K::Read);
     add(R"(Toxic)", K::Read);
     add(R"(Protection from red)", K::Read);
     add(R"(Bestow)", K::Read);

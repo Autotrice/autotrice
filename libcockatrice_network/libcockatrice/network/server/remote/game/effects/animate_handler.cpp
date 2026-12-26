@@ -328,6 +328,11 @@ public:
             if (!aimAtCard(one, card, holder)) {
                 continue; // a face-down exiled card has no abilities to grant
             }
+            // UntilAnimatedFaceup: read as the effect runs (a cloaked card is only face down by now); one that is
+            // face up has nothing left to last.
+            if (one.whileFaceDown && !card->getFaceDown()) {
+                continue;
+            }
             buffs.append(one);
             if (note) {
                 undoNotes.append(QVariantMap{{QStringLiteral("player"), holder->getPlayerId()},
@@ -598,7 +603,8 @@ public:
         buff.untapHeldCounter = spec.untapHeldCounter;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
-        if (spec.duration == rules::AnimateSpec::Permanent) {
+        if (spec.duration == rules::AnimateSpec::Permanent ||
+            spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.removeCardTypes = spec.removeCardTypes;
@@ -655,7 +661,8 @@ public:
             buff.duration = serverrules::Duration::untilTurnOf(ctx.caster->getPlayerId());
         }
         if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn ||
-            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep) {
+            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep ||
+            spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
             if (!ctx.caster) {
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
@@ -663,7 +670,11 @@ public:
             Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             Server_Player *own = effectsupport::cardOwner(ctx.game, host, ctx.caster);
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
-            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
+            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
+                // "Your" is whoever controls the ability that makes this (t8-836), not the card's owner.
+                buff.duration =
+                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+            } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
                 buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
             } else {
                 buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
@@ -774,6 +785,7 @@ public:
             }
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
+            buff.whileFaceDown = spec.duration == rules::AnimateSpec::UntilAnimatedFaceup;
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
                 readsPermanent ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,
@@ -818,6 +830,15 @@ public:
             }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
+            }
+            if (spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
+                // t8-836: it lasts only while the permanent stays face down (turning it up ends it, as for
+                // `FaceDownSetType$`); one that is already face up has nothing left to last.
+                if (!entry.second || !entry.second->getFaceDown() || !entry.second->getZone() ||
+                    entry.second->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    continue;
+                }
+                one.whileFaceDown = true;
             }
             buffs.append(one);
             const bool permanent = entry.second->getZone()->getName() == QLatin1String(ZoneNames::TABLE);

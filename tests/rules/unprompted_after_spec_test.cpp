@@ -118,8 +118,11 @@ TEST(UnpromptedAfter, RevealYouChooseAfterAnEarlierLinkIsAccepted)
 {
     EXPECT_TRUE(
         reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | NumCards$ 1").isEmpty());
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | Optional$ True"),
-              QStringList{"prompt:after-changezone"});
+    // The "may" is the opponent's, and the server asks that player only for a Mode$ TgtChoose pick (#3838).
+    QStringList optional =
+        reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | Optional$ True");
+    optional.sort();
+    EXPECT_EQ(optional, (QStringList{"param:Discard.Optional", "prompt:after-changezone"}));
 }
 
 // P1b: Condition$ Kicked is decided when the chain is expanded, so a kicked pick behind another pick is judged alone.

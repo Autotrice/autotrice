@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -107,6 +108,8 @@ public:
 
 const std::pair<const char *, const char *> kScripts[] = {
     {"grove", "Name:Test Grove\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"coast", "Name:Test Coast\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ G\n"},
+    {"isle", "Name:Test Isle\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U\n"},
     {"den", "Name:Test Den\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
     {"miller", "Name:Test Miller\nTypes:Land\nA:AB$ Mana | Cost$ T Mill<1> | Produced$ G\n"},
     {"sprout", "Name:Test Sprout\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
@@ -127,7 +130,7 @@ std::string makeDeck(bool commander)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Sprout", "Test Bloom", "Test Growth", "Test Reducer", "Test Gem", "Test Engine",
-                             "Test Leader", "Test Doom", "Test Den", "Test Miller"}) {
+                             "Test Leader", "Test Doom", "Test Den", "Test Miller", "Test Coast", "Test Isle"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -320,6 +323,26 @@ protected:
         return run(player, command);
     }
 
+    static Server_Counter *counterOf(const Server_Player *player, const char *name)
+    {
+        for (Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == QLatin1String(name)) {
+                return counter;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Changed by hand.
+    static Response::ResponseCode changeCounter(Server_Player *player, const char *name, int delta)
+    {
+        GameCommand command;
+        auto *change = command.MutableExtension(Command_IncCounter::ext);
+        change->set_counter_id(counterOf(player, name)->getId());
+        change->set_delta(delta);
+        return run(player, command);
+    }
+
     static int green(const Server_Player *player)
     {
         for (const Server_Counter *counter : player->getCounters()) {
@@ -420,6 +443,132 @@ TEST_F(UndoPaidSpellTest, ManaMadeAfterACastCanStillBeTakenBackOnceTheCastIsUndo
     ASSERT_EQ(undoMana(p), Response::RespOk);
     EXPECT_FALSE(first->getTapped());
     EXPECT_EQ(green(p), 0);
+}
+
+/// The undo of a life change puts back the life alone, not the mana pool of that moment.
+TEST_F(UndoPaidSpellTest, TheUndoOfALifeChangeKeepsTheManaMadeSince)
+{
+    startGame();
+    Server_Player *p = active();
+    ASSERT_NE(counterOf(p, "life"), nullptr);
+    const int before = counterOf(p, "life")->getCount();
+    Server_Card *grove = put(p, "Test Grove");
+    ASSERT_EQ(changeCounter(p, "life", -3), Response::RespOk);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), before);
+    EXPECT_EQ(green(p), 1) << "the mana made since";
+    EXPECT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(grove->getTapped());
+    EXPECT_EQ(green(p), 0);
+}
+
+TEST_F(UndoPaidSpellTest, TheUndoOfALifeChangeKeepsAllFloatingMana)
+{
+    startGame();
+    Server_Player *p = active();
+    ASSERT_NE(counterOf(p, "life"), nullptr);
+    const int before = counterOf(p, "life")->getCount();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *first = put(p, "Test Grove");
+    ASSERT_EQ(tap(p, first), Response::RespOk);
+    ASSERT_EQ(changeCounter(p, "life", -3), Response::RespOk);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), before);
+    EXPECT_EQ(green(p), 2) << "the mana made since";
+    EXPECT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(grove->getTapped());
+    EXPECT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(first->getTapped());
+    EXPECT_EQ(green(p), 0);
+}
+
+/// A mana ability makes no entry, so the life paid for it since stays paid, until Undo mana.
+TEST_F(UndoPaidSpellTest, TheUndoOfALifeChangeKeepsTheLifePaidForMana)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *coast = put(p, "Test Coast");
+    const int before = counterOf(p, "life")->getCount();
+    ASSERT_EQ(changeCounter(p, "life", -3), Response::RespOk);
+    ASSERT_EQ(tap(p, coast), Response::RespOk);
+    ASSERT_EQ(counterOf(p, "life")->getCount(), before - 4);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), before - 1);
+    EXPECT_EQ(green(p), 1);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), before);
+    EXPECT_FALSE(coast->getTapped());
+}
+
+/// A later life change has an entry of its own: the newest goes first, and each takes back its own part.
+TEST_F(UndoPaidSpellTest, TwoLifeChangesAreUndoneOneByOne)
+{
+    startGame();
+    Server_Player *p = active();
+    const int before = counterOf(p, "life")->getCount();
+    ASSERT_EQ(changeCounter(p, "life", -3), Response::RespOk);
+    ASSERT_EQ(changeCounter(p, "life", -5), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), before - 3);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), before);
+}
+
+/// Another player's action since is the newest entry: undoing it is asked of that player, and nothing changes.
+TEST_F(UndoPaidSpellTest, ALifeChangeIsNotUndonePastAnotherPlayersAction)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Player *other = players[1 - game->getActivePlayer()];
+    const int mine = counterOf(p, "life")->getCount();
+    const int theirs = counterOf(other, "life")->getCount();
+    ASSERT_EQ(changeCounter(p, "life", -3), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(changeCounter(other, "life", -2), Response::RespOk);
+    undo(p, target);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), mine - 3);
+    EXPECT_EQ(counterOf(other, "life")->getCount(), theirs - 2);
+}
+
+/// The undo of an action that emptied the pool puts the old mana history back, and the whole pool that fits it.
+TEST_F(UndoPaidSpellTest, TheUndoOfAnEmptiedPoolLeavesNoManaWithoutItsHistory)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *isle = put(p, "Test Isle");
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    GameCommand command;
+    command.MutableExtension(Command_SetActivePhase::ext)->set_phase(4);
+    ASSERT_EQ(run(p, command), Response::RespOk);
+    ASSERT_EQ(green(p), 0);
+    ASSERT_TRUE(game->hasUndoEntries());
+    ASSERT_EQ(tap(p, isle), Response::RespOk);
+    ASSERT_EQ(counterOf(p, "u")->getCount(), 1);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(green(p), 1);
+    EXPECT_EQ(counterOf(p, "u")->getCount(), 0);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(green(p), 0);
+    EXPECT_FALSE(grove->getTapped());
+}
+
+/// The limit case: the pool itself changed by hand, then a land tapped for the same colour.
+TEST_F(UndoPaidSpellTest, TheUndoOfAManaCounterChangeKeepsTheManaMadeSince)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    ASSERT_EQ(changeCounter(p, "g", 2), Response::RespOk);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(green(p), 3);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(green(p), 1);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(green(p), 0);
+    EXPECT_FALSE(grove->getTapped());
 }
 
 /// Floating mana (free and restricted), counters and effects: two captures are equal until one of them changes.

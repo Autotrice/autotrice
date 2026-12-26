@@ -131,6 +131,9 @@ struct Step
     /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
+    /// `TokenRemembered$ ExiledCards`: the cards the cost exiled earlier in the resolve; each token this CreateTokens
+    /// step makes remembers them (undone with the tokens).
+    QList<Server_Card *> rememberExiledOnTokens;
     /// CreateTokens: the creature type / colour the source chose, read at plan time (empty: the script's own).
     QString tokenChosenType;
     QString tokenChosenColor;

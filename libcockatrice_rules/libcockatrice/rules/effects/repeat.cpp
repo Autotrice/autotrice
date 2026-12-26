@@ -468,7 +468,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     if (repeatOptional) {
         // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
         for (const ScriptAbility &link : pass) {
-            if (splicedPassBlocker(link) || lateExpandableApi(link) || !plainInOptionalPass(link.api)) {
+            if (splicedPassBlocker(link) || !(lateExpandableApi(link) || plainInOptionalPass(link.api))) {
                 reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);
             }
         }
