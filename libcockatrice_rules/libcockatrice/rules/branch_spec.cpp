@@ -30,7 +30,12 @@ QString BranchPlan::inverted(const QString &compare)
 
 bool BranchPlan::hasArmGate(const ScriptAbility &link)
 {
-    return link.has(armGateKeys().first());
+    for (const QString &key : armGateKeys()) {
+        if (link.has(key)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 ScriptAbility BranchPlan::withoutArmGate(const ScriptAbility &link)
