@@ -407,9 +407,13 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 const Server_Player *you,
                                 const Server_Card *source,
                                 const QString &keyword,
-                                const QList<Server_Card *> *remembered)
+                                const QList<Server_Card *> *remembered,
+                                QStringList *landwalks)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+    // A bare `Landwalk` is every landwalk keyword of the matching cards, each carrying its own land selector.
+    const bool collectLandwalks = landwalks && keyword.trimmed() == QLatin1String("Landwalk");
+    bool found = false;
     bool unknown = false;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         for (const QString &zoneWord : sharedZones) {
@@ -439,6 +443,12 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                     facts.youOwn = mine;
                     facts.offBattlefield = true;
+                    // MYR-WELDER link: a card the source imprinted and that is in exile was exiled with it
+                    // (Death-Mask Duplicant's `Card.IsImprinted+ExiledWithSource`).
+                    if (zoneName == ZoneNames::EXILE && facts.imprintedKnown && facts.isImprinted) {
+                        facts.exiledWithSourceKnown = true;
+                        facts.exiledWithSource = true;
+                    }
                 }
                 if (remembered) {
                     facts.rememberedKnown = true;
@@ -473,12 +483,22 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     }
                 }
                 for (const QString &have : keywords) {
-                    if (keywordIs(have, name)) {
+                    if (!keywordIs(have, name)) {
+                        continue;
+                    }
+                    if (!collectLandwalks) {
                         return rules::Match::Yes;
+                    }
+                    found = true;
+                    if (have.trimmed() != name && !landwalks->contains(have.trimmed())) {
+                        landwalks->append(have.trimmed());
                     }
                 }
             }
         }
+    }
+    if (found) {
+        return rules::Match::Yes;
     }
     return unknown ? rules::Match::Unknown : rules::Match::No;
 }
@@ -490,10 +510,11 @@ rules::Match sharedKeywordMatch(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const ContinuousStatic &line,
                                 const rules::KeywordGrant &grant,
-                                const QString &keyword)
+                                const QString &keyword,
+                                QStringList *landwalks = nullptr)
 {
     return sharedKeywordAmong(game, library, grant.sharedZones, grant.sharedRestrictions, line.player, line.source,
-                              keyword);
+                              keyword, nullptr, landwalks);
 }
 
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -820,8 +841,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (grant.shared) {
             QStringList kept;
             for (const QString &keyword : grant.keywords) {
-                const rules::Match shared = sharedKeywordMatch(game, library, line, grant, keyword);
-                if (shared == rules::Match::Yes) {
+                QStringList landwalks;
+                const rules::Match shared = sharedKeywordMatch(game, library, line, grant, keyword, &landwalks);
+                if (shared == rules::Match::Yes && keyword.trimmed() == QLatin1String("Landwalk")) {
+                    kept.append(landwalks); // each walker's own `Landwalk:<ValidLand>`
+                } else if (shared == rules::Match::Yes) {
                     kept.append(keyword);
                 } else if (shared == rules::Match::Unknown) {
                     kept.append(keyword);
