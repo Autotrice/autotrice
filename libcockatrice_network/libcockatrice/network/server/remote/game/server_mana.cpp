@@ -2028,8 +2028,13 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         int dealt = checked.record.selfDamage;
         {
             ResolveRecord shieldRecord;
-            const int prevented = effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord, ges,
-                                                                   player->getPlayerId(), source, &library);
+            // CR 615.12: damage that can't be prevented ignores the shield, which is not spent.
+            const bool unpreventable = effectsupport::damageCantBePrevented(game, library, source,
+                                                                            player->getPlayerId(), false, nullptr);
+            const int prevented =
+                unpreventable ? 0
+                              : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord, ges,
+                                                                 player->getPlayerId(), source, &library);
             if (!shieldRecord.steps.isEmpty()) {
                 if (!checked.record.riderRecord) {
                     checked.record.riderRecord = std::make_shared<ResolveRecord>();
