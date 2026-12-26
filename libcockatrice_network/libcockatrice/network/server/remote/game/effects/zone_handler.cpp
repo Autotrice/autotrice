@@ -6521,9 +6521,8 @@ static bool exilesUnrecorded(const rules::CardFace *face)
                        [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
 }
 
-QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx,
-                                              QSet<const Server_Card *> &out,
-                                              bool noneIsFine)
+QString
+effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
     const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
