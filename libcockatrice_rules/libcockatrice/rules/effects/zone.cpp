@@ -2508,8 +2508,13 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
             const bool eachTargetSearches =
                 (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer")) && who.isEmpty();
-            const bool ownSearch =
-                who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") || eachTargetSearches;
+            // T8-308 s2: `DefinedPlayer$ TriggeredPlayer | Chooser$ TriggeredPlayer` (Oath of Lieges): the target is only
+            // a gate on the trigger; the trigger's player searches their own library and answers the pick. The
+            // server reads that player from the trigger record (definedChoosers) and ignores the target.
+            const bool triggeredSearches = PlayerSpec::parse(owner).kind == PlayerSpec::Kind::TriggeredPlayer &&
+                                           (who.isEmpty() || who == owner);
+            const bool ownSearch = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                                   eachTargetSearches || triggeredSearches;
             // Q2d: the caster searches the target's library and puts the found card onto their own battlefield under
             // their control (Acquire, Bribery: GainControl$ True).
             const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
@@ -2539,7 +2544,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 !ability.has(QStringLiteral("LibraryPosition")) &&
                 ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
-                (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
+                (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !triggeredSearches &&
+                 !rememberInLibrary &&
                  !(namesTarget && !who.isEmpty())) ||
                 // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
                 // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
