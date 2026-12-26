@@ -9796,6 +9796,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
             // (`DB$ Soulbond`), which the `T:` and effect checks judge. Any parameter is another shape.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Ripple")) {
+            // KW-RIPPLE: CardScript::parse expands `Ripple:<N>` (integer N >= 1) into a SpellCast trigger on the spell
+            // itself running `DB$ Ripple`, which the `T:` and effect checks judge. Any other shape stays manual.
+            entry.recognised = true;
+            bool ok = false;
+            const int amount = line.trimmed().mid(7).trimmed().toInt(&ok);
+            if (!line.trimmed().startsWith(QLatin1String("Ripple:")) || !ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Ripple.shape"));
+            }
         } else if (line.trimmed() == QLatin1String("Cascade")) {
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
