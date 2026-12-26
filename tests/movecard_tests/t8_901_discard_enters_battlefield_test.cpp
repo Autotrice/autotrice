@@ -6,6 +6,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -19,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -110,6 +112,9 @@ const char *kScripts[][2] = {
      "Discard$ True | EffectOnly$ True | Optional$ True | ReplaceWith$ Top | Description$ top\n"
      "SVar:Top:DB$ ChangeZone | Origin$ All | Destination$ Library | NoShuffle$ True | Defined$ ReplacedCard\n"},
     {"balance", "Name:Test Balance\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Balance | Zone$ Hand\n"},
+    {"conniver", "Name:Test Conniver\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl\n"},
+    {"drawDump", "Name:Test Draw Dump\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBDump\n"
+                 "SVar:DBDump:DB$ Discard | Defined$ You | Mode$ Hand\n"},
     {"madman", "Name:Test Madman\nManaCost:2 B\nTypes:Creature\nPT:2/2\nK:Madness:B\n"},
 };
 
@@ -118,6 +123,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i == 25       ? "Test Balance"
+                     : i == 24     ? "Test Draw Dump"
+                     : i == 23     ? "Test Conniver"
                      : i % 10 == 0 ? "Test Surprise"
                      : i % 5 == 0  ? "Test Millstone"
                      : i % 5 == 1  ? "Test Leng"
@@ -367,6 +374,60 @@ TEST_F(DiscardEntersBattlefieldTest, ADelayedOwnDiscardStillMeetsAGraveyardRepla
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Madman"), 0); // madness exiles it instead
+}
+
+TEST_F(DiscardEntersBattlefieldTest, AnOwnDiscardBehindAnEarlierEffectStillMeetsAGraveyardReplacement)
+{
+    // Draw, then "discard your hand": the discard runs as the unprompted step behind the draw.
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Madman", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Draw Dump", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Madman"), 0); // madness exiles it instead
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Madman"), 0);
+}
+
+TEST_F(DiscardEntersBattlefieldTest, ConniveStoppedByAMoveBlockerSendsANotice)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Leng"); // an optional graveyard redirect the connive can't ask about
+    Server_Card *doomed = put(players[0], "Test Wrath", ZoneNames::HAND);
+    Server_Card *creature = put(players[0], "Test Madman");
+    Server_Card *spell = put(players[0], "Test Conniver", ZoneNames::STACK);
+    ASSERT_NE(doomed, nullptr);
+    ASSERT_NE(creature, nullptr);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(creature->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowEvents;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    int choice = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == doomed->getId()) {
+            choice = i;
+        }
+    }
+    ASSERT_GE(choice, 0);
+    GameEventStorage next;
+    ASSERT_EQ(answer(players[0], pending->promptId, {unsigned(choice)}, next), Response::RespOk);
+    EXPECT_TRUE(noticeText(next).contains("replacement effect")) << noticeText(next).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Wrath"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Wrath"), 1);
+    EXPECT_EQ(creature->getCounter(creature->counterIdForType(QStringLiteral("P1P1"))), 0);
 }
 
 } // namespace
