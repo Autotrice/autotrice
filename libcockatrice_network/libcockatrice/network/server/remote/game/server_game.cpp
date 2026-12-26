@@ -388,6 +388,19 @@ int Server_Game::promptDeadline() const
     return secondsElapsed + qMax(1, room->getServer()->getPromptTimeoutSeconds());
 }
 
+namespace
+{
+/// Whether the player asked by @p pending can't know what @p card is: it is face down on the battlefield or the stack
+/// of @p holderId, another player.
+bool faceDownForResponder(const PendingResolve &pending, const Server_Card *card, int holderId)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const int askedId = pending.responderId >= 0 ? pending.responderId : pending.casterId;
+    return zone && card->getFaceDown() && holderId != askedId &&
+           (zone->getName() == QLatin1String(ZoneNames::TABLE) || zone->getName() == QLatin1String(ZoneNames::STACK));
+}
+} // namespace
+
 void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pending, bool withOptions) const
 {
     out->set_prompt_id(pending.promptId);
@@ -455,6 +468,12 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
             Server_CardZone *zone = owner ? owner->getZones().value(o.zoneName) : nullptr;
             if (Server_Card *card = zone ? zone->getCard(o.cardId) : nullptr) {
                 card->getInfo(option->mutable_card());
+                // The handlers label an option with the card's own name; the card info above already leaves it out.
+                if (!card->getName().isEmpty() && faceDownForResponder(pending, card, o.playerId)) {
+                    QString label = o.label;
+                    label.replace(card->getName(), QStringLiteral("a face-down card"));
+                    option->set_label(label.toStdString());
+                }
             }
         }
     }
@@ -531,7 +550,7 @@ hiddenNamesIn(const QString &text, const QList<Server_AbstractPlayer *> &players
                 // An option for a library card carries its position, not its id, so the label says which card it is.
                 for (const PromptOption &option : pending.spec.options) {
                     if (option.playerId == player->getPlayerId() && option.zoneName == zoneName &&
-                        namesCard(option.label, name)) {
+                        namesCard(option.label, name) && !faceDownForResponder(pending, card, option.playerId)) {
                         knownTo.insert(pending.responderId);
                     }
                 }
