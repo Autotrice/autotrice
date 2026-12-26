@@ -9,8 +9,8 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_game.h"
 #include "game/server_enter_event.h"
+#include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -409,8 +409,9 @@ TEST_F(EnterUnderChosenTest, TheChosenPlayerControlsTheUpkeepTrigger)
 TEST_F(EnterUnderChosenTest, ALineWithAnOwnerDefinedChangeZoneIsNotRead)
 {
     rules::CardFace face;
-    face.svars.insert(QStringLiteral("DBChooseOpp"),
-                      QStringLiteral("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ MoveToPlay"));
+    face.svars.insert(
+        QStringLiteral("DBChooseOpp"),
+        QStringLiteral("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ MoveToPlay"));
     face.svars.insert(QStringLiteral("MoveToPlay"),
                       QStringLiteral("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | "
                                      "Defined$ ReplacedCard | GainControl$ ChosenPlayer"));
