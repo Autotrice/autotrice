@@ -160,7 +160,8 @@ struct EndStepDuty
         Exile,
         Sacrifice,
         Destroy,
-        ReturnToHand
+        ReturnToHand,
+        RemoveCounters ///< RemovePhase$ counters come off; the permanent stays
     };
     What what() const;
     /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or an upkeep (anyone's, or the

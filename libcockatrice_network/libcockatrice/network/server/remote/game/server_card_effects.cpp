@@ -16131,6 +16131,7 @@ QString runResolveSegment(SegmentContext &seg,
                         duty.playerId = step.controller->getPlayerId();
                         duty.cardId = step.card->getId();
                         duty.card = step.card;
+                        duty.creatorId = record.casterPlayerId; // the spell's controller, not the permanent's (CR 603.7)
                         duty.action = step.removeAction;
                         duty.source = record.spellName;
                         duty.conditionSourceZoneChanges = delta;

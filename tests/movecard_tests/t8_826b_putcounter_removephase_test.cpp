@@ -315,6 +315,22 @@ TEST_F(T8826bTest, CountersComeOffAtTheEndStep)
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
+TEST_F(T8826bTest, DutyBelongsToTheCasterAndIsNotASacrifice)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Swarm", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    const EndStepDuty duty = game->getEndStepDuties().first();
+    EXPECT_EQ(duty.creatorId, players[0]->getPlayerId());
+    EXPECT_EQ(duty.what(), EndStepDuty::What::RemoveCounters);
+    game->setActivePhase(10);
+    EXPECT_EQ(countOf(bear, "m1m1"), 0);
+}
+
 TEST_F(T8826bTest, OnlyWhatThisPutIsRemoved)
 {
     startGame();

@@ -3819,6 +3819,9 @@ EndStepDuty::What EndStepDuty::what() const
             return What::Destroy;
         case EndStep::ReturnToHand:
             return What::ReturnToHand;
+        case EndStep::RemoveP1P1Counters:
+        case EndStep::RemoveM1M1Counters:
+            return What::RemoveCounters;
         default:
             return What::Sacrifice;
     }
