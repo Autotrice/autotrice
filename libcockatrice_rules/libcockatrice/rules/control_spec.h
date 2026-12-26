@@ -78,6 +78,7 @@ struct ControlSpec
     bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
     bool untilNextTurnEnd = false;     ///< `UntilTheEndOfYourNextTurn`
     bool endOfCombat = false;          ///< `EndOfCombat`
+    bool combatOnly = false;           ///< ControlPlayer `Combat$ True`: the target's next combat phase only (CR 722.1)
     bool untapCondition = false;       ///< `Untap`: the source untaps
     bool staticCommandCheck = false;   ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;

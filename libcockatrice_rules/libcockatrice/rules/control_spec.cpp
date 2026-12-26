@@ -490,7 +490,17 @@ ControlSpec parseControlPlayer(const ScriptAbility &line)
     s.api = ControlSpec::Api::ControlPlayer;
     s.kind = line.kind;
     s.duration = ControlSpec::Duration::NextTurn;
-    flagUnknownParams(line, {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller")}, s);
+    flagUnknownParams(line,
+                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller"),
+                       QStringLiteral("Combat")},
+                      s);
+    if (line.has(QStringLiteral("Combat"))) {
+        if (line.param(QStringLiteral("Combat")).trimmed() == QLatin1String("True")) {
+            s.combatOnly = true;
+        } else {
+            addReason(s, QStringLiteral("param:Combat"));
+        }
+    }
     readValidTgts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     if (line.has(QStringLiteral("Controller"))) {
