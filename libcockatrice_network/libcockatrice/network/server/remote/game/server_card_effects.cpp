@@ -3926,6 +3926,37 @@ void noteRefusedRemember(Server_Game *game,
 
 } // namespace
 
+namespace
+{
+/// Whether a `SetPower$` / `SetToughness$` static on a battlefield might be setting @p subject's base P/T (layer 7b),
+/// which only the recompute works out. A `Card.Self` one speaks of its own holder, and a characteristic-defining one
+/// (layer 7a) likewise.
+bool staticMaySetBasePt(const QList<Server_Player *> &players,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *subject)
+{
+    for (const Server_Player *player : players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *held = serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &line : held ? held->statics : QList<rules::ScriptAbility>()) {
+                const bool ownOnly =
+                    line.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") ||
+                    line.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+                if ((line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"))) &&
+                    (permanent == subject || !ownOnly)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 namespace linkexpand
 {
 
@@ -4087,6 +4118,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &optionalRememberAmount = state.optionalRememberAmount;
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
     int &rollsPlanned = state.rollsPlanned;
+    QHash<const Server_Card *, QPair<int, int>> &plannedBasePt = state.plannedBasePt;
     int &offersPlanned = state.offersPlanned;
     int &randomCharmsPlanned = state.randomCharmsPlanned;
     QMap<QString, QString> &expandedSvars = state.expandedSvars;
@@ -4266,7 +4298,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     }
     auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
         const QString sub = fromLink.param(QStringLiteral("SubAbility"));
-        if (!sub.isEmpty() && !halted) {
+        if (!sub.isEmpty() && !halted && !state.noFollowSubs) {
             // SPLICE: a link of a spliced card reads that card's SVars too.
             const QString subText =
                 expandFace->svars.contains(sub) ? expandFace->svars.value(sub) : splicedSvars.value(sub);
@@ -4384,8 +4416,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool stopChain = false; // G9a: a trigger's own cost was declined: the SubAbility links don't run either
     bool deferSubs = false; // S3a2: UnlessResolveSubs$ decided once the targeted payer answers
     const QMap<QString, QString> linkSvars = svarsWithProduced();
+    // t8-796a: an UnlessCost$ that reads a picked number is judged with the picker known when a ChooseNumber link
+    // is already in the chain (the late link, expanded alone, has the pick behind it by definition).
+    rules::ScriptAbility judgedLink = link;
+    if (link.has(QStringLiteral("UnlessCost")) &&
+        (!state.lateUnlessAllowed || std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
+            return each.api == QLatin1String("ChooseNumber");
+        }))) {
+        judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+    }
     const QStringList linkCheck =
-        rules::checkAbilityLink(link, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
+        rules::checkAbilityLink(judgedLink, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
     if (!linkCheck.isEmpty()) {
         stoppedExpand = true;
         chain.append(link);
@@ -5526,6 +5567,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const int maxFlips = dice.untilLose ? 100 : rounds;
         // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
         int extraDice = 0;
+        QList<const Server_Card *> exchangers; // may each exchange one d6 result with their base P/T
         if (!dice.isCoin && diceCount > 0) {
             const Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -5541,6 +5583,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     const rules::ReplacementSpec held = rules::cachedReplacementSpec(*heldFace, line);
                     if (held.kind == rules::ReplacementSpec::RollDiceAdvantageLine) {
                         ++extraDice;
+                    } else if (held.kind == rules::ReplacementSpec::RollDicePtExchangeLine) {
+                        if (dice.sides == 6) {
+                            exchangers.append(permanent);
+                        }
                     } else if (held.kind != rules::ReplacementSpec::Inert) {
                         refuseRoll(QStringLiteral("%1 changes how dice are rolled in a way that isn't automated; "
                                                   "resolve it by hand")
@@ -5548,6 +5594,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
+            }
+        }
+        for (const Server_Card *exchanger : std::as_const(exchangers)) {
+            // With Modifier$ the result isn't the die, and a static that sets base P/T isn't read back here.
+            if (modifier != 0 || staticMaySetBasePt(players, library, exchanger)) {
+                refuseRoll(QStringLiteral("%1 may exchange a result of this roll with its base power or toughness, "
+                                          "which isn't automated here; resolve it by hand")
+                               .arg(nameOf(exchanger)));
+                return;
             }
         }
         if (diceCount + extraDice > 40) {
@@ -5641,6 +5696,62 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 chain.append(none);
                 break;
             }
+            // Each exchanger may swap one result with its base power or toughness, before anything reads the results.
+            QStringList basePtSets;
+            for (const Server_Card *exchanger : std::as_const(exchangers)) {
+                QPair<int, int> base;
+                if (const auto planned = plannedBasePt.constFind(exchanger); planned != plannedBasePt.cend()) {
+                    base = *planned;
+                } else {
+                    bool known = serverrules::basePtOf(library, exchanger, base.first, base.second);
+                    bool bothSet = false;
+                    game->eotSetPtOf(caster->getPlayerId(), exchanger->getId(), base.first, base.second, &bothSet);
+                    if (!known && !bothSet) {
+                        continue; // no base P/T to exchange yet (a `*/*` still entering)
+                    }
+                }
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.text = QStringLiteral("Exchange a die result with the base power or toughness of %1?")
+                                .arg(nameOf(exchanger));
+                spec.options.append({QStringLiteral("keep"), QStringLiteral("Don't exchange")});
+                for (int i = 0; i < kept.size(); ++i) {
+                    if (base.first >= 0) {
+                        spec.options.append(
+                            {QStringLiteral("P%1").arg(i),
+                             QStringLiteral("The %1 for base power %2").arg(kept.at(i)).arg(base.first)});
+                    }
+                    if (base.second >= 0) {
+                        spec.options.append(
+                            {QStringLiteral("T%1").arg(i),
+                             QStringLiteral("The %1 for base toughness %2").arg(kept.at(i)).arg(base.second)});
+                    }
+                }
+                spec.min = 1;
+                spec.max = 1;
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                const QString choice = keys.first();
+                if (choice == QLatin1String("keep")) {
+                    continue;
+                }
+                const bool power = choice.startsWith('P');
+                const int index = qBound(0, choice.mid(1).toInt(), int(kept.size()) - 1);
+                int &side = power ? base.first : base.second;
+                const int rolled = kept.at(index);
+                const int shown = static_cast<int>(rolledDice.indexOf(rolled));
+                kept[index] = side;
+                rolledDice[shown] = side;
+                diceValues[shown] = QString::number(side);
+                side = rolled;
+                plannedBasePt.insert(exchanger, base);
+                basePtSets.append(QStringLiteral("%1:%2:%3:%4")
+                                      .arg(caster->getPlayerId())
+                                      .arg(exchanger->getId())
+                                      .arg(power ? QLatin1Char('P') : QLatin1Char('T'))
+                                      .arg(rolled));
+            }
             for (const int one : std::as_const(kept)) {
                 result += one;
             }
@@ -5732,6 +5843,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             if (!stores.isEmpty()) {
                 rolled.params.append({rules::rolledStoreParam(), stores.join(',')});
+            }
+            if (!basePtSets.isEmpty()) {
+                rolled.params.append({rules::rolledBasePtParam(), basePtSets.join(',')});
             }
             if (!dice.resultSVar.isEmpty()) {
                 expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
@@ -6341,8 +6455,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
-        if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-            unless.payer != rules::UnlessSpec::Payer::Targeted) {
+        const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+                                unless.payer != rules::UnlessSpec::Payer::Targeted && unless.readsChosenNumber &&
+                                state.lateUnlessAllowed;
+        if (lateUnless) {
+            // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
+            // when it reaches this link. The link stays whole, tagged; the plan asks the payer then.
+            toRun.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+        } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+                   unless.payer != rules::UnlessSpec::Payer::Targeted) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
             // happens only if they do). A payer who has left the game never pays.
             toRun = rules::UnlessSpec::stripped(link);
@@ -6420,6 +6541,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 unlessContext.library = &library;
                 unlessContext.spell = card;
                 unlessContext.svars = &expandedSvars;
+                unlessContext.remembered = &state.expansionRemembered;
                 unlessContext.readLibraryCards = &prompts.readLibraryCards;
                 unlessContext.sourcePermanent = sourcePermanent;
                 unlessContext.triggeredCard =
@@ -8810,11 +8932,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessRememberDamaged =
                 unlessRememberDamaged ||
                 withUnless.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
-            if (withUnless.has(QStringLiteral("ValidTgts"))) {
+            if (withUnless.has(QStringLiteral("ValidTgts")) && withUnless.api != QLatin1String("StoreSVar")) {
                 linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
             } else {
-                // A link with no target of its own is skipped by making it an explicit no-op.
-                const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                // A link with no target of its own is skipped by making it an explicit no-op. A StoreSVar keeps its
+                // target on the no-op: it only writes an SVar, and its sub-link (`Defined$ Targeted`) still reads the
+                // arrow (Rhystic Lightning pays {2} and takes 2, not 0).
+                const rules::ScriptAbility none =
+                    rules::ScriptAbility::parse(withUnless.has(QStringLiteral("ValidTgts"))
+                                                    ? QStringLiteral("DB$ Nothing | ValidTgts$ %1")
+                                                          .arg(withUnless.param(QStringLiteral("ValidTgts")))
+                                                    : QStringLiteral("DB$ Nothing"));
                 supportedLinks[index] = none;
                 linkGates[index] = none;
             }
@@ -8899,6 +9027,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(branchGates),
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
+    seg.unlessPoolLeft = unlessPoolLeft;
+    seg.unlessQuestions = unlessQuestions;
     seg.chosenPlayer = chosenPlayer;
     seg.playerWasChosen = playerWasChosen;
     seg.playerPickedHere = playerPickedHere;
@@ -10145,7 +10275,10 @@ QString runResolveSegment(SegmentContext &seg,
         return false;
     };
     QList<int> linkStarts; // where each link's steps begin
-    const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
+    // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
+    const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
+                                           [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
+    const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
                             (seg.isResume || pausableChain(face, firstLink, supportedLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
@@ -10175,21 +10308,31 @@ QString runResolveSegment(SegmentContext &seg,
     };
     // Replaces the marker link at @p marker with @p spliced, moving every index-keyed table after it. @p passOf tags
     // the spliced links with their RepeatEach pass (null: untagged, as the Repeat passes are).
+    // @p keepAt: which spliced link the marker's own targets follow (the late unless puts its payments in front of the
+    // link they belong to). Nothing follows a marker that is dropped.
     const auto spliceAt = [&](int marker, const QList<rules::ScriptAbility> &spliced, const QList<int> *passOf,
-                              int group) {
+                              int group, int keepAt = 0) {
         const int shift = int(spliced.size()) - 1;
         const auto moved = [&](int index) { return index > marker ? index + shift : index; };
+        const auto movedKey = [&](int index) { return index == marker ? marker + keepAt : moved(index); };
+        const bool dropped = spliced.isEmpty();
         QHash<int, QList<Target>> newTargets;
         for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
-            newTargets.insert(moved(it.key()), it.value());
+            if (!(dropped && it.key() == marker)) {
+                newTargets.insert(movedKey(it.key()), it.value());
+            }
         }
         QHash<int, BranchTag> newBranch;
         for (auto it = seg.branchTags.cbegin(); it != seg.branchTags.cend(); ++it) {
-            newBranch.insert(moved(it.key()), it.value());
+            if (!(dropped && it.key() == marker)) {
+                newBranch.insert(moved(it.key()), it.value());
+            }
         }
         QHash<int, std::pair<int, int>> newPass;
         for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
-            newPass.insert(moved(it.key()), it.value());
+            if (!(dropped && it.key() == marker)) {
+                newPass.insert(moved(it.key()), it.value());
+            }
         }
         const auto markerBranch = seg.branchTags.constFind(marker);
         const bool skippedBefore = seg.skippedTargetedBefore.at(marker);
@@ -10495,6 +10638,37 @@ QString runResolveSegment(SegmentContext &seg,
                     return why;
                 }
             }
+        }
+        if (supportedLinks.at(linkIndex).has(QStringLiteral("__UnlessLate"))) {
+            // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
+            // by now, so the number is known: the one link is expanded again with it, and what that makes (the
+            // payments, then the link without its unless, or nothing when the payer's answer drops the effect)
+            // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
+            // reaches the same ones.
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__UnlessLate"); });
+            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            lateState.lateUnlessAllowed = false;
+            lateState.noFollowSubs = true;
+            lateState.expansionRemembered = remembered;
+            lateState.unlessPoolLeft = seg.unlessPoolLeft;
+            lateState.unlessQuestions = seg.unlessQuestions;
+            linkexpand::expandLink(lateState, lateLink, 0);
+            if (lateState.halted) {
+                return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
+            }
+            seg.unlessPoolLeft = lateState.unlessPoolLeft;
+            seg.unlessQuestions = lateState.unlessQuestions;
+            for (const auto &payment : std::as_const(lateState.unlessPayments)) {
+                Step payStep{Step::Handler, {}, 0};
+                payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+                steps.append(payStep);
+            }
+            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+            remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
+            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
+            continue;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("Repeat")) {
             // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
@@ -13218,6 +13392,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const Server_Card *namedSource = nullptr;
             bool namedSourceMine = true;
+            // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
+            const bool relativeSources =
+                link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
             if (const QString from = link.param(QStringLiteral("DamageSource")).trimmed();
                 from == QLatin1String("TriggeredCard") || from == QLatin1String("TriggeredCardLKICopy")) {
                 Server_Card *entered = handlerContext.triggeredCard;
@@ -13327,8 +13504,8 @@ QString runResolveSegment(SegmentContext &seg,
                 effectDamageSourceController = named.first().controller->getPlayerId();
                 namedSource = named.first().card;
                 namedSourceMine = named.first().controller == caster;
-            } else if (!from.isEmpty() && from != QLatin1String("Self") && from != QLatin1String("EffectSource") &&
-                       from != QLatin1String("OriginalHost")) {
+            } else if (!relativeSources && !from.isEmpty() && from != QLatin1String("Self") &&
+                       from != QLatin1String("EffectSource") && from != QLatin1String("OriginalHost")) {
                 return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
             }
             const QString refusal = damageRefusal(namedSource, namedSourceMine, api);
@@ -13438,7 +13615,56 @@ QString runResolveSegment(SegmentContext &seg,
                 return damagePlayers({victim}, hurtAmount);
             };
             QString reason;
-            if (api == QLatin1String("DamageAll")) {
+            if (relativeSources) {
+                const QString valid = link.param(QStringLiteral("DamageSource")).trimmed().mid(6); // "Valid <sel>"
+                const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                // Every source is picked before any damage is planned.
+                QList<std::pair<Server_Card *, Server_Player *>> sources;
+                for (Server_Player *p : players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (!serverrules::exists(permanent) || leaving.contains(permanent)) {
+                            continue;
+                        }
+                        const rules::Match m = selector.matches(
+                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                        if (m == rules::Match::Unknown) {
+                            const QString why = QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                    .arg(nameOf(permanent), valid);
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, why,
+                                              QStringLiteral("resolve"));
+                            return why;
+                        }
+                        if (m == rules::Match::Yes) {
+                            sources.append({permanent, p});
+                        }
+                    }
+                }
+                const bool toHost = defined == QLatin1String("Enchanted");
+                for (const auto &[from, controller] : sources) {
+                    effectDamageSource = from;
+                    effectDamageSourceController = controller->getPlayerId();
+                    eventSourceNamed = true;
+                    if (const QString why = damageRefusal(from, controller == caster, api); !why.isEmpty()) {
+                        return why;
+                    }
+                    if (!toHost) {
+                        reason = damagePlayers({controller}, amount);
+                    } else {
+                        Server_Card *host = from->getParentCard();
+                        Server_CardZone *hostZone = host ? host->getZone() : nullptr;
+                        auto *hostController =
+                            hostZone ? qobject_cast<Server_Player *>(hostZone->getPlayer()) : nullptr;
+                        if (!hostController || !serverrules::exists(host)) {
+                            continue; // nothing left for this source to damage
+                        }
+                        reason = damageCard(host, hostController, amount);
+                    }
+                    if (!reason.isEmpty()) {
+                        return halted ? prompts.refusal : reason;
+                    }
+                }
+            } else if (api == QLatin1String("DamageAll")) {
                 // L6a: "each <card> target player controls": the one targeted player's permanents only.
                 Server_Player *onlyPlayer = nullptr;
                 if (targeted) {
@@ -13580,6 +13806,12 @@ QString runResolveSegment(SegmentContext &seg,
                 // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets):
                 // cards one by one, then the players together.
                 QList<Server_Player *> hurtPlayers;
+                // DIVIDE-EVENLY: the total is shared by the targets still legal now, rounded down.
+                if (link.has(QStringLiteral("DivideEvenly"))) {
+                    const auto hit = std::count_if(allTargets.cbegin(), allTargets.cend(),
+                                                   [](const Target &each) { return each.card || each.player; });
+                    amount = hit > 0 ? amount / static_cast<int>(hit) : 0;
+                }
                 for (const Target &each : allTargets) {
                     if (each.card) {
                         reason = damageCard(each.card, each.controller, amount);
@@ -13590,7 +13822,7 @@ QString runResolveSegment(SegmentContext &seg,
                         hurtPlayers.append(each.player);
                     }
                 }
-                if (!hurtPlayers.isEmpty()) {
+                if (!hurtPlayers.isEmpty() && (amount > 0 || !link.has(QStringLiteral("DivideEvenly")))) {
                     reason = damagePlayers(hurtPlayers, amount);
                 }
             } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {

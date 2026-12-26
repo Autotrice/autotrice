@@ -83,7 +83,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const QMap<QString, QString> *faceSvars,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
-                                           bool loneParentTarget);
+                                           bool loneParentTarget,
+                                           const QString &numberChooser = {});
 
 namespace
 {
@@ -136,6 +137,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TargetMin",
           "TargetMax",
           "DividedAsYouChoose",
+          "DivideEvenly",
+          "RelativeTarget",
           "DamageSource",
           "DamageMap",
           "ReplaceDyingDefined",
@@ -261,7 +264,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt", "RememberClasher"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "FaceDown", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards", "DefinedPiles", "KeepRemembered",
+          "ValidTgts", "TgtPrompt"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -342,6 +346,32 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
                               bool loneParentTarget,
                               const QMap<QString, QString> *svars,
                               bool &shared);
+
+/// RELATIVE-SOURCES: `DamageSource$ Valid <sel> | RelativeTarget$ True`: every matching permanent deals the damage to
+/// its own `Defined$` (its controller, or what it is attached to).
+bool isRelativeSourceDamage(const ScriptAbility &ability)
+{
+    const QString source = ability.param(QStringLiteral("DamageSource")).trimmed();
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.api != QLatin1String("DealDamage") ||
+        ability.param(QStringLiteral("RelativeTarget")).trimmed() != QLatin1String("True") ||
+        !source.startsWith(QLatin1String("Valid ")) || !ValidSelector::parse(source.mid(6)).isSupported() ||
+        !isInteger(ability.param(QStringLiteral("NumDmg")))) {
+        return false;
+    }
+    // "Enchanted" needs a selector that only matches cards attached to a permanent: a player host is not read.
+    if (defined != QLatin1String("CardController") &&
+        !(defined == QLatin1String("Enchanted") && source.endsWith(QLatin1String(".AttachedTo Creature")))) {
+        return false;
+    }
+    for (const char *other : {"ValidTgts", "DividedAsYouChoose", "DamageMap", "ReplaceDyingDefined", "RememberDamaged",
+                              "RememberAmount", "ExcessSVar", "ExcessDamage"}) {
+        if (ability.has(QLatin1String(other))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /// The effects that act on each of several targets, one arrow per target (TargetMin$ / TargetMax$ above 1).
 bool takesSeveralTargets(const QString &api)
@@ -2960,11 +2990,15 @@ void checkParams(const ScriptAbility &ability,
             // A RepeatEach body's ChoosePlayer link is not seen from here: the handler reads the chosen player the pass
             // kept and stops the resolve when there is none.
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
-            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer) {
+            // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
+            const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
+                                   (v == QLatin1String("Targeted") || v == QLatin1String("TargetedPlayer"));
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer &&
+                !ownTarget) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
                        v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
-                       !triggerPlayer) {
+                       !triggerPlayer && !ownTarget) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -3634,6 +3668,23 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        // DIVIDE-EVENLY: the total split equally among the targets still legal as it resolves, rounded down.
+        if (key == QLatin1String("DivideEvenly") && allowed.contains(key)) {
+            if (value.trimmed() != QLatin1String("RoundedDown") || !ability.has(QStringLiteral("ValidTgts")) ||
+                ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DividedAsYouChoose"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("RelativeTarget") && allowed.contains(key)) {
+            if (!isRelativeSourceDamage(ability)) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("DamageSource") && allowed.contains(key) && isRelativeSourceDamage(ability)) {
+            continue;
+        }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
             // it is attached to is read live; the others come from the trigger's event, the chain's targets, or the
@@ -4300,9 +4351,13 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
-    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool votedObjects = false;     ///< an earlier card vote remembered every voted card with its count
-    bool votedPlayers = false;     ///< an earlier vote over players kept each player's vote count
+    /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the
+    /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
+    /// reaches its link, and only that chooser, paying, is read.
+    QString numberChooser;
+    bool remembers = false;    ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
+    bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
     /// an earlier link of the chain imprints cards (`Imprint$ True`, `ImprintChosen$`, ...), which
     /// `ImprintedController` / `ImprintedOwner` read.
     bool imprints = false;
@@ -4650,6 +4705,28 @@ bool mayTargetPlayer(const ScriptAbility &ability)
     return TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None;
 }
 
+/// t8-796a: notes who picked the number of a single-chooser ChooseNumber link, for a later late unless.
+void noteNumberChooser(ChainFlow &flow, const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (ability.api != QLatin1String("ChooseNumber")) {
+        return;
+    }
+    const ChooseNumberSpec number = ChooseNumberSpec::parse(ability, svars);
+    // A bound that reads the game (Plunge into Darkness: Max$ the life total) may depend on an earlier link of the
+    // chain (Entwine's life gain) that a late-unless chain, which is never paused at, has not applied when the
+    // number is asked (CR 608.2c), so only literal bounds are run late.
+    static const QRegularExpression literal(QStringLiteral("^-?\\d+$"));
+    for (const QString &key : {QStringLiteral("Min"), QStringLiteral("Max")}) {
+        if (ability.has(key) && !literal.match(ability.param(key).trimmed()).hasMatch()) {
+            return;
+        }
+    }
+    if (number.reasons.isEmpty() && !number.group && !number.random && !number.chooserRemembered &&
+        number.chooserId < 0) {
+        flow.numberChooser = number.chooserDefined.isEmpty() ? QStringLiteral("You") : number.chooserDefined;
+    }
+}
+
 /// The flow a branch spliced in after @p ability sees: it runs once the link, and the target it took, have been
 /// planned, so `ParentTarget` inside it names that target like the link's own SubAbility$ does.
 ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
@@ -4743,7 +4820,7 @@ void checkChain(const CardFace &face,
         chainSvars.insert(it.key(), it.value());
     }
     QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
-                                                      flow.parentTargets && flow.parentLoneTarget);
+                                                      flow.parentTargets && flow.parentLoneTarget, flow.numberChooser);
     if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
         const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
         if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
@@ -5271,7 +5348,12 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("param:TwoPiles.DefinedPiles"));
         }
         if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
-            reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+            // ACTOR-FROM-TARGET: a player-only ValidTgts$ names the player the piles are made of (the default
+            // Defined$, as in Forge) or the Separator$/Chooser$ `TargetedPlayer`; a card target stays manual.
+            const TargetSpec tgt = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+            if (tgt.players == TargetSpec::None || !tgt.cardTerms.isEmpty() || !tgt.isSupported()) {
+                reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
+            }
         }
         const QStringList keys =
             clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
@@ -6142,6 +6224,7 @@ void checkChain(const CardFace &face,
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
+    noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;
@@ -7149,7 +7232,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const QMap<QString, QString> *faceSvars,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
-                                           bool loneParentTarget)
+                                           bool loneParentTarget,
+                                           const QString &numberChooser)
 {
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
@@ -7243,10 +7327,24 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (unless.present && svars) {
         // The payment is asked before any link of the resolve runs, so the number a ChooseNumber link picks
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
-        static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
-        auto names = word.globalMatch(withUnless.param(QStringLiteral("UnlessCost")));
-        while (names.hasNext()) {
-            if (svars->value(names.next().captured()).contains(QLatin1String("ChosenNumber"))) {
+        // t8-796a: with the picker of that number earlier in this chain, the amount is read when the plan reaches the
+        // link (a late unless), which the shapes below can run; every other form stays manual.
+        if (unless.readsChosenNumber) {
+            bool conditioned = false;
+            for (const auto &pair : withUnless.params) {
+                conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
+                              pair.first == QLatin1String("Optional") ||
+                              pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
+            }
+            const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
+                              // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
+                              // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
+                              withUnless.api != QLatin1String("StoreSVar") &&
+                              (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
+                              unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
+                              !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
+                              !withUnless.has(QStringLiteral("UnlessTriggerCost"));
+            if (!late) {
                 reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
             }
@@ -7847,6 +7945,15 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope,
                              bool hasTarget)
 {
+    if (ability.has(QStringLiteral("__UnlessLate"))) {
+        // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
+        // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
+        ScriptAbility plain = ability;
+        plain.params.removeIf(
+            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
+        return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
+                                       UnlessSpec::parse(plain, svars).payerText);
+    }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
 }
@@ -9584,6 +9691,16 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     return safeApis.contains(ability.api);
 }
 
+/// A `K:ETBReplacement:Other:<SVar>` whose chain starts by rolling dice.
+static bool rollsAsItEnters(const CardFace &face)
+{
+    return std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &keyword) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        return parts.value(0).trimmed() == QLatin1String("ETBReplacement") &&
+               ScriptAbility::parse(face.svars.value(parts.value(2).trimmed())).api == QLatin1String("RollDice");
+    });
+}
+
 struct CachedFaceSupport
 {
     FaceSupport result;
@@ -9686,6 +9803,13 @@ FaceSupport checkSupport(const CardFace &face)
                  spec.event == QLatin1String("?")) &&
                 (spec.destinations.isEmpty() || spec.destinations.contains(QLatin1String("Battlefield")));
             result.etbVetoed = result.etbVetoed || affectsBattlefieldEntry;
+        }
+        // The exchange reads base P/T, which such a card takes from dice rolled as it enters. Keyword lines are
+        // otherwise informational, but nothing runs that roll, so the face is not automated.
+        if (spec.kind == ReplacementSpec::RollDicePtExchangeLine && rollsAsItEnters(face)) {
+            result.vetoReasons.append(QStringLiteral("keyword:ETBReplacement.roll"));
+            result.vetoedByReplacement = true;
+            result.etbVetoed = true;
         }
     }
     result.vetoed = !result.vetoReasons.isEmpty();

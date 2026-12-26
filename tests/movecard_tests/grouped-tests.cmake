@@ -1,5 +1,5 @@
 # Single-file movecard tests linked into grouped executables (movecard_suite_0..7).
-# Keep test-list.cmake untouched; new tests added there build standalone with zero merge conflicts.
+# Leave this list alone for new tests: a new *_test.cpp builds standalone with no list edit (see CMakeLists.txt).
 set(MOVECARD_GROUPED_TESTS
     activation_once_boast_test
     activation_word_gate_test
@@ -438,6 +438,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_undo_redo_test
     zero_amount_looks_test
     t8_672_replicating_terror_test
+    t8_677_coin_and_dice_effects_test
     zone_all_defined_test
     zone_all_tapped_test
     zone_chooser_named_test

@@ -607,6 +607,37 @@ bool parseEnterGrantBranch(const ScriptAbility &branch)
     return false;
 }
 
+/// t8-638: `ReplaceWith$ <AB$ StoreSVar | Cost$ Mandatory PayLife<X> | ... >` (Minion of the Wastes, Nameless Race,
+/// Phyrexian Processor). CardScript::parse has pointed the stored SVar at the permanent's chosen number; any other
+/// shape isn't claimed.
+bool parsePayLife(const CardFace &face,
+                  const ScriptAbility &line,
+                  const ScriptAbility &body,
+                  ReplacementSpec::EnterPrompt &out)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    static const QSet<QString> bodyKeys = {"Cost", "SVar", "Type", "Expression", "XMax"};
+    const auto is = [](const ScriptAbility &a, const char *key, const char *value) {
+        return a.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    const QString stored = body.param(QStringLiteral("SVar")).trimmed();
+    if (body.kind != QLatin1String("AB") || !onlyKeys(line, lineKeys) || !onlyKeys(body, bodyKeys) ||
+        !is(line, "ValidCard", "Card.Self") || !is(line, "ReplacementResult", "Updated") ||
+        !is(body, "Cost", "Mandatory PayLife<X>") || !is(body, "Type", "Calculate") || !is(body, "Expression", "X") ||
+        face.svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid") ||
+        face.svars.value(stored).trimmed() != QLatin1String("Count$ChosenNumber")) {
+        return false;
+    }
+    out.kind = ReplacementSpec::EnterPrompt::Kind::PayLife;
+    out.svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    out.payLifeMax = body.param(QStringLiteral("XMax")).trimmed();
+    if (body.has(QStringLiteral("XMax")) && !CountExpr::parseAmount(out.payLifeMax, face.svars).isSupported()) {
+        out.reasons.append(QStringLiteral("etbpaylife:xmax"));
+    }
+    return true;
+}
+
 /// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
@@ -618,6 +649,10 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
     }
     const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    if (!svar.isEmpty() && body.isValid() && body.api == QLatin1String("StoreSVar") &&
+        !line.has(QStringLiteral("Layer"))) {
+        return parsePayLife(face, line, body, out);
+    }
     if (svar.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB")) {
         return false;
     }
@@ -2603,6 +2638,27 @@ static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
     return valueOf(plus, QStringLiteral("Number"), QStringLiteral("ReplaceCount$Number/Plus.1")) &&
            valueOf(ignore, QStringLiteral("Ignore"), QStringLiteral("ReplaceCount$Ignore/Plus.1")) &&
            !ignore.has(QStringLiteral("SubAbility"));
+}
+
+/// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ SwapRoll`: the body
+/// names the holder (`VarValue$ Self`) as the card whose base P/T a result may be exchanged with.
+static bool parseRollDicePtExchange(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidPlayer",
+                                           "ValidSides", "ReplaceWith", "Description"};
+    static const QSet<QString> bodyKeys = {"VarName", "VarType", "VarValue"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("RollDice") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You") ||
+        r.param(QStringLiteral("ValidSides")).trimmed() != QLatin1String("6")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceEffect") &&
+           onlyKeys(body, bodyKeys) &&
+           body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("DicePTExchanges") &&
+           body.param(QStringLiteral("VarType")).trimmed() == QLatin1String("CardSet") &&
+           body.param(QStringLiteral("VarValue")).trimmed() == QLatin1String("Self");
 }
 
 /// F2-8: a permanent's `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar>` line whose
@@ -4789,6 +4845,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseRollDiceAdvantage(face, line)) {
         spec.kind = RollDiceAdvantageLine;
+        return spec;
+    }
+
+    if (parseRollDicePtExchange(face, line)) {
+        spec.kind = RollDicePtExchangeLine;
         return spec;
     }
 

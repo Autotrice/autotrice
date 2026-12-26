@@ -88,6 +88,8 @@ struct ExpansionState
     bool optionalRememberAmount = false;
     bool unlessRememberDamaged = false;
     int rollsPlanned = 0;
+    /// Base power / toughness a die-result exchange earlier in this pass has already set, for the next roll to read.
+    QHash<const Server_Card *, QPair<int, int>> plannedBasePt = {};
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
     QMap<QString, QString> expandedSvars = {};
@@ -108,6 +110,11 @@ struct ExpansionState
     QMap<int, rules::ManaPool> unlessPoolLeft = {};
     int unlessQuestions = 0;
     TempChooser tempChooser = {};
+    /// t8-796a: false while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked
+    /// number visible (expansionRemembered), instead of being tagged `__UnlessLate` again.
+    bool lateUnlessAllowed = true;
+    /// t8-796a: the late link's SubAbility$ links already sit in the chain, so they are not expanded again.
+    bool noFollowSubs = false;
 
     /// Asks @p spec; false (and halted) when there is no stored answer.
     bool ask(const PromptSpec &spec, QStringList &keys);
