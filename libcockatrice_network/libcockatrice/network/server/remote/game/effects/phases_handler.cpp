@@ -174,7 +174,8 @@ public:
                 continue;
             }
             const QList<EffectStatic> &now = game->getEffectStatics();
-            if (std::any_of(now.cbegin(), now.cend(), [&was](const EffectStatic &other) { return other.id == was.id; })) {
+            if (std::any_of(now.cbegin(), now.cend(),
+                            [&was](const EffectStatic &other) { return other.id == was.id; })) {
                 continue;
             }
             ResolveUndoStep ended;
