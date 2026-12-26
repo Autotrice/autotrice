@@ -371,7 +371,7 @@ TEST_F(T81038MultiversalPassageTest, TheRealMultiversalPassageIsSupported)
 TEST_F(T81038MultiversalPassageTest, ATapFollowUpWithoutAPayLifeCostStaysManual)
 {
     for (const char *name : {"Test Passage Plain", "Test Passage Mana", "Test Passage Reveal", "Test Passage Opp",
-                              "Test Passage NoDefined", "Test Passage NoPayer"}) {
+                             "Test Passage NoDefined", "Test Passage NoPayer"}) {
         const rules::CardFace &face = faceOf(game, server, name);
         EXPECT_FALSE(rules::EtbChooseSpec::parse(face).isReadable()) << name;
         const rules::FaceSupport support = rules::checkSupport(face);
