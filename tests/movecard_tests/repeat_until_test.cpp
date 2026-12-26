@@ -132,7 +132,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Crusher", "Test Capped", "Test Hidden", "Test Live", "Test Live Cap", "Test Stored",
-                             "Test Both",                             "Test Land A", "Test Land B", "Test Land C"}) {
+                             "Test Both", "Test Land A", "Test Land B", "Test Land C"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -391,7 +391,8 @@ TEST_F(RepeatUntilTest, BothChecksHoldingGoesOnToTheNextPass)
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 4) << "three milled and the spell: two lands go on, the bear stops it";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 4)
+        << "three milled and the spell: two lands go on, the bear stops it";
 }
 
 TEST_F(RepeatUntilTest, BothChecksStopWhenThePresentCheckFails)
