@@ -338,10 +338,12 @@ TEST_F(T8830Fixture, ThisTargetedCardWithoutOwnTargetStaysManual)
 TEST_F(T8830Fixture, ReturnFromGraveyardTriggerStaysManual)
 {
     for (const char *destination : {"Battlefield", "Graveyard"}) {
-        EXPECT_TRUE(refusesDamageSource(QStringLiteral(
-            "T:Mode$ ChangesZone | Origin$ Graveyard | Destination$ %1 | ValidCard$ Creature.YouOwn | "
-            "TriggerZones$ Battlefield | Execute$ Dmg\nSVar:Dmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | "
-            "DamageSource$ TriggeredCardLKICopy\n").arg(QLatin1String(destination))))
+        EXPECT_TRUE(refusesDamageSource(
+            QStringLiteral(
+                "T:Mode$ ChangesZone | Origin$ Graveyard | Destination$ %1 | ValidCard$ Creature.YouOwn | "
+                "TriggerZones$ Battlefield | Execute$ Dmg\nSVar:Dmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | "
+                "DamageSource$ TriggeredCardLKICopy\n")
+                .arg(QLatin1String(destination))))
             << destination;
     }
 }
