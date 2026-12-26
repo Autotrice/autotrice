@@ -3389,9 +3389,9 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             mutateHost = candidate;
         }
     }
-    // STATIC-OPTIONAL-COST: a permanent spell whose enters trigger reads "was the additional cost paid" (CastSA>Collected)
-    // asks as it resolves, as any other spell does; the trigger reads the answer off the permanent. Undo returns the
-    // card to the stack, which clears the answer again (Server_Card::moveTo).
+    // STATIC-OPTIONAL-COST: a permanent spell whose enters trigger reads "was the additional cost paid"
+    // (CastSA>Collected) asks as it resolves, as any other spell does; the trigger reads the answer off the permanent.
+    // Undo returns the card to the stack, which clears the answer again (Server_Card::moveTo).
     const int optionalCostBefore = card->getOptionalCostPaid(); // what undo puts back
     if (!spellCopy && !card->isOfferedTrigger() && !card->isOfferedAbility() && !prompts.castProbe &&
         game->getAutomateCardEffects()) {
