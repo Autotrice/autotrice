@@ -157,6 +157,9 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
     }
     if (const int controller = game->turnControllerOf(playerId); controller >= 0) {
         result.set_turn_controller_id(controller);
+        if (game->turnControlIsCombatOnly(playerId)) {
+            result.set_turn_control_combat_only(true);
+        }
     }
     getPlayerProperties(result);
 }

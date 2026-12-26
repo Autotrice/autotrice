@@ -458,9 +458,13 @@ TEST(ControlPlayerSupport, RealScripts)
         const ControlPlayerSwitchedOn switchedOn;
         EXPECT_EQ(reasonsOf(path), QStringList()) << path;
     }
-    // `Combat$ True` controls one phase only, and Cruel Entertainment names the players by a choice: still manual.
+    // Secret of Bloodbending: `Combat$ True` is read now; only the missing client keeps it manual.
+    QStringList bloodbending = reasonsOf("s/secret_of_bloodbending.txt");
+    bloodbending.removeDuplicates();
+    EXPECT_EQ(bloodbending, noClient);
+    // Cruel Entertainment names the players by a choice: still manual.
     const ControlPlayerSwitchedOn switchedOn;
-    EXPECT_FALSE(reasonsOf("s/secret_of_bloodbending.txt").isEmpty());
+    EXPECT_EQ(reasonsOf("s/secret_of_bloodbending.txt"), QStringList());
     EXPECT_FALSE(reasonsOf("c/cruel_entertainment.txt").isEmpty());
 }
 
@@ -950,6 +954,78 @@ TEST_F(ControlledTurnHandSizeTest, ControllerDiscardsToTheLimitAndTheTurnGoesOn)
         EXPECT_EQ(handSize(), left);
     }
     expectTheTurnWentOn();
+}
+
+TEST(ControlPlayerSupport, CombatOnlyScopeIsRead)
+{
+    const auto reasonsOfText = [](const char *params) {
+        const rules::FaceSupport support = rules::checkSupport(
+            rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
+                                                    "A:SP$ ControlPlayer | ValidTgts$ Opponent | ") +
+                                     QString::fromLatin1(params) + QLatin1Char('\n'))
+                .faces[0]);
+        QStringList out;
+        for (const rules::AbilitySupport &ability : support.abilities) {
+            out.append(ability.reasons);
+        }
+        out.removeDuplicates();
+        return out;
+    };
+    // Only the missing client keeps `Combat$ True` manual; the scope itself is read.
+    EXPECT_EQ(reasonsOfText("Combat$ True"), QStringList{QStringLiteral("controlPlayer:no-client")});
+    EXPECT_TRUE(reasonsOfText("Combat$ False").contains(QStringLiteral("param:Combat")));
+}
+
+TEST_F(ControlPlayerTest, CombatOnlyControlStartsAtBeginCombatAndEndsWithTheCombatPhase)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    // The turn itself is bob's own.
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(command(bob, draw()), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ServerInfo_PlayerProperties props;
+    players[1]->getProperties(props, false);
+    EXPECT_EQ(props.turn_controller_id(), aliceSeat);
+    EXPECT_TRUE(props.turn_control_combat_only());
+    EXPECT_EQ(command(bob, draw()), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
+
+    game->setActivePhase(6);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    game->setActivePhase(9);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    ServerInfo_PlayerProperties after;
+    players[1]->getProperties(after, false);
+    EXPECT_FALSE(after.has_turn_controller_id());
+    EXPECT_FALSE(after.turn_control_combat_only());
+    EXPECT_EQ(command(bob, draw()), Response::RespOk);
+}
+
+TEST_F(ControlPlayerTest, CombatOnlyControlWaitsForTheTargetsOwnCombat)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    // Alice's combat is not bob's.
+    game->setActivePhase(4);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
+    EXPECT_TRUE(game->pendingTurnControlCombatOnly(bobSeat));
+    game->setActivePhase(4);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    // A turn passed on inside the combat phase ends the control with it.
+    ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
 }
 
 } // namespace
