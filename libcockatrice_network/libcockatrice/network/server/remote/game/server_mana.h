@@ -100,6 +100,9 @@ struct ManaRecord
     /// while the permanent is still the same object.
     bool exertSet = false;
     int exertZoneChanges = 0;
+    /// TapForMana (`returnsAtUntap`): this activation marked the permanent to return to hand at the next untap step.
+    bool returnMarkSet = false;
+    int returnMarkZoneChanges = 0;
     /// TapForMana (MANA-ACTIVATION-LIMIT): the permanent's `ActivationLimit$` count this used (the `A:` index; -1:
     /// none), the turn epoch it was counted in, and the permanent's zoneChanges then. Undo gives the use back.
     int limitIndex = -1;

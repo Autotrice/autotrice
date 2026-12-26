@@ -716,6 +716,9 @@ struct CardRulesState
     /// its controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R:
     /// exerted; U: yes.
     bool exerted = false;
+    /// Undiscovered Paradise: a mana ability marked the permanent to return to its owner's hand at its controller's next
+    /// untap step. Z: any reset and any move off the battlefield; R: no; U: yes.
+    bool returnAtUntap = false;
     /// KW-RENOWN (CR 702.111): the creature has become renowned (its Renown combat damage was dealt). Lasts while
     /// the permanent stays; a change of control keeps it. Z: any reset and any move off the battlefield; R: no
     /// (server-only until a client field exists); U: yes (whole-struct snapshot; the renown undo step clears it).
@@ -1231,6 +1234,14 @@ public:
     void setExerted(bool value)
     {
         rules.exerted = value;
+    }
+    bool getReturnAtUntap() const
+    {
+        return rules.returnAtUntap;
+    }
+    void setReturnAtUntap(bool value)
+    {
+        rules.returnAtUntap = value;
     }
     bool isRenowned() const
     {

@@ -759,6 +759,22 @@ bool isDontUntapEffect(const ScriptAbility &ability, const QMap<QString, QString
            repl.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen");
 }
 
+/// `SubAbility$` `DB$ Pump | Defined$ Self | KW$ HIDDEN During your next untap step, as you untap your permanents,
+/// return <name> to its owner's hand.` (Undiscovered Paradise): the permanent returns to hand at its controller's
+/// next untap step.
+bool isReturnAtUntapPump(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Pump") ||
+        !onlyParams(sub, {QStringLiteral("Defined"), QStringLiteral("KW")}) ||
+        sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    const QString kw = sub.param(QStringLiteral("KW")).trimmed();
+    return kw.startsWith(QLatin1String("HIDDEN During your next untap step, as you untap your permanents, return ")) &&
+           kw.endsWith(QLatin1String(" to its owner's hand."));
+}
+
 /// MANA-BATTERY: `SubAbility$` `DB$ Mana | Produced$ <same> | Amount$ X` (`X:Count$xPaid`) beside `SubCounter<X/...>`.
 bool parseBatterySubAbility(const ScriptAbility &ability, const QMap<QString, QString> &svars, const QString &xCounter)
 {
@@ -1118,6 +1134,8 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             mana.xAddsBase = true;
         } else if (shape.tap && !shape.sacSelf && isDontUntapEffect(ability, face.svars)) {
             mana.doesntUntap = true;
+        } else if (shape.tap && !shape.sacSelf && isReturnAtUntapPump(ability, face.svars)) {
+            mana.returnsAtUntap = true;
         } else if (isSacrificeWhenEmpty(ability, face.svars, shape.counterType)) {
             mana.sacrificesWhenEmpty = true;
         } else if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {

@@ -217,7 +217,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.activationCountedEpoch, b.activationCountedEpoch) && same(a.activationCounted, b.activationCounted) &&
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&
-           same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.renowned, b.renowned) &&
+           same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.returnAtUntap, b.returnAtUntap) && same(a.renowned, b.renowned) &&
            same(a.enterHaste, b.enterHaste) && same(a.saddledEpoch, b.saddledEpoch) &&
            same(a.saddlerEpoch, b.saddlerEpoch) && same(a.saddledMountIds, b.saddledMountIds) &&
            same(a.crewedEpoch, b.crewedEpoch) && same(a.pendingCrewCount, b.pendingCrewCount) &&
