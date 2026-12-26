@@ -123,6 +123,9 @@ struct RememberedCards
     /// `ImprintChosen$`); they join the source's imprinted cards once the plan runs, and `Defined$ Imprinted` reads
     /// both.
     QList<Server_Card *> imprinted;
+    /// T8-778: a look of this resolve imprinted its unchosen rest (`ImprintRest$`), possibly no card at all. A spell's
+    /// `Defined$ Imprinted` then reads a known-empty set rather than refusing.
+    bool imprintedProduced = false;
     /// TOKEN-ATEOT: `RememberTokens$`. Groups of tokens an earlier Token link of this resolve makes (Step::tokenGroup).
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
