@@ -40,6 +40,7 @@ struct AnimateSpec
         AsLongAsInPlay,         ///< `AsLongAsInPlay`: while the source stays on the battlefield
         UntilEndOfYourNextTurn, ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
         UntilYourNextUpkeep,    ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
+        UntilEndOfYourNextUpkeep, ///< `UntilTheEndOfYourNextUpkeep`: lapses as the controller's next upkeep is over
         UntilEndOfCombat        ///< `UntilEndOfCombat`: lapses as the combat phase ends
     };
 

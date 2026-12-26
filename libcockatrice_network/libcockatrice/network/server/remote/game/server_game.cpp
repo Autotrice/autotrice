@@ -5379,7 +5379,8 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             effecthandlers::returnGainedControl(*this);
             break;
         }
-        case DurationMoment::UpkeepStart: {
+        case DurationMoment::UpkeepStart:
+        case DurationMoment::UpkeepEnd: {
             // R1: `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
             // its own, like the turn change before it.
             int ended = 0;
@@ -6498,6 +6499,11 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
         GameEventStorage upkeepGes;
         sweepDurations({serverrules::DurationMoment::UpkeepStart, activePlayer, turnNumber}, upkeepGes); // R1
         upkeepGes.sendToGame(this);
+    }
+    if (gameStarted && previousPhase == UPKEEP_PHASE && newPhase > UPKEEP_PHASE) {
+        GameEventStorage upkeepEndGes; // t8-836: "until the end of your next upkeep"
+        sweepDurations({serverrules::DurationMoment::UpkeepEnd, activePlayer, turnNumber}, upkeepEndGes);
+        upkeepEndGes.sendToGame(this);
     }
     if (activePhase == UPKEEP_PHASE && previousPhase != UPKEEP_PHASE) {
         runDuties(DutyMoment::Upkeep);

@@ -1021,6 +1021,8 @@ public:
             } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
                 // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
                 e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->getTurnNumber());
+            } else if (spec.thisTurnAndNextTurn) {
+                e.duration = serverrules::Duration::thisAndNextTurn(ctx.game->getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {

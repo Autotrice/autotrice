@@ -1,0 +1,324 @@
+/** @file t8_836_duration_words_test.cpp
+ *  @brief t8-836: effect duration words with a reader: `UntilTheEndOfYourNextUpkeep` (Animate) and
+ *         `ThisTurnAndNextTurn` (Effect). Each registers one expiry event and undoes with its resolve. Made-up scripts.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include "game/effect_duration.h"
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"dusk", "Name:Test Dusk\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+             "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"},
+    {"truce", "Name:Test Truce\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | Stackable$ False | "
+              "StaticAbilities$ STCantAttack | Duration$ ThisTurnAndNextTurn\n"
+              "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature | Description$ Creatures can't attack.\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (int i = 0; i < 8; ++i) {
+        deck.addCard("Test Dusk", "main");
+        deck.addCard("Test Truce", "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class DurationWordsTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        ASSERT_EQ(game->getActivePlayer(), 0);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(ZoneNames::TABLE);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Activates @p source's first ability and resolves it.
+    void activate(Server_Card *source)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage activated;
+        ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
+        Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        Command_ResolveCard resolve;
+        resolve.set_card_id(ability->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    }
+
+    Response::ResponseCode undoResolve()
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    void advance(int turns)
+    {
+        for (int i = 0; i < turns; ++i) {
+            game->nextTurn();
+        }
+    }
+};
+
+bool supported(const char *text)
+{
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(text)).faces[0]);
+    return !s.abilities.isEmpty() && s.abilities[0].supported;
+}
+
+} // namespace
+
+TEST(DurationWordsRules, TheCardsScriptsAreSupported)
+{
+    EXPECT_TRUE(supported(
+        "Name:Test Dusk\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
+        "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"));
+    EXPECT_TRUE(supported(
+        "Name:Test Truce\nManaCost:2\nTypes:Sorcery\nA:SP$ Effect | Stackable$ False | StaticAbilities$ STCantAttack | "
+        "Duration$ ThisTurnAndNextTurn\nSVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature\n"));
+}
+
+TEST(DurationWordsRules, UpkeepEndAndTwoTurnDurationsExpireOnTheirOwnMoment)
+{
+    using serverrules::Duration;
+    using serverrules::DurationMoment;
+    const Duration upkeep = serverrules::durationFrom(serverrules::toVariant(Duration::untilUpkeepEndOf(2, 5)));
+    EXPECT_EQ(upkeep.kind, Duration::Kind::UntilUpkeepEnd);
+    EXPECT_TRUE(serverrules::expiredAt(upkeep, {DurationMoment::UpkeepEnd, 2, 6}));
+    EXPECT_FALSE(serverrules::expiredAt(upkeep, {DurationMoment::UpkeepEnd, 2, 5})) << "the turn it was made in";
+    EXPECT_FALSE(serverrules::expiredAt(upkeep, {DurationMoment::UpkeepEnd, 1, 6})) << "someone else's upkeep";
+    EXPECT_FALSE(serverrules::expiredAt(upkeep, {DurationMoment::UpkeepStart, 2, 6}));
+
+    const Duration two = serverrules::durationFrom(serverrules::toVariant(Duration::thisAndNextTurn(5)));
+    EXPECT_EQ(two.kind, Duration::Kind::ThisAndNextTurn);
+    EXPECT_FALSE(serverrules::expiredAt(two, {DurationMoment::TurnEnd, 0, 5}));
+    EXPECT_TRUE(serverrules::expiredAt(two, {DurationMoment::TurnEnd, 1, 6}));
+}
+
+TEST_F(DurationWordsTest, AnimateLastsThroughTheNextUpkeepAndEndsWhenItIsOver)
+{
+    startGame();
+    Server_Card *dusk = put(players[0], "Test Dusk");
+    activate(dusk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(3); // my next turn
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->setActivePhase(1 /* upkeep */);
+    EXPECT_EQ(game->getEotBuffs().size(), 1) << "still there during the upkeep";
+    game->setActivePhase(2 /* draw */);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationWordsTest, AnimateUpkeepIgnoresAnOpponentsUpkeepAndUndoesAsOneUnit)
+{
+    startGame();
+    Server_Card *dusk = put(players[0], "Test Dusk");
+    activate(dusk);
+    advance(1);
+    game->setActivePhase(1);
+    game->setActivePhase(2);
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationWordsTest, TwoTurnEffectEndsWithTheNextTurnAndUndoesAsOneUnit)
+{
+    startGame();
+    Server_Card *truce = put(players[0], "Test Truce");
+    activate(truce);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    advance(1); // the end of this turn
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "still holds through the next turn";
+    advance(1); // the end of the next turn
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationWordsTest, TwoTurnEffectUndoesWithItsResolve)
+{
+    startGame();
+    Server_Card *truce = put(players[0], "Test Truce");
+    activate(truce);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}

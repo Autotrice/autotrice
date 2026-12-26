@@ -655,7 +655,8 @@ public:
             buff.duration = serverrules::Duration::untilTurnOf(ctx.caster->getPlayerId());
         }
         if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn ||
-            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep) {
+            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep ||
+            spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
             if (!ctx.caster) {
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
@@ -665,6 +666,8 @@ public:
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
             if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
                 buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
+            } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
+                buff.duration = serverrules::Duration::untilUpkeepEndOf(yourId, ctx.game->getTurnNumber());
             } else {
                 buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
             }
