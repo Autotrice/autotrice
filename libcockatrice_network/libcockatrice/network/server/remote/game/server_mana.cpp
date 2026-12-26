@@ -4083,7 +4083,7 @@ QString ManaTapper::undo(Server_Game *game,
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.prototypeRecorded ||
          record.warpRecorded || record.overloadRecorded || record.mutateRecorded || record.kickRecorded ||
-         record.casualtyRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
+         record.optionalCostRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
          record.altCostRecorded || record.faceRecorded || record.exileRecorded || record.escapeRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
@@ -4155,8 +4155,9 @@ QString ManaTapper::undo(Server_Game *game,
                     spell->setTimesCostRepeated(-1);
                     spell->setKickerPaid(-1, false);
                 }
-                if (record.casualtyRecorded) {
-                    spell->setBargained(0); // the sacrifice went back: no copy
+                if (record.optionalCostRecorded) {
+                    spell->setBargained(-1); // the answer stays (extraCostChoice), so paying again asks for the cards
+                    spell->setTeamwork(-1);
                 }
                 if (record.giftRecorded) {
                     spell->setGiftPromisedTo(-2);
@@ -6633,14 +6634,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 if (request.buyback) {
                     castFacts.modes.insert(QStringLiteral("Buyback"));
                 }
-                // Bargain is paid by hand and not recorded, so a bargained cast can't be told: the price is not
-                // guessed.
+                // The price follows what the caster answered, before the sacrifice itself is made. Without an answer
+                // it is not guessed.
                 for (const QString &keyword : spellFace->keywords) {
                     if (keyword.trimmed() == QLatin1String("Bargain")) {
-                        if (spell->getBargained() < 0) {
+                        if (spell->getBargained() > 0 || spell->getExtraCostChoice() == 0) {
+                            castFacts.modes.insert(QStringLiteral("Bargain"));
+                        } else if (spell->getBargained() < 0) {
                             castFacts.unclear.insert(QStringLiteral("Bargain"));
-                        } else if (spell->getBargained() > 0) {
-                            castFacts.modes.insert(QStringLiteral("Bargain")); // recorded when it was cast
                         }
                     }
                 }
@@ -7265,7 +7266,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             // can ask again.
             const bool isOptional = extra.optional;
             teamworkMin = (chosen == 0 && extra.teamworkPower > 0) ? extra.teamworkPower : 0;
-            result.casualtyCharged = chosen == 0 && extra.casualty;
+            result.optionalCostCharged = isOptional && chosen == 0;
             if (chosen < 0 || chosen >= extra.options.size()) {
                 if (isOptional && chosen < 0) {
                     // Optional cost unanswered: treat as "don't pay" and leave choice unset for resolve to ask again.
@@ -7566,6 +7567,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
+                        result.optionalCostGone = result.optionalCostCharged;
                         return refusedPayment(result,
                                               QStringLiteral("%1 isn't there to pay with: pay by hand").arg(pick.raw));
                     }
@@ -9044,10 +9046,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             game->noteManaSpentToCastSpell(player->getPlayerId(), manaSpent);
         }
     }
-    if (result.casualtyCharged) {
-        spell->setBargained(1); // the sacrifice is paid: the copy trigger reads it
-        record.casualtyRecorded = true;
-    }
     if (result.giftCharged) {
         spell->setGiftPromisedTo(result.giftValue);
         record.giftRecorded = true;
@@ -9182,6 +9180,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
                       abilityPicked ? &paidFacts : nullptr, (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
                       abilityPicked ? &paidObjects : nullptr);
+        if (result.optionalCostCharged && !paidFacts.isEmpty()) {
+            // The sacrifice or the tap is made, so the spell counts as cast that way.
+            if (teamworkMin > 0) {
+                spell->setTeamwork(1);
+            } else {
+                spell->setBargained(1);
+            }
+            record.optionalCostRecorded = true;
+        }
         if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
             // COST-PAID-LKI: the card returned to hand as the cost, as it was on the battlefield, for
             // `ConditionDefined$ Returned`. The move is undone by the record, the facts by the payment's undo.

@@ -455,7 +455,6 @@ ExtraCostChoice ExtraCostChoice::forFace(const CardFace &face)
         }
         out.has = true;
         out.optional = true;
-        out.casualty = true;
         bool numeric = false;
         const int power = fields.size() == 2 ? fields.at(1).trimmed().toInt(&numeric) : 0;
         if (!numeric || power < 1 || power > 100) {
