@@ -479,6 +479,10 @@ QStringList checkRepeat(const ScriptAbility &ability,
     }
     // Two passes back to back, checked as one chain: a later pass's picks are asked when the spell is planned, before
     // the earlier pass has run, so the ordinary "pick after an effect that changes it" rules apply across passes.
+    // A pass that asks an optional discard (rules::passAsks) is planned alone: the resolver runs it and pauses before
+    // planning the next one, so a later pass's pick is asked against the hands the earlier pass left.
+    const bool lazyPasses = passAsks(ability, *svars);
+    const int rounds = lazyPasses ? 1 : 2;
     CardFace twice;
     twice.svars = *svars;
     QStringList keys;
@@ -486,7 +490,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
         // the Repeat's own targets are picked once, before the first pass (effectsupport::repeatPasses)
         keys << QStringLiteral("__RepeatTargets");
     }
-    for (int round = 0; round < 2; ++round) {
+    for (int round = 0; round < rounds; ++round) {
         for (int i = 0; i < pass.size(); ++i) {
             keys << QStringLiteral("__Repeat%1_%2").arg(round).arg(i);
         }

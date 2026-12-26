@@ -5075,7 +5075,8 @@ void checkChain(const CardFace &face,
             break;
         }
     }
-    if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
+    if ((isOptionalRepeat(ability) || passAsks(ability, face.svars)) &&
+        (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
         linkReasons.append(QStringLiteral("repeat:optional-no-pause"));
