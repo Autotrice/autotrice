@@ -549,8 +549,8 @@ std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
     return card;
 }
 
-const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card,
-                                   const EffectStatic &entry)
+const rules::CardFace *
+entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card, const EffectStatic &entry)
 {
     if (!entry.faceName.isEmpty() && !entry.faceScript.isEmpty()) {
         const auto lookup = library.find(entry.faceScript);
@@ -600,7 +600,7 @@ const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, c
             }
         }
     }
-    return &lookup.script->faces[lookup.face];
+    return lookup.face >= 0 ? &lookup.script->faces[lookup.face] : nullptr;
 }
 
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -631,12 +631,24 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             // planeswalker's -7) names that face from the entry's own face; the offer token must carry it.
             QString activeFace = card ? card->getActiveFace() : entry.sourceActiveFace;
             const QString sourceName = card ? card->getName() : entry.sourceName;
-            if (activeFace.isEmpty() && !face->name.isEmpty() && face->name != sourceName) {
-                activeFace = face->name;
+            if (activeFace.isEmpty() && !face->name.isEmpty()) {
+                // KW-FUSE: the fused face carries the whole card's name ("A // B"), equal to the source's own, yet
+                // it is still a face the offer must name once the card has left the stack and lost its active face.
+                bool fusedFace = false;
+                if (face->name == sourceName) {
+                    const auto lookup = library.find(sourceName);
+                    if (lookup) {
+                        const auto fused = fusedScriptOf(lookup.script);
+                        fusedFace = fused && face == &fused->faces[0];
+                    }
+                }
+                if (face->name != sourceName || fusedFace) {
+                    activeFace = face->name;
+                }
             }
             sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
-                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute,
-                            sourceName, card ? card->getProviderId() : entry.sourceProviderId, activeFace});
+                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute, sourceName,
+                            card ? card->getProviderId() : entry.sourceProviderId, activeFace});
         }
     }
     return sources;

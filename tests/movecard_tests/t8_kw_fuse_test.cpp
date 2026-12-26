@@ -114,6 +114,14 @@ const char *kScripts[][2] = {
              "Name:Test Trouble\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ LoseLife | Defined$ You | LifeAmount$ X | SpellDescription$ lose life per card in hand.\n"
              "SVar:X:Count$ValidHand Card.YouOwn\n"},
+    {"beck", "Name:Test Beck\nManaCost:G\nTypes:Sorcery\nK:Fuse\n"
+             "A:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ gain 1.\n"
+             "SVar:BeckTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+             "Execute$ BeckGain | TriggerDescription$ gain 1.\n"
+             "SVar:BeckGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+             "AlternateMode:Split\n\nALTERNATE\n\n"
+             "Name:Test Call\nManaCost:W\nTypes:Sorcery\n"
+             "A:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ gain 1.\n"},
     {"plain", "Name:Test Plain\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ gain 3.\n"
               "AlternateMode:Split\n\nALTERNATE\n\n"
@@ -130,6 +138,7 @@ std::string makeDeck()
     deck.addCard("Test Clash // Test Collide", "main");
     deck.addCard("Test Plain // Test Other", "main");
     deck.addCard("Test Toil // Test Trouble", "main");
+    deck.addCard("Test Beck // Test Call", "main");
     deck.addCard("Forest", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -582,3 +591,25 @@ TEST_F(T8KwFuseTest, TroubleCountsTheTwoCardsToilJustDrewForTheSamePlayer)
 }
 
 } // namespace
+
+TEST_F(T8KwFuseTest, AFusedSpellsTriggerOfferKeepsTheWholeCardNameAfterTheCardLeftTheStack)
+{
+    startGame();
+    const QString whole = QStringLiteral("Test Beck // Test Call");
+    Server_Card *card = moveTo(players[0], whole, ZoneNames::GRAVE); // off the stack: no active face any more
+    ASSERT_NE(card, nullptr);
+    ASSERT_TRUE(card->getActiveFace().isEmpty());
+    EffectStatic entry;
+    entry.controllerId = players[0]->getPlayerId();
+    entry.sourcePlayerId = players[0]->getPlayerId();
+    entry.sourceCardId = card->getId();
+    entry.sourceName = whole;
+    entry.faceScript = whole;
+    entry.faceName = whole;
+    entry.triggers = {QStringLiteral("BeckTrig")};
+    entry.armed = true;
+    game->addEffectStatic(entry);
+    const auto sources = serverrules::effectTriggerSources(game, server.library);
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources[0].sourceActiveFace, whole);
+}
