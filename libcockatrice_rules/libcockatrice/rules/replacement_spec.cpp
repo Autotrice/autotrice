@@ -2121,15 +2121,29 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // `reasons` rule it out as an Effect's line, `perm` as a permanent's own line.
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
-    static const QSet<QString> keys = {"Event",       "Prevent",      "IsCombat",          "ActiveZones",
-                                       "ValidSource", "ValidTarget",  "Description",       "Secondary",
-                                       "PlayerTurn",  "DamageAmount", "Hellbent",          "RetiresEffect",
-                                       "GainsLife",   "RedirectTo",   "ReplacementResult", "RelativeToSource"};
+    static const QSet<QString> keys = {
+        "Event",       "Prevent",    "IsCombat",          "ActiveZones",      "ValidSource", "ValidTarget",
+        "Description", "Secondary",  "PlayerTurn",        "DamageAmount",     "Hellbent",    "RetiresEffect",
+        "GainsLife",   "RedirectTo", "ReplacementResult", "RelativeToSource", "ValidCause",  "CauseIsSource"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !((!amountForm || allowGate) && StaticCondition::isGateKey(key)) &&
             !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
             perm.append(QStringLiteral("prevent:") + key);
+        }
+    }
+    // t8-831: `ValidCause$ Spell.IsTargeting Self | CauseIsSource$ True` (Bronze Horse): only damage whose source is a
+    // spell that targets the line's holder. Only the pair is read, and only on a permanent's own line (an Effect has
+    // no holder to be "Self"); any other ValidCause$ / CauseIsSource$ stays unsupported.
+    if (r.has(QStringLiteral("ValidCause")) || r.has(QStringLiteral("CauseIsSource"))) {
+        if (r.param(QStringLiteral("ValidCause")).trimmed() == QLatin1String("Spell.IsTargeting Self") &&
+            r.param(QStringLiteral("CauseIsSource")).trimmed() == QLatin1String("True") &&
+            !r.has(QStringLiteral("ValidSource"))) {
+            out.spellTargetsHolder = true;
+            reasons.append(QStringLiteral("prevent:ValidCause")); // an Effect's line has no holder to be targeted
+        } else {
+            reasons.append(QStringLiteral("prevent:ValidCause"));
+            perm.append(QStringLiteral("prevent:ValidCause"));
         }
     }
     // "if they share a color": the victim card must share a colour with the source (the server compares both).
@@ -2535,7 +2549,8 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     // A redirect (`DamageTarget$ You` / `ReplacedSourceController`) is not a prevention: the shield has no field to
     // send the damage on, so it stays manual even when the victim is readable.
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
-        out.hellbent || out.playerTurn || !victimRead || !out.redirectTo.isEmpty() || !out.tokenScript.isEmpty()) {
+        out.spellTargetsHolder || out.hellbent || out.playerTurn || !victimRead || !out.redirectTo.isEmpty() ||
+        !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));
     }
     if (emblemNarrowed) {
