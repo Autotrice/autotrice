@@ -2059,9 +2059,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // whichever of the two holds it when the move runs.
     const bool chosenFromHandOrLibrary =
         kind == DefinedSpec::ChosenCard && destination == QLatin1String("Battlefield") &&
-        (originParts.isEmpty() ||
-         (originParts.size() == 2 && originParts.contains(QStringLiteral("Hand")) &&
-          originParts.contains(QStringLiteral("Library"))));
+        (originParts.isEmpty() || (originParts.size() == 2 && originParts.contains(QStringLiteral("Hand")) &&
+                                   originParts.contains(QStringLiteral("Library"))));
     const bool definedAnywhere = originFromDefined || originFromList || originFromAny || chosenFromHandOrLibrary;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
@@ -2242,10 +2241,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         (chosenFromHandOrLibrary || origin == QLatin1String("Hand"))) {
         // t8-930: the chosen card enters with counters whose amount is a number or a count worked out when the move is
         // planned ("X +1/+1 counters, X the differently named lands you control").
-        reasons.append(counterShapeReasons(ability,
-                                           {QStringLiteral("Hand"), QStringLiteral("Hand,Library"),
-                                            QStringLiteral("Library,Hand"), QString()},
-                                           destination, svars));
+        reasons.append(counterShapeReasons(
+            ability,
+            {QStringLiteral("Hand"), QStringLiteral("Hand,Library"), QStringLiteral("Library,Hand"), QString()},
+            destination, svars));
     } else if (origin == QLatin1String("Hand")) {
         // ZONE-COUNTERS: Defined$ Self leaving the hand reads any destination that shape allows (Exile for suspend).
         // SUSPEND-X: a suspend whose X is paid in the cost carries `WithCountersAmount$ X` (`SVar:X:Count$xPaid`);

@@ -130,11 +130,12 @@ const char *kScripts[][2] = {
                  "SVar:DBManifest:DB$ Manifest | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     // t8-930: Eladamri, Korvecdal: choose the top card of the library or a card in hand; a creature enters.
-    {"korvec", "Name:Test Korvec\nManaCost:1 G\nTypes:Sorcery\n"
-               "A:SP$ ChooseCard | ChoiceZone$ Hand,Library | Choices$ Card.TopLibrary+YouOwn,Card.YouOwn+inZoneHand | "
-               "SubAbility$ DBPut\n"
-               "SVar:DBPut:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Library,Hand | ConditionDefined$ ChosenCard | "
-               "ConditionPresent$ Creature | Destination$ Battlefield\n"},
+    {"korvec",
+     "Name:Test Korvec\nManaCost:1 G\nTypes:Sorcery\n"
+     "A:SP$ ChooseCard | ChoiceZone$ Hand,Library | Choices$ Card.TopLibrary+YouOwn,Card.YouOwn+inZoneHand | "
+     "SubAbility$ DBPut\n"
+     "SVar:DBPut:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Library,Hand | ConditionDefined$ ChosenCard | "
+     "ConditionPresent$ Creature | Destination$ Battlefield\n"},
     // t8-930: Chief Montgomery Scott: the chosen creature enters with X +1/+1 counters, X the differently named lands.
     {"scott", "Name:Test Scott\nManaCost:1 R\nTypes:Sorcery\n"
               "A:SP$ ChooseCard | ChoiceZone$ Hand | Choices$ Creature.YouOwn | Optional$ True | SubAbility$ DBPut\n"
@@ -158,8 +159,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig", "Test Culprit", "Test Mask", "Test Korvec", "Test Scott",
-                                "Test Scott Any"}) {
+    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig", "Test Culprit", "Test Mask",
+                             "Test Korvec", "Test Scott", "Test Scott Any"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -408,8 +409,7 @@ protected:
                     answer = i; // the library's cards are listed by position, not by id
                 }
             }
-            if (answer < 0 && request.prompt().options_size() == 2 &&
-                request.prompt().options(0).label() == "Yes") {
+            if (answer < 0 && request.prompt().options_size() == 2 && request.prompt().options(0).label() == "Yes") {
                 answer = 0; // "Do you want to ChooseCard?"
             }
             if (answer < 0) {
@@ -430,9 +430,9 @@ protected:
                 for (const auto *item : done.getGameEventList()) {
                     events += item->getGameEvent().ShortDebugString() + "\n";
                 }
-                ADD_FAILURE() << "EVENTS " << events << "answer " << step << " got " << code << " idx " << answer << " of "
-                              << request.prompt().options_size() << " min " << request.prompt().min() << " max "
-                              << request.prompt().max() << " kind " << request.prompt().kind() << " text "
+                ADD_FAILURE() << "EVENTS " << events << "answer " << step << " got " << code << " idx " << answer
+                              << " of " << request.prompt().options_size() << " min " << request.prompt().min()
+                              << " max " << request.prompt().max() << " kind " << request.prompt().kind() << " text "
                               << request.prompt().text();
                 return false;
             }
@@ -657,8 +657,10 @@ TEST_F(ChangeZoneChooserTest, ChosenCardMovesFromAListedOrAnOmittedOrigin)
         const auto lookup = server.library.find(QString::fromLatin1(name));
         ASSERT_TRUE(lookup) << name;
         for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
-            EXPECT_EQ((ability.supported ? QString() : QString::fromLatin1(name) + QLatin1String(": ") +
-                                                           ability.reasons.join(QLatin1Char(','))).toStdString(),
+            EXPECT_EQ((ability.supported
+                           ? QString()
+                           : QString::fromLatin1(name) + QLatin1String(": ") + ability.reasons.join(QLatin1Char(',')))
+                          .toStdString(),
                       std::string());
         }
     }

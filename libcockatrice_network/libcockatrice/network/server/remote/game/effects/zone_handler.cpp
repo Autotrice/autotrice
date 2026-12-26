@@ -2964,11 +2964,11 @@ public:
         const bool battlefieldPickCounters =
             picking && !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::TABLE) &&
             destination == QLatin1String(ZoneNames::EXILE) && !spec.changeType.isEmpty();
-        if (hasCounters &&
-            (!(handSelf || selfExileCounters || graveCounters || definedCounters || definedGraveCounters ||
-               chosenGraveCounters || chosenHandCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
-               targetedExileCounters || searchCounters || exileReturnCounters || battlefieldPickCounters) ||
-             spec.withCountersType.isEmpty())) {
+        if (hasCounters && (!(handSelf || selfExileCounters || graveCounters || definedCounters ||
+                              definedGraveCounters || chosenGraveCounters || chosenHandCounters ||
+                              triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters ||
+                              searchCounters || exileReturnCounters || battlefieldPickCounters) ||
+                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
