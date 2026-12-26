@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -193,6 +194,41 @@ QList<Server_Card *> tableCardsOf(const Server_Player *player)
 {
     const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
     return table ? table->getCards() : QList<Server_Card *>();
+}
+
+QStringList effectiveEnchantKeywords(const Server_Game *game,
+                                     const Server_Card *aura,
+                                     const rules::CardFace *face,
+                                     const QStringList &planned)
+{
+    QStringList removed;
+    QStringList added;
+    if (game && aura && aura->getZone() && aura->getZone()->getPlayer()) {
+        const int holderId = aura->getZone()->getPlayer()->getPlayerId();
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId == holderId && buff.targetCardId == aura->getId()) {
+                removed += buff.removeEnchantKeywords;
+                added += buff.enchantKeywords;
+            }
+        }
+    }
+    for (const QString &entry : planned) {
+        if (entry.startsWith(QLatin1Char('-'))) {
+            removed.append(entry.mid(1));
+        } else {
+            added.append(entry);
+        }
+    }
+    QStringList out;
+    if (face) {
+        for (const QString &keyword : face->keywords) {
+            rules::AttachSpec::Enchant enchant;
+            if (rules::AttachSpec::parseEnchant(keyword, enchant) && !removed.contains(keyword.trimmed())) {
+                out.append(keyword);
+            }
+        }
+    }
+    return out + added;
 }
 
 QList<Server_Player *> livePlayers(Server_Game *game)
@@ -5266,6 +5302,24 @@ QString colorName(QChar letter)
 
 } // namespace
 
+void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    if (!card || !facts.cmcKnown || card->getCopyMods().noManaCost || !card->getZone() ||
+        card->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
+    const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+    if (!printed.valid || printed.xCount() <= 0) {
+        return;
+    }
+    if (card->getXPaid() >= 0) {
+        facts.cmc += printed.xCount() * card->getXPaid();
+    } else {
+        facts.cmcKnown = false;
+    }
+}
+
 rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
 {
     rules::SpellFacts spell;
@@ -6223,6 +6277,9 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.triggeredCard = factsOf(library, triggeredCard,
                                       cardController && cardController->getPlayerId() == controller->getPlayerId(),
                                       triggeredCard == source);
+        if (board.triggeredCard) {
+            addPaidXToManaValue(library, triggeredCard, *board.triggeredCard);
+        } // a spell cast with X (CR 202.3e)
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server
