@@ -250,11 +250,14 @@ public:
     [[nodiscard]] QStringList apis() const override
     {
         return {QStringLiteral("RollDice"), QStringLiteral("FlipCoin"), QStringLiteral("RollPlanarDice"),
-                QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues")};
+                QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("BlankLine")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("BlankLine")) {
+            return {}; // a spacer: nothing to do, the SubAbility chain still runs
+        }
         if (link.api == QLatin1String("RollPlanarDice")) {
             if (!ctx.caster) {
                 return QStringLiteral("this planar die roll has no player; resolve it by hand");

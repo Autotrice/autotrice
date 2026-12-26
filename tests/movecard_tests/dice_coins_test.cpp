@@ -121,6 +121,22 @@ const char *kScripts[][2] = {
      "SVar:DBPlaneswalk:DB$ Planeswalk | Optional$ True | SpellDescription$ Planeswalk\n"
      "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"blankvote",
+     "Name:Test Blank Vote\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSpace\n"
+     "SVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote | SpellDescription$ ,,,,,,\n"
+     "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos\n"
+     "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
+     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
+    {"pathanimist",
+     "Name:Test Path\nManaCost:3 G\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | ChangeNum$ 2 | "
+     "Tapped$ True | SubAbility$ DBSpace\n"
+     "SVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote | SpellDescription$ ,,,,,,\n"
+     "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos | "
+     "StackDescription$ SpellDescription\n"
+     "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
+     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
@@ -139,6 +155,7 @@ std::string makeDeck()
     deck.addCard("Test Planar Spell", "main");
     deck.addCard("Test Planewalk Spell", "main");
     deck.addCard("Test Planar Vote", "main");
+    deck.addCard("Test Blank Vote", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -408,6 +425,35 @@ TEST_F(DiceCoinsTest, VoteBetweenPlaneswalkAndChaosEnsuesLogsTheChosenBranch)
         delete game;
         game = nullptr;
     }
+}
+
+// BlankLine (Path of the Animist's spacer between the search and the vote) is a link with no effect: no log line, and
+// its SubAbility chain still runs.
+TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunning)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | SubAbility$ A | SpellDescription$ ,,")),
+              QStringList{});
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Bogus$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("BlankLine")), nullptr);
+    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
+        EXPECT_EQ(ability.reasons, QStringList{});
+    }
+    startGame();
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Blank Vote", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the vote after the blank line is held";
+    for (const unsigned option : {0u, 0u, 1u}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(vote(option, ges), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2);
+    for (const QString &line : saysIn(ges)) {
+        EXPECT_FALSE(line.contains(QStringLiteral("BlankLine"))) << line.toStdString();
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before);
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)
