@@ -124,6 +124,9 @@ struct CombatRestriction
         ChosenPlayer = 1 << 5,
         // CantAttack$ only:
         CardOwner = 1 << 6, ///< `Player.CardOwner`: the player who owns the card the static is on
+        /// `Planeswalker.ControlledBy Player.CardOwner`: a planeswalker its controller (the one attacked) is the
+        /// static's card's owner
+        CardOwnerWalkers = 1 << 7,
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.
@@ -197,9 +200,10 @@ struct CombatRestriction
     StaticCondition condition;
     /// CantAttack `UnlessDefender$`: the creature may attack when ANY test holds for the defender (comma = or).
     QList<DefenderTest> unlessDefender;
-    /// CantAttack `DefenderNotNearestToYouInChosenDirection$ True`: the attacker may attack only the nearest opponent in
-    /// the direction the source chose (or a planeswalker that opponent controls; battles are never barred). Only the face-aware parse
-    /// (with SVars) reads it as supported: it needs a permanent that kept the choice, which an Effect doesn't.
+    /// CantAttack `DefenderNotNearestToYouInChosenDirection$ True`: the attacker may attack only the nearest opponent
+    /// in the direction the source chose (or a planeswalker that opponent controls; battles are never barred). Only the
+    /// face-aware parse (with SVars) reads it as supported: it needs a permanent that kept the choice, which an Effect
+    /// doesn't.
     bool defenderNotNearestChosen = false;
     QList<CardTest> cardTests;
     /// CantBlockBy: the same kind of test for ValidBlocker$ properties, judged on the blocker.
