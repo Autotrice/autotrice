@@ -624,4 +624,5 @@ set(MOVECARD_GROUPED_TESTS
     zone_all_rest_test
     zone_all_shuffle_test
     zone_all_test
+    t8_841_static_cant_and_must_modes_test
 )
