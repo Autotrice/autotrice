@@ -1360,10 +1360,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 const int phase = game->getActivePhase(); // the two main phases are 3 and 9
                 if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
                     !game->getStackOrder().isEmpty()) {
-                    gaplog::recordGap(game, QStringLiteral("refused:companion-timing"), card->getName(),
-                                      QStringLiteral("companion"), {},
-                                      QStringLiteral("not your main phase with an empty stack"),
-                                      QStringLiteral("activate"));
+                    gaplog::recordGap(
+                        game, QStringLiteral("refused:companion-timing"), card->getName(), QStringLiteral("companion"),
+                        {}, QStringLiteral("not your main phase with an empty stack"), QStringLiteral("activate"));
                     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                     notice.set_reason("companion: only in your main phase with an empty stack; pay {3} by hand");
                 } else {
