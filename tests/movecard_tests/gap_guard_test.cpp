@@ -177,6 +177,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),
          QStringLiteral("the turn-face-up payment failed (short pool or an unpayable cost part): the plan's issues "
                         "are shown to the player, not an automation gap")},
+        {QStringLiteral("server_player.cpp|event.set_reason(why.toStdString());"),
+         QStringLiteral(
+             "ROOM-UNLOCK: not the sender's Room, no such or an unlocked door, bad timing or a short pool: a "
+             "refused player action; a Room the server can't read records its own gap")},
         {QStringLiteral("server_ignore_effect.cpp|event.set_reason(why.toStdString());"),
          QStringLiteral("T8-616: no ignorable effect on the permanent, already ignored, or the pool cannot pay: a "
                         "refused player action, not an automation gap")},
