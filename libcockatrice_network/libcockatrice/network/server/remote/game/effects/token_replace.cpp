@@ -13,6 +13,7 @@
 #include <QMap>
 #include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -244,10 +245,14 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                TokenPlan &plan,
                                const TokenAsk &ask,
                                bool *pending,
-                               Server_Player **controllerOut)
+                               Server_Player **controllerOut,
+                               Server_Card **copyOut)
 {
     if (controllerOut) {
         *controllerOut = nullptr;
+    }
+    if (copyOut) {
+        *copyOut = nullptr;
     }
     int before = plan.total;
     for (const auto &batch : plan.tokens) {
@@ -413,6 +418,38 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
     }
 
+    // t8-438b: whether @p holder's "first time each turn" gate holds: the tokens its controller created this turn.
+    QString gateFailure;
+    auto firstTokensThisTurn = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face) {
+        Server_Game *game = p->getGame();
+        if (!game) {
+            gateFailure = QStringLiteral("%1 can't tell if this is the first time tokens are created this turn")
+                              .arg(holder->getName());
+            return false;
+        }
+        const QList<Server_Player *> live = serverrules::livePlayers(game);
+        rules::BoardView board =
+            serverrules::buildBoard(live, library, p, holder, serverrules::anyTypeChangingStatic(live, library));
+        board.yourTurn = game->getActivePlayer() == p->getPlayerId();
+        board.turnHistory = serverrules::turnHistoryFor(game);
+        board.viewerId = p->getPlayerId();
+        for (const Server_Player *other : live) {
+            if (other != p) {
+                board.opponentIds.append(other->getPlayerId());
+            }
+        }
+        const std::optional<int> made =
+            rules::CountExpr::parse(QStringLiteral("Count$ThisTurnEntered_Battlefield_Card.tokenCreated+YouOwn"),
+                                    face.svars)
+                .evaluate(board);
+        if (!made) {
+            gateFailure = QStringLiteral("%1 can't tell if this is the first time tokens are created this turn")
+                              .arg(holder->getName());
+            return false;
+        }
+        return *made == 0;
+    };
+
     QList<TokenLine> lines;
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -425,6 +462,16 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
                     (spec.tokenAmount.holderSolved && !holder->isSolved())) {
+                    continue;
+                }
+                const auto &gated = spec.tokenAmount;
+                if ((gated.holderAttached || gated.copyOfAttached) && !holder->getParentCard()) {
+                    continue;
+                }
+                if (gated.oncePerTurn && !firstTokensThisTurn(p, holder, *face)) {
+                    if (!gateFailure.isEmpty()) {
+                        return gateFailure;
+                    }
                     continue;
                 }
                 TokenLine line;
@@ -477,11 +524,21 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     };
 
     // "You may instead": the creating player answers once per creation event, before the lines are ordered.
+    bool copyChosen = false;
     for (int i = 0; i < lines.size(); ++i) {
         if (!lines[i].spec.tokenAmount.optional) {
             continue;
         }
         const QString name = lines[i].holder->getName();
+        if (lines[i].spec.tokenAmount.copyOfAttached) {
+            if (copyChosen) {
+                lines.removeAt(i--); // one copy replacement per creation: the player picked the first
+                continue;
+            }
+            if (!copyOut) {
+                return QStringLiteral("%1 may replace these tokens with copies; create them by hand").arg(name);
+            }
+        }
         bool yes = false;
         for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
             const rules::Match m = it.value() > 0 ? matchOf(lines[i], it.key()) : rules::Match::No;
@@ -515,6 +572,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!ask) {
             return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
         }
+        const bool copyLine = lines[i].spec.tokenAmount.copyOfAttached;
+        Server_Card *copyTarget = copyLine ? const_cast<Server_Card *>(lines[i].holder->getParentCard()) : nullptr;
         PromptSpec prompt;
         prompt.responderId = owner->getPlayerId();
         prompt.text = QStringLiteral("%1: replace the tokens being created?").arg(name);
@@ -548,6 +607,21 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!choices.isEmpty()) {
             lines[i].spec.tokenAmount.replaceScripts = choices.value(keys.value(0).toInt()).second;
             lines[i].kind += QLatin1Char('|') + keys.value(0);
+        }
+        if (copyLine) {
+            *copyOut = copyTarget;
+            copyChosen = true;
+            lines.removeAt(i--);
+        }
+    }
+    if (copyChosen) {
+        // The copies take their own values; a line that adds or swaps token kinds can't be told apart from them.
+        for (const TokenLine &line : lines) {
+            const auto &changes = line.spec.tokenAmount;
+            if (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() || !changes.choices.isEmpty()) {
+                return QStringLiteral("%1 and a copy replacement apply to these tokens; create them by hand")
+                    .arg(line.holder->getName());
+            }
         }
     }
     if (lines.isEmpty()) {

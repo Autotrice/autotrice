@@ -904,6 +904,50 @@ QString effecthandlers::copyBlockReason(const rules::CardScriptLibrary &library,
     return copyBlock(library, card);
 }
 
+std::shared_ptr<PlannedEffect> effecthandlers::makeCopyTokensOfPermanent(const rules::CardScriptLibrary &library,
+                                                                         Server_Player *controller,
+                                                                         Server_Card *copied,
+                                                                         int amount,
+                                                                         QString *reason)
+{
+    auto refuse = [&](const QString &why) -> std::shared_ptr<PlannedEffect> {
+        if (reason) {
+            *reason = why;
+        }
+        return nullptr;
+    };
+    if (!controller || !copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE) {
+        return refuse(QStringLiteral("the permanent to copy is not on the battlefield; create the tokens by hand"));
+    }
+    if (copied->getFaceDown() || !copied->getActiveFace().isEmpty() || !copied->getCopyMods().isEmpty() ||
+        copied->isPrototyped()) {
+        return refuse(
+            QStringLiteral("%1 can't be copied by the server; create the tokens by hand").arg(nameOf(copied)));
+    }
+    const rules::CardFace *face = serverrules::printedFaceOf(library, copied);
+    if (!face) {
+        return refuse(QStringLiteral("the server has no script for %1; create the tokens by hand").arg(nameOf(copied)));
+    }
+    if (copied->getTokenScript().isEmpty() && copied->getCopyOf().isEmpty()) {
+        if (const QString why = copyBlock(library, copied); !why.isEmpty()) {
+            return refuse(why);
+        }
+    }
+    const rules::CardFacts copyFacts = serverrules::factsOf(library, copied, true);
+    if (!copied->getTokenScript().isEmpty()) {
+        const rules::TokenAppearance look = rules::tokenAppearance(*face);
+        return std::make_shared<CopyTokensEffect>(controller, copied->getName(), QString(), copied->getColor(), look.pt,
+                                                  amount, false, look.row, copied->getTokenScript(), QString(),
+                                                  look.annotation);
+    }
+    int p = 0;
+    int t = 0;
+    const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
+    return std::make_shared<CopyTokensEffect>(controller, copied->getName(), copied->getProviderId(),
+                                              copied->getColor(), pt, amount, false,
+                                              rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf());
+}
+
 void effecthandlers::applyCloneCopy(Server_Card *card,
                                     Server_Player *controller,
                                     const QString &copiedName,

@@ -510,6 +510,13 @@ struct ReplacementSpec
         /// `Type$ ReplaceController | NewController$ You` with `Layer$ Control` (Crafty Cutpurse): the matching tokens
         /// are created under the holder's controller instead. The count and kinds do not change.
         bool controllerYou = false;
+        /// t8-438b `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|Card.EnchantedBy` (Mirrormind Crown, Moonlit
+        /// Meditation): the tokens become copies of the permanent the holder is attached to. Always optional.
+        bool copyOfAttached = false;
+        /// `CheckSVar$ X | SVarCompare$ EQ0` with X "tokens you created this turn": only the first creation each turn.
+        bool oncePerTurn = false;
+        /// `IsPresent$ Card.Self+AttachedTo Creature`: only while the holder is attached to a creature.
+        bool holderAttached = false;
 
         /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
         [[nodiscard]] int apply(int count) const
@@ -1277,12 +1284,13 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
                kind == RollDicePtExchangeLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
-               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == EnchantedDestroySacrificeLine ||
-               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
-               kind == EnterDayTimeLine || kind == EnterLoseLifeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
-               kind == LifeReducedLine || kind == EnterPromptLine || kind == ConniveDrawLine ||
-               kind == CopySpellAmountLine || kind == ScryAmountLine || kind == RepeatEventLine;
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
+               kind == EnchantedDestroySacrificeLine || kind == DamageRedirectLine || kind == DamageBodyLine ||
+               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
+               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
+               kind == RepeatEventLine;
     }
     [[nodiscard]] QString reason() const
     {
