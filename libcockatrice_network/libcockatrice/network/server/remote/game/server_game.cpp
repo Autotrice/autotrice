@@ -1285,6 +1285,9 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     commanderParty.init(this, rules::party::findRuleset(commanderPartyRuleset));
 
     for (Server_AbstractPlayer *player : players.values()) {
+        // A restart runs on players still in the game: drop the old zones, counters, commanders and arrows first.
+        // After an ended game this is a no-op.
+        player->clearZones();
         player->setupZones();
     }
     QList<bool> keptWereCommanders;

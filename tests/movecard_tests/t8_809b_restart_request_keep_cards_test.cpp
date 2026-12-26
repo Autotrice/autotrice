@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
@@ -268,9 +269,7 @@ TEST_F(RestartKeepTest, KeptCommanderStaysRegisteredWithoutDanglingPointers)
     // Player 3's sideboard holds Chief, the commander.
     ASSERT_EQ(players[3]->getCommanders().size(), 1);
 
-    for (auto *p : players) {
-        p->clearZones(); // the game ended: its zones are cleared before the next one begins
-    }
+    // No manual clearZones(): a restart runs on players still in the game, so beginNewGame clears them itself.
     RestartRequest request;
     request.activatorId = 0;
     request.keep.append(RestartKeep{3, CardRef{QStringLiteral("Chief"), QString()}});
@@ -282,6 +281,23 @@ TEST_F(RestartKeepTest, KeptCommanderStaysRegisteredWithoutDanglingPointers)
     EXPECT_EQ(commander->getZone()->getName(), QStringLiteral("table"));
     EXPECT_EQ(count(players[3], "command", "Chief"), 0);
     EXPECT_EQ(count(players[0], "table", "Chief"), 1);
+}
+
+TEST_F(RestartKeepTest, RestartRebuildsPlayersStillInTheGame)
+{
+    // Mid-game state that a restart must not carry over: a life total and a stale card id counter.
+    Server_Counter *life = players[1]->getCounters().value(0);
+    ASSERT_NE(life, nullptr);
+    (void)life->setCount(3);
+    const int countersBefore = players[1]->getCounters().size();
+
+    const RestartRequest request = relicRestart(0, 1);
+    game->beginNewGame(&request);
+
+    ASSERT_NE(players[1]->getCounters().value(0), nullptr);
+    EXPECT_NE(players[1]->getCounters().value(0)->getCount(), 3);
+    EXPECT_EQ(players[1]->getCounters().size(), countersBefore);
+    EXPECT_EQ(cardsIn(players[1], "deck") + cardsIn(players[1], "hand"), 29);
 }
 
 TEST_F(RestartKeepTest, OwnerActivatorNotesTheEnterOnce)
