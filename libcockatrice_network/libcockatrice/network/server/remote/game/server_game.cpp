@@ -5918,6 +5918,24 @@ void Server_Game::setActivePlayer(int _activePlayer)
         askOptionalUntaps(askGes);
         askGes.sendToGame(this);
     }
+    // NumPowerSurgeLands: the active player's untapped lands as upkeep begins, after the untap step and before any
+    // trigger resolves. Nobody else has an entry (they read 0).
+    rules->turnHistory->untappedLandsAtTurnStart.clear();
+    if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+        auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        const Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (table) {
+            int lands = 0;
+            for (const Server_Card *card : table->getCards()) {
+                const rules::CardFace *face = serverrules::printedFaceOf(*library, card);
+                if (!card->getTapped() && !card->getFaceDown() && face &&
+                    face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
+                    ++lands;
+                }
+            }
+            rules->turnHistory->untappedLandsAtTurnStart[activePlayer] = lands;
+        }
+    }
     rules->turnStartPending = true;
 }
 
