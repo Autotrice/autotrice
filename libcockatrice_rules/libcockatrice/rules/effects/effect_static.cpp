@@ -2016,6 +2016,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // remembered; checkChain keeps them to chains with such a producer.
                 ownerWordOk = !hasTarget && noCounts;
                 break;
+            case Kind::ImprintedOwner:
+            case Kind::ImprintedController:
+                // The owner / controller of the cards the source imprinted; the server refuses when it has none and
+                // checkChain keeps it to chains with an imprinting producer (or the source's stored memory).
+                ownerWordOk = !hasTarget;
+                break;
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
                 // belongs to that player, one entry per iteration.

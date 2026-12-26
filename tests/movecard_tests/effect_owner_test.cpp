@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -102,12 +103,24 @@ const char *kScripts[][2] = {
     {"fact", "Name:Test Fact\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | EffectOwner$ TriggeredPlayer | "
              "Duration$ Permanent | StaticAbilities$ Pump\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"doctor", "Name:Test Doctor\nManaCost:1 W\nTypes:Instant\n"
+               "A:SP$ Effect | EffectOwner$ RememberedOwner.Opponent | RememberObjects$ You | StaticAbilities$ "
+               "STCantAttack | Duration$ UntilTheEndOfYourNextTurn | SubAbility$ DBCleanup\n"
+               "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ "
+               "Player.IsRemembered,Permanent.RememberedPlayerCtrl | Description$ x\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"suspend", "Name:Test Suspend\nManaCost:1 R W\nTypes:Instant\n"
+                "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | Imprint$ True | "
+                "SubAbility$ DBEffect\n"
+                "SVar:DBEffect:DB$ Effect | StaticAbilities$ Pump | Duration$ UntilTheEndOfYourNextTurn | "
+                "EffectOwner$ ImprintedOwner\n"
+                "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ctrl", "Test Sweep", "Test Until", "Test Fact"}) {
+    for (const char *name : {"Test Ctrl", "Test Sweep", "Test Until", "Test Fact", "Test Doctor", "Test Suspend"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -322,6 +335,51 @@ TEST_F(EffectOwnerTest, ATriggerEventPlayerWithoutATriggerRefusesAndChangesNothi
     resolve(players[0], spell, ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_FALSE(refusalOf(ges).isEmpty());
+}
+
+TEST_F(EffectOwnerTest, RememberedOwnerOpponentOfYouIsRefusedByNoReasonInCoverage)
+{
+    for (const char *name : {"Test Doctor", "Test Suspend"}) {
+        const auto lookup = server.library.find(QString::fromLatin1(name));
+        ASSERT_TRUE(lookup) << name;
+        for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[0]).abilities) {
+            EXPECT_FALSE(ability.reasons.contains(QStringLiteral("param:Effect.EffectOwner")))
+                << name << ": " << ability.reasons.join(QLatin1Char(',')).toStdString();
+        }
+    }
+}
+
+TEST_F(EffectOwnerTest, TheOpponentsOwnTheRememberedYouEffectAndUndoRemovesBoth)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Doctor", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 2) << refusalOf(ges).toStdString();
+    QSet<int> owners;
+    for (const auto &e : game->getEffectStatics()) {
+        owners.insert(e.controllerId);
+        EXPECT_NE(e.duration.kind, serverrules::Duration::Kind::Permanent);
+    }
+    EXPECT_EQ(owners, (QSet<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
+    GameEventStorage ges2;
+    ASSERT_EQ(undoResolve(players[0], ges2), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectOwnerTest, TheImprintedCardsOwnerOwnsTheEffectAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Suspend", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getEffectStatics()[0].controllerId, players[1]->getPlayerId());
+    GameEventStorage ges2;
+    ASSERT_EQ(undoResolve(players[0], ges2), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 } // namespace
