@@ -51,7 +51,8 @@ TEST(T8835Remembered, PlayThatReadsAndRemembersItsOwnMemoryIsSupported)
 {
     const QStringList reasons = reasonsOf(
         "Name:Test Planetarium\nTypes:Legendary Artifact\n"
-        "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPeek | PresentDefined$ Remembered | "
+        "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPeek | PresentDefined$ Remembered "
+        "| "
         "IsPresent$ Card.ThisTurnCast | PresentCompare$ EQ0\n"
         "T:Mode$ Surveil | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPeek | Secondary$ True | "
         "PresentDefined$ Remembered | IsPresent$ Card.ThisTurnCast | PresentCompare$ EQ0\n"
@@ -63,7 +64,8 @@ TEST(T8835Remembered, PlayThatReadsAndRemembersItsOwnMemoryIsSupported)
         "Static$ True\n"
         "T:Mode$ TurnBegin | ValidPlayer$ Player | Execute$ DBCleanup | Static$ True\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
-    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:Remembered-without-producer"))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:Remembered-without-producer")))
+        << reasons.join(",").toStdString();
 }
 
 // Undo/state: the support check changes no game state; a writer with any other defect keeps the card manual.
@@ -71,10 +73,12 @@ TEST(T8835Remembered, WriterWithAnotherReasonStaysManual)
 {
     const QStringList reasons = reasonsOf(
         "Name:Test Planetarium Bad\nTypes:Legendary Artifact\n"
-        "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPlay | PresentDefined$ Remembered | "
+        "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPlay | PresentDefined$ Remembered "
+        "| "
         "IsPresent$ Card.ThisTurnCast | PresentCompare$ EQ0\n"
         "SVar:TrigPlay:DB$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | "
-        "RememberPlayed$ True | NoSuchParam$ True | ConditionDefined$ Remembered | ConditionPresent$ Card.ThisTurnCast | "
+        "RememberPlayed$ True | NoSuchParam$ True | ConditionDefined$ Remembered | ConditionPresent$ Card.ThisTurnCast "
+        "| "
         "ConditionCompare$ EQ0\n");
     EXPECT_FALSE(reasons.isEmpty());
 }
