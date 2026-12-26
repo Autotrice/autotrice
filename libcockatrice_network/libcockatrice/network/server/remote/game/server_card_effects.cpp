@@ -13270,8 +13270,9 @@ QString runResolveSegment(SegmentContext &seg,
                 readsLifeLost = true;
             }
             // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsLifeLost && !readsOwnDamage && !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
-                                                            QStringLiteral("1"))) {
+            if (!readsLifeLost && !readsOwnDamage &&
+                !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
+                                         QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
             }
             amount = qMax(0, amount);
@@ -13286,10 +13287,9 @@ QString runResolveSegment(SegmentContext &seg,
                 // player a lock stops from losing life lost none.
                 // The loss goes through the same life-loss replacements as mutators::changeLife (doubling,
                 // prevention), so the gain reads what each player really loses.
-                const rules::CardScriptLibrary *lossLibrary =
-                    game && game->getRoom() && game->getRoom()->getServer()
-                        ? game->getRoom()->getServer()->getCardScriptLibrary()
-                        : nullptr;
+                const rules::CardScriptLibrary *lossLibrary = game && game->getRoom() && game->getRoom()->getServer()
+                                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                                  : nullptr;
                 QList<Server_Player *> everyone;
                 if (lossLibrary && game->getAutomateCardEffects()) {
                     for (Server_AbstractPlayer *other : game->getPlayers()) {
@@ -13304,10 +13304,10 @@ QString runResolveSegment(SegmentContext &seg,
                         continue;
                     }
                     const Server_Card *unreadable = nullptr;
-                    taken += lossLibrary && game->getAutomateCardEffects() && amount > 0
-                                 ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false,
-                                                                   &unreadable)
-                                 : amount;
+                    taken +=
+                        lossLibrary && game->getAutomateCardEffects() && amount > 0
+                            ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false, &unreadable)
+                            : amount;
                 }
                 remembered.lifeLost = taken;
             }
@@ -14559,6 +14559,120 @@ QString runResolveSegment(SegmentContext &seg,
                 return QString();
             };
             QString reason;
+            // SPECIFY-COUNTER (Exotic Pets): `CounterTypes$ EachType_<valid> | Choices$ Creature.IsRemembered |
+            // SpecifyCounter$ True`: for each kind of counter on the permanents <valid> names, the caster picks one of
+            // the remembered creatures (the tokens an earlier link made) and puts a counter of that kind on it. The
+            // support check lets only that form through. Tokens that are not made yet are not read.
+            if (api == QLatin1String("PutCounter") && link.has(QStringLiteral("SpecifyCounter"))) {
+                if (!remembered.pendingTokenGroups.isEmpty()) {
+                    return QStringLiteral("a counter kind picked for tokens not made yet is not resolved by the "
+                                          "server; resolve it by hand");
+                }
+                QString eachText = link.param(QStringLiteral("CounterTypes")).trimmed();
+                eachText.remove(QStringLiteral("EachType_"));
+                const rules::ValidSelector eachSelector = rules::ValidSelector::parse(eachText);
+                if (!eachSelector.isSupported()) {
+                    return QStringLiteral("this selector can't be read; resolve it by hand");
+                }
+                // The kinds are read now, so an earlier link of this resolve that plans counters would be missed.
+                for (const Step &earlier : steps) {
+                    if (earlier.kind == Step::NamedCounter) {
+                        return QStringLiteral("an earlier link puts counters on; resolve this by hand");
+                    }
+                }
+                QStringList kinds;
+                for (Server_Player *p : players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (!serverrules::exists(permanent)) {
+                            continue; // PHASING
+                        }
+                        const rules::CardFacts facts =
+                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
+                        const rules::Match m = eachSelector.matches(facts);
+                        if (m == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                .arg(nameOf(permanent), eachText);
+                        }
+                        if (m != rules::Match::Yes || leaving.contains(permanent)) {
+                            continue;
+                        }
+                        for (auto it = permanent->getCounters().cbegin(); it != permanent->getCounters().cend(); ++it) {
+                            if (it.value() <= 0) {
+                                continue;
+                            }
+                            const QString kind = permanent->getCounterType(it.key());
+                            if (kind.isEmpty()) {
+                                return QStringLiteral("%1 has a counter of an unnamed kind; resolve it by hand")
+                                    .arg(nameOf(permanent));
+                            }
+                            if (!kinds.contains(kind)) {
+                                kinds.append(kind);
+                            }
+                        }
+                    }
+                }
+                kinds.sort();
+                // The creatures the caster may pick from: the remembered cards still on a battlefield.
+                const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
+                QList<EffectTarget> choices;
+                for (Server_Card *candidate : std::as_const(remembered.cards)) {
+                    Server_CardZone *zone = candidate->getZone();
+                    auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                    if (!holder || zone->getName() != QLatin1String(ZoneNames::TABLE) || leaving.contains(candidate)) {
+                        continue;
+                    }
+                    const rules::Match m = creature.matches(
+                        factsOf(library, candidate, holder == caster, sourcePermanent && candidate == sourcePermanent));
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand")
+                            .arg(nameOf(candidate));
+                    }
+                    if (m == rules::Match::Yes) {
+                        choices.append({nullptr, candidate, holder});
+                    }
+                }
+                for (const QString &kind : kinds) {
+                    if (choices.isEmpty()) {
+                        break;
+                    }
+                    int pickedIndex = 0;
+                    if (choices.size() > 1) {
+                        PromptSpec pick;
+                        pick.kind = PromptSpec::PickCards;
+                        pick.min = 1;
+                        pick.max = 1;
+                        pick.text = QStringLiteral("Choose a creature to put a %1 counter on").arg(kind);
+                        for (int i = 0; i < choices.size(); ++i) {
+                            PromptOption o;
+                            o.key = QStringLiteral("c%1:%2")
+                                        .arg(choices[i].controller->getPlayerId())
+                                        .arg(choices[i].card->getId());
+                            o.label = nameOf(choices[i].card);
+                            o.playerId = choices[i].controller->getPlayerId();
+                            o.zoneName = ZoneNames::TABLE;
+                            o.cardId = choices[i].card->getId();
+                            pick.options.append(o);
+                        }
+                        QStringList keys;
+                        if (!ask(pick, keys)) {
+                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                        }
+                        for (int i = 0; i < choices.size(); ++i) {
+                            if (pick.options[i].key == keys.value(0)) {
+                                pickedIndex = i;
+                            }
+                        }
+                    }
+                    type = kind;
+                    reason = addCounters(choices[pickedIndex].card, choices[pickedIndex].controller);
+                    if (!reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                ++supportedEffects;
+                continue;
+            }
             if (api == QLatin1String("PutCounterAll")) {
                 // One pass of a counter set: every permanent matching @p valid gets @p amount counters of @p kind.
                 const auto putAllOfKind = [&](const QString &validWritten, const QString &kind, int amount) -> QString {
