@@ -1742,7 +1742,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 continue;
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
-            list.append(serverrules::factsOf(library, card, mine));
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
+            applyRememberedRef(facts, ctx.remembered);
+            list.append(facts);
         }
         board.imprinted = list;
     }

@@ -260,7 +260,10 @@ enum class RepeatVerdict
 };
 
 /// RP1: whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
-RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why);
+/// t8-988: @p live says the pass has run and nothing is planned ahead of the marker (a resumed segment opens on it), so
+/// a set is counted in the zones its cards really are in, not the ones the pass is planned to leave them in.
+RepeatVerdict
+repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live = false);
 
 /// REPEAT-REMEMBERED (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't iterate over @p
 /// cards, the cards the planner has remembered so far; empty when it can. Only the producers the planner tracks
