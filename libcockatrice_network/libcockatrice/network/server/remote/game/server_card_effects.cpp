@@ -12078,6 +12078,11 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (const QString gate = linkgate::check(linkGates, linkIndex, handlerContext);
                    gate == linkgate::skip()) {
             ++supportedEffects; // CONDITION-GATE: the condition fails, so the link does nothing
+            // A link that would have remembered cards remembers none: a later link that reads them reads an empty list
+            // (rather than finding no producer and refusing).
+            if (guardedeffect::remembersCards(link) && !remembered.produced) {
+                remembered.produced = true;
+            }
             continue;
         } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::canGuard(link, &face.svars, true, true) &&
                    guardedeffect::laterLinksAgree(linkGates, linkIndex, &face.svars,
@@ -14176,6 +14181,26 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!hurtPlayers.isEmpty() && (amount > 0 || !link.has(QStringLiteral("DivideEvenly")))) {
                     reason = damagePlayers(hurtPlayers, amount);
                 }
+            } else if (rules::DefinedSpec::isAttackedDefenderForm(defined)) {
+                // The attacked player, or the planeswalker it attacks instead (a planeswalker's controller is not
+                // hurt). A battle, or a record without the attack, is dealt by hand.
+                if (!card->isOfferedTrigger() || card->getOfferedEvent().defendingPlayer < 0) {
+                    return QStringLiteral("there is no attack to read the defender from; deal the damage by hand");
+                }
+                const TriggerEventRecord &attack = card->getOfferedEvent();
+                auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(attack.defendingPlayer));
+                if (attack.defendingCardId >= 0 && !attack.defendingIsPlaneswalker) {
+                    return QStringLiteral("the attacked permanent is a battle; deal the damage by hand");
+                }
+                if (attack.defendingCardId >= 0) {
+                    Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+                    Server_Card *walker = table ? table->getCard(attack.defendingCardId) : nullptr;
+                    if (walker && serverrules::exists(walker)) {
+                        reason = damageCard(walker, defender, amount);
+                    }
+                } else if (defender && !defender->getConceded()) {
+                    reason = damagePlayers({defender}, amount);
+                }
             } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
                 if (hit.card) {
                     reason = damageCard(hit.card, hit.controller, amount);
@@ -15473,6 +15498,7 @@ QString runResolveSegment(SegmentContext &seg,
     for (const auto &prior : seg.priorDealt) {
         damageDealtSoFar += prior.second;
     }
+    const guardedeffect::OwnDamageScope ownDamageScope(&damageDealtSoFar);
     auto noteDamage = [&](const Step &step, Server_Player *victim, Server_Card *victimCard, int amount) {
         damageDealtSoFar += amount;
         Server_Card *by = step.dealtBy ? step.dealtBy : damageSource;

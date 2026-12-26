@@ -1722,8 +1722,10 @@ static bool guardedWhenReached(const CardFace &face,
         return false;
     }();
     // Damage dealt by this resolve is tallied only after its steps (mirrors guardedeffect::rememberedTailOf).
-    const bool damageCount = face.svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed())
-                                 .contains(QLatin1String("DamageDone"));
+    // (A plain `Count$TotalDamageDoneByThisTurn` is read with the resolve's own damage added:
+    // guardedeffect::ownDamageTally.)
+    const QString damageBody = face.svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed());
+    const bool damageCount = damageBody.contains(QLatin1String("DamageDone")) && !linkfacts::ownDamageCount(damageBody);
     for (int depth = 0; depth < 16; ++depth) {
         const QString sub = current.param(QStringLiteral("SubAbility")).trimmed();
         if (sub.isEmpty()) {
@@ -3274,7 +3276,13 @@ void checkParams(const ScriptAbility &ability,
                  (defined.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
                 (defined.kind == DefinedSpec::TriggeredSpellAbilityTargets &&
                  triggerScope.hasTriggeredSpellAbilityTargets);
-            if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
+            if (DefinedSpec::isAttackedDefenderForm(value)) {
+                // The attacked player, or the planeswalker instead (the attack record's defender); a battle stays
+                // manual at resolve. Needs an attack trigger's record and no targets of its own.
+                if (!triggerScope.hasTriggeredDefendingPlayer || ability.has(QStringLiteral("ValidTgts"))) {
+                    reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+                }
+            } else if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
@@ -4377,6 +4385,7 @@ struct ChainFlow
     /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
     /// reaches its link, and only that chooser, paying, is read.
     QString numberChooser;
+    bool untalliedDamage = false; ///< an earlier link deals damage the resolver's own damage tally leaves out
     bool remembers = false;    ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool votedObjects = false; ///< an earlier card vote remembered every voted card with its count
     bool votedPlayers = false; ///< an earlier vote over players kept each player's vote count
@@ -5162,7 +5171,8 @@ void checkChain(const CardFace &face,
         // A Remembered read is handed the planned (or stored) cards, so it is readable by the guard too.
         const bool reread =
             guardedWhenReached(face, ability, false, false, false,
-                               (flow.rememberedPlanned && !flow.rememberedPending) || storedMemory, flow.remembers);
+                               (flow.rememberedPlanned && !flow.rememberedPending) || storedMemory, flow.remembers) &&
+            !(flow.untalliedDamage && linkfacts::ownDamageCount(count));
         // T5b: a planned remembered list is handed to the guard, so any property of its cards (their power, the cards
         // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
         // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
@@ -5289,6 +5299,7 @@ void checkChain(const CardFace &face,
                          flow.rememberedPlanned && !flow.rememberedPending && !flow.rememberedTargetsMoved)) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
+    flow.untalliedDamage = flow.untalliedDamage || linkfacts::dealsUntalliedDamage(ability);
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
