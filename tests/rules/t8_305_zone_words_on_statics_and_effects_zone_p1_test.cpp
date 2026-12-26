@@ -120,11 +120,11 @@ TEST(T8_305ZoneWordsP1, NotedNameSearchInHandStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Destination.Hand")) << joined(reasons);
 }
 
-TEST(T8_305ZoneWordsP1, BottomOfLibraryCardStaysManual)
+TEST(T8_305ZoneWordsP1, ARememberedBottomOfLibraryCardStaysManual)
 {
-    // Grenzo, Dungeon Warden: the bottom card of the library is put into the graveyard. Missing: reading the
-    // bottom of the library as the named card's zone.
+    // Grenzo, Dungeon Warden: the bottom card of the library is put into the graveyard. The move is read
+    // since #3789; remembering the card for a later link is not.
     const QStringList reasons = reasonsOf("AB$ ChangeZone | Cost$ 2 | Defined$ BottomOfLibrary | Origin$ Library | "
                                           "Destination$ Graveyard | RememberChanged$ True");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Library")) << joined(reasons);
+    EXPECT_TRUE(has(reasons, "param:ChangeZone.RememberChanged")) << joined(reasons);
 }

@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_match_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -55,6 +56,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -83,6 +85,41 @@ QString deckText()
     deck.addCard("Swamp", "side");
     return deck.writeToString_Native();
 }
+
+/// ControlPlayer stays manual until a client can play the controlled turn (`controlPlayer:no-client`,
+/// gain_control.cpp). While this lives, the check runs without that one reason, so the scripts still reach the server
+/// side.
+class ControlPlayerSwitchedOn
+{
+public:
+    ControlPlayerSwitchedOn()
+    {
+        const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(QStringLiteral("ControlPlayer"));
+        if (!registered) {
+            ADD_FAILURE() << "ControlPlayer has no check";
+            return;
+        }
+        original = *registered;
+        rules::EffectCheck switchedOn = original;
+        switchedOn.check = [check = original.check](const rules::ScriptAbility &ability, bool playerChosen) {
+            QStringList reasons = check(ability, playerChosen);
+            reasons.removeAll(QStringLiteral("controlPlayer:no-client"));
+            return reasons;
+        };
+        rules::EffectRegistry::instance().add(QStringLiteral("ControlPlayer"), switchedOn);
+    }
+    ~ControlPlayerSwitchedOn()
+    {
+        if (original.check) {
+            rules::EffectRegistry::instance().add(QStringLiteral("ControlPlayer"), original);
+        }
+    }
+    ControlPlayerSwitchedOn(const ControlPlayerSwitchedOn &) = delete;
+    ControlPlayerSwitchedOn &operator=(const ControlPlayerSwitchedOn &) = delete;
+
+private:
+    rules::EffectCheck original;
+};
 
 class LowestRng : public RNG_Abstract
 {
@@ -144,6 +181,7 @@ protected:
 class ControlPlayerTest : public ::testing::Test
 {
 protected:
+    ControlPlayerSwitchedOn switchedOn;
     LowestRng testRng;
     Servatrice_InMemoryDatabaseInterface db;
     ScriptedServer server{&db};
@@ -160,6 +198,11 @@ protected:
         if (realScript("w/worst_fears.txt").isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
         }
+        setUpServer();
+    }
+
+    void setUpServer()
+    {
         rng = &testRng;
         server.library.addScript("w/worst_fears.txt", realScript("w/worst_fears.txt"));
         server.library.addScript("m/mindslaver.txt", realScript("m/mindslaver.txt"));
@@ -199,7 +242,9 @@ protected:
     {
         CommandContainer cont;
         cont.set_cmd_id(nextCmdId++);
-        cont.add_session_command()->MutableExtension(Command_Login::ext)->set_user_name(name);
+        auto *loginCmd = cont.add_session_command()->MutableExtension(Command_Login::ext);
+        loginCmd->set_user_name(name);
+        loginCmd->add_clientfeatures(COMMANDER_RULES_CLIENT_FEATURE);
         ASSERT_EQ(send(h, cont), Response::RespOk);
         CommandContainer joinRoom;
         joinRoom.set_cmd_id(nextCmdId++);
@@ -221,7 +266,7 @@ protected:
     }
 
     /// @p count players (2 or 3): players[0] is alice and takes the first turn, players[1] takes the next one.
-    void startGame(int count = 2)
+    void startGame(int count = 2, bool commanderRules = false)
     {
         login(alice, "alice");
         login(bob, "bob");
@@ -235,6 +280,7 @@ protected:
         cmd->set_description("g");
         cmd->set_max_players(count);
         cmd->set_automate_card_effects(true);
+        cmd->set_commander_rules(commanderRules);
         ASSERT_EQ(send(alice, create), Response::RespOk);
         game = room->getGames().values().first();
         CommandContainer join;
@@ -323,6 +369,12 @@ protected:
         cmd.MutableExtension(Command_DrawCards::ext)->set_number(1);
         return cmd;
     }
+    static GameCommand keepHandSize()
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_KeepHandSize::ext);
+        return cmd;
+    }
     static GameCommand offerDraw()
     {
         GameCommand cmd;
@@ -396,11 +448,18 @@ TEST(ControlPlayerSupport, RealScripts)
         }
         return reasons;
     };
+    const QStringList noClient{QStringLiteral("controlPlayer:no-client")};
     for (const char *path :
          {"m/mindslaver.txt", "w/worst_fears.txt", "s/sorin_markov.txt", "c/construct_a_cosmic_cube.txt"}) {
+        // Manual only because no client can play the controlled turn yet; the server reads all of the script.
+        QStringList reasons = reasonsOf(path);
+        reasons.removeDuplicates();
+        EXPECT_EQ(reasons, noClient) << path;
+        const ControlPlayerSwitchedOn switchedOn;
         EXPECT_EQ(reasonsOf(path), QStringList()) << path;
     }
     // `Combat$ True` controls one phase only, and Cruel Entertainment names the players by a choice: still manual.
+    const ControlPlayerSwitchedOn switchedOn;
     EXPECT_FALSE(reasonsOf("s/secret_of_bloodbending.txt").isEmpty());
     EXPECT_FALSE(reasonsOf("c/cruel_entertainment.txt").isEmpty());
 }
@@ -814,6 +873,83 @@ TEST_F(ControlPlayerTest, SorinMarkovUltimateControlsTheNextTurn)
     EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
     EXPECT_EQ(command(bob, draw()), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
+}
+
+/// A controlled turn whose cleanup waits because the hand is over its limit (Commander). It takes the control from the
+/// server directly, so it needs no Forge scripts.
+class ControlledTurnHandSizeTest : public ControlPlayerTest
+{
+protected:
+    void SetUp() override
+    {
+        setUpServer();
+    }
+
+    /// Bob's turn, controlled by alice, held at its cleanup with nine cards in bob's hand.
+    void holdTheControlledTurn()
+    {
+        startGame(2, true);
+        const int aliceSeat = players[0]->getPlayerId();
+        const int bobSeat = players[1]->getPlayerId();
+        game->setPendingTurnControl(bobSeat, aliceSeat);
+        ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+        ASSERT_EQ(game->getActivePlayer(), bobSeat);
+        ASSERT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+        GameEventStorage ges;
+        players[1]->drawCards(ges, 9 - handSize());
+        ASSERT_EQ(handSize(), 9);
+        ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
+        ASSERT_EQ(game->getActivePlayer(), bobSeat) << "the hand is over its limit";
+        ASSERT_EQ(game->handSizeHeldPlayer(), bobSeat);
+        ASSERT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    }
+
+    int handSize() const
+    {
+        return zone(players[1], ZoneNames::HAND)->getCards().size();
+    }
+
+    void expectTheTurnWentOn()
+    {
+        EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        EXPECT_EQ(game->handSizeHeldPlayer(), -1);
+        EXPECT_EQ(game->turnControllerOf(players[1]->getPlayerId()), -1);
+    }
+};
+
+TEST_F(ControlledTurnHandSizeTest, ControllerKeepsTheHandAndTheTurnGoesOn)
+{
+    ASSERT_NO_FATAL_FAILURE(holdTheControlledTurn());
+    const int bobSeat = players[1]->getPlayerId();
+    // Not bob's to decide, and alice's own seat holds nothing: only the controller, for bob's seat.
+    EXPECT_EQ(command(bob, keepHandSize()), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(command(alice, keepHandSize()), Response::RespContextError);
+    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    EXPECT_EQ(command(alice, keepHandSize(), bobSeat), Response::RespOk);
+    EXPECT_EQ(handSize(), 9);
+    expectTheTurnWentOn();
+}
+
+TEST_F(ControlledTurnHandSizeTest, ControllerDiscardsToTheLimitAndTheTurnGoesOn)
+{
+    ASSERT_NO_FATAL_FAILURE(holdTheControlledTurn());
+    const int bobSeat = players[1]->getPlayerId();
+    for (int left = 8; left >= 7; --left) {
+        ASSERT_EQ(game->getActivePlayer(), bobSeat);
+        GameCommand discard;
+        auto *move = discard.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(bobSeat);
+        move->set_start_zone(ZoneNames::HAND);
+        move->mutable_cards_to_move()->add_card()->set_card_id(
+            zone(players[1], ZoneNames::HAND)->getCards().first()->getId());
+        move->set_target_player_id(bobSeat);
+        move->set_target_zone(ZoneNames::GRAVE);
+        move->set_x(0);
+        move->set_y(0);
+        ASSERT_EQ(command(alice, discard, bobSeat), Response::RespOk);
+        EXPECT_EQ(handSize(), left);
+    }
+    expectTheTurnWentOn();
 }
 
 } // namespace

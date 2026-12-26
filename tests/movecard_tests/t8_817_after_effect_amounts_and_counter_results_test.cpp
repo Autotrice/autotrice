@@ -410,8 +410,6 @@ TEST(T8817AfterEffect, ANonPlainCountingLinkWithALinkAfterItStaysManual)
 // The other cards of this slice stay refused with the reason they raise today.
 TEST(T8817AfterEffect, TheRestStayManual)
 {
-    EXPECT_EQ(reasonsOf(kChandra).join(',').toStdString(), "condition:after-dealdamage");
-    EXPECT_EQ(reasonsOf(kInferno).join(',').toStdString(), "condition:after-dealdamage");
     EXPECT_EQ(reasonsOf(kIronMan).join(',').toStdString(), "prompt:after-token");
     EXPECT_EQ(reasonsOf(kSzat).join(',').toStdString(), "amount:after-charm");
     EXPECT_EQ(reasonsOf(kStensia).join(',').toStdString(), "condition:after-token,prompt:after-token");

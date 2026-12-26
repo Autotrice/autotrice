@@ -125,6 +125,17 @@ const char *kScripts[][2] = {
     {"reclaimer", "Name:Test Reclaimer\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ Mill | Cost$ 0 | NumCards$ 2 | Defined$ You | Imprint$ True\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Graveyard | Destination$ Hand\n"},
+    // T8-799: mill, then a graveyard-or-exile pick among the imprinted lands, then a counter gated on the pick.
+    {"prowler", "Name:Test Prowler\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ Mill | Cost$ 0 | NumCards$ 100 | Defined$ You | Imprint$ True | SubAbility$ DBPick\n"
+                "SVar:DBPick:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | "
+                "ChangeType$ Land.YouOwn+IsImprinted | RememberChanged$ True | Hidden$ True | Mandatory$ True | "
+                "SubAbility$ DBCounter\n"
+                "SVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+                "ConditionDefined$ Remembered | ConditionPresent$ Card | ConditionCompare$ GE1 | "
+                "SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n"},
+    {"plains", "Name:Test Plains\nManaCost:\nTypes:Basic Land Plains\n"},
     // The Rest in Peace shapes: a milled card replaced into exile still counts, one put into a hand does not.
     {"voidstone",
      "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
@@ -142,9 +153,11 @@ std::string makeDeck()
     for (int i = 0; i < 18; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Outlaw", "Test Outlaw", "Test Mark", "Test Mark", "Test Brand", "Test Brand",
-                             "Test Ward", "Test Ward", "Test Duo", "Test Duo", "Test Spark", "Test Spark", "Test Spark",
-                             "Test Spark", "Test Miller", "Test Reclaimer", "Test Voidstone", "Test Handstone"}) {
+    for (const char *name :
+         {"Test Outlaw",  "Test Outlaw", "Test Mark",   "Test Mark",      "Test Brand",     "Test Brand",
+          "Test Ward",    "Test Ward",   "Test Duo",    "Test Duo",       "Test Spark",     "Test Spark",
+          "Test Spark",   "Test Spark",  "Test Miller", "Test Reclaimer", "Test Voidstone", "Test Handstone",
+          "Test Prowler", "Test Plains", "Test Plains"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -651,6 +664,48 @@ TEST_F(EffectImprintRememberTest, MillImprintUndoAfterALaterLinkConsumedTheCards
     ASSERT_EQ(undoResolve(players[0], undoMill), Response::RespOk);
     EXPECT_TRUE(reclaimer->getImprintedCards().isEmpty());
     EXPECT_EQ(deck->getCards(), before);
+}
+
+TEST_F(EffectImprintRememberTest, MillThenPickAnImprintedLandFromGraveyardOrExile)
+{
+    startGame();
+    Server_Card *prowler = put(players[0], "Test Prowler", ZoneNames::TABLE);
+    ASSERT_NE(prowler, nullptr);
+    // One land already in the graveyard (not imprinted, so not a candidate), one in the library to be milled.
+    ASSERT_NE(put(players[0], "Test Plains", ZoneNames::GRAVE), nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QLatin1String("Test Plains")) {
+            move(players[0], card, ZoneNames::DECK);
+        }
+    }
+    int landsInDeck = 0;
+    for (const Server_Card *card : deck->getCards()) {
+        landsInDeck += card->getName() == QLatin1String("Test Plains") ? 1 : 0;
+    }
+    ASSERT_EQ(landsInDeck, 1);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(activateFromTable(prowler), Response::RespOk);
+    Server_Card *ability = stackTop();
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(noticeText(ges).indexOf(QLatin1String("by hand")), -1) << noticeText(ges).toStdString();
+    // The one imprinted land came back to hand; the old graveyard land stayed.
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    int landsInGrave = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        landsInGrave += card->getName() == QLatin1String("Test Plains") ? 1 : 0;
+    }
+    EXPECT_EQ(landsInGrave, 1);
+    // PutCounter's ConditionDefined$ Remembered saw the picked card.
+    EXPECT_EQ(prowler->getCounter(prowler->counterIdForType(QStringLiteral("+1/+1"))), 1);
+    // Undoing the resolve puts the land back, takes the counter away and clears the imprinted cards.
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(prowler->getCounter(prowler->counterIdForType(QStringLiteral("+1/+1"))), 0);
+    EXPECT_TRUE(prowler->getImprintedCards().isEmpty());
 }
 
 } // namespace

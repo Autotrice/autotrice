@@ -254,7 +254,9 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
             r.reason = QStringLiteral("this Equip is not automated yet; attach it by hand");
         } else if (const QStringList reasons = rules::checkAbilityLink(ability); !reasons.isEmpty()) {
             r.unsupported = true;
-            r.reason = reasons.isEmpty() ? QStringLiteral("this Equip is not automated yet") : QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
+            r.reason = reasons.isEmpty()
+                           ? QStringLiteral("this Equip is not automated yet")
+                           : QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
         }
         return r;
     }
@@ -277,7 +279,9 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
     for (const rules::AbilitySupport &a : support.abilities) {
         if (a.source == tag && !a.supported) {
             r.unsupported = true;
-            r.reason = a.reasons.isEmpty() ? QStringLiteral("this ability is not automated yet") : QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
+            r.reason = a.reasons.isEmpty()
+                           ? QStringLiteral("this ability is not automated yet")
+                           : QStringLiteral("not automated yet (%1)").arg(a.reasons.join(QStringLiteral(", ")));
             return r;
         }
     }
@@ -583,7 +587,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false); // PHASING
     }
     const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
-    if (sourceZone == QLatin1String(ZoneNames::TABLE) && player->getGame()->getAutomateCardEffects()) {
+    if ((sourceZone == QLatin1String(ZoneNames::TABLE) || sourceZone == QLatin1String(ZoneNames::GRAVE)) &&
+        player->getGame()->getAutomateCardEffects()) {
         const AbilityLoss loss = abilityLossOf(player->getGame(), library, source);
         if (loss.kind == AbilityLossKind::Lost) {
             return refused(result, QStringLiteral("%1 has lost all abilities").arg(source->getName()), false);

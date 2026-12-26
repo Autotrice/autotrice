@@ -20,6 +20,8 @@
 
 class Server_Game;
 class GameCommand;
+class GameEventStorage;
+struct KeptUndoHistory;
 struct ResolveRecord;
 
 namespace undoentries
@@ -197,6 +199,44 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId);
 
 /// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
 QString undoEntry(Server_Game *game, const ResolveRecord &entry);
+
+/// The whole game as it is now, to put back when something that has begun is refused after all, with the undo history.
+class KeptGame
+{
+public:
+    explicit KeptGame(Server_Game *_game);
+    ~KeptGame();
+    KeptGame(const KeptGame &) = delete;
+    KeptGame &operator=(const KeptGame &) = delete;
+    /// Can be called again. False, changing nothing, when it can't be put back; the players get the table again then.
+    bool putBack();
+
+private:
+    Server_Game *game;
+    std::unique_ptr<const gamestate::GameStateSnapshot> snapshot;
+    std::shared_ptr<const KeptUndoHistory> history;
+};
+
+[[nodiscard]] bool anyManaHistory(Server_Game *game);
+/// The players who have mana to undo and can't: Undo mana refuses the newest.
+[[nodiscard]] QSet<int> playersWithStuckMana(Server_Game *game);
+
+/// How one undo command treats the payments of what it takes off the stack.
+struct PaymentUndo
+{
+    /// Goes back to a point: mana made or spent after a payment came after that point too, so it goes as well.
+    bool rewind = false;
+    /// playersWithStuckMana before the first step; without it, looked up when it matters.
+    std::optional<QSet<int>> stuckPlayers;
+    /// Set when an entry had a payment to take back.
+    bool seen = false;
+};
+
+/// #3746: undoEntry, and with it the payments for the spells and abilities it takes off the stack: a payment makes no
+/// entry, so it would be left behind and block Undo mana. When either is refused, nothing has changed. A payment that
+/// can't be taken back while its player's Undo mana is stuck too is left behind, and the players are told.
+QString
+undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo &payments, GameEventStorage &ges);
 
 } // namespace undoentries
 

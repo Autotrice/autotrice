@@ -1409,6 +1409,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("Targeted"),
                                                 QStringLiteral("TriggeredCard"),
                                                 QStringLiteral("TriggeredCardLKICopy"),
+                                                QStringLiteral("Sacrificed"),
                                                 QStringLiteral("LastCastThisTurn"),
                                                 QStringLiteral("MostProminentColor"),
                                                 QStringLiteral("TopOfLibrary"),
@@ -1830,6 +1831,9 @@ const CardFacts::ColorRef *colorRefFor(const CardFacts &card, const QString &ref
     }
     if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardColorRef;
+    }
+    if (ref == QLatin1String("Sacrificed")) {
+        return &card.sacrificedRef.colors; // the colours of the cards the cost sacrificed (Mind Extraction)
     }
     if (ref == QLatin1String("LastCastThisTurn")) {
         return &card.lastCastColorRef;
