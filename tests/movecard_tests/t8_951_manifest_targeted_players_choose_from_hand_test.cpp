@@ -25,12 +25,12 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
@@ -92,10 +92,11 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"kozilek", "Name:Test Kozilek\nManaCost:2 U\nTypes:Sorcery\n"
-                "A:SP$ Manifest | ValidTgts$ Player | TargetMin$ 0 | Amount$ 2 | TargetMax$ 2 | RememberManifested$ True | "
-                "SubAbility$ DBDraw | Choices$ Card.TargetedPlayerOwn | ChoiceZone$ Hand | DefinedPlayer$ Targeted\n"
-                "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Remembered$Amount\n"},
+    {"kozilek",
+     "Name:Test Kozilek\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Manifest | ValidTgts$ Player | TargetMin$ 0 | Amount$ 2 | TargetMax$ 2 | RememberManifested$ True | "
+     "SubAbility$ DBDraw | Choices$ Card.TargetedPlayerOwn | ChoiceZone$ Hand | DefinedPlayer$ Targeted\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
@@ -271,8 +272,9 @@ protected:
             CardToMove move;
             move.set_card_id(0);
             GameEventStorage ges;
-            ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0),
-                      Response::RespOk);
+            ASSERT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::HAND), 0, 0),
+                Response::RespOk);
         }
         trimHand(player, n);
     }
@@ -284,8 +286,9 @@ protected:
             CardToMove move;
             move.set_card_id(zone(player, ZoneNames::HAND)->getCards().first()->getId());
             GameEventStorage ges;
-            ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
-                      Response::RespOk);
+            ASSERT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                Response::RespOk);
         }
     }
 

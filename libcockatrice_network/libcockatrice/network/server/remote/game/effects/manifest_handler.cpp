@@ -347,16 +347,17 @@ public:
         const bool cloakApi = link.api == QLatin1String("Cloak");
         const QString zoneParam = link.param(QStringLiteral("ChoiceZone")).trimmed();
         // TARGETED-HAND: each target player picks from their own hand (`Choices$ Card.TargetedPlayerOwn`).
-        const bool targetedHand = fromHand && targetsPlayers && link.api == QLatin1String("Manifest") &&
-                                  link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
-                                  zoneParam == QLatin1String("Hand") &&
-                                  link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
-                                  !link.has(QStringLiteral("Defined"));
+        const bool targetedHand =
+            fromHand && targetsPlayers && link.api == QLatin1String("Manifest") &&
+            link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
+            zoneParam == QLatin1String("Hand") &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+            !link.has(QStringLiteral("Defined"));
         if (fromHand && !targetedHand &&
             ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
-                         !link.has(QStringLiteral("Choices")) ||
-                         (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
-                         link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
+             !link.has(QStringLiteral("Choices")) ||
+             (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
+             link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
