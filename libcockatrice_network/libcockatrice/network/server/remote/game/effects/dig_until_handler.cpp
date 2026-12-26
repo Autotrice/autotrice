@@ -793,6 +793,14 @@ public:
         }
         if (!toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
+            // Found cards the dig puts onto a battlefield are still in the library while the chain is planned: say
+            // where they will be so a later link naming them (Goad Defined$ Imprinted) finds them there.
+            if (imprintFound && result.foundZone == QLatin1String(ZoneNames::TABLE) && !result.foundStays) {
+                Server_Player *enterer = result.taker ? result.taker : result.player;
+                for (Server_Card *found : movedCards) {
+                    ctx.remembered->enteringBattlefield.insert(found, enterer);
+                }
+            }
             // A spell has no permanent to keep the cards on: this resolve's memory is enough.
             if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                 ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -817,8 +825,14 @@ public:
         if (!holder) {
             return QStringLiteral("the player who got the found card is no longer in the game");
         }
+        const QString foundZoneName = step.data.value(QStringLiteral("foundZone")).toString();
         for (int found : fromVariants(step.data.value(QStringLiteral("foundIds")))) {
-            Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            Server_CardZone *zone = holder->getZones().value(foundZoneName);
+            // A library is addressed by position, not by card id, and a later link of the chain (a Branch arm's
+            // ChangeZone) may have taken the card out; that link's own undo returns it, after every check has run.
+            if (foundZoneName == QLatin1String(ZoneNames::DECK)) {
+                continue;
+            }
             if (!zone || !zone->getCard(found)) {
                 return QStringLiteral("the card that was found has left %1").arg(holder->getPlayerName());
             }
@@ -863,6 +877,9 @@ public:
         const QList<int> libraryIdsBefore = fromVariants(step.data.value(QStringLiteral("foundLibraryIds")));
         for (int i = 0; i < foundIds.size(); ++i) {
             Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            if (zone && zone->getName() == QLatin1String(ZoneNames::DECK)) {
+                continue; // already in the library; arrangeTop puts it back in order
+            }
             if (holder == p) {
                 moveToLibrary(p, ges, zone, foundIds[i], 0);
                 continue;

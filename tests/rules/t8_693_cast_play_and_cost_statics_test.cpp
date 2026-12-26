@@ -58,9 +58,9 @@ TEST(T8693, AnUnfilteredForbidIsNotFiltered)
 
 TEST(T8693, CastModesTheServerDoesNotRunStayManual)
 {
-    // Mutate and Bestow casts from the graveyard and the Unlock special action have no server payment yet.
-    EXPECT_TRUE(support("Name:A\nManaCost:2 B\nTypes:Creature Beast\nPT:6/6\nK:Mutate:2 U\n"
-                        "S:Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.Mutate | "
+    // Teamwork and Bestow casts from the graveyard and the Unlock special action have no server payment yet.
+    EXPECT_TRUE(support("Name:A\nManaCost:2 B\nTypes:Creature Beast\nPT:6/6\nK:Flash\n"
+                        "S:Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.Teamwork | "
                         "AffectedZone$ Graveyard | EffectZone$ Graveyard | Description$ x\n")
                     .vetoed);
     EXPECT_TRUE(

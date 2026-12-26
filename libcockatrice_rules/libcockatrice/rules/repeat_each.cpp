@@ -966,33 +966,69 @@ QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, 
     return before;
 }
 
+/// @p before with the body chain of every earlier player loop (`RepeatEach | RepeatPlayers$`) added: the server expands
+/// those bodies into the resolve's links before the loop marker, so a dig in such a body imprints before the marker
+/// (Guff Rewrites History). A loop over cards or types is not expanded that way and adds nothing.
+QList<ScriptAbility> withPlayerLoopBodies(const QList<ScriptAbility> &before, const QMap<QString, QString> &svars)
+{
+    QList<ScriptAbility> all = before;
+    for (const ScriptAbility &link : before) {
+        if (link.api != QLatin1String("RepeatEach") || !link.has(QStringLiteral("RepeatPlayers"))) {
+            continue;
+        }
+        QString name = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+        QSet<QString> seen;
+        while (!name.isEmpty() && !seen.contains(name) && svars.contains(name)) {
+            seen.insert(name);
+            const ScriptAbility body = ScriptAbility::parse(svars.value(name));
+            if (!body.isValid()) {
+                break;
+            }
+            all << body;
+            name = body.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
+    return all;
+}
+
 /// How a `RepeatCards$` selector uses the resolve's memory.
 enum class PoolMemory
 {
     None,       ///< judged from the board when the chain is expanded
     Remembered, ///< every alternative asks for a remembered card (`IsRemembered`, `greatestRememberedCMC`)
+    Imprinted,  ///< every alternative asks for an imprinted card (`Card.IsImprinted`): this resolve's dig finds
     Unreadable, ///< asks about the memory in another way: nothing answers it for this loop
 };
 
 PoolMemory poolMemoryOf(const QString &valid)
 {
     static const QSet<QString> member = {"Remembered", "IsRemembered", "greatestRememberedCMC"};
-    static const QSet<QString> other = {"!Remembered",       "!IsRemembered", "!greatestRememberedCMC", "IsImprinted",
-                                        "!IsImprinted",      "ChosenCard",    "ChosenCardStrict",       "!ChosenCard",
-                                        "!ChosenCardStrict", "nonChosenCard"};
+    static const QSet<QString> other = {"!Remembered",  "!IsRemembered",     "!greatestRememberedCMC",
+                                        "!IsImprinted", "ChosenCard",        "ChosenCardStrict",
+                                        "!ChosenCard",  "!ChosenCardStrict", "nonChosenCard"};
     bool everyMember = true;
     bool anyMember = false;
+    bool anyImprinted = false;
+    bool everyImprinted = true;
     for (const QString &alternative : valid.split(QLatin1Char(','))) {
         bool isMember = false;
+        bool isImprinted = false;
         for (const QString &prop : alternative.section(QLatin1Char('.'), 1).split(QLatin1Char('+'))) {
             // Where the card is (`inZoneGraveyard`) is asked before the planned discard moves it.
             if (other.contains(prop.trimmed()) || prop.contains(QLatin1String("inZone"))) {
                 return PoolMemory::Unreadable;
             }
             isMember = isMember || member.contains(prop.trimmed());
+            isImprinted = isImprinted || prop.trimmed() == QLatin1String("IsImprinted");
         }
+        anyImprinted = anyImprinted || isImprinted;
+        everyImprinted = everyImprinted && isImprinted;
         everyMember = everyMember && isMember;
         anyMember = anyMember || isMember;
+    }
+    if (anyImprinted) {
+        // Only a pool that is imprinted cards alone; mixing it with a remembered word stays unreadable.
+        return everyImprinted && !anyMember ? PoolMemory::Imprinted : PoolMemory::Unreadable;
     }
     return !anyMember ? PoolMemory::None : everyMember ? PoolMemory::Remembered : PoolMemory::Unreadable;
 }
@@ -1227,6 +1263,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 remembersOnlyBy(linksBefore(link, svars), discardProducers())) {
                 plan.deferred = true;
                 plan.fromRemembered = true;
+            } else if (const QList<ScriptAbility> before = withPlayerLoopBodies(linksBefore(link, svars), svars);
+                       memory == PoolMemory::Imprinted &&
+                       imprintedPoolSplicable(before, int(before.size()), plan.zones)) {
+                // The server pauses before the marker and splices one pass per card the dig imprinted
+                // (imprintedPoolSplicable is the check it shares).
+                plan.deferred = true;
+                plan.fromImprinted = true;
             } else {
                 r << QStringLiteral("param:RepeatEach.RepeatCards:memory");
             }
@@ -1803,6 +1846,18 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             sub.params.append({QString::fromLatin1(kTokensReadAfterLoop), QStringLiteral("True")});
         }
         plan.chain.append(sub);
+    }
+    if (plan.fromImprinted) {
+        // A ChoosePlayer is asked while the chain is expanded, before the passes of a pool read after a pause exist,
+        // so the server can't ask it once per card there yet (Dack Fayden, Helping Hand): the loop stays manual.
+        for (const ScriptAbility &sub : std::as_const(plan.chain)) {
+            if (sub.api == QLatin1String("ChoosePlayer")) {
+                r << QStringLiteral("param:RepeatEach.RepeatCards:imprinted-choose-player");
+                plan.fromImprinted = false;
+                plan.deferred = false;
+                break;
+            }
+        }
     }
     if (overCards && cardPassWritesSet) {
         r << framedCardReads;

@@ -548,7 +548,7 @@ TEST_F(PumpKeywordsTest, ProtectionFromAColourGrantIsJudgedLikeThePrintedKeyword
     EXPECT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, ges), Response::RespContextError);
 }
 
-TEST_F(PumpKeywordsTest, BandingGrantKeepsABlockedFightsDamageManual)
+TEST_F(PumpKeywordsTest, BandingGrantIsReadByACombatLikeAPrintedOne)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -581,8 +581,8 @@ TEST_F(PumpKeywordsTest, BandingGrantKeepsABlockedFightsDamageManual)
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
     }
     GameEventStorage ges;
-    EXPECT_NE(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
-    EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1) << "the blocker took lethal damage";
 }
 
 TEST_F(PumpKeywordsTest, InfectGrantGivesPoisonLikeThePrintedKeyword)

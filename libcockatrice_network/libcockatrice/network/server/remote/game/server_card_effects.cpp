@@ -80,6 +80,7 @@
 #include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_facts.h>
@@ -1047,6 +1048,14 @@ bool hasType(const rules::CardFace *face, const QString &type)
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
 }
 
+/// Whether @p aura is an Aura whose own replacement sacrifices it instead of destroying what it enchants (Crackling
+/// Emergence, Harmonious Emergence: ReplacementSpec::EnchantedDestroySacrificeLine).
+bool sacrificesInsteadOfDestroy(const rules::CardScriptLibrary &library, const Server_Card *aura)
+{
+    const rules::CardFace *face = aura->getFaceDown() ? nullptr : serverrules::faceOf(library, aura);
+    return face && rules::ReplacementSpec::hasEnchantedDestroySacrifice(*face);
+}
+
 /// The Auras with Umbra armor attached to @p card (CR 702.89a). Read through combatKeywordsOf, so a granted or
 /// removed keyword counts as it does in combat.
 QList<Server_Card *> umbraArmorAuras(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1054,7 +1063,8 @@ QList<Server_Card *> umbraArmorAuras(const rules::CardScriptLibrary &library, co
     QList<Server_Card *> auras;
     for (Server_Card *attached : card->getAttachedCards()) {
         if (attached->getZone() && attached->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-            combatKeywordsOf(library, attached).contains(QStringLiteral("Umbra armor"))) {
+            (combatKeywordsOf(library, attached).contains(QStringLiteral("Umbra armor")) ||
+             sacrificesInsteadOfDestroy(library, attached))) {
             auras.append(attached);
         }
     }
@@ -1072,6 +1082,7 @@ struct DestructionSave
         Ambiguous ///< two replacements would save it: the controller chooses (CR 616.1), so it is kept by hand
     } kind = None;
     Server_Card *umbra = nullptr; ///< the Aura Umbra armor destroys, when kind is Umbra
+    bool sacrifice = false;       ///< Umbra: the Aura is sacrificed instead and the card gains indestructible
     QString reason;               ///< why the controller has to choose, when kind is Ambiguous
 };
 
@@ -1095,6 +1106,7 @@ DestructionSave destructionSave(Server_Game *game,
     if (!umbras.isEmpty()) {
         save.kind = DestructionSave::Umbra;
         save.umbra = umbras.first();
+        save.sacrifice = sacrificesInsteadOfDestroy(library, save.umbra);
         return save;
     }
     if (regenerate) {
@@ -1105,9 +1117,10 @@ DestructionSave destructionSave(Server_Game *game,
 
 /// The step that plays an Umbra armor save: the Aura in it is destroyed and the damage on the card removed. A null
 /// @p aura only removes the damage: the Aura is indestructible, or leaves in the same step as everything else.
-Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura)
+Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura, bool sacrifice = false)
 {
     Step step{Step::Umbra, {}, 0};
+    step.umbraSacrifice = sacrifice;
     step.card = card;
     step.controller = controller;
     step.umbraAura = aura;
@@ -1122,6 +1135,7 @@ QString umbraSave(Server_Game *game,
                   const QList<Server_Player *> &players,
                   Server_Card *card,
                   Server_Card *aura,
+                  bool sacrifice,
                   ResolveRecord &record,
                   GameEventStorage &ges,
                   int noticePlayerId);
@@ -3027,6 +3041,40 @@ int tokenCopyPassLinks(const rules::CardFace &face,
     return taken;
 }
 
+/// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players spliced in ahead of the
+/// resolve: whole copies of its RepeatSubAbility$ chain, every link one that runs straight through
+/// (plainBeforePause), so the pause a later marker makes comes after all of them (Guff Rewrites History's dig per
+/// owner). Returns how many links they take, 0 when there are none.
+int playerPassLinks(const rules::CardFace &face,
+                    const rules::ScriptAbility &loop,
+                    const QList<rules::ScriptAbility> &links,
+                    int at)
+{
+    if (!loop.has(QStringLiteral("RepeatPlayers"))) {
+        return 0;
+    }
+    QStringList body;
+    for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+        const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || body.size() >= links.size()) {
+            return 0;
+        }
+        body.append(inPass.api);
+        key = inPass.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    int taken = 0;
+    const int length = int(body.size());
+    while (length > 0 && at + taken + length <= links.size()) {
+        for (int i = 0; i < length; ++i) {
+            if (links.at(at + taken + i).api != body.at(i)) {
+                return taken;
+            }
+        }
+        taken += length;
+    }
+    return taken;
+}
+
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch).
 bool pausableChain(const rules::CardFace &face,
@@ -3109,9 +3157,11 @@ bool pausableChain(const rules::CardFace &face,
             if (i >= links.size() || links.at(i).api != QLatin1String("Repeat")) {
                 return false;
             }
-        } else if (const int passes = step.isValid() && step.api == QLatin1String("RepeatEach")
-                                          ? tokenCopyPassLinks(face, step, links, i)
-                                          : 0;
+        } else if (const int passes =
+                       step.isValid() && step.api == QLatin1String("RepeatEach")
+                           ? (tokenCopyPassLinks(face, step, links, i) > 0 ? tokenCopyPassLinks(face, step, links, i)
+                                                                           : playerPassLinks(face, step, links, i))
+                           : 0;
                    passes > 0) {
             i += passes - 1; // the loop's passes stand where its own link was
         } else if (!step.isValid() || step.api != links.at(i).api ||
@@ -4729,7 +4779,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     // H4a: a RepeatEach or GenericChoice splices other links in (and a GenericChoice asks first), so its own
     // ConditionCheckSVar$ is measured here, before either happens; a condition that fails runs nothing of it.
     if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice") ||
-         link.api == QLatin1String("Repeat")) &&
+         link.api == QLatin1String("Repeat") || link.api == QLatin1String("TwoPiles")) &&
         link.has(QStringLiteral("ConditionCheckSVar"))) {
         EffectPlanContext gateContext;
         gateContext.game = game;
@@ -5332,7 +5382,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
             for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
                 const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
-                guardedBranch = later.isValid() && rules::linkfacts::Writes::isNeutral(later.api);
+                guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
+                                                    rules::linkfacts::Writes::isImprintedRest(later));
                 nextName = later.param(QStringLiteral("SubAbility")).trimmed();
             }
             if (!guardedBranch) {
@@ -8510,7 +8561,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             targetedIdx.append(supportedLinks.size());
         }
         skippedTargetedBefore.append(false);
-        linkGates.append(link);
+        // The made card the fused ChangeCombatants link reads is not on the table yet: its gate is judged by the plan.
+        linkGates.append(link.api == QLatin1String("ChangeCombatants") &&
+                                 rules::changeCombatantsAfterMadeCard(link, chainSvars)
+                             ? rules::LinkGate::without(link)
+                             : link);
         supportedLinks.append(rules::LinkGate::without(link));
         if (link.has(QStringLiteral("ExcessSVar"))) {
             chainSvars.insert(link.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
@@ -10951,7 +11006,19 @@ QString runResolveSegment(SegmentContext &seg,
     // apart so a replacement choice can still be asked while nothing changed). @p leavingBefore: what the
     // earlier links already move (an Aura in it is gone by now, so that stays manual). Check `halted` after it.
     auto saveByUmbra = [&](Server_Card *card, Server_Player *controller, Server_Card *aura, Step &step,
-                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore) -> QString {
+                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore,
+                           bool sacrifice) -> QString {
+        if (sacrifice) {
+            // The Aura is sacrificed by its own step (umbraSave), apart from this destroy: it is not destroyed.
+            if (leaving.contains(aura)) {
+                return QStringLiteral("%1 also leaves in this effect; resolve it by hand").arg(nameOf(aura));
+            }
+            // Planned as leaving: a later target, sweep match or link that would move the Aura too is refused as
+            // leaving twice instead of destroying it a second time.
+            leaving.insert(aura);
+            saves.append(umbraStep(card, controller, aura, true));
+            return {};
+        }
         if (!isIndestructible(library, aura)) {
             auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
             if (!auraController) {
@@ -11364,7 +11431,14 @@ QString runResolveSegment(SegmentContext &seg,
             applyCleanup(each);
         }
     };
+    // T8-816: library cards a Branch arm takes. Both arms are planned, but only one runs, so one arm's move must not
+    // hide the card from the other; the cards count as moved for the links after the arms.
+    QSet<const Server_Card *> armMovedFromLibrary;
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+        if (!armMovedFromLibrary.isEmpty() && !branchTags.contains(linkIndex)) {
+            remembered.movedFromLibrary.unite(armMovedFromLibrary);
+            armMovedFromLibrary.clear();
+        }
         {
             const auto passNow = repeatPass.constFind(linkIndex);
             const int groupNow = passNow == repeatPass.constEnd() ? -1 : passNow->first;
@@ -12627,7 +12701,8 @@ QString runResolveSegment(SegmentContext &seg,
                     .arg(api.toLower());
             }
             for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
-                if (!branchTags.contains(later) && !rules::linkfacts::Writes::isNeutral(supportedLinks.at(later).api)) {
+                if (!branchTags.contains(later) && !rules::linkfacts::Writes::isNeutral(supportedLinks.at(later).api) &&
+                    !rules::linkfacts::Writes::isImprintedRest(supportedLinks.at(later))) {
                     return QStringLiteral("this condition depends on what the spell did first (branch:after-%1); "
                                           "resolve it by hand")
                         .arg(api.toLower());
@@ -13126,6 +13201,7 @@ QString runResolveSegment(SegmentContext &seg,
             bool askedAnyway = false;
             QString planReason;
             const int rememberedBefore = int(remembered.cards.size());
+            const QSet<const Server_Card *> movedBeforeArm = remembered.movedFromLibrary;
             if (expectedToFail && guardCheckSvar) {
                 // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
                 // asked, queued or halted. The shared context keeps its normal callbacks for later links.
@@ -13141,17 +13217,18 @@ QString runResolveSegment(SegmentContext &seg,
                                                         ? handlerContext.remembered->movedFromLibrary
                                                         : decltype(handlerContext.remembered->movedFromLibrary)();
                 planReason = handler->plan(link, quiet, plan);
-                if (handlerContext.remembered) {
+                // An arm's own additions are collected and restored below, once armMovedFromLibrary has them.
+                if (handlerContext.remembered && !armGuard) {
                     handlerContext.remembered->movedFromLibrary = movedFromLibraryBefore;
                 }
-            } else if (armGuard && handlerContext.remembered) {
-                // A Branch arm that may run still must not mark its library cards as moved for the sibling arm: only
-                // one arm runs, and the sibling planned next would skip them all.
-                const auto movedFromLibraryBefore = handlerContext.remembered->movedFromLibrary;
-                planReason = handler->plan(link, handlerContext, plan);
-                handlerContext.remembered->movedFromLibrary = movedFromLibraryBefore;
             } else {
                 planReason = handler->plan(link, handlerContext, plan);
+            }
+            if (armGuard) {
+                QSet<const Server_Card *> added = remembered.movedFromLibrary;
+                added.subtract(movedBeforeArm);
+                remembered.movedFromLibrary = movedBeforeArm;
+                armMovedFromLibrary.unite(added);
             }
             if (expectedToFail && guardCheckSvar && (askedAnyway || !planReason.isEmpty())) {
                 // Guard it with nothing inside: if the condition unexpectedly holds, the step is reported as
@@ -13924,15 +14001,19 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             regenerating.insert(permanent);
                             if (save.kind == DestructionSave::Umbra) {
-                                const QString reason =
-                                    saveByUmbra(permanent, p, save.umbra, step, umbraSteps, leavingBefore);
+                                const QString reason = saveByUmbra(permanent, p, save.umbra, step, umbraSteps,
+                                                                   leavingBefore, save.sacrifice);
                                 if (halted) {
                                     return prompts.refusal;
                                 }
                                 if (!reason.isEmpty()) {
                                     return reason;
                                 }
-                                umbrasUsed.insert(save.umbra);
+                                if (!save.sacrifice) {
+                                    if (!save.sacrifice) {
+                                        umbrasUsed.insert(save.umbra); // a sacrificed Aura is not destroyed
+                                    } // a sacrificed Aura is not destroyed
+                                }
                             } else {
                                 Step regen{Step::Regenerate, {}, 0};
                                 regen.card = permanent;
@@ -14063,15 +14144,17 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         regenerating.insert(each.card);
                         if (save.kind == DestructionSave::Umbra) {
-                            const QString reason =
-                                saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps, leavingBefore);
+                            const QString reason = saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps,
+                                                               leavingBefore, save.sacrifice);
                             if (halted) {
                                 return prompts.refusal;
                             }
                             if (!reason.isEmpty()) {
                                 return reason;
                             }
-                            umbrasUsed.insert(save.umbra);
+                            if (!save.sacrifice) {
+                                umbrasUsed.insert(save.umbra); // a sacrificed Aura is not destroyed
+                            }
                             anyLeaves = true;
                         } else {
                             Step regen{Step::Regenerate, {}, 0};
@@ -16196,7 +16279,8 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
                     }
                     regenerating.insert(creature);
-                    regenerateSteps.append(umbraStep(creature, damageController.value(creature), save.umbra));
+                    regenerateSteps.append(
+                        umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
                 } else if (save.kind == DestructionSave::Regenerate) {
                     if (regenerating.contains(creature)) {
                         return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
@@ -17013,8 +17097,8 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
             case Step::Umbra: {
                 const int before = step.card ? step.card->getDamage() : 0;
-                const QString reason =
-                    umbraSave(game, library, players, step.card, step.umbraAura, record, ges, caster->getPlayerId());
+                const QString reason = umbraSave(game, library, players, step.card, step.umbraAura, step.umbraSacrifice,
+                                                 record, ges, caster->getPlayerId());
                 if (!reason.isEmpty()) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                       QStringLiteral("resolve"));
@@ -19977,6 +20061,8 @@ void moveDying(GameEventStorage &ges,
     }
 }
 
+/// @p sacrifice: @p aura is sacrificed (not destroyed, even if indestructible), @p card keeps its damage and gains
+/// indestructible until end of turn (Crackling Emergence). Otherwise:
 /// Umbra armor (CR 702.89a): @p aura, an Aura with Umbra armor attached to @p card, is destroyed instead of @p card
 /// (null: only the damage is removed, see umbraStep), and all damage marked on @p card is removed. Both are undo steps
 /// of @p record, so one undo brings the Aura back and marks the damage again. Returns the reason the Aura could not be
@@ -19986,6 +20072,7 @@ QString umbraSave(Server_Game *game,
                   const QList<Server_Player *> &players,
                   Server_Card *card,
                   Server_Card *aura,
+                  bool sacrifice,
                   ResolveRecord &record,
                   GameEventStorage &ges,
                   int noticePlayerId)
@@ -19996,7 +20083,7 @@ QString umbraSave(Server_Game *game,
     if (aura && (aura->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || aura->getParentCard() != card)) {
         return QStringLiteral("the Umbra armor Aura is no longer attached; do it by hand");
     }
-    if (aura && isIndestructible(library, aura)) {
+    if (aura && !sacrifice && isIndestructible(library, aura)) {
         aura = nullptr; // "destroy this Aura" does nothing to it, and the permanent is still saved
     }
     auto *auraController = aura ? qobject_cast<Server_Player *>(aura->getZone()->getPlayer()) : nullptr;
@@ -20011,7 +20098,18 @@ QString umbraSave(Server_Game *game,
             return reason;
         }
     }
-    if (card->getDamage() > 0) {
+    if (sacrifice) {
+        // The Aura's own replacement: it is sacrificed, not destroyed, and the permanent keeps its damage and gains
+        // indestructible until end of turn.
+        EndOfTurnBuff grant;
+        grant.targetPlayerId = controller->getPlayerId();
+        grant.targetCardId = card->getId();
+        grant.addKeywords = {QStringLiteral("Indestructible")};
+        grant.sourceName = nameOf(aura);
+        Step pump{Step::Pump, {}, 0};
+        pump.buffs.append(grant);
+        resolvearms::executePumpStep(game, pump, record.steps, ges);
+    } else if (card->getDamage() > 0) {
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Damage;
         undoStep.playerId = controller->getPlayerId();
@@ -20020,7 +20118,7 @@ QString umbraSave(Server_Game *game,
             record.steps.append(undoStep);
         }
     }
-    moveDying(ges, record, dying, nullptr, noticePlayerId, true);
+    moveDying(ges, record, dying, nullptr, noticePlayerId, !sacrifice);
     return {};
 }
 } // namespace
@@ -20068,6 +20166,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         Server_Card *card;
         Server_Player *controller;
         Server_Card *aura;
+        bool sacrifice;
     };
     QList<UmbraSaved> umbraSaved; // saved by an Aura with Umbra armor
     for (const Damaged &m : merged) {
@@ -20094,7 +20193,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             continue;
         }
         if (save.kind == DestructionSave::Umbra) {
-            umbraSaved.append({m.card, m.controller, save.umbra});
+            umbraSaved.append({m.card, m.controller, save.umbra, save.sacrifice});
             continue;
         }
         if (hasRegenerate(library, m.card)) {
@@ -20131,7 +20230,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     // After the damage undo above, so undo takes the save back first and then the damage.
     for (const UmbraSaved &saved : umbraSaved) {
         if (const QString reason =
-                umbraSave(game, library, players, saved.card, saved.aura, record, ges, noticePlayerId);
+                umbraSave(game, library, players, saved.card, saved.aura, saved.sacrifice, record, ges, noticePlayerId);
             !reason.isEmpty()) {
             flags.append({saved.card, reason});
         }

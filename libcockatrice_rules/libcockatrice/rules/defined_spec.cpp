@@ -295,6 +295,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Sacrificed;
     } else if (v == QLatin1String("Tapped")) {
         spec.kind = PaidTapped;
+    } else if (v == QLatin1String("TriggeredSpellAbility>TappedCards")) {
+        spec.kind = TriggeredSpellTapped;
     } else if (v == QLatin1String("Convoked")) {
         spec.kind = Convoked;
     } else if (v.startsWith(QLatin1String("Valid "))) {
@@ -459,6 +461,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         // PAID-TAPPED: only PutCounter reads the cost-tapped permanents (the handler resolves them through the
         // shared resolver); another API stays manual.
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
+    }
+    if (kind == TriggeredSpellTapped && api != QLatin1String("Bookkeeping")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only the memory link reads the tapped cards
     }
     if (kind == Convoked && api != QLatin1String("PutCounter") && api != QLatin1String("Connive")) {
         // only PutCounter and Connive (each convoking creature connives in turn) read the convoking creatures

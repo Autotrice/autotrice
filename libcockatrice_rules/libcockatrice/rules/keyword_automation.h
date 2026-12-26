@@ -3,8 +3,11 @@
 #ifndef COCKATRICE_RULES_KEYWORD_AUTOMATION_H
 #define COCKATRICE_RULES_KEYWORD_AUTOMATION_H
 
+#include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
+#include <algorithm>
 
 namespace rules
 {
@@ -75,9 +78,65 @@ QList<KeywordGap> knownProblemGaps(const CardFace &face,
 
 /// One gap per keyword family of @p face that is not automated, then one per note for the face. @p notes is
 /// a parameter so a test can pass its own table.
-QList<KeywordGap> keywordGaps(const CardFace &face,
-                              const FaceSupport &support,
-                              const QList<StillManualNote> &notes = stillManualNotes());
+QList<KeywordGap>
+keywordGaps(const CardFace &face, const FaceSupport &support, const QList<StillManualNote> &notes = stillManualNotes());
+
+/// K: families that have a keywordAutomationTable() row but no spec parser. The docs table shows the table status
+/// for them.
+struct TableOnlyRow
+{
+    QString family;      // the K: family as written in the script
+    QString tableFamily; // the keywordAutomationTable() row it belongs to
+    QString level;       // Read / Partly / Manual / Ignored
+    int lines = 0;
+};
+
+inline QString levelName(KeywordKind kind)
+{
+    switch (kind) {
+        case KeywordKind::Read:
+            return QStringLiteral("Read");
+        case KeywordKind::Partly:
+            return QStringLiteral("Partly");
+        case KeywordKind::Manual:
+            return QStringLiteral("Manual");
+        case KeywordKind::Ignored:
+            return QStringLiteral("Ignored");
+    }
+    return QString();
+}
+
+// keywordLines: script K: family -> line count. parserFamilies: families already listed with parser columns.
+// Sorted by lines (descending), then name.
+inline QList<TableOnlyRow> tableOnlyRows(const QHash<QString, int> &keywordLines, const QSet<QString> &parserFamilies)
+{
+    QHash<QString, KeywordKind> kinds;
+    for (const KeywordAutomation &row : keywordAutomationTable()) {
+        kinds.insert(row.family, row.kind);
+    }
+    QList<TableOnlyRow> out;
+    for (auto it = keywordLines.cbegin(); it != keywordLines.cend(); ++it) {
+        if (parserFamilies.contains(it.key())) {
+            continue;
+        }
+        QString row;
+        if (kinds.contains(it.key())) {
+            row = it.key();
+        } else {
+            const qsizetype space = it.key().indexOf(QLatin1Char(' '));
+            if (space > 0 && kinds.contains(it.key().left(space))) {
+                row = it.key().left(space);
+            }
+        }
+        if (!row.isEmpty()) {
+            out.append({it.key(), row, levelName(kinds.value(row)), it.value()});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const TableOnlyRow &a, const TableOnlyRow &b) {
+        return a.lines != b.lines ? a.lines > b.lines : a.family < b.family;
+    });
+    return out;
+}
 
 } // namespace rules
 

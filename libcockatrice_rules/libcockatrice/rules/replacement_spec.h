@@ -158,6 +158,12 @@ struct ReplacementSpec
         /// permanent instead (wouldRegenerate), and the use consumes no shield buff (regenerateCard), unless a
         /// `Mode$ CantRegenerate` static or a `NoRegen$` destroy covers it.
         SelfRegeneration,
+        /// `Event$ Destroy | ValidCard$ Card.EnchantedBy | ReplaceWith$ <SVar: DB$ Sacrifice | SubAbility$ <DB$ Pump |
+        /// Defined$ Enchanted | KW$ Indestructible>>` on an Aura (Crackling Emergence, Harmonious Emergence): "if
+        /// enchanted permanent would be destroyed, instead sacrifice CARDNAME and that permanent gains indestructible
+        /// until end of turn". The server reads it where Umbra armor is read (destructionSave): the Aura is sacrificed
+        /// and the permanent gains the keyword, its damage stays marked.
+        EnchantedDestroySacrificeLine,
         /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
         /// (Empyrial Archangel, Palisade Giant, Ancient Adamantoise style "all damage that would be dealt to you
@@ -1271,7 +1277,7 @@ struct ReplacementSpec
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
                kind == RollDicePtExchangeLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
-               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == EnchantedDestroySacrificeLine ||
                kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
                kind == EnterDayTimeLine || kind == EnterLoseLifeLine || kind == LoseManaConvertLine ||
                kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
@@ -1308,6 +1314,9 @@ struct ReplacementSpec
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
     /// regenerates the permanent instead of destroying it, without spending a shield.
     static bool hasSelfRegeneration(const CardFace &face);
+    /// True when @p face is an Aura carrying the applied @ref EnchantedDestroySacrificeLine: the server sacrifices it
+    /// instead of destroying what it enchants, which gains indestructible until end of turn.
+    static bool hasEnchantedDestroySacrifice(const CardFace &face);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);

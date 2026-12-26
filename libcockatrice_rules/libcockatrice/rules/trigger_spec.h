@@ -628,6 +628,11 @@ bool lifeGateCompare(const ScriptAbility &trigger, QString *compare = nullptr);
 /// link a supported effect. The server lifts the refusal for exactly these lines.
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger);
 
+/// Whether the Execute$ chain of @p trigger remembers the cards the triggering ability's cost tapped
+/// (`RememberObjects$ TriggeredSpellAbility>TappedCards`). They are chosen after the activation, so the server runs
+/// such a static line once they are known.
+bool triggerReadsTappedCards(const CardFace &face, const ScriptAbility &trigger);
+
 } // namespace rules
 
 #endif

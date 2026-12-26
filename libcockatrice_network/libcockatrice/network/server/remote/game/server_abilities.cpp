@@ -321,7 +321,9 @@ void noteAbilityActivated(Server_Player *player,
                           const rules::CardScriptLibrary &library,
                           Server_Card *source,
                           Server_Card *token,
-                          const QStringList &kinds)
+                          const QStringList &kinds,
+                          bool tappedCostPending,
+                          bool tappedCostPaid)
 {
     Server_Game *game = player ? player->getGame() : nullptr;
     if (!game || !source || !game->getAutomateCardEffects()) {
@@ -341,6 +343,8 @@ void noteAbilityActivated(Server_Player *player,
     event.originZone = source->getZone() ? source->getZone()->getName() : QString();
     event.facts = serverrules::factsOf(library, source, true);
     event.activationKinds = kinds;
+    event.tappedCostPending = tappedCostPending;
+    event.tappedCostPaid = tappedCostPaid;
     game->noteTriggerEvent(event);
 }
 
@@ -381,7 +385,14 @@ void noteActivation(Server_Player *player,
     if (restriction.exhaust) {
         kinds.append(QStringLiteral("Exhaust"));
     }
-    noteAbilityActivated(player, library, source, token, kinds);
+    bool tapsCards = false;
+    for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
+        tapsCards = tapsCards || part.kind == QLatin1String("tapXType");
+    }
+    if (token) {
+        token->setOfferedActivationKinds(kinds);
+    }
+    noteAbilityActivated(player, library, source, token, kinds, tapsCards);
 }
 
 /// GAP-LOG: the structured reasons (checkSupport codes) an ability the server won't run was refused for.
