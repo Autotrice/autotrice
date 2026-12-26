@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
@@ -382,6 +383,21 @@ TEST_F(ContinuousValueKeysServerTest, ProtectionFromEachManaValueAmongDefined)
     EXPECT_EQ(protectionsOf(three), both);
     put(players[0], QStringLiteral("Test Bear"));
     EXPECT_EQ(protectionsOf(two), both); // a nonartifact's mana value is not counted
+}
+
+TEST_F(ContinuousValueKeysServerTest, NameReadFirstInEvalScopeDoesNotPoisonTheBaseCache)
+{
+    startGame();
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"));
+    Server_Card *aura = put(players[0], QStringLiteral("Test Rename Aura"));
+    attachCard(players[0], aura, players[1], bear);
+    serverrules::BoardEvalScope scope(game, server.library);
+    // A keyword-free read first: matching the aura's Affected$ builds this card's facts again while its name is
+    // still unresolved, and that nested build must not leave the printed name in the keyword-reading cache.
+    const rules::CardFacts printedKw = serverrules::factsOf(server.library, bear, false, false, false, nullptr, false);
+    EXPECT_EQ(printedKw.name, QStringLiteral("Test Alpha"));
+    EXPECT_EQ(nameOf(bear), QStringLiteral("Test Alpha"));
+    EXPECT_EQ(serverrules::nameInEffect(server.library, bear), QStringLiteral("Test Alpha"));
 }
 
 } // namespace

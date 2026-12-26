@@ -2952,8 +2952,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
-    BoardEvalCache *baseCache =
-        (readHost && !abilityLossWalkActive() && !goadFillActive) ? activeEvalCache(library, card) : nullptr;
+    // While a SetName$ line's Affected$ is matched the name isn't resolved yet (readNameStatics is skipped), so those
+    // facts must neither be read from nor written to the base cache: they would hand the printed name to later reads.
+    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive() && !goadFillActive && !matchingNameStatic)
+                                    ? activeEvalCache(library, card)
+                                    : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
