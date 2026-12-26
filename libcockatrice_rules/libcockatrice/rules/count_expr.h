@@ -318,6 +318,9 @@ struct BoardView
     std::optional<QList<CardFacts>> targetedByTargetCards;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
+    /// The dice results stored on the source card (`StoreResults$ True`; `Count$MaxSameStoredRolls`); unset when the
+    /// source isn't known, empty when it holds none.
+    std::optional<QList<int>> sourceStoredRolls;
     /// The source card as facts (`Count$CardNumColors`, `Count$ChromaSource.<Color>`); unset when the source isn't
     /// known. For a per-affected-card amount (`AddPower$ AffectedX`) the "source" is the affected card.
     std::optional<CardFacts> sourceCard;

@@ -5793,6 +5793,65 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
         }
+        if (dice.rerollResults) {
+            // RerollResults$: the roller may reroll any number of the dice stored on the source permanent; each
+            // rerolled die replaces its stored value. A roll replacement (advantage, a result exchange) would change
+            // these rolls in ways not automated here.
+            if (extraDice > 0 || !exchangers.isEmpty()) {
+                refuseRoll(QStringLiteral("a roll replacement changes this reroll in a way that isn't automated; "
+                                          "resolve it by hand"));
+                return;
+            }
+            const QList<int> held = sourcePermanent ? sourcePermanent->getStoredDice() : QList<int>();
+            if (held.isEmpty() || !sourcePermanent->getZone()) {
+                return; // nothing stored, nothing to reroll
+            }
+            QStringList keys;
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.text = QStringLiteral("Choose the stored results of %1 to reroll").arg(nameOf(sourcePermanent));
+            for (int i = 0; i < held.size(); ++i) {
+                spec.options.append({QStringLiteral("d%1").arg(i), QString::number(held.at(i))});
+            }
+            spec.min = 0;
+            spec.max = int(held.size());
+            if (!ask(spec, keys)) {
+                return;
+            }
+            QList<int> picked;
+            for (const QString &key : std::as_const(keys)) {
+                const int index = key.mid(1).toInt();
+                if (index >= 0 && index < held.size() && !picked.contains(index)) {
+                    picked.append(index);
+                }
+            }
+            std::sort(picked.begin(), picked.end());
+            QStringList rerolled;
+            QStringList diceText;
+            for (const int index : std::as_const(picked)) {
+                const int rollNumber = rollsPlanned++;
+                int one = 0;
+                if (const std::optional<int> keptRoll = card->getRolledResult(rollNumber)) {
+                    one = *keptRoll;
+                } else {
+                    one = static_cast<int>(rng->rand(1, dice.sides));
+                    card->setRolledResult(rollNumber, one);
+                }
+                rerolled.append(QStringLiteral("%1=%2").arg(index).arg(one));
+                diceText.append(QString::number(one));
+            }
+            rules::ScriptAbility rolled = link;
+            rolled.params.append({rules::rolledParam(), QString::number(picked.isEmpty() ? 0 : 1)});
+            rolled.params.append({rules::rolledDiceParam(), diceText.join(',')});
+            rolled.params.append({rules::rolledKeptParam(), diceText.join(',')});
+            rolled.params.append({rules::rolledRerollParam(), rerolled.join(',')});
+            rolled.params.append({rules::rolledHostParam(),
+                                  QStringLiteral("%1:%2")
+                                      .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                      .arg(sourcePermanent->getId())});
+            chain.append(rolled);
+            return;
+        }
         if (diceCount + extraDice > 40) {
             refuseRoll(QStringLiteral("this roll has too many dice; resolve it by hand"));
             return;
@@ -6016,6 +6075,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             rules::ScriptAbility rolled = link;
             rolled.params.append({rules::rolledParam(), QString::number(result)});
+            if (dice.storeResults) {
+                // StoreResults$: the dice stay on the source permanent, which must be on the battlefield to hold them.
+                if (!sourcePermanent || !sourcePermanent->getZone() ||
+                    sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    refuseRoll(QStringLiteral("these results are stored on a permanent that isn't on the battlefield; "
+                                              "resolve it by hand"));
+                    return;
+                }
+                rolled.params.append({rules::rolledHostParam(),
+                                      QStringLiteral("%1:%2")
+                                          .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                          .arg(sourcePermanent->getId())});
+            }
             if (!dice.isCoin) {
                 rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
                 // Which of those dice count (an advantage line's ignored die is announced but rolled back):

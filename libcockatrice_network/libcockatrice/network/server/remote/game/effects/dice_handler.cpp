@@ -11,7 +11,9 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_card.h"
 #include "../server_card_effects.h"
+#include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -19,9 +21,11 @@
 #include "server_response_containers.h"
 
 #include <QRegularExpression>
+#include <QVariantList>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
+#include <libcockatrice/utility/zone_names.h>
 
 namespace
 {
@@ -37,9 +41,11 @@ public:
                QList<int> _kept,
                bool _called,
                int _highest,
-               QList<EndOfTurnBuff> _basePt)
+               QList<EndOfTurnBuff> _basePt, int _hostPlayerId = -1, int _hostCardId = -1, bool _storeAll = false,
+               QList<QPair<int, int>> _rerolls = {})
         : roller(_roller), sides(_sides), value(_value), highest(_highest), isDie(_isDie), dice(std::move(_dice)),
-          kept(std::move(_kept)), called(_called), basePt(std::move(_basePt))
+          kept(std::move(_kept)), called(_called), basePt(std::move(_basePt)), hostPlayerId(_hostPlayerId),
+          hostCardId(_hostCardId), storeAll(_storeAll), rerolls(std::move(_rerolls))
     {
     }
 
@@ -60,6 +66,33 @@ public:
         // IgnoreLower$) was announced but is considered never to have happened (CR 706.6), so it neither triggers
         // nor advances the Number$ ordinal.
         Server_Game *game = roller->getGame();
+        // StoreResults$ / RerollResults$: the dice stay on the host permanent (Count$MaxSameStoredRolls reads them).
+        if (game && hostCardId >= 0 && (storeAll || !rerolls.isEmpty())) {
+            Server_AbstractPlayer *owner = game->getPlayer(hostPlayerId);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *host = table ? table->getCard(hostCardId, nullptr) : nullptr;
+            if (host) {
+                const QList<int> before = host->getStoredDice();
+                QList<int> after = storeAll ? dice : before;
+                for (const auto &[index, one] : std::as_const(rerolls)) {
+                    if (index >= 0 && index < after.size()) {
+                        after[index] = one;
+                    }
+                }
+                host->setStoredDice(after);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Handler;
+                step.handler = QStringLiteral("Dice");
+                step.playerId = hostPlayerId;
+                step.cardId = hostCardId;
+                QVariantList old;
+                for (const int one : before) {
+                    old.append(one);
+                }
+                step.data.insert(QStringLiteral("storedBefore"), old);
+                undo.append(step);
+            }
+        }
         // The base P/T an exchanged die result set (one buff per card, so each can carry its own player).
         for (const EndOfTurnBuff &buff : std::as_const(basePt)) {
             if (!game) {
@@ -112,6 +145,10 @@ private:
     QList<int> kept; ///< the dice that count after ignored ones are dropped; empty for a single-die roll
     bool called;
     QList<EndOfTurnBuff> basePt;
+    int hostPlayerId;
+    int hostCardId;
+    bool storeAll;
+    QList<QPair<int, int>> rerolls; ///< (stored index, new value) a reroll replaces
 };
 
 class DiceHandler : public EffectHandler
@@ -193,10 +230,25 @@ public:
             buff.duration = serverrules::Duration::permanent();
             basePt.append(buff);
         }
-        out.effects.append(
-            std::make_shared<RollEffect>(ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each,
-                                         kept, link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"),
-                                         hasHighest ? highest : -1, basePt));
+        int hostPlayerId = -1;
+        int hostCardId = -1;
+        const QStringList host = link.param(rules::rolledHostParam()).split(':');
+        if (host.size() == 2) {
+            hostPlayerId = host.at(0).toInt();
+            hostCardId = host.at(1).toInt();
+        }
+        QList<QPair<int, int>> rerolls;
+        for (const QString &entry : link.param(rules::rolledRerollParam()).split(',', Qt::SkipEmptyParts)) {
+            const QStringList parts = entry.split('=');
+            if (parts.size() != 2) {
+                return QStringLiteral("this reroll can't be read; resolve it by hand");
+            }
+            rerolls.append({parts.at(0).toInt(), parts.at(1).toInt()});
+        }
+        out.effects.append(std::make_shared<RollEffect>(
+            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
+            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
+            hostPlayerId, hostCardId, dice.storeResults, rerolls));
         return {};
     }
 
@@ -207,6 +259,17 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEotBuffs(step.addedBuffs);
+        if (step.data.contains(QStringLiteral("storedBefore"))) {
+            Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *host = table ? table->getCard(step.cardId, nullptr) : nullptr) {
+                QList<int> before;
+                for (const QVariant &one : step.data.value(QStringLiteral("storedBefore")).toList()) {
+                    before.append(one.toInt());
+                }
+                host->setStoredDice(before);
+            }
+        }
     }
 };
 
