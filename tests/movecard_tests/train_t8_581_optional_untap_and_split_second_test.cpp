@@ -548,9 +548,9 @@ TEST(OptionalUntapParser, TheSentenceAndSplitSecondAreRecognisedKeywordsWithNoVe
         EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(',').toStdString();
         ASSERT_EQ(support.keywordLines.size(), 1);
         EXPECT_TRUE(support.keywordLines[0].recognised);
-        // The choice is the player's to make by hand, and is reported so since #3180.
+        // The server asks about the optional untap itself, so nothing is reported manual.
         const QStringList reasons = support.keywordLines[0].reasons;
-        EXPECT_EQ(reasons.size(), face.name == QLatin1String("Krosan Grip") ? 0 : 1) << reasons.join(',').toStdString();
+        EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
     }
 }
 
