@@ -6332,21 +6332,23 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 if (flip + 1 == maxFlips) {
                     for (const int side : {1, 2}) {
                         const int count = onceCounts.value(side);
+                        const QString countName =
+                            side == 2 && !dice.loseCountSVar.isEmpty() ? dice.loseCountSVar : dice.countSVar;
                         if (count <= 0) {
                             continue;
                         }
-                        const bool hadSaved = expandedSvars.contains(dice.countSVar);
-                        const QString saved = expandedSvars.value(dice.countSVar);
-                        expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
+                        const bool hadSaved = expandedSvars.contains(countName);
+                        const QString saved = expandedSvars.value(countName);
+                        expandedSvars.insert(countName, QStringLiteral("Number$%1").arg(count));
                         chain.append(rules::ScriptAbility::parse(
                             QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
-                                .arg(dice.countSVar)
+                                .arg(countName)
                                 .arg(count)));
                         runBranch(side);
                         if (hadSaved) {
-                            expandedSvars.insert(dice.countSVar, saved);
+                            expandedSvars.insert(countName, saved);
                         } else {
-                            expandedSvars.remove(dice.countSVar);
+                            expandedSvars.remove(countName);
                         }
                         if (halted) {
                             return;
