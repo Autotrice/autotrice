@@ -481,6 +481,7 @@ TEST_F(T8905ServerTest, UginCardGoesBackFaceDownWhenTheReturnIsUndone)
     ASSERT_NE(run.exiled, nullptr);
     ASSERT_TRUE(run.exiled->getFaceDown());
     run.exiled->addMayLookFaceDown(players[0]->getPlayerId());
+    const int exiledId = run.exiled->getId();
     moveTo(game, players[0], run.spirit, ZoneNames::GRAVE);
     resolveTopOfStack(*this);
     ASSERT_EQ(run.exiled->getZone()->getName(), QString(ZoneNames::HAND));
@@ -508,6 +509,20 @@ TEST_F(T8905ServerTest, UginCardGoesBackFaceDownWhenTheReturnIsUndone)
         }
     }
     EXPECT_GT(movesBack, 0);
+    EXPECT_EQ(run.exiled->getId(), exiledId) << "earlier undo entries name the card by this id";
+
+    // The entry of the +1 is the newest one now, and its exile step can still be taken back.
+    ASSERT_TRUE(game->hasUndoEntries());
+    int exileSteps = 0;
+    for (const ResolveUndoStep &step : game->lastUndoEntry().steps) {
+        if (step.kind != ResolveUndoStep::Handler || step.data.value(QStringLiteral("exile")).toList().isEmpty()) {
+            continue;
+        }
+        ++exileSteps;
+        const QString refusal = EffectHandlerRegistry::instance().findFamily(step.handler)->checkUndo(game, step);
+        EXPECT_TRUE(refusal.isEmpty()) << refusal.toStdString();
+    }
+    EXPECT_EQ(exileSteps, 1);
 }
 
 TEST_F(T8905ServerTest, UginLookIsDroppedWhenTheCardLeavesExile)

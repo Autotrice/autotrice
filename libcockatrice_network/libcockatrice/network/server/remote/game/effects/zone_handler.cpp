@@ -4071,26 +4071,33 @@ public:
             back.set_card_id(moved ? moved->getId() : step.cardId);
             const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
             mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
-            restoreLookers(step, grave->getCards().value(slot));
+            backFaceDown(game, step, moved, grave);
             return;
         } else {
             back.set_card_id(step.cardId);
         }
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(grave->getCards().size()));
+        Server_Card *moved = zoneName == QLatin1String(ZoneNames::DECK) ? from->getCards().value(back.card_id())
+                                                                        : from->getCard(back.card_id());
         mutators::moveCard(owner, ges, from, {&back}, grave, slot, 0);
-        restoreLookers(step, grave->getCards().value(slot));
+        backFaceDown(game, step, moved, grave);
     }
 
 private:
-    /// The players who could look at the face-down card a step took out of exile may look at it again.
-    static void restoreLookers(const ResolveUndoStep &step, Server_Card *card)
+    /// After undo moved @p card back to @p origin: a card that lay face down there is again the one the players who
+    /// could look at it know. The face-down move gave it a new id, but the undo entries of earlier resolves (the one
+    /// that exiled it) name the id it had, so it gets that back and the clients are sent the state anew.
+    static void
+    backFaceDown(Server_Game *game, const ResolveUndoStep &step, Server_Card *card, const Server_CardZone *origin)
     {
-        if (!card || !card->getFaceDown()) {
+        if (!step.data.value(QStringLiteral("faceDown")).toBool() || !card || card->getZone() != origin) {
             return;
         }
         for (const QVariant &playerId : step.data.value(QStringLiteral("lookers")).toList()) {
             card->addMayLookFaceDown(playerId.toInt());
         }
+        card->setId(step.data.value(QStringLiteral("fromId")).toInt());
+        game->markRewindResync();
     }
 
     /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
