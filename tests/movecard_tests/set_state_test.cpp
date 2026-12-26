@@ -192,6 +192,11 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        // A double-faced token script (an Incubator token): "transform all Incubator tokens" turns it over.
+        server.library.addTokenScript("c_0_0_incubator",
+                                      "Name:Incubator Token\nManaCost:no cost\nTypes:Creature Human Incubator\nPT:0/0\n"
+                                      "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Phyrexian Token\nTypes:Artifact "
+                                      "Creature Phyrexian\nPT:2/2\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -458,6 +463,17 @@ TEST_F(SetStateTest, AValidSelectorSetSkipsTokensFaceDownAndScriptlessPermanents
     EXPECT_EQ(real->getActiveFace(), "Test Wolf");
     EXPECT_EQ(token->getActiveFace(), QString());
     EXPECT_EQ(down->getActiveFace(), QString());
+}
+
+TEST_F(SetStateTest, AValidSelectorSetTransformsATokenMadeFromADoubleFacedTokenScript)
+{
+    startGame();
+    Server_Card *token = put(players[1], "Test Villager", ZoneNames::TABLE);
+    token->setDestroyOnZoneChange(true);
+    token->setTokenScript(QStringLiteral("c_0_0_incubator"));
+    Server_Card *spell = put(players[0], "Test Mass Turn", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(token->getActiveFace(), "Phyrexian Token");
 }
 
 TEST_F(SetStateTest, ACountGateRunsOrSkipsTheTransform)
