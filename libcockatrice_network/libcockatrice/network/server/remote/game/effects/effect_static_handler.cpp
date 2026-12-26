@@ -261,7 +261,7 @@ public:
                 continue;
             }
             entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
-            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty()) {
+            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty() && !entry.forgetUntapped) {
                 const rules::CardFacts facts = serverrules::factsOf(*library, card, false);
                 if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
                     entry.rememberedNames.append(facts.name);
@@ -325,6 +325,8 @@ public:
         }
         if (emblem && !entry.abilities.isEmpty()) {
             entry.emblemCardId = emblem->getId();
+            entry.emblemName = emblemName;
+            entry.emblemText = emblemText;
             if (entry.remembers || entry.remembersPlayer) {
                 // The carried abilities read the effect's memory as their own (`Defined$ Remembered`): the card keeps
                 // the same set, by object identity.
@@ -1008,6 +1010,8 @@ public:
                 e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->getTurnNumber());
             } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
+            } else if (spec.untilTargetedUntaps) {
+                e.duration = serverrules::Duration::permanent(); // ends when its last remembered card untaps
             } else if (spec.untilNextTurn && !permissionsOnly) {
                 e.duration = serverrules::Duration::untilTurnOf(e.controllerId);
             } else if (tiedEntry && !permissionsOnly) {
@@ -1019,6 +1023,8 @@ public:
             } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
                 // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
                 e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->getTurnNumber());
+            } else if (spec.thisTurnAndNextTurn) {
+                e.duration = serverrules::Duration::thisAndNextTurn(ctx.game->getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {
@@ -1040,7 +1046,7 @@ public:
         const QString sourceDisplayName = source ? source->getName() : detachedParent->sourceName;
         QString emblemName;
         QString emblemText;
-        if (entry.isPermanent()) {
+        if (entry.isPermanent() || !spec.effectAbilities.isEmpty()) {
             emblemName = link.param(QStringLiteral("Name")).trimmed();
             if (emblemName.isEmpty()) {
                 emblemName = QStringLiteral("Emblem - %1").arg(sourceDisplayName);
@@ -1328,6 +1334,7 @@ public:
         }
         entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
+        entry.forgetUntapped = spec.untilTargetedUntaps;
         entry.forgetOnPhasedIn = spec.forgetOnPhasedIn;
         entry.phaseInTapped = spec.phaseInTapped;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not

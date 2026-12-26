@@ -2106,10 +2106,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             spec.effectAbilities.append(name);
         }
-        // The carried ability lives on the effect object (an emblem card in the command zone), which only a
-        // permanent Effect keeps: an end-of-turn one would leave its card behind.
+        // The carried ability lives on the effect object (an emblem card in the command zone). A permanent Effect
+        // keeps it; an end-of-turn one (Guardian Angel) has the server take the card away when the effect ends
+        // (Server_Game::pruneEffectStatics). Any other duration stays manual.
         if (!spec.effectAbilities.isEmpty() &&
-            link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+            link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent") &&
+            !endOfTurnDuration(link.param(QStringLiteral("Duration")))) {
             spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
         }
     }
@@ -2561,6 +2563,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.untilEndOfNextTurn = true; // lasts through its owner's next turn: untilEndOfTurnOf, or a stored permission
     } else if (duration == QLatin1String("UntilYourNextUpkeep")) {
         spec.untilNextUpkeep = true;
+    } else if (duration == QLatin1String("UntilTargetedUntaps")) {
+        spec.untilTargetedUntaps = true; // read with the remembered cards: checked below
+    } else if (duration == QLatin1String("ThisTurnAndNextTurn")) {
+        spec.thisTurnAndNextTurn = true; // a stored permission has no such lapse: checked below
     } else if (duration == QLatin1String("UntilTheEndOfYourNextUntap")) {
         spec.untilEndOfNextUntap = true; // only an Untap hold can end this early: checked below
     } else if (duration == QLatin1String("UntilYourNextEndStep")) {
@@ -3319,6 +3325,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                  spec.replacements.isEmpty() && spec.effectAbilities.isEmpty();
     if ((spec.untilUntaps || (spec.asLongAsInPlay && !permissionsOnly)) && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
+    }
+    if (spec.untilTargetedUntaps && (!spec.remembersCards || spec.remembersPlayer || !spec.mayPlay.isEmpty() ||
+                                     !spec.effectAbilities.isEmpty() || !link.has(QStringLiteral("RememberObjects")))) {
+        spec.reasons.append(QStringLiteral("duration:UntilTargetedUntaps")); // it needs remembered cards to watch
+    }
+    if (spec.thisTurnAndNextTurn && !spec.mayPlay.isEmpty()) {
+        spec.reasons.append(QStringLiteral("duration:ThisTurnAndNextTurn")); // a stored permission can't last so
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early

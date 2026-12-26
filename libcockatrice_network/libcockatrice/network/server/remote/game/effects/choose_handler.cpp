@@ -280,6 +280,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
+        if (spec.chooserId < 0 && ctx.promptResponderId >= 0) {
+            spec.chooserId = ctx.promptResponderId;
+        }
         const bool isName = spec.kind == rules::ChooseSpec::Name;
         // CHOOSE-TYPE-SPELLS: an instant or sorcery has no permanent to keep the choice on. The type lasts for this
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
@@ -2218,6 +2221,19 @@ PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &ca
     prompt.text = QStringLiteral("Choose odd or even for %1").arg(cardName);
     prompt.options.append({QStringLiteral("Odd"), QStringLiteral("Odd")});
     prompt.options.append({QStringLiteral("Even"), QStringLiteral("Even")});
+    return prompt;
+}
+
+PromptSpec effecthandlers::enterDirectionPrompt(int responderId, const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Choose left or right for %1").arg(cardName);
+    prompt.options.append({QStringLiteral("Left"), QStringLiteral("Left")});
+    prompt.options.append({QStringLiteral("Right"), QStringLiteral("Right")});
     return prompt;
 }
 

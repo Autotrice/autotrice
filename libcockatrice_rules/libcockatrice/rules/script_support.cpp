@@ -185,7 +185,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
-          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser"}},
+          "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
+          // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
+          "RemovePhase"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
         {"PutCounterAll",
@@ -1626,6 +1628,17 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
         return true; // T8-816: the remembered found card, taken from the library
     }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        // a ChangeZoneAll may also start in the library: it takes every matching card there, asking nobody, so a
+        // Branch arm can send the remembered cards to hand or the library bottom
+        if (link.api == QLatin1String("ChangeZoneAll") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+            // Ordered library placement asks the owner to order the cards while planning: only a random or shuffled
+            // one asks nobody.
+            const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
+            const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
+                                   link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+        }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
                link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") &&
@@ -2315,6 +2328,24 @@ void checkParams(const ScriptAbility &ability,
                  bool hasTarget = false,
                  bool loneParentTarget = false)
 {
+    if (ability.api == QLatin1String("PutCounter") && ability.has(QStringLiteral("RemovePhase"))) {
+        // RemovePhase$ End of Turn: the counters this put gives come off at the next end step (an end-step duty on
+        // each target). Only a targeted put of +1/+1 or -1/-1 counters is run that way; Cleanup (after the end step,
+        // so a spell cast in the end step would be run wrongly) and every other shape stay manual.
+        const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+        for (const char *other : {"Defined", "Choices", "Subtract", "UpTo", "Placer", "CounterNumPerDefined",
+                                  "CounterTypes", "CounterTypePerDefined", "ValidCards"}) {
+            if (ability.has(QString::fromLatin1(other))) {
+                reasons.append(QStringLiteral("param:PutCounter.RemovePhase"));
+                break;
+            }
+        }
+        if (ability.param(QStringLiteral("RemovePhase")).trimmed() != QLatin1String("End of Turn") ||
+            !ability.has(QStringLiteral("ValidTgts")) ||
+            (kind != QLatin1String("P1P1") && kind != QLatin1String("M1M1"))) {
+            reasons.append(QStringLiteral("param:PutCounter.RemovePhase"));
+        }
+    }
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
@@ -3653,9 +3684,15 @@ void checkParams(const ScriptAbility &ability,
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // Each name is looked up among the shared cards. A parameterised family (Protection, Landwalk) names
             // which keyword is shared only at resolve time; the pump arm refuses to guess there.
+            // Over the library the look has already shown the cards by then, so it is refused up front.
+            const bool readsLibrary = SharedKeywordSpec::parse(ability).zones.contains(QStringLiteral("Library"));
             for (const QString &part : value.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
                 const QString name = part.trimmed();
                 QStringList unsupported;
+                if (readsLibrary && (name == QLatin1String("Protection") || name == QLatin1String("Landwalk"))) {
+                    reasons.append(QStringLiteral("pump-param:KW.") + name);
+                    continue;
+                }
                 if (name != QLatin1String("Protection") && name != QLatin1String("Landwalk") &&
                     pumpKeywords(name, &unsupported).isEmpty()) {
                     reasons.append(QStringLiteral("pump-param:KW.") + name);
@@ -5105,7 +5142,8 @@ void checkChain(const CardFace &face,
             linkReasons.append(QStringLiteral("count:AFLifeLost"));
         }
     }
-    if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
+    if ((isOptionalRepeat(ability) || passAsks(ability, face.svars)) &&
+        (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
         linkReasons.append(QStringLiteral("repeat:optional-no-pause"));
@@ -6971,6 +7009,15 @@ bool readsCorruptedOutsideChain(const CardFace &face, const ScriptAbility &trigg
     return false;
 }
 
+/// A Cleanup link of a `Static$ True` TurnBegin line that forgets what the permanent keeps between resolves (the
+/// stored Remembered set another of its abilities writes and reads). The server runs it, so it is not bookkeeping
+/// with nothing to run.
+bool clearsStoredMemory(const CardFace &face, const ScriptAbility &trigger, const ScriptAbility &link)
+{
+    return trigger.api == QLatin1String("TurnBegin") && link.api == QLatin1String("Cleanup") &&
+           link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True") && readsStoredMemory(face);
+}
+
 /// M1-2: a `Static$ True` chain the server can run at the end of the command with nobody to ask: every link is one of a
 /// small set of effects, and none targets, chooses, is optional, or charges a cost. Anything else stays an ordinary
 /// (or manual) trigger. @p remembers lets a chain an Effect hosts read the cards the Effect keeps as `Remembered`;
@@ -7007,8 +7054,9 @@ bool staticChainAsksNothing(const CardFace &face,
         if (!apis.contains(link.api)) {
             return false;
         }
-        doesSomething =
-            doesSomething || (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link)));
+        doesSomething = doesSomething ||
+                        (link.api != QLatin1String("Cleanup") && !(effectHosted && effectExileLink(link))) ||
+                        clearsStoredMemory(face, trigger, link);
         for (const auto &param : link.params) {
             // Defined$ names who or what is acted on; only the printed player words are decided without asking.
             if (param.first == QLatin1String("Defined")) {
@@ -7350,6 +7398,9 @@ void checkTrigger(const CardFace &face,
             const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
             if (link.api != QLatin1String("Cleanup")) {
                 break;
+            }
+            if (clearsStoredMemory(face, trigger, link)) {
+                break; // the server runs it (the permanent's stored memory), judged below like any static run
             }
             if (next.isEmpty()) {
                 return;
@@ -9470,6 +9521,16 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
+        } else if (entry.family == QLatin1String("StickerSheet")) {
+            // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
+            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API.
+            entry.recognised = true;
+            if (parseStickerSheet(line, face.svars).isEmpty()) {
+                entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
+            }
+            // Reading the sheet is all that runs: PutSticker and the sticker effects are still manual, so the card
+            // is never reported as fully automated.
+            entry.reasons.append(QStringLiteral("keyword:StickerSheet.PutSticker"));
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
             // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
@@ -10032,16 +10093,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Companion")) {
-            // COMPANION (CR 702.139): the deck-building condition is checked when the deck is built. The
-            // "pay {3}: put your companion into your hand as a sorcery, once per game" special action needs a
-            // sideboard companion designation at game start and a server command, which the server has
-            // neither of, so the line stays manual naming that part. The condition field is required.
+            // COMPANION (CR 702.139): the "pay {3}: put your companion from the sideboard into your hand, sorcery
+            // speed, once per game" special action is Server_Player::onCardBeingMoved (a sideboard card with the
+            // keyword moved to its owner's hand; Command_UndoMana reverses it). The deck-building condition is
+            // not enforced. The condition field is required.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             if (parts.size() < 2 || parts[1].trimmed().isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:Companion.shape"));
             }
-            entry.reasons.append(QStringLiteral("keyword:Companion.specialaction"));
         } else if (entry.family == QLatin1String("Bargain")) {
             // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is asked as the
             // spell is cast (ExtraCostChoice) and the answer is kept for Count$Bargained / Card.Self+bargained. Only

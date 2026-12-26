@@ -138,6 +138,9 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    /// T8-834: (player id, card id) of the command-zone card a lasting (not permanent) Effect carries abilities on;
+    /// pruneEffectStatics moves it away once the effect is gone.
+    QList<QPair<int, int>> abilityEmblems;
     QList<TextBoxSwap> textBoxSwaps; ///< EXCHANGE-TEXT-BOX
     /// #3083: the EffectStatic::spellCopy snapshots (Server_Game::keepSpellCopy).
     QList<std::shared_ptr<Server_Card>> keptSpellCopies;

@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -32,7 +33,8 @@ void repeatPasses(const rules::ScriptAbility &link,
     // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
     const bool optional = rules::isOptionalRepeat(link);
-    const bool stops = optional || hasRepeatStop(link);
+    // a fixed-count Repeat whose pass asks an optional discard is planned a pass at a time too (rules::passAsks)
+    const bool stops = optional || hasRepeatStop(link) || (ctx.svars && rules::passAsks(link, *ctx.svars));
     if (lazy) {
         *lazy = stops;
     }
@@ -264,6 +266,30 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
         const Server_CardZone *zone = card ? card->getZone() : nullptr;
         if (!zone || !zone->getPlayer() || (leavesBattlefield && zone->getName() != QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("repeat:RepeatEach.remembered-controller-unknown");
+        }
+    }
+    return {};
+}
+
+QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards)
+{
+    for (int i = 0; i < marker && i < links.size(); ++i) {
+        const rules::ScriptAbility &link = links.at(i);
+        for (const auto &param : link.params) {
+            if (param.first.startsWith(QLatin1String("Imprint")) &&
+                param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) != 0 &&
+                !(link.api == QLatin1String("DigUntil") && param.first == QLatin1String("ImprintFound"))) {
+                return QStringLiteral("repeat:RepeatEach.imprinted-from:%1.%2").arg(link.api, param.first);
+            }
+        }
+    }
+    if (!rules::imprintedPoolSplicable(links, marker)) {
+        return QStringLiteral("repeat:RepeatEach.imprinted-no-producer");
+    }
+    for (const Server_Card *card : cards) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        if (!zone || !zone->getPlayer()) {
+            return QStringLiteral("repeat:RepeatEach.imprinted-controller-unknown");
         }
     }
     return {};

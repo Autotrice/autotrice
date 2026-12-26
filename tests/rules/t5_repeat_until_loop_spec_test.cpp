@@ -90,7 +90,7 @@ TEST(RepeatUntilLoopSpec, PlannedSetInAnotherZoneStaysRefused)
 TEST(RepeatUntilLoopSpec, SplicedPassStaysRefused)
 {
     const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBFlip | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
-                                    "SVar:DBFlip:DB$ FlipCoin | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
+                                    "SVar:DBFlip:DB$ Clash | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
 }
 
@@ -112,10 +112,11 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalDeciderStaysRefused)
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalNeedsAPassTheResolverCanPauseAfter)
 {
-    // #2900: "again?" is asked on what the pass did. A pass with a coin flip can't be run and paused after.
-    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBFlip | RepeatOptional$ True",
-                                    QStringLiteral("SVar:DBFlip:DB$ FlipCoin | Defined$ You\n"));
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-pass:FlipCoin"))) << r.join(',').toStdString();
+    // #2900: "again?" is asked on what the pass did. A pass with a Clash can't be run and paused after (a coin, die
+    // or choice pass is expanded late instead, t8-818d).
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBClash | RepeatOptional$ True",
+                                    QStringLiteral("SVar:DBClash:DB$ Clash | Defined$ You\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-pass:Clash"))) << r.join(',').toStdString();
 }
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceStaysManual)

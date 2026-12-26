@@ -361,7 +361,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.boonRemaining, b.boonRemaining) && rsame(a.exileOnImprintedMoved, b.exileOnImprintedMoved) &&
            rsame(a.forgetOnCast, b.forgetOnCast) && rsame(a.castBound, b.castBound) &&
            rsame(a.boundSpell, b.boundSpell) && rsame(a.forgetCounter, b.forgetCounter) &&
-           rsame(a.remembers, b.remembers) && rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
+           rsame(a.forgetUntapped, b.forgetUntapped) && rsame(a.remembers, b.remembers) &&
+           rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
            rsame(a.rememberedNumber, b.rememberedNumber) && rsame(a.chosenNumber, b.chosenNumber) &&
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) &&

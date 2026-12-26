@@ -23,8 +23,9 @@ TEST(T8108Keywords, MustBeBlockedByADalekIsRead)
                     .isEmpty());
 }
 
-TEST(T8108Keywords, GrantedReadAheadStaysRefused)
+// Read since #3598: a Saga asks for its chapter when a static grants it.
+TEST(T8108Keywords, GrantedReadAheadIsRead)
 {
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Saga.YouCtrl | AddKeyword$ Read ahead")).isEmpty());
 }

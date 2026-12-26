@@ -654,6 +654,29 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_moves_cda_keeps_printed_pt)
     EXPECT_EQ(face(goyf)->pt, QStringLiteral("*/1+*")) << "the printed P/T box stays";
 }
 
+/// The combined face is cached by address. A new face at an old address must not bring back the old text box.
+TEST_F(ExchangeTextBoxTest, a_new_text_box_at_an_old_address_is_read)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    rules::CardFace received;
+    received.statics = {rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1")};
+    TextBoxSwap swap;
+    swap.id = 1;
+    swap.objectA = bear;
+    swap.zoneChangesA = bear->getZoneChanges();
+    swap.facesForA = &received;
+    game->textBoxSwaps().append(swap);
+    ASSERT_EQ(face(bear)->statics.size(), 1);
+    ASSERT_EQ(face(bear)->statics.first().param("AddPower"), QStringLiteral("1"));
+
+    received.statics = {rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 2")};
+    ASSERT_EQ(face(bear)->statics.size(), 1);
+    EXPECT_EQ(face(bear)->statics.first().param("AddPower"), QStringLiteral("2"));
+    game->textBoxSwaps().clear();
+}
+
 TEST_F(ExchangeTextBoxTest, departed_holder_sees_the_swapped_text_while_the_swap_is_live)
 {
     startGame();

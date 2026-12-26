@@ -1825,7 +1825,8 @@ void offerBlockTriggers(Server_Game *game,
         event.activeFace = hidden ? QString() : card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
-        // noteDefender sets defenderPlayerId, defenderCardId and defenderIsPlaneswalker/defenderIsBattle, as the Attacks path does.
+        // noteDefender sets defenderPlayerId, defenderCardId and defenderIsPlaneswalker/defenderIsBattle, as the
+        // Attacks path does.
         noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as it was blocked
         // Every live blocker of the attacker, for ValidBlockerAmount$: the offers below are one per (attacker,
@@ -3660,6 +3661,32 @@ QString CombatResolver::deal(Server_Player *dealer,
     QList<creaturedamage::Damaged> damaged;
     QList<QPair<Server_Player *, Server_Card *>> noCountersLeft; // planeswalkers and battles damaged down to 0
     QMap<QPair<int, int>, QString> damagedNames;
+    // A replacement body's effect that marks damage on a creature (Comeuppance sends it back to the attacker) puts
+    // that creature in the lethal-damage pass below.
+    const auto runBodyEffect = [&](const std::shared_ptr<PlannedEffect> &effect) {
+        const int stepsBefore = int(record.steps.size());
+        effect->execute(ges, record.steps);
+        for (int i = stepsBefore; i < int(record.steps.size()); ++i) {
+            const ResolveUndoStep &marked = record.steps.at(i);
+            if (marked.kind != ResolveUndoStep::Damage || marked.cardId < 0 || marked.delta <= 0) {
+                continue;
+            }
+            auto *holder = qobject_cast<Server_Player *>(game->getPlayers().value(marked.playerId));
+            Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(marked.cardId) : nullptr;
+            if (!card) {
+                continue;
+            }
+            const auto known = std::find_if(damaged.begin(), damaged.end(),
+                                            [card](const creaturedamage::Damaged &each) { return each.card == card; });
+            if (known != damaged.end()) {
+                known->dealt += marked.delta;
+            } else {
+                damaged.append({card, holder, marked.delta, false});
+                damagedNames.insert({holder->getPlayerId(), card->getId()}, nameOf(card));
+            }
+        }
+    };
     QSet<int> hitInitiativeHolder;
     QSet<int> hitMonarch;
     int preventedTotal = 0;
@@ -3735,11 +3762,15 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 continue;
             }
+            // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is taken
+            // first, so Fog and an Effect's prevention don't swallow the shield's reflect.
+            const bool reflectFirst =
+                game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true) > 0;
             // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
             QString fogBy;
             bool fogged = false;
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.combatFog) {
+                if (buff.combatFog && !reflectFirst) {
                     fogged = true;
                     fogBy = buff.sourceName;
                     break;
@@ -3754,7 +3785,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             QString byEffect;
             effectsupport::PreventingEffect once;
-            if (effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
+            if (!reflectFirst &&
+                effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
                                                     victimCard, a.amount(), true, &byEffect, &once)) {
                 if (once.effectId >= 0) {
                     ResolveUndoStep retired;
@@ -3809,7 +3841,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             if (shieldUsed > 0) {
                 preventedTotal += effectsupport::usePreventShields(game, victim, victimCard, shieldUsed, record, ges,
-                                                                   game->getActivePlayer(), source, &library);
+                                                                   game->getActivePlayer(), source, &library, true);
             }
             if (countersOwed > 0 && victimCard) {
                 // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.
@@ -3852,7 +3884,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                     unpreventedBodies.append(body->effects);
                 } else {
                     for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
-                        effect->execute(ges, record.steps);
+                        runBodyEffect(effect);
                     }
                 }
                 if (body->hit.retiresEffect && body->hit.effectId >= 0) {
@@ -4212,7 +4244,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     // damaged creature still sees it on the battlefield.
     if (!unpreventedBodies.isEmpty()) {
         for (const std::shared_ptr<PlannedEffect> &effect : unpreventedBodies) {
-            effect->execute(ges, record.steps);
+            runBodyEffect(effect);
         }
         // A damaged card that such a body moved is no longer there to die.
         const auto leftTable = [](const Server_Card *card) {
@@ -5033,7 +5065,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
         }
     }
-    game->restoreEndedEffects(record, nullptr);
+    game->restoreEndedEffects(record, nullptr, ges);
     // Creatures that died come back into the combat where they were.
     if (advance) {
         combatadvance::putDiedBack(game, *advance, restored, ges);

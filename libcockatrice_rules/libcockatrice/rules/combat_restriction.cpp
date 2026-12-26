@@ -656,6 +656,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     }
     if (result.kind == CantAttack) {
         allowed.insert(QStringLiteral("UnlessDefender"));
+        result.defenderNotNearestChosen =
+            rest.param(QStringLiteral("DefenderNotNearestToYouInChosenDirection")).trimmed() == QLatin1String("True");
     }
     if (hosted) {
         // The Continuous part's affected set must be one the server can name. The payment to ignore the static is not
@@ -858,6 +860,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
 CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     CombatRestriction result = parse(ability);
+    if (result.defenderNotNearestChosen) {
+        // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the caller
+        // checks the face has that choice.
+        result.reasons.removeAll(QStringLiteral("param:CantAttack.DefenderNotNearestToYouInChosenDirection"));
+    }
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
     // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
     // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.

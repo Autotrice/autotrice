@@ -88,6 +88,7 @@ struct GameRoleInfo;
 struct LeftEffects;
 struct PassedMoment;
 struct PendingResolve;
+struct RestartRequest;
 struct KeptUndoHistory;
 struct ResolveRecord;
 struct ResolveSnapshotCard;
@@ -160,7 +161,8 @@ struct EndStepDuty
         Exile,
         Sacrifice,
         Destroy,
-        ReturnToHand
+        ReturnToHand,
+        RemoveCounters ///< RemovePhase$ counters come off; the permanent stays
     };
     What what() const;
     /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or an upkeep (anyone's, or the
@@ -445,6 +447,15 @@ private slots:
     void doStartGameIfReady(bool forceStartGame = false);
 
 public:
+    /// Starts a game on the seated players: fresh zones, rules state reset, replay rollover, first turn. The readiness
+    /// gates stay in doStartGameIfReady. @p keep is for a restart (a later slice); it is ignored and always nullptr.
+    void beginNewGame(const RestartRequest *keep);
+
+private:
+    /// Resets every piece of game-wide rules state that must not outlive a game (audit in the definition).
+    void resetRulesForNewGame();
+
+public:
     mutable QRecursiveMutex gameMutex;
     Server_Game(const GameConfig &config, Server_Room *parent);
     ~Server_Game() override;
@@ -643,7 +654,8 @@ public:
     /// The number of the record the command being processed made, 0 when it made none.
     int getCommandResolveDepth() const;
     /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
-    void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
+    /// Whether that record was there: a concession clears the history.
+    bool addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
     /// A record (spell, combat damage) is in the history. Snapshot entries are not counted: the callers that look at
     /// "the last record" mean the last resolve, whatever commands came after it.
     bool hasResolveHistory() const;
@@ -1351,7 +1363,10 @@ public:
     /// CHOOSESOURCE-PREVENT: a shield tied to a chosen source counts when @p source is that source; with no @p source
     /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still
     /// does.
-    int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr) const;
+    ///
+    /// @p reflectOnly counts only the shields that redirect the damage (EndOfTurnBuff::preventReflect): a redirection
+    /// effect still applies to damage that can't be prevented (CR 615.12), where a prevention shield does nothing.
+    int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr, bool reflectOnly = false) const;
     /// Whether the combat damage step is dealing damage now: a `CombatDamage$ True` shield counts only then.
     bool inCombatDamageStep() const
     {
@@ -1483,7 +1498,7 @@ public:
     /// #3076: starts again the effects that ended when @p record moved the card they watch; called once undo put it
     /// back. #3541: gives an effect that went on without a card that card again.
     /// @p spellBack: the resolved spell on the stack again (a new object when it was a copy).
-    void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack);
+    void restoreEndedEffects(const ResolveRecord &record, Server_Card *spellBack, GameEventStorage &ges);
     /// Undo: a buff that ended runs again, in the order the buffs were made.
     void putEotBuffBack(const EndOfTurnBuff &buff);
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt

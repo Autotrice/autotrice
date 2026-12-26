@@ -32,6 +32,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -396,6 +397,27 @@ TEST_F(T6uMechMutateTest, TimesMutatedCountsTheMergedCards)
         ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
     }
     EXPECT_EQ(lifeOf(players[0]) - life, 3) << "a second merge makes TimesMutated 2";
+}
+
+/// The merged face is cached by its components' script addresses, so the cache has to keep those scripts: otherwise
+/// another script could get the address of a freed one and be shown with its face.
+TEST_F(T6uMechMutateTest, TheMergedFaceKeepsTheScriptsItWasMadeFrom)
+{
+    Server_Card host({"Test Host", ""}, 1, 0, 0);
+    host.appendMergedCard(new Server_Card({"Test Component", ""}, 2, 0, 0));
+    std::weak_ptr<const rules::CardScript> hostScript;
+    std::weak_ptr<const rules::CardScript> componentScript;
+    {
+        rules::CardScriptLibrary library;
+        library.addScript("host", "Name:Test Host\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+        library.addScript("component", "Name:Test Component\nManaCost:2 G\nTypes:Creature Bird\nPT:3/5\n");
+        ASSERT_TRUE(serverrules::mergedFaceOf(library, &host));
+        hostScript = library.find(QStringLiteral("Test Host")).script;
+        componentScript = library.find(QStringLiteral("Test Component")).script;
+    }
+    EXPECT_FALSE(hostScript.expired());
+    EXPECT_FALSE(componentScript.expired());
+    qDeleteAll(host.takeMergedCards());
 }
 
 } // namespace

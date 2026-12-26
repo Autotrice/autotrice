@@ -452,6 +452,42 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("TokenRemembered")) {
+            // The server reads the exiled cards from the cost's ExileAnyGrave payment, which runs before this link
+            // when the ability is a trigger's root `AB$` (the trigger checker hands this reader that link without its
+            // Cost$; a plain activated ability still shows its own Cost$). With no payment the server refuses at
+            // resolve (nothing was exiled to remember). Accepted only when no later link reads `Remembered`: the
+            // resolve's own memory is not the token's.
+            const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+            const bool exilesFromGrave = !ability.has(QStringLiteral("Cost")) ||
+                                         std::any_of(cost.parts.begin(), cost.parts.end(), [](const CostPart &part) {
+                                             return part.kind == QLatin1String("ExileAnyGrave");
+                                         });
+            bool chainReadable = true;
+            QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+            QSet<QString> visited;
+            while (!next.isEmpty() && !visited.contains(next)) {
+                visited.insert(next);
+                const QString text = svars ? svars->value(next) : QString();
+                if (text.isEmpty()) {
+                    chainReadable = false;
+                    break;
+                }
+                const ScriptAbility later = ScriptAbility::parse(text);
+                for (const auto &pair : later.params) {
+                    if (pair.second.contains(QLatin1String("Remembered")) ||
+                        pair.second.contains(QLatin1String("Imprinted"))) {
+                        chainReadable = false;
+                    }
+                }
+                next = later.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            if (value == QLatin1String("ExiledCards") && ability.kind == QLatin1String("AB") && exilesFromGrave &&
+                chainReadable) {
+                effect.rememberExiled = true;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("ImprintTokens")) {
             // IMPRINT-TOKENS: the new tokens are imprinted on the source permanent, where a later link reads them as
             // `Defined$ Imprinted` (the resolve pauses and plans that link on the real tokens).

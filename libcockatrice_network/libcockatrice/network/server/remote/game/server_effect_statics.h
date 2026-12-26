@@ -45,6 +45,8 @@ struct EffectStatic
     /// offered on @ref emblemCardId, the display card in its controller's command zone, like a permanent's.
     QStringList abilities;
     int emblemCardId = -1; ///< the command-zone card carrying @ref abilities, -1 when there is none
+    QString emblemName;    ///< that card's name and text, kept so an undo can make it again after it ended
+    QString emblemText;
     /// How long it lasts (D2 DURATION-EFFECTS). EndOfTurn (the default) lapses with the turn; untilTurnOf(controller)
     /// (`UntilYourNextTurn`) when its controller's next turn begins; permanent() (an emblem, FX-S3) is kept past the
     /// end of the turn; endOfCombat() (`UntilEndOfCombat`) see serverrules::expireEndOfCombatEffects. A delayed trigger
@@ -84,6 +86,7 @@ struct EffectStatic
     QString forgetOnCast;
     bool castBound = false;
     RememberedObject boundSpell; ///< the spell (object, zone, zone-change count at the cast) once @ref castBound
+    bool forgetUntapped = false; ///< `Duration$ UntilTargetedUntaps`: a remembered card is dropped once untapped
     QString forgetCounter;       ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
     bool remembers = false;      ///< the effect has a remembered set (it may have emptied)
     /// F3-9: `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.

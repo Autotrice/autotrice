@@ -404,6 +404,10 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
+        // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group arm reads it.
+        if (link.has(QStringLiteral("CounterTypePerDefined")) || link.has(QStringLiteral("SpecifyCounter"))) {
+            return false;
+        }
         return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) ||
                link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
@@ -918,168 +922,185 @@ public:
                 return reason; // a refusal, a question asked, or no creature to bolster
             }
         } else if (link.has(QStringLiteral("Choices"))) {
-            const QString valid = link.param(QStringLiteral("Choices"));
-            const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
-            if (!ctx.library || !selector.unsupported.isEmpty()) {
-                return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
-            }
-            // The support check lets a target stand beside Choices$ only as the player whose permanents are picked.
-            if (link.has(QStringLiteral("ValidTgts"))) {
-                if (!ctx.targeted) {
-                    return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
+            // FOR-COLOR: `ForColor$ True` makes one pass per colour, with ChosenColor read as that colour (Forge
+            // resolves the link once per colour); a plain pick is the one pass with no colour.
+            const bool forColor = link.param(QStringLiteral("ForColor")).trimmed() == QLatin1String("True");
+            const QStringList passes =
+                forColor ? QStringList{QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
+                                       QStringLiteral("Red"), QStringLiteral("Green")}
+                         : QStringList{QString()};
+            for (const QString &colorWord : passes) {
+                QString valid = link.param(QStringLiteral("Choices"));
+                if (!colorWord.isEmpty()) {
+                    valid.replace(QStringLiteral("ChosenColor"), colorWord);
                 }
-                const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
-                if (ctx.targets.size() != 1 || !ctx.targets.first().player || ctx.targets.first().card ||
-                    !ctx.targetPlayer) {
-                    return QStringLiteral("this effect needs a targeted player; put the counters on by hand");
+                const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                if (!ctx.library || !selector.unsupported.isEmpty()) {
+                    return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
                 }
-                if (spec.players == rules::TargetSpec::OpponentsOnly && ctx.targetPlayer == ctx.caster) {
-                    return QStringLiteral("this effect targets an opponent, not you");
-                }
-            }
-            // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
-            Server_Player *pickChooser = nullptr;
-            bool chooserPending = false;
-            // `Defined$ ChosenPlayer` (Gluntch) names the player an earlier link chose as the one who picks and places.
-            const bool chosenPlayerPicks =
-                !link.has(QStringLiteral("Chooser")) &&
-                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
-            if (chosenPlayerPicks) {
-                if (!ctx.chosenPlayer || ctx.chosenPlayer->getConceded()) {
-                    return QStringLiteral("can't tell who chooses (ChosenPlayer); resolve it by hand");
-                }
-                pickChooser = ctx.chosenPlayer;
-            } else if (const QString why =
-                           effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
-                       !why.isEmpty()) {
-                return why;
-            }
-            if (chooserPending) {
-                return {}; // asked: the resolver reports the question
-            }
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = pickChooser ? pickChooser->getPlayerId() : ctx.caster->getPlayerId();
-            prompt.text = link.has(QStringLiteral("ChoiceTitle"))
-                              ? link.param(QStringLiteral("ChoiceTitle")).trimmed()
-                              : QStringLiteral("Choose a permanent to put the counters on");
-            QMap<QString, Subject> byKey;
-            for (Server_Player *p : ctx.players) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
-                                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
-                    facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
-                    facts.controlledByChosenPlayer = ctx.chosenPlayer == p;
-                    facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
-                    facts.controlledByTarget = ctx.targetPlayer == p;
-                    const rules::Match m = selector.matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                            .arg(nameOf(permanent), valid);
+                // The support check lets a target stand beside Choices$ only as the player whose permanents are picked.
+                if (link.has(QStringLiteral("ValidTgts"))) {
+                    if (!ctx.targeted) {
+                        return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
                     }
-                    if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
-                        continue;
+                    const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+                    if (ctx.targets.size() != 1 || !ctx.targets.first().player || ctx.targets.first().card ||
+                        !ctx.targetPlayer) {
+                        return QStringLiteral("this effect needs a targeted player; put the counters on by hand");
                     }
-                    PromptOption o;
-                    o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
-                    o.label = nameOf(permanent);
-                    o.playerId = p->getPlayerId();
-                    o.zoneName = ZoneNames::TABLE;
-                    o.cardId = permanent->getId();
-                    prompt.options.append(o);
-                    byKey.insert(o.key, {permanent, p});
+                    if (spec.players == rules::TargetSpec::OpponentsOnly && ctx.targetPlayer == ctx.caster) {
+                        return QStringLiteral("this effect targets an opponent, not you");
+                    }
                 }
-            }
-            if (prompt.options.size() > kMaxChoices) {
-                return QStringLiteral("too many permanents to choose from; put the counters on by hand");
-            }
-            // CHOICES-PICK: ChoiceAmount$ caps the pick (each picked permanent gets counters), MinChoiceAmount$
-            // is the least each gets when DividedAsYouChoose$ splits a total, and ChoiceOptional$ lets the player
-            // decline.
-            const bool divided = link.has(QStringLiteral("DividedAsYouChoose"));
-            splitChosen = divided;
-            int total = 0;
-            if (divided && !effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), ctx, &total,
-                                                    QStringLiteral("0"))) {
-                return QStringLiteral("this effect has no divided amount the server can read");
-            }
-            int splitMin = 1;
-            if (link.has(QStringLiteral("MinChoiceAmount")) &&
-                !effectsupport::amountOf(link, QStringLiteral("MinChoiceAmount"), ctx, &splitMin,
-                                         QStringLiteral("0"))) {
-                return QStringLiteral("this effect has no minimum the server can read");
-            }
-            int most = divided ? int(prompt.options.size()) : 1;
-            if (link.has(QStringLiteral("ChoiceAmount")) &&
-                !effectsupport::amountOf(link, QStringLiteral("ChoiceAmount"), ctx, &most, QStringLiteral("1"))) {
-                return QStringLiteral("this effect has no pick amount the server can read");
-            }
-            most = qMin(most, int(prompt.options.size()));
-            if (divided && splitMin > 0) {
-                most = qMin(most, total / splitMin);
-            }
-            const bool optional = link.param(QStringLiteral("ChoiceOptional")).trimmed() == QLatin1String("True");
-            int least = 1;
-            if (divided) {
-                least = splitMin > 0 ? 1 : 0;
-            } else if (optional || link.param(QStringLiteral("MinChoiceAmount")).trimmed() == QLatin1String("0")) {
-                least = 0;
-            }
-            least = qMin(least, most);
-            prompt.min = least;
-            prompt.max = most;
-            QList<Subject> picked;
-            if (most > 0) {
-                if (prompt.options.size() == 1 && least == 1 && most == 1) {
-                    picked.append(byKey.value(prompt.options.first().key));
-                } else {
-                    QStringList keys;
-                    if (!ctx.ask || !ctx.ask(prompt, keys)) {
-                        return {}; // asked: the resolver reports the question
+                // ACTING-PLAYER: `Chooser$` names the player who answers the pick (the caster when it is left out).
+                Server_Player *pickChooser = nullptr;
+                bool chooserPending = false;
+                // `Defined$ ChosenPlayer` (Gluntch) names the player an earlier link chose as the one who picks and
+                // places.
+                const bool chosenPlayerPicks =
+                    !link.has(QStringLiteral("Chooser")) &&
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ChosenPlayer");
+                if (chosenPlayerPicks) {
+                    if (!ctx.chosenPlayer || ctx.chosenPlayer->getConceded()) {
+                        return QStringLiteral("can't tell who chooses (ChosenPlayer); resolve it by hand");
                     }
-                    for (const QString &key : keys) {
-                        const Subject subject = byKey.value(key);
-                        const bool seen = std::any_of(picked.cbegin(), picked.cend(),
-                                                      [&](const Subject &s) { return s.card == subject.card; });
-                        if (subject.card && !seen) {
-                            picked.append(subject);
+                    pickChooser = ctx.chosenPlayer;
+                } else if (const QString why =
+                               effecthandlers::chooserOrAsk(link, ctx, ctx.caster, pickChooser, chooserPending);
+                           !why.isEmpty()) {
+                    return why;
+                }
+                if (chooserPending) {
+                    return {}; // asked: the resolver reports the question
+                }
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickCards;
+                prompt.responderId = pickChooser ? pickChooser->getPlayerId() : ctx.caster->getPlayerId();
+                prompt.text = link.has(QStringLiteral("ChoiceTitle"))
+                                  ? link.param(QStringLiteral("ChoiceTitle")).trimmed()
+                                  : QStringLiteral("Choose a permanent to put the counters on");
+                if (!colorWord.isEmpty()) {
+                    prompt.text.replace(QStringLiteral("chosenColor"), colorWord.toLower());
+                }
+                QMap<QString, Subject> byKey;
+                for (Server_Player *p : ctx.players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        rules::CardFacts facts = serverrules::factsOf(
+                            *ctx.library, permanent, p == ctx.caster,
+                            ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                            ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                        facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
+                        facts.controlledByChosenPlayer = ctx.chosenPlayer == p;
+                        facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                        facts.controlledByTarget = ctx.targetPlayer == p;
+                        const rules::Match m = selector.matches(facts);
+                        if (m == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                .arg(nameOf(permanent), valid);
+                        }
+                        if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                            continue;
+                        }
+                        PromptOption o;
+                        o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
+                        o.label = nameOf(permanent);
+                        o.playerId = p->getPlayerId();
+                        o.zoneName = ZoneNames::TABLE;
+                        o.cardId = permanent->getId();
+                        prompt.options.append(o);
+                        byKey.insert(o.key, {permanent, p});
+                    }
+                }
+                if (prompt.options.size() > kMaxChoices) {
+                    return QStringLiteral("too many permanents to choose from; put the counters on by hand");
+                }
+                // CHOICES-PICK: ChoiceAmount$ caps the pick (each picked permanent gets counters), MinChoiceAmount$
+                // is the least each gets when DividedAsYouChoose$ splits a total, and ChoiceOptional$ lets the player
+                // decline.
+                const bool divided = link.has(QStringLiteral("DividedAsYouChoose"));
+                splitChosen = divided;
+                int total = 0;
+                if (divided && !effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), ctx, &total,
+                                                        QStringLiteral("0"))) {
+                    return QStringLiteral("this effect has no divided amount the server can read");
+                }
+                int splitMin = 1;
+                if (link.has(QStringLiteral("MinChoiceAmount")) &&
+                    !effectsupport::amountOf(link, QStringLiteral("MinChoiceAmount"), ctx, &splitMin,
+                                             QStringLiteral("0"))) {
+                    return QStringLiteral("this effect has no minimum the server can read");
+                }
+                int most = divided ? int(prompt.options.size()) : 1;
+                if (link.has(QStringLiteral("ChoiceAmount")) &&
+                    !effectsupport::amountOf(link, QStringLiteral("ChoiceAmount"), ctx, &most, QStringLiteral("1"))) {
+                    return QStringLiteral("this effect has no pick amount the server can read");
+                }
+                most = qMin(most, int(prompt.options.size()));
+                if (divided && splitMin > 0) {
+                    most = qMin(most, total / splitMin);
+                }
+                const bool optional = link.param(QStringLiteral("ChoiceOptional")).trimmed() == QLatin1String("True");
+                int least = 1;
+                if (divided) {
+                    least = splitMin > 0 ? 1 : 0;
+                } else if (optional || link.param(QStringLiteral("MinChoiceAmount")).trimmed() == QLatin1String("0")) {
+                    least = 0;
+                }
+                least = qMin(least, most);
+                prompt.min = least;
+                prompt.max = most;
+                QList<Subject> picked;
+                if (most > 0) {
+                    if (prompt.options.size() == 1 && least == 1 && most == 1) {
+                        picked.append(byKey.value(prompt.options.first().key));
+                    } else {
+                        QStringList keys;
+                        if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                            return {}; // asked: the resolver reports the question
+                        }
+                        for (const QString &key : keys) {
+                            const Subject subject = byKey.value(key);
+                            const bool seen = std::any_of(picked.cbegin(), picked.cend(),
+                                                          [&](const Subject &s) { return s.card == subject.card; });
+                            if (subject.card && !seen) {
+                                picked.append(subject);
+                            }
                         }
                     }
                 }
+                if (divided && !picked.isEmpty() && total > 0) {
+                    // The split: one amount per picked permanent, each at least splitMin, together the total.
+                    PromptSpec divide;
+                    divide.kind = PromptSpec::Divide;
+                    divide.responderId = pickChooser ? pickChooser->getPlayerId() : ctx.caster->getPlayerId();
+                    divide.total = total;
+                    divide.min = splitMin;
+                    divide.text = QStringLiteral("Divide %1 counters among the chosen permanents").arg(total);
+                    for (const Subject &subject : picked) {
+                        PromptOption o;
+                        o.key =
+                            QStringLiteral("c%1:%2").arg(subject.controller->getPlayerId()).arg(subject.card->getId());
+                        o.label = nameOf(subject.card);
+                        o.playerId = subject.controller->getPlayerId();
+                        o.zoneName = ZoneNames::TABLE;
+                        o.cardId = subject.card->getId();
+                        divide.options.append(o);
+                    }
+                    QStringList amounts;
+                    if (!ctx.ask || !ctx.ask(divide, amounts)) {
+                        return {}; // asked: the resolver reports the question
+                    }
+                    for (int i = 0; i < picked.size(); ++i) {
+                        shares.append(amounts.value(i).toInt());
+                    }
+                } else if (divided) {
+                    for (int i = 0; i < picked.size(); ++i) {
+                        shares.append(0);
+                    }
+                }
+                subjects.append(picked);
             }
-            if (divided && !picked.isEmpty() && total > 0) {
-                // The split: one amount per picked permanent, each at least splitMin, together the total.
-                PromptSpec divide;
-                divide.kind = PromptSpec::Divide;
-                divide.responderId = pickChooser ? pickChooser->getPlayerId() : ctx.caster->getPlayerId();
-                divide.total = total;
-                divide.min = splitMin;
-                divide.text = QStringLiteral("Divide %1 counters among the chosen permanents").arg(total);
-                for (const Subject &subject : picked) {
-                    PromptOption o;
-                    o.key = QStringLiteral("c%1:%2").arg(subject.controller->getPlayerId()).arg(subject.card->getId());
-                    o.label = nameOf(subject.card);
-                    o.playerId = subject.controller->getPlayerId();
-                    o.zoneName = ZoneNames::TABLE;
-                    o.cardId = subject.card->getId();
-                    divide.options.append(o);
-                }
-                QStringList amounts;
-                if (!ctx.ask || !ctx.ask(divide, amounts)) {
-                    return {}; // asked: the resolver reports the question
-                }
-                for (int i = 0; i < picked.size(); ++i) {
-                    shares.append(amounts.value(i).toInt());
-                }
-            } else if (divided) {
-                for (int i = 0; i < picked.size(); ++i) {
-                    shares.append(0);
-                }
-            }
-            subjects = picked;
         } else if (ctx.targeted) {
             QList<EffectTarget> named = ctx.targets;
             if (named.isEmpty() && ctx.targetCard) {

@@ -10,6 +10,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -115,9 +116,33 @@ AffectedZones AffectedZones::parse(const ScriptAbility &ability)
         // hosted (`EffectZone$ Battlefield`) or excludes a zone still names only what it says.
         const bool cda = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
         const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
-        if (cda && (effectZone.isEmpty() || effectZone == QLatin1String("All")) &&
-            !ability.has(QStringLiteral("ExcludeZone"))) {
-            result.all = true;
+        if (cda && (effectZone.isEmpty() || effectZone == QLatin1String("All"))) {
+            if (!ability.has(QStringLiteral("ExcludeZone"))) {
+                result.all = true;
+                return result;
+            }
+            // `ExcludeZone$ Battlefield`: every zone but the ones named (Grist, the Hunger Tide). An unknown word is
+            // kept as a zone so the line stays unsupported.
+            QStringList excluded;
+            for (const QString &raw : ability.param(QStringLiteral("ExcludeZone")).split(QLatin1Char(','))) {
+                excluded.append(raw.trimmed());
+            }
+            for (const QString &known : knownZoneWords()) {
+                const bool skip = std::any_of(excluded.cbegin(), excluded.cend(), [&](const QString &word) {
+                    return word.compare(known, Qt::CaseInsensitive) == 0;
+                });
+                if (!skip) {
+                    result.words.append(known);
+                }
+            }
+            for (const QString &word : excluded) {
+                const bool known =
+                    std::any_of(knownZoneWords().cbegin(), knownZoneWords().cend(),
+                                [&](const QString &k) { return word.compare(k, Qt::CaseInsensitive) == 0; });
+                if (!known) {
+                    result.words.append(word);
+                }
+            }
             return result;
         }
         result.words.append(QStringLiteral("Battlefield"));
