@@ -6461,7 +6461,7 @@ void checkChain(const CardFace &face,
     // T6-CHOOSER-PLAYER-PARAMS-B: the same for `EffectOwner$ RememberedOwner / RememberedController` (or the
     // opponents of that player): the effect belongs to the cards' owner / controller, resolved the same way.
     if (ability.has(QStringLiteral("EffectOwner"))) {
-        const PlayerSpec owner = PlayerSpec::parse(ability.param(QStringLiteral("EffectOwner")));
+        const PlayerSpec owner = PlayerSpec::parseEffectOwner(ability.param(QStringLiteral("EffectOwner")));
         const PlayerSpec named =
             owner.kind == PlayerSpec::Kind::OpponentOf ? PlayerSpec::parse(owner.innerForm) : owner;
         if ((named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController ||

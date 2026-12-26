@@ -243,6 +243,10 @@ struct PlayerSpec
     QList<PlayerSpec> parts;
 
     static PlayerSpec parse(const QString &value);
+    /// An `EffectOwner$` word: @ref parse, plus `RememberedOwner.Opponent` / `RememberedController.Opponent` (the
+    /// remembered cards' owners (controllers) who are the caster's opponents, one entry each). Only this reader
+    /// produces that non-negated `opponentsOnly` form, so no other consumer of the kind sees it.
+    static PlayerSpec parseEffectOwner(const QString &value);
     /// True when the form carries a count comparison. The plain player resolver (definedresolver) ignores it, so
     /// only the target picker, which enforces it, reads such a form.
     bool hasPlayerCompare() const

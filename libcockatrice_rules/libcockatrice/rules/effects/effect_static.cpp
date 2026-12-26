@@ -1857,7 +1857,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         const QString ownerWord = link.param(QStringLiteral("EffectOwner")).trimmed();
-        const PlayerSpec ownerSpec = PlayerSpec::parse(ownerWord);
+        const PlayerSpec ownerSpec = PlayerSpec::parseEffectOwner(ownerWord);
         using Kind = PlayerSpec::Kind;
         // Duration$ is judged by the Effect family below (a duration it cannot end stays a reason there), so the
         // owner word does not repeat that check: "your next turn" is read for the owner either way.
@@ -1896,6 +1896,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 break;
             case Kind::RememberedOwner:
             case Kind::RememberedController:
+                // `RememberedOwner.Opponent` (parseEffectOwner) is the same producer, narrowed to the opponents.
                 // The owner / controller of the cards an earlier link remembered; checkChain keeps them to chains
                 // with such a producer (or the source's stored memory).
                 ownerWordOk = !hasTarget;

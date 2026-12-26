@@ -99,7 +99,7 @@ QString resolveOwners(const QString &word,
                       QList<Server_Player *> &owners)
 {
     QList<Server_Player *> named;
-    QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(word), ctx, named);
+    QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parseEffectOwner(word), ctx, named);
     for (Server_Player *p : named) {
         if (p && !p->getConceded() && !owners.contains(p)) {
             owners.append(p);

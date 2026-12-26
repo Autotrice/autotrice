@@ -1529,6 +1529,15 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 named.insert(spec.kind == Kind::RememberedOwner ? effectsupport::cardOwner(ctx.game, card, holder)
                                                                 : holder);
             }
+            if (!spec.negated && spec.opponentsOnly) {
+                // `RememberedOwner.Opponent` (an Effect's owner): every owner who is not the caster, one each.
+                for (Server_Player *p : ctx.players) {
+                    if (p && !p->getConceded() && named.contains(p) && p != ctx.caster) {
+                        out.append(p);
+                    }
+                }
+                return {};
+            }
             if (!spec.negated) {
                 if (named.size() > 1) {
                     return QStringLiteral("the remembered cards have more than one %1; resolve it by hand")

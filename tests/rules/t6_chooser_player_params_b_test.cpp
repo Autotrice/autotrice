@@ -75,8 +75,11 @@ TEST(T6ChooserPlayerParamsB, EffectOwnerRememberedNeedsAProducer)
     EXPECT_FALSE(
         chainReasons(QString::fromLatin1(kRememberProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
     EXPECT_TRUE(chainReasons(QString::fromLatin1(kNoProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
-    // `RememberedOwner.Opponent` is not a player form PlayerSpec parses (the server cannot name it either).
-    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent")
+    // `RememberedOwner.Opponent` is an EffectOwner form (PlayerSpec::parseEffectOwner): read at the link, its
+    // producer is judged by the chain check like the plain form. Any other suffix stays refused.
+    EXPECT_FALSE(parse("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent")
+                     .reasons.contains(QStringLiteral("param:Effect.EffectOwner")));
+    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Other")
                     .reasons.contains(QStringLiteral("param:Effect.EffectOwner")));
 }
 

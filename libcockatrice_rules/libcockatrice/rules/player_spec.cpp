@@ -446,6 +446,22 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
 }
 } // namespace
 
+PlayerSpec PlayerSpec::parseEffectOwner(const QString &value)
+{
+    const QString word = value.trimmed();
+    static const QString suffix = QStringLiteral(".Opponent");
+    if (word.endsWith(suffix)) {
+        PlayerSpec inner = parse(word.chopped(suffix.size()));
+        if ((inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController) && !inner.negated &&
+            !inner.opponentsOnly) {
+            inner.opponentsOnly = true;
+            inner.form = word;
+            return inner;
+        }
+    }
+    return parse(value);
+}
+
 PlayerSpec PlayerSpec::parse(const QString &value)
 {
     PlayerSpec spec;

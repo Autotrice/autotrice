@@ -271,7 +271,22 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
             }
         }
     }
-    if (ability.has(QStringLiteral("IsPresent")) || ability.has(QStringLiteral("PresentCompare")) ||
+    // Forge reads `PresentZone$` only beside `IsPresent$`; beside the shared Condition* gate (which counts its own
+    // `ConditionZone$`) it is a stray key the server never reads, so it is not a presence gate of its own.
+    const bool strayPresentZone = ability.has(QStringLiteral("PresentZone")) &&
+                                  !ability.has(QStringLiteral("IsPresent")) &&
+                                  !ability.has(QStringLiteral("PresentCompare")) &&
+                                  !ability.has(QStringLiteral("PresentDefined")) &&
+                                  ability.has(QStringLiteral("ConditionPresent"));
+    if (strayPresentZone) {
+        for (const QString &raw : ability.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
+            const QString zone = raw.trimmed();
+            static const QStringList zones = {"Battlefield", "Graveyard", "Exile", "Stack", "Hand", "Library"};
+            if (!zone.isEmpty() && !zones.contains(zone)) {
+                reasons.append(QStringLiteral("param:ImmediateTrigger.PresentZone"));
+            }
+        }
+    } else if (ability.has(QStringLiteral("IsPresent")) || ability.has(QStringLiteral("PresentCompare")) ||
         ability.has(QStringLiteral("PresentZone")) || ability.has(QStringLiteral("PresentDefined"))) {
         // Forge's own presence spelling on the reflexive trigger: the handler counts it like ConditionPresent$.
         // A compare, zone or defined form without the count names nothing.
