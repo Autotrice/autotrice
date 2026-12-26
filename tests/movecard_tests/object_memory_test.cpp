@@ -320,6 +320,38 @@ protected:
         return nullptr;
     }
 
+    /// Moves the first card called @p name from player 0's hand or library to the battlefield with the move command, so
+    /// what it does as it enters is done. put() only moves the card.
+    Server_Card *enterByCommand(const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(players[0], from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() != name) {
+                    continue;
+                }
+                Server_Card *card = cards[i];
+                GameCommand command;
+                auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+                cmd->set_start_player_id(players[0]->getPlayerId());
+                cmd->set_start_zone(from);
+                cmd->set_target_player_id(players[0]->getPlayerId());
+                cmd->set_target_zone(ZoneNames::TABLE);
+                cmd->set_x(0);
+                cmd->set_y(0);
+                // the library addresses cards by position
+                cmd->mutable_cards_to_move()->add_card()->set_card_id(
+                    qstrcmp(from, ZoneNames::DECK) == 0 ? i : card->getId());
+                GameEventStorage ges;
+                ResponseContainer rc(0);
+                EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+                return card;
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -1365,8 +1397,9 @@ TEST_F(ObjectMemoryTest, UndoOfAnOlderWriteKeepsTheMemoryUnknown)
 TEST_F(ObjectMemoryTest, StepDoneByTheServerAsItEntersIsKnown)
 {
     startGame();
-    Server_Card *source = put(players[0], "Test Lorer");
+    Server_Card *source = enterByCommand("Test Lorer");
     ASSERT_NE(source, nullptr);
+    ASSERT_EQ(source->getZone(), zone(players[0], ZoneNames::TABLE));
     EXPECT_TRUE(source->isRememberedKnown());
     const int before = life(players[0]);
     GameEventStorage ges;
