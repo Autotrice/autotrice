@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -20,7 +21,9 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -99,7 +102,19 @@ const char *kFblthp =
     "SVar:DBMove:DB$ ChangeZone | Origin$ Battlefield | Destination$ Library | Shuffle$ True | Defined$ Self\n"
     "SVar:X:Count$ValidLibrary Card.YouOwn\n";
 
+// Breena, the Demagogue: the trigger fires for an attacked opponent with more life than the lowest opponent.
+const char *kBreena =
+    "Name:Test Breena\nManaCost:1 W B\nTypes:Legendary Creature Bird Warlock\nPT:1/3\n"
+    "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ TrigDraw | TriggerZones$ "
+    "Battlefield\n"
+    "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredAttackingPlayer | SubAbility$ DBPutCounter | ConditionCheckSVar$ "
+    "PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTX\n"
+    "SVar:DBPutCounter:DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 2 | "
+    "ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTX\n"
+    "SVar:X:PlayerCountOpponents$LowestLifeTotal\n";
+
 const char *kScripts[][2] = {
+    {"breena", kBreena},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"fblthp", kFblthp},
@@ -147,7 +162,8 @@ protected:
         for (int i = 0; i < 6; ++i) {
             deck.addCard("Test Bolt", "main");
         }
-        for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Breena", "main");
+        for (int i = 0; i < 29; ++i) {
             deck.addCard("Test Bear", "main");
         }
         return deck.writeToString_Native().toStdString();
@@ -340,4 +356,151 @@ TEST_F(T8605AfterEarlierTest, EmptyLibraryOffersTheWinAndTheSourceStillShufflesI
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(source->getId()), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), 1);
+}
+
+// ---- t8-947: Breena's AttackedTarget$ Opponent.lifeGTX and the life condition read from the trigger event ----
+
+namespace
+{
+bool allSupported(const rules::FaceSupport &s, QString *why = nullptr)
+{
+    bool ok = !s.abilities.isEmpty();
+    for (const auto &a : s.abilities) {
+        ok = ok && a.supported;
+        if (why && !a.supported) {
+            *why += a.source + " " + a.reasons.join(", ") + "; ";
+        }
+    }
+    return ok;
+}
+} // namespace
+
+TEST_F(T8605AfterEarlierTest, BreenaShapeIsSupported)
+{
+    QString why;
+    EXPECT_TRUE(allSupported(rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kBreena)).faces[0]), &why))
+        << why.toStdString();
+}
+
+TEST_F(T8605AfterEarlierTest, BreenaWithoutTheLowestLifeSVarStaysRefused)
+{
+    QString text = QString::fromLatin1(kBreena);
+    text.remove(QStringLiteral("SVar:X:PlayerCountOpponents$LowestLifeTotal\n"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
+class T8947BreenaTest : public T8605AfterEarlierTest
+{
+protected:
+    Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode confirmAttackers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        cmd.set_unconfirm(false);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    static void setLife(Server_Player *player, int life)
+    {
+        ASSERT_TRUE(player->getCounters().value(0)->setCount(life));
+    }
+
+    static int counters(const Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("P1P1")));
+    }
+
+    /// Player @p attackerIndex attacks player @p defenderIndex with a bear; A holds Breena and a bear.
+    /// Returns the offers A has after the declaration.
+    QList<Server_Card *> attack(int attackerIndex, int defenderIndex, Server_Card *&attackerBear)
+    {
+        game->setActivePlayer(players[attackerIndex]->getPlayerId());
+        game->setActivePhase(5);
+        attackerBear = put(players[attackerIndex], "Test Bear");
+        if (!attackerBear) {
+            return {};
+        }
+        attackerBear->setPT("2/2");
+        EXPECT_EQ(declare(players[attackerIndex], attackerBear, players[defenderIndex]->getPlayerId()),
+                  Response::RespOk);
+        EXPECT_EQ(confirmAttackers(players[attackerIndex]), Response::RespOk);
+        return offers(players[0]);
+    }
+};
+
+// B (20) attacks C (10, the lowest): C does not have more life than another opponent, so nothing happens.
+TEST_F(T8947BreenaTest, AttackingTheLowestLifeOpponentDoesNothing)
+{
+    startGame();
+    put(players[0], "Test Breena");
+    setLife(players[1], 20);
+    setLife(players[2], 10);
+    Server_Card *bear = nullptr;
+    EXPECT_TRUE(attack(1, 2, bear).isEmpty());
+}
+
+// C (10) attacks B (20, more than the lowest): C draws a card and A puts two +1/+1 counters on a creature.
+TEST_F(T8947BreenaTest, AttackingAHigherLifeOpponentDrawsAndPutsCounters)
+{
+    startGame();
+    Server_Card *breena = put(players[0], "Test Breena");
+    ASSERT_NE(breena, nullptr);
+    breena->setPT("1/3");
+    setLife(players[1], 20);
+    setLife(players[2], 10);
+    Server_Card *bear = nullptr;
+    const QList<Server_Card *> found = attack(2, 1, bear);
+    ASSERT_EQ(found.size(), 1) << "offers for A";
+    const int handBefore = zone(players[2], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], found.first(), ges), Response::RespOk) << refusal(ges).toStdString();
+    if (const PendingResolve *pending = game->getPendingResolve()) {
+        GameEventStorage answered;
+        ASSERT_EQ(answer(players[0], pending->promptId, {0}, answered), Response::RespOk);
+    }
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_EQ(counters(breena) + counters(bear), 2) << "two counters on one creature";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(counters(breena) + counters(bear), 0);
+}
+
+// Equal life totals: nobody has more life than another opponent, so nothing happens.
+TEST_F(T8947BreenaTest, EqualLifeTotalsDoNothing)
+{
+    startGame();
+    put(players[0], "Test Breena");
+    setLife(players[1], 15);
+    setLife(players[2], 15);
+    Server_Card *bear = nullptr;
+    EXPECT_TRUE(attack(2, 1, bear).isEmpty());
 }

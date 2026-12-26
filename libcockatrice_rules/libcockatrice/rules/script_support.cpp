@@ -5485,6 +5485,15 @@ void checkChain(const CardFace &face,
             }
         }
         if (!flow.earlier.isEmpty()) {
+            // `PlayerCountDefinedTriggeredAttackedTarget$HasPropertylife<op>X` (Breena): the attacked player is fixed
+            // by the trigger event, so only a life change by an earlier link could move the answer.
+            const auto attackedLifeStable = [&flow](const QString &text) {
+                static const QRegularExpression form(QStringLiteral(
+                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasPropertylife(EQ|NE|GE|GT|LE|LT)\\S+$"));
+                linkfacts::Reads lifeRead;
+                lifeRead.facts.bits = linkfacts::Life;
+                return form.match(text.trimmed()).hasMatch() && !linkfacts::conflicts(lifeRead, flow.writes);
+            };
             const auto stable = [&](const QString &text) {
                 return onlyLooksEarlier || text.isEmpty() || isInteger(text) ||
                        text.startsWith(QLatin1String("Number$")) ||
@@ -5492,7 +5501,7 @@ void checkChain(const CardFace &face,
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
                        text.startsWith(QLatin1String("Count$PromisedGift")) || linkfacts::eventFixedCount(text) ||
-                       linkfacts::svarStableAfter(text, flow.writes) ||
+                       linkfacts::svarStableAfter(text, flow.writes) || attackedLifeStable(text) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
             const QString amountKey = ability.api == QLatin1String("Mana")          ? QStringLiteral("Amount")
@@ -7421,6 +7430,19 @@ void checkTrigger(const CardFace &face,
         if (effectHosted ||
             (value != QLatin1String("Count$CardPower") && value != QLatin1String("Count$CardToughness"))) {
             const QString reason = QStringLiteral("valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed();
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
+    // `AttackedTarget$ Opponent.lifeGTX`: the SVar the life is compared with must be one the server can evaluate.
+    for (const QString &prop : spec.attacks.attacked.lifeProps()) {
+        const QString operand = prop.mid(6);
+        bool isNumber = false;
+        operand.toInt(&isNumber);
+        if (!isNumber &&
+            (!face.svars.contains(operand) || !CountExpr::parseAmount(operand, face.svars).unsupported.isEmpty())) {
+            const QString reason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".AttackedTarget");
             if (!reasons.contains(reason)) {
                 reasons.append(reason);
             }
