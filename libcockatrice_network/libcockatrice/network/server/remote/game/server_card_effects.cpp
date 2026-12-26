@@ -7856,6 +7856,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         continue;
                     }
                     rules::ScriptAbility paidLink = payment;
+                    if (unless.switched && payment.api == QLatin1String("Sacrifice")) {
+                        // T8-935: the card sacrificed to pay a switched unless is the `Sacrificed` card of the links
+                        // after it (the later gate reads the remembered one).
+                        paidLink.params.append({QStringLiteral("RememberSacrificed"), QStringLiteral("True")});
+                    }
                     if (link.api == QLatin1String("Token") &&
                         link.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") &&
                         payment.api == QLatin1String("ChangeZone") &&
@@ -7867,6 +7872,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
             }
             run = unless.switched ? paid : !paid;
+            if (unless.switched && unless.hasPart && unless.part.kind == QLatin1String("Sac")) {
+                // T8-935: paid or declined, the sacrificed card is known afterwards (none when declined).
+                optionalRememberCards = true;
+            }
             if (!run) {
                 choiceResolvedToNoOp = true;
                 unlessRememberDamaged =

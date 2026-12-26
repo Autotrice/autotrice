@@ -148,6 +148,15 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
             return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
                                                                                                 : ctx.triggeredSpell);
+        case Kind::Sacrificed:
+            // T8-935: the cards an earlier link of this resolve sacrificed and remembered (a switched `UnlessCost$ Sac`
+            // payment); none when it was declined. Cost-paid facts are read before this is reached.
+            if (ctx.remembered && ctx.remembered->produced) {
+                remembered = true;
+                out.append(ctx.remembered->cards);
+                return {};
+            }
+            return manual;
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;
@@ -799,7 +808,12 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             sel.bindX(x);
         }
-        if (gate.sacrificed || gate.returned || gate.discarded || gate.tapped) {
+        // T8-935: no cost recorded a sacrifice, but an earlier link of this resolve remembered the card it sacrificed
+        // (a switched `UnlessCost$ Sac<..>` payment): read that memory like any remembered card, an empty one meaning
+        // nothing was sacrificed.
+        const bool sacrificedFromMemory = gate.sacrificed && !(ctx.spell && ctx.spell->getPaidSacrificed()) &&
+                                          ctx.remembered && ctx.remembered->produced;
+        if (!sacrificedFromMemory && (gate.sacrificed || gate.returned || gate.discarded || gate.tapped)) {
             // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid (`ConditionDefined$
             // Sacrificed|Returned|Discarded`). Not recorded (a cost the picker didn't take, a payment by hand):
             // manual, never false.
