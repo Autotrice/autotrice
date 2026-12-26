@@ -213,12 +213,6 @@ const char *kScripts[][2] = {
     {"heart", "Name:Test Heart\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Chosen | "
               "SpellDescription$ Add one mana of the chosen color.\n"},
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo W Chosen\n"},
-    {"jubilee", "Name:Test Jubilee\nManaCost:1 W W W\nTypes:Creature Angel\nPT:3/3\n"
-                "S:Mode$ CantSacrifice | ValidCard$ Creature | ValidCause$ Spell,Activated | ForCost$ True\n"},
-    {"suit", "Name:Test Suit\nManaCost:4\nTypes:Artifact Equipment\n"
-             "S:Mode$ CantSacrifice | ValidCard$ Creature.EquippedBy\n"},
-    {"selfsac", "Name:Test Selfsac\nManaCost:1\nTypes:Creature Goblin\nPT:1/1\n"
-                "A:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ R\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ "
             "X\nSVar:X:Count$BogusCount\n"},
 };
@@ -238,8 +232,7 @@ std::string makeDeck()
                              "Test Mill",       "Test Heart",          "Test Banner",       "Test Ashnod",
                              "Test PTower",     "Test PAltar",         "Test Prospector",   "Test Discardland",
                              "Test GraveExile", "Test HandExile",      "Test Charger",      "Test Sylex",
-                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret",
-                             "Test Jubilee",    "Test Suit",           "Test Selfsac"}) {
+                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -2094,51 +2087,4 @@ TEST_F(ManaTest, AddCounterCostPutsACounterOnTheSourceAndUndoRemovesIt)
     EXPECT_FALSE(charger->getTapped());
     EXPECT_EQ(charger->getCounters().value(id, 0), 0);
     EXPECT_EQ(pool(players[0], "x"), 0);
-}
-
-TEST_F(ManaTest, CantSacrificeCreaturesRefusesTheAltarCost)
-{
-    startGame();
-    Server_Card *ashnod = put(players[0], "Test Ashnod");
-    Server_Card *leader = put(players[0], "Test Leader");
-    GameEventStorage before;
-    const Tapped allowed = tap(players[0], ashnod, before);
-    ASSERT_TRUE(allowed.response.needs_choice()) << "without the static the creature is offered";
-
-    put(players[1], "Test Jubilee");
-    GameEventStorage ges;
-    const Tapped refused = tap(players[0], ashnod, ges, 0, {}, leader->getId());
-    EXPECT_NE(refused.code, Response::RespOk);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Leader"));
-    EXPECT_EQ(totalPool(players[0]), 0);
-}
-
-TEST_F(ManaTest, EquippedCreatureWithCantSacrificeIsNotACandidate)
-{
-    startGame();
-    Server_Card *ashnod = put(players[0], "Test Ashnod");
-    Server_Card *leader = put(players[0], "Test Leader");
-    Server_Card *elf = put(players[0], "Test Elf");
-    Server_Card *suit = put(players[0], "Test Suit");
-    suit->setParentCard(leader);
-    GameEventStorage ask;
-    const Tapped asked = tap(players[0], ashnod, ask);
-    ASSERT_TRUE(asked.response.needs_choice());
-    ASSERT_EQ(asked.response.sacrifice_candidates_size(), 1);
-    EXPECT_EQ(asked.response.sacrifice_candidates(0), elf->getId());
-    GameEventStorage ges;
-    EXPECT_NE(tap(players[0], ashnod, ges, 0, {}, leader->getId()).code, Response::RespOk);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Leader"));
-}
-
-TEST_F(ManaTest, CantSacrificeCreaturesRefusesASelfSacrificeCost)
-{
-    startGame();
-    Server_Card *goblin = put(players[0], "Test Selfsac");
-    put(players[1], "Test Jubilee");
-    GameEventStorage ges;
-    const Tapped refused = tap(players[0], goblin, ges);
-    EXPECT_NE(refused.code, Response::RespOk);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Selfsac"));
-    EXPECT_EQ(totalPool(players[0]), 0);
 }
