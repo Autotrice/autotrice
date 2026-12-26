@@ -364,15 +364,15 @@ struct EndOfTurnBuff
                liveCda == o.liveCda && liveAddPowerExpr == o.liveAddPowerExpr &&
                liveAddToughnessExpr == o.liveAddToughnessExpr && livePowerExpr == o.livePowerExpr &&
                liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
-               addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics && addDamageLines == o.addDamageLines &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
-               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
-               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords &&
-               removeEnchantKeywords == o.removeEnchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
-               whileFaceDown == o.whileFaceDown &&
+               addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
+               addDamageLines == o.addDamageLines && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
+               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
+               enchantKeywords == o.enchantKeywords && removeEnchantKeywords == o.removeEnchantKeywords &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors &&
+               newName == o.newName && whileFaceDown == o.whileFaceDown &&
                // A spell's buff is kept or not as the card moves: the undo step must still name it.
                keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
