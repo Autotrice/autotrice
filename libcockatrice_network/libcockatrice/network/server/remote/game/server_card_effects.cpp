@@ -5991,7 +5991,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
         // together, add Modifier$ and run the branch of the total. The amount may be a count, so this comes
         // after it is worked out.
-        const int rounds = dice.isCoin ? diceCount : 1;
+        // FOREACH-OPPONENT: one flip per opponent, in seat order.
+        QList<Server_Player *> flipFor;
+        if (dice.forEachOpponent) {
+            for (Server_Player *each : std::as_const(players)) {
+                if (each != caster) {
+                    flipFor.append(each);
+                }
+            }
+        }
+        QList<Server_Player *> flipLost; // the opponents whose flip lost
+        const int rounds = dice.forEachOpponent ? int(flipFor.size()) : (dice.isCoin ? diceCount : 1);
         // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
         const int maxFlips = dice.untilLose ? 100 : rounds;
         // Grant an Advantage: each such line on the roller's battlefield adds one die and ignores the lowest.
@@ -6412,9 +6422,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // once with the heads count and the Tails branch once with the tails count (each only above zero),
                 // the name bound for that branch only.
                 ++onceCounts[result];
+                if (dice.forEachOpponent && result == 2) {
+                    flipLost.append(flipFor.at(flip));
+                }
                 if (flip + 1 == maxFlips) {
                     for (const int side : {1, 2}) {
                         const int count = onceCounts.value(side);
+                        if (side == 2 && dice.loseRemembers && count > 0) {
+                            // The losing opponents are the Lose branch's Remembered players. They stay remembered for
+                            // the links after it, like Forge's remembered set.
+                            for (Server_Player *lost : std::as_const(flipLost)) {
+                                if (!expansionRemembered.players.contains(lost)) {
+                                    expansionRemembered.players.append(lost);
+                                }
+                            }
+                            expansionRemembered.playersProduced = true;
+                        }
                         const QString countName =
                             side == 2 && !dice.loseCountSVar.isEmpty() ? dice.loseCountSVar : dice.countSVar;
                         if (count <= 0) {
@@ -15099,7 +15122,12 @@ QString runResolveSegment(SegmentContext &seg,
                 // falls back to the player-named forms (You, Opponent, ...).
                 QList<EffectTarget> definedCards;
                 QString definedReason;
-                if (resolvearms::resolveDamageDefinedCards(armContext, defined, definedCards, definedReason)) {
+                // FOREACH-OPPONENT: remembered players with no remembered card are the ones damaged (the opponents
+                // whose coin flip lost).
+                const bool rememberedPlayersOnly =
+                    defined == QLatin1String("Remembered") && remembered.playersProduced && !remembered.produced;
+                if (!rememberedPlayersOnly &&
+                    resolvearms::resolveDamageDefinedCards(armContext, defined, definedCards, definedReason)) {
                     if (!definedReason.isEmpty()) {
                         return definedReason;
                     }
