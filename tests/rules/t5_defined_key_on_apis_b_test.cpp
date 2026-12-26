@@ -171,12 +171,13 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
                       "Origin$ Battlefield | Destination$ Exile")
                     .join(QLatin1Char(' '))
                     .contains("ThisDefinedAndTgts"));
-    // A parameterized keyword grant whose parameter set is named separately is not read.
+    // A parameterized keyword grant whose parameter set is named separately is read since #3766, but not when the
+    // selector that names the set is unreadable.
     {
         const FaceSupport support = checkSupport(
             CardScript::parse(QStringLiteral("Name:Test\nManaCost:2 W\nTypes:Artifact\nS:Mode$ Continuous | Affected$ "
                                              "Artifact.YouCtrl | AddKeyword$ Protection from EachCMCAmongDefined | "
-                                             "KeywordDefined$ Artifact.YouCtrl\n"))
+                                             "KeywordDefined$ Artifact.NoSuchProperty\n"))
                 .faces[0]);
         const bool named =
             std::any_of(support.abilities.cbegin(), support.abilities.cend(),

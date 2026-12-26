@@ -50,8 +50,9 @@ TEST(RemoveCreatureTypesLayers, WhatStaysManual)
                            "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
                            "AddKeyword$ Defender")
                      .vetoed);
+    // A written name is read since #3766; a chosen one is not.
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
-                          "RemoveCreatureTypes$ True | SetName$ Merchant")
+                          "RemoveCreatureTypes$ True | SetName$ ChosenName")
                     .vetoed);
 }
 
