@@ -50,6 +50,7 @@
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_card_effects_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -1144,6 +1145,76 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     EXPECT_LT(floodMs, 2000.0);
     EXPECT_LT(tapMs, 200.0);
     EXPECT_LT(targetsMs, 200.0);
+}
+
+// Event_CardEffectsChanged: with many tokens, four devotion gods and keyword lords, a recompute that changes nothing
+// sends nothing, a pump on every creature sends each changed card once, and both stay within the limits above.
+TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Devotion God")), nullptr);
+    }
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Keyword Lord")), nullptr);
+    }
+    Server_Card *flood = putQuiet(players[0], QStringLiteral("Test Token Flood"), ZoneNames::STACK);
+    ASSERT_NE(flood, nullptr);
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(flood->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto changedCards = [](const GameEventStorage &ges) {
+        int cards = 0;
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_CardEffectsChanged::ext)) {
+                cards += item->getGameEvent().GetExtension(Event_CardEffectsChanged::ext).cards_size();
+            }
+        }
+        return cards;
+    };
+    const auto recompute = [&](GameEventStorage &ges) {
+        const auto start = std::chrono::steady_clock::now();
+        game->recomputeStatics(ges);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    {
+        GameEventStorage settle;
+        recompute(settle);
+    }
+    GameEventStorage quiet;
+    const double quietMs = recompute(quiet);
+    EXPECT_EQ(changedCards(quiet), 0);
+
+    // A buff on each of the player's permanents: the summaries are read for all of them.
+    const QList<Server_Card *> table = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_GE(table.size(), 50);
+    QList<EndOfTurnBuff> buffs;
+    for (const Server_Card *card : table) {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = players[0]->getPlayerId();
+        buff.targetCardId = card->getId();
+        buff.addKeywords = {QStringLiteral("Trample")};
+        buff.sourceName = QStringLiteral("Test Overrun");
+        buffs.append(buff);
+    }
+    game->addEotBuffs(buffs);
+    GameEventStorage pumped;
+    const double pumpedMs = recompute(pumped);
+    EXPECT_EQ(changedCards(pumped), table.size());
+    GameEventStorage still;
+    const double stillMs = recompute(still);
+    EXPECT_EQ(changedCards(still), 0);
+    std::cerr << "[PERF] CardEffectsEventOnALargeBoard (" << table.size()
+              << " permanents of one player): quiet=" << quietMs << " ms, pumped=" << pumpedMs
+              << " ms, still pumped=" << stillMs << " ms\n";
+    EXPECT_LT(quietMs, 200.0); // the limit of one tap on the board of MassTokenCreationLatency
+    EXPECT_LT(pumpedMs, 200.0);
+    EXPECT_LT(stillMs, 200.0);
 }
 
 TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)

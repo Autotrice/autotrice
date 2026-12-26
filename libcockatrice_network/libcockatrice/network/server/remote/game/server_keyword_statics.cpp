@@ -15,8 +15,11 @@
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <QPair>
+#include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_card_effects_changed.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -1357,6 +1360,50 @@ bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library,
         }
     }
     return false;
+}
+
+QStringList shownGrantedKeywords(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QStringList keywords = grantedKeywordsOf(game, library, card).keywords;
+    keywords.removeAll(QString::fromLatin1(kProtectionMayBeLostKeyword));
+    return keywords;
+}
+
+void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage *ges)
+{
+    // Only a card a buff names has a summary, except while a prevention shield covers every victim.
+    QSet<QPair<int, int>> buffed;
+    bool shieldForAll = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        buffed.insert({buff.targetPlayerId, buff.targetCardId});
+        shieldForAll = shieldForAll || (buff.preventAmount > 0 && buff.preventAnyVictim);
+    }
+    Event_CardEffectsChanged event;
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        const int playerId = player->getPlayerId();
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const QString eotBuffs = shieldForAll || buffed.contains({playerId, card->getId()})
+                                         ? game->eotSummaryOf(playerId, card->getId())
+                                         : QString();
+            const QStringList keywords = shownGrantedKeywords(game, library, card);
+            if (!card->noteEffectsReported(eotBuffs, keywords) || !ges) {
+                continue;
+            }
+            auto *changed = event.add_cards();
+            changed->set_player_id(playerId);
+            changed->set_card_id(card->getId());
+            if (!eotBuffs.isEmpty()) {
+                changed->set_eot_buffs(eotBuffs.toStdString());
+            }
+            for (const QString &keyword : keywords) {
+                changed->add_granted_keywords(keyword.toStdString());
+            }
+        }
+    }
+    if (event.cards_size() > 0) {
+        ges->enqueueGameEvent(event, -1);
+    }
 }
 
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)

@@ -39,6 +39,7 @@ message GameEvent {
         PROMPT_CLOSED = 2025;
         COMBAT_CHANGED = 2030;
         EFFECTS_CHANGED = 2031;
+        CARD_EFFECTS_CHANGED = 2032;
     }
     optional sint32 player_id = 1 [default = -1];
     extensions 100 to max;

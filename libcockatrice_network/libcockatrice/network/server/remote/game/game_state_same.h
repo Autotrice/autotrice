@@ -160,6 +160,8 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
+    // eotBuffsReported and grantedKeywordsReported are left out on purpose: they only say what clients were told, and a
+    // card that differs in nothing else must not become part of an undo entry.
     if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
         return false;
     }
