@@ -1,6 +1,7 @@
 #ifndef SERVER_TEXT_BOX_SWAP_H
 #define SERVER_TEXT_BOX_SWAP_H
 
+class Server_Card;
 namespace rules
 {
 struct CardFace;
@@ -15,15 +16,14 @@ struct CardFace;
 struct TextBoxSwap
 {
     int id = -1;
-    int playerA = -1;
-    int cardA = -1;
+    /// The permanents are held by object identity (never dereferenced unless found on a battlefield): a change of
+    /// controller moves the permanent to another table slot with a new id, but it is the same object (CR 110.2).
+    const Server_Card *objectA = nullptr;
     int zoneChangesA = -1;
-    int playerB = -1;
-    int cardB = -1;
+    const Server_Card *objectB = nullptr;
     int zoneChangesB = -1;
-    /// The enchantment (or other source) the swap lasts for; -1 when it is not tied to a source.
-    int sourcePlayer = -1;
-    int sourceCard = -1;
+    /// The enchantment (or other source) the swap lasts for; null when it is not tied to a source.
+    const Server_Card *sourceObject = nullptr;
     int sourceZoneChanges = -1;
     /// True: the swap ends when either permanent leaves the battlefield (no `Duration$`). False: it holds while the
     /// source stays, whatever happens to the partner (`Duration$ AsLongAsInPlay`).

@@ -845,12 +845,24 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 namespace
 {
 
-const Server_Card *tableCardLive(Server_Game *game, int playerId, int cardId, int zoneChanges)
+/// Whether @p object is a permanent on some battlefield now, as the same object (zone-change count @p zoneChanges).
+/// Found by identity: a change of controller changes its table slot, not the object. Only cards on a table are
+/// dereferenced.
+bool tableObjectLive(Server_Game *game, const Server_Card *object, int zoneChanges)
 {
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-    const Server_Card *found = table ? table->getCard(cardId) : nullptr;
-    return found && found->getZoneChanges() == zoneChanges ? found : nullptr;
+    if (!object) {
+        return false;
+    }
+    for (Server_AbstractParticipant *participant : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+        for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+            if (c == object) {
+                return c->getZoneChanges() == zoneChanges;
+            }
+        }
+    }
+    return false;
 }
 
 /// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange, or nullptr. A swap
@@ -858,24 +870,19 @@ const Server_Card *tableCardLive(Server_Game *game, int playerId, int cardId, in
 /// to the partner; one with no source holds while both permanents stay.
 const rules::CardFace *swappedTextBoxOf(Server_Game *game, const Server_Card *card)
 {
-    if (!card->getZone() || !card->getZone()->getPlayer()) {
-        return nullptr;
-    }
     const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
     for (int i = swaps.size() - 1; i >= 0; --i) {
         const TextBoxSwap &swap = swaps[i];
-        const bool isA = swap.cardA == card->getId() && swap.zoneChangesA == card->getZoneChanges() &&
-                         swap.playerA == card->getZone()->getPlayer()->getPlayerId();
-        const bool isB = swap.cardB == card->getId() && swap.zoneChangesB == card->getZoneChanges() &&
-                         swap.playerB == card->getZone()->getPlayer()->getPlayerId();
+        const bool isA = swap.objectA == card && swap.zoneChangesA == card->getZoneChanges();
+        const bool isB = swap.objectB == card && swap.zoneChangesB == card->getZoneChanges();
         if (!isA && !isB) {
             continue;
         }
-        if (swap.sourceCard >= 0 && !tableCardLive(game, swap.sourcePlayer, swap.sourceCard, swap.sourceZoneChanges)) {
+        if (swap.sourceObject && !tableObjectLive(game, swap.sourceObject, swap.sourceZoneChanges)) {
             continue;
         }
-        if (swap.endsWithEither && (!tableCardLive(game, swap.playerA, swap.cardA, swap.zoneChangesA) ||
-                                    !tableCardLive(game, swap.playerB, swap.cardB, swap.zoneChangesB))) {
+        if (swap.endsWithEither && (!tableObjectLive(game, swap.objectA, swap.zoneChangesA) ||
+                                    !tableObjectLive(game, swap.objectB, swap.zoneChangesB))) {
             continue;
         }
         return isA ? swap.facesForA : swap.facesForB;
@@ -918,6 +925,26 @@ const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules:
 const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card)
 {
     return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
+}
+
+const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *printed = printedFaceOf(library, card);
+    if (!printed || card->getFaceDown()) {
+        return printed;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer()) {
+        return printed;
+    }
+    Server_Game *game = zone->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects() || game->textBoxSwaps().isEmpty()) {
+        return printed;
+    }
+    if (const rules::CardFace *received = swappedTextBoxOf(game, card)) {
+        return exchangedFaceFor(printed, received);
+    }
+    return printed;
 }
 
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1144,7 +1171,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             if (source->getFaceDown() || !exists(source)) {
                 continue;
             }
-            const rules::CardFace *face = printedFaceOf(library, source);
+            const rules::CardFace *face = textBoxFaceOf(library, source);
             if (!face) {
                 continue;
             }
@@ -1276,7 +1303,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
             for (const Server_Card *source : table->getCards()) {
                 const rules::CardFace *face =
-                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                    (source->getFaceDown() || !exists(source)) ? nullptr : textBoxFaceOf(library, source);
                 if (face) {
                     visitSource(player, source, face);
                 }
@@ -1617,7 +1644,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             }
             for (const Server_Card *source : table->getCards()) {
                 const rules::CardFace *face =
-                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                    (source->getFaceDown() || !exists(source)) ? nullptr : textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -2234,7 +2261,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
             const Server_CardZone *zone = player->getZones().value(name);
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face =
-                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                    (source->getFaceDown() || !exists(source)) ? nullptr : textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -2760,7 +2787,7 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
                 continue;
             }
             const Server_Card *source = effectSourceCard(game, effect);
-            const rules::CardFace *face = source ? printedFaceOf(library, source) : nullptr;
+            const rules::CardFace *face = source ? textBoxFaceOf(library, source) : nullptr;
             if (face && std::any_of(effect.replacements.cbegin(), effect.replacements.cend(), [&](const QString &name) {
                     return changesType(*face, rules::ScriptAbility::parse(face->svars.value(name)));
                 })) {
@@ -3583,6 +3610,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
+            if (const Server_CardZone *swapZone = card->getZone();
+                swapZone && swapZone->getPlayer() && swapZone->getName() == ZoneNames::TABLE && !card->getFaceDown()) {
+                // EXCHANGE-TEXT-BOX: a swapped permanent starts from the keywords of the text box it now has.
+                if (const rules::CardFace *swapped = swappedTextBoxFaceOf(swapZone->getPlayer()->getGame(), card)) {
+                    facts.keywords = swapped->keywords;
+                }
+            }
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
                 facts.basePowerKnown = true; // Q1a: the printed P/T, for `basePowerEQ1`
                 facts.basePower = bp;
@@ -4670,7 +4704,7 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
         }
     }
     if (!needsSource && source) {
-        if (const rules::CardFace *face = printedFaceOf(library, source)) {
+        if (const rules::CardFace *face = textBoxFaceOf(library, source)) {
             for (const QString &keyword : face->keywords) {
                 if (keyword.startsWith(QLatin1String("Enchant:")) || keyword.startsWith(QLatin1String("Equip:"))) {
                     needsSource = true;

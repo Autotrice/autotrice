@@ -128,6 +128,11 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
 /// watch the card as the card that face belongs to.
 const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card);
 
+/// printedFaceOf with a live text-box exchange applied (no ability-loss stripping, so the loss walk itself may read
+/// it): the face whose statics, replacements, triggers, abilities and keywords @p card has. Equal to printedFaceOf
+/// when the card is not exchanged.
+const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /// The script of a split card that is away from the stack and the battlefield and has no half picked, whose
 /// characteristics are both halves combined (709.4); else nullptr.
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,

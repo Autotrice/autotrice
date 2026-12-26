@@ -164,7 +164,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
             if (card->getFaceDown() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+            const rules::CardFace *printed = textBoxFaceOf(*cache.library, card);
             if (!printed) {
                 continue;
             }
@@ -327,7 +327,7 @@ void ensureReplacementIndex(BoardEvalCache &cache)
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
             for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+                const rules::CardFace *printed = textBoxFaceOf(*cache.library, card);
                 if (!printed || printed->replacements.isEmpty()) {
                     continue;
                 }

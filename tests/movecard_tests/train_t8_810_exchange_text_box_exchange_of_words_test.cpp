@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
@@ -397,6 +398,58 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_leaves_granted_abilities_alone)
     EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Haste"))
         << "the Banner's grant stays with the Bear";
     EXPECT_FALSE(grantedKeywordsOf(game, server.library, brute).keywords.contains("Haste"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_swapped_keywords_apply_to_combat_keywords)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    ASSERT_TRUE(combatKeywordsOf(server.library, flier).contains("Flying"));
+
+    exchange("Test Exchange", {flier, brute});
+
+    EXPECT_TRUE(combatKeywordsOf(server.library, flier).contains("Trample"));
+    EXPECT_FALSE(combatKeywordsOf(server.library, flier).contains("Flying"));
+    EXPECT_TRUE(combatKeywordsOf(server.library, brute).contains("Flying"));
+    EXPECT_FALSE(combatKeywordsOf(server.library, brute).contains("Trample"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_survives_a_change_of_controller)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    exchange("Test Exchange", {flier, brute});
+    ASSERT_TRUE(hasKeyword(face(flier), "Trample"));
+
+    CardToMove move;
+    move.set_card_id(flier->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::TABLE), {&move},
+                                   players[1]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+
+    EXPECT_EQ(flier->getZone()->getPlayer(), players[1]);
+    EXPECT_TRUE(hasKeyword(face(flier), "Trample")) << "a new controller doesn't end the exchange";
+    EXPECT_FALSE(hasKeyword(face(flier), "Flying"));
+    EXPECT_TRUE(hasKeyword(face(brute), "Flying"));
+}
+
+TEST_F(ExchangeTextBoxTest, exchange_of_words_chained_exchange_uses_current_text)
+{
+    startGame();
+    Server_Card *flier = put(players[0], "Test Flier", ZoneNames::TABLE);
+    Server_Card *brute = put(players[1], "Test Brute", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    exchange("Test Exchange", {flier, brute});
+    ASSERT_TRUE(hasKeyword(face(flier), "Trample"));
+
+    exchange("Test Exchange", {flier, bear});
+
+    EXPECT_TRUE(hasKeyword(face(bear), "Trample")) << "the Bear gets the Flier's current text box, the Brute's";
+    EXPECT_FALSE(hasKeyword(face(bear), "Flying"));
+    EXPECT_FALSE(hasKeyword(face(flier), "Trample"));
 }
 
 TEST_F(ExchangeTextBoxTest, exchange_of_words_ends_when_enchantment_leaves)

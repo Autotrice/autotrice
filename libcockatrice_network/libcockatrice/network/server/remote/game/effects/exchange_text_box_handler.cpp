@@ -47,8 +47,6 @@ public:
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
-        step.playerId = swap.playerA;
-        step.cardId = swap.cardA;
         step.data.insert(kSwapId, store(swap));
         undoSteps.append(step);
     }
@@ -122,22 +120,19 @@ public:
         if (lastsWithSource && (!onBattlefield(source) || (ctx.isLeaving && ctx.isLeaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over
         }
-        const rules::CardFace *faceA = serverrules::printedFaceOf(*ctx.library, legal[0]);
-        const rules::CardFace *faceB = serverrules::printedFaceOf(*ctx.library, legal[1]);
+        const rules::CardFace *faceA = serverrules::faceOf(*ctx.library, legal[0]);
+        const rules::CardFace *faceB = serverrules::faceOf(*ctx.library, legal[1]);
         if (!faceA || !faceB) {
             return refuse(QStringLiteral("a chosen creature has no script; exchange the text boxes by hand"));
         }
         TextBoxSwap swap;
-        swap.playerA = legal[0]->getZone()->getPlayer()->getPlayerId();
-        swap.cardA = legal[0]->getId();
+        swap.objectA = legal[0];
         swap.zoneChangesA = legal[0]->getZoneChanges();
-        swap.playerB = legal[1]->getZone()->getPlayer()->getPlayerId();
-        swap.cardB = legal[1]->getId();
+        swap.objectB = legal[1];
         swap.zoneChangesB = legal[1]->getZoneChanges();
         swap.endsWithEither = !lastsWithSource;
         if (lastsWithSource) {
-            swap.sourcePlayer = source->getZone()->getPlayer()->getPlayerId();
-            swap.sourceCard = source->getId();
+            swap.sourceObject = source;
             swap.sourceZoneChanges = source->getZoneChanges();
         }
         swap.facesForA = faceB;

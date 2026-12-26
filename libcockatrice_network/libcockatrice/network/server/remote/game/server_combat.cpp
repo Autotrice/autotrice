@@ -168,7 +168,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     QStringList keywords;
     // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).
     if (loss.kind == AbilityLossKind::None) {
-        if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+            keywords = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
+        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
             keywords = chosen.script->faces[qMax(0, chosen.face)].keywords;
         }
     }
