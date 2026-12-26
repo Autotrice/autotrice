@@ -346,6 +346,8 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
         {"A:AB$ ChangeZone | Cost$ 1 | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
          "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True\n",
          ""},
+        // #4050: exiling the Effects a permanent imprinted ends them (Furious Rise)
+        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n", ""},
     };
     for (const auto &c : supported) {
         EXPECT_TRUE(chainReasons(c.script).isEmpty())
@@ -369,7 +371,7 @@ TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
         {"A:AB$ ChangeZoneAll | Cost$ 2 T | ChangeType$ Card.IsCommander+YouOwn | Origin$ Command,Graveyard | "
          "Destination$ Hand\n",
          "ChangeZoneAll.Origin.Command"},
-        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n",
+        {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Hand\n",
          "ChangeZone.Origin.Command"},
     };
     for (const auto &c : refused) {
