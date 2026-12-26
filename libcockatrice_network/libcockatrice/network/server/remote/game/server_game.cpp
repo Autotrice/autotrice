@@ -460,6 +460,10 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
 
 void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ges)
 {
+    // OPTIONAL-UNTAP: another question replacing an open untap one must not drop that permanent; it is asked again later.
+    if (rules->pendingResolve && rules->pendingResolve->optionalUntap && !pending.optionalUntap) {
+        rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
+    }
     rules->pendingResolve = pending;
     // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
     if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {

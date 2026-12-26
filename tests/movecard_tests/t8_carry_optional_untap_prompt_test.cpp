@@ -47,6 +47,7 @@
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -145,6 +146,7 @@ std::string makeDeck()
     for (const char *name : {"Test Oyster", "Test Bear"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Oyster", "main"); // a second one, for the two-permanent case
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -410,6 +412,68 @@ TEST_F(OptionalUntapPromptTest, LeavingTheUntapStepWithThePromptOpenUntapsItAsUs
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(oyster->getTapped());
     EXPECT_FALSE(oyster->getDoesntUntap());
+}
+
+TEST_F(OptionalUntapPromptTest, TwoPermanentsAreAskedOneAfterTheOther)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *first = place(p, "Test Oyster", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *second = place(p, "Test Oyster", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    GameCommand tap;
+    auto *set = tap.MutableExtension(Command_SetCardAttr::ext);
+    set->set_zone(ZoneNames::TABLE);
+    set->set_card_id(second->getId());
+    set->set_attribute(AttrTapped);
+    set->set_attr_value("1");
+    ASSERT_EQ(send(p, tap), Response::RespOk);
+    tapAndCycle(p, first);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    const int firstAsked = open->cardId;
+    ASSERT_EQ(answer(p, 1), Response::RespOk); // keep the first tapped
+    open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_TRUE(open->optionalUntap);
+    EXPECT_NE(open->cardId, firstAsked);
+    ASSERT_EQ(answer(p, 0), Response::RespOk); // untap the second
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    Server_Card *kept = firstAsked == first->getId() ? first : second;
+    Server_Card *untapped = kept == first ? second : first;
+    EXPECT_TRUE(kept->getTapped());
+    EXPECT_FALSE(untapped->getTapped());
+}
+
+TEST_F(OptionalUntapPromptTest, AnotherQuestionReplacingAnOpenOneDoesNotDropThePermanent)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *oyster = place(p, "Test Oyster", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(oyster, nullptr);
+    tapAndCycle(p, oyster);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    PendingResolve other;
+    other.promptId = 9999;
+    other.casterId = p->getPlayerId();
+    other.responderId = p->getPlayerId();
+    other.spec.kind = PromptSpec::PickMode;
+    other.spec.responderId = p->getPlayerId();
+    other.spec.min = 1;
+    other.spec.max = 1;
+    other.spec.options = {{QStringLiteral("a"), QStringLiteral("A")}};
+    GameEventStorage ges;
+    game->openPrompt(other, ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->getPendingResolve()->optionalUntap);
+    game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges);
+    game->openDeferredEnterPrompt(ges);
+    open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr); // asked again
+    EXPECT_TRUE(open->optionalUntap);
+    EXPECT_EQ(open->cardId, oyster->getId());
 }
 
 } // namespace
