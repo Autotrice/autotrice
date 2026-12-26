@@ -727,6 +727,11 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
             ges);
     }
     rules->enterPrompts.closed(this, pending, reason == Event_PromptClosed::ANSWERED, ges);
+    // OPTIONAL-UNTAP: no answer means the permanent untaps as usual; the next held one is asked about.
+    if (pending.optionalUntap && reason != Event_PromptClosed::ANSWERED) {
+        untapOptionalCard(pending, ges);
+        askOptionalUntaps(ges);
+    }
     // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
     if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
         if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
@@ -2922,6 +2927,10 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
 {
     rules->enterPrompts.advance(this, ges);
     openDeferredMiraclePrompt(ges); // a draw a resolve left waiting
+    if (rules->pendingResolve) {
+        return;
+    }
+    askOptionalUntaps(ges);
     if (rules->pendingResolve) {
         return;
     }
@@ -5507,6 +5516,9 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!skipUntap) {
         untapActivePlayer();
         untapForOtherPlayerStatics();
+        GameEventStorage askGes;
+        askOptionalUntaps(askGes);
+        askGes.sendToGame(this);
     }
     rules->turnStartPending = true;
 }
@@ -5844,7 +5856,88 @@ void Server_Game::holdUntapRestricted()
             }
         }
     }
+    // OPTIONAL-UNTAP: a tapped permanent that "may choose not to untap" is held through the step like the ones above
+    // and its controller is asked afterwards; one already held (Time Vault style, exert, stun) is left alone.
+    rules->optionalUntapAsk.clear();
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card) ||
+                card->getDoesntUntap()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(*library, card);
+            if (!printed || !printed->keywords.contains(QStringLiteral("You may choose not to untap CARDNAME during your untap step."))) {
+                continue;
+            }
+            active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                      QStringLiteral("1"));
+            rules->untapHolds.append({activePlayer, card->getId()});
+            rules->optionalUntapAsk.append(card->getId());
+        }
+    }
     ges.sendToGame(this);
+}
+
+void Server_Game::askOptionalUntaps(GameEventStorage &ges)
+{
+    if (!automateCardEffects || !gameStarted || rules->pendingResolve) {
+        return;
+    }
+    auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    while (table && !active->getConceded() && !rules->optionalUntapAsk.isEmpty()) {
+        Server_Card *card = table->getCard(rules->optionalUntapAsk.takeFirst());
+        if (!card || !card->getTapped() || !card->getDoesntUntap()) {
+            continue; // gone, or it is no longer held
+        }
+        PendingResolve pending;
+        pending.promptId = newPromptId();
+        pending.casterId = activePlayer;
+        pending.responderId = activePlayer;
+        pending.cardId = card->getId();
+        pending.cardName = card->getName();
+        pending.optionalUntap = true;
+        pending.deadline = promptDeadline();
+        pending.spec.kind = PromptSpec::PickMode;
+        pending.spec.responderId = activePlayer;
+        pending.spec.min = 1;
+        pending.spec.max = 1;
+        pending.spec.text = QStringLiteral("Untap %1?").arg(card->getName());
+        pending.spec.options = {{QStringLiteral("untap"), QStringLiteral("Untap it")},
+                                {QStringLiteral("keep"), QStringLiteral("Keep it tapped")}};
+        openPrompt(pending, ges);
+        return;
+    }
+}
+
+void Server_Game::untapOptionalCard(const PendingResolve &pending, GameEventStorage &ges)
+{
+    auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+    Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
+    if (!card || !card->getTapped() || !card->getDoesntUntap()) {
+        return;
+    }
+    owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                             QStringLiteral("0"));
+    owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("0"));
+    serverUntapKeptTapped.remove(card->getId());
+    if (!card->getTapped()) {
+        noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+        offerTriggers(ges);
+    }
+}
+
+Response::ResponseCode
+Server_Game::answerOptionalUntap(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (keys.isEmpty() || keys.first() != QLatin1String("keep")) {
+        untapOptionalCard(pending, ges);
+    }
+    askOptionalUntaps(ges);
+    return Response::RespOk;
 }
 
 void Server_Game::releaseUntapHolds()

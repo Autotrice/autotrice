@@ -252,6 +252,10 @@ struct PendingResolve
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;
+    /// OPTIONAL-UNTAP: the question is whether a held permanent with "You may choose not to untap CARDNAME during your
+    /// untap step" untaps now (PICK_MODE, options `untap` and `keep`). casterId is the controller, cardId the permanent.
+    /// Cancelling or timing out untaps it.
+    bool optionalUntap = false;
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;

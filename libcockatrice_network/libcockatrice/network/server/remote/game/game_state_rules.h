@@ -338,7 +338,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
     return a.promptId == b.promptId && a.casterId == b.casterId && a.cardId == b.cardId && a.cardName == b.cardName &&
            a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
            rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
-           a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.enterChoice == b.enterChoice &&
+           a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.optionalUntap == b.optionalUntap && a.enterChoice == b.enterChoice &&
            a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup &&
            a.enterAttachHost == b.enterAttachHost && a.enterTapUnlessLife == b.enterTapUnlessLife &&
            a.enterTapUnlessReveal == b.enterTapUnlessReveal && a.altCostRequest.get() == b.altCostRequest.get() &&
@@ -561,7 +561,7 @@ struct RuleFields
         return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
                         r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
-                        r.turnStartPending, r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
+                        r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
                         r.startingExtraTurn, r.currentTurnIsExtra, r.startingExtraTurnSkipUntap,
                         r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
                         r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId,

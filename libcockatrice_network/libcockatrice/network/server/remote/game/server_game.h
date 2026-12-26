@@ -144,7 +144,7 @@ struct EndStepDuty
     int conditionSourcePlayerId = -1;
     int conditionSourceCardId = -1;
     int conditionSourceZoneChanges = 0;
-    QString source;             ///< the name of the card that made the token, for the game state
+    QString source; ///< the name of the card that made the token, for the game state
     /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
     /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
     /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
@@ -293,10 +293,10 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
-    int resolveUndoDepth = 0;    ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;                                        ///< DestroyScope nesting (#2269)
+    int resolveUndoDepth = 0;                                    ///< ResolveUndoScope nesting (#3010)
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
-    bool prereleaseEvent;        ///< this game is a prerelease event lobby
+    bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     quint64 draftSecret = 0;     ///< #3187: secret seed for draft offers, never sent over the wire
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -371,6 +371,8 @@ public:
 private:
     void holdUntapRestricted();
     void releaseUntapHolds();
+    /// OPTIONAL-UNTAP: untaps the held permanent @p pending names, as the controller chose.
+    void untapOptionalCard(const PendingResolve &pending, GameEventStorage &ges);
     int inactivityCounter;
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
@@ -1016,6 +1018,11 @@ public:
     void openDeferredMiraclePrompt(GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
+    /// OPTIONAL-UNTAP: asks the active player about the next held permanent that may stay tapped (one at a time).
+    void askOptionalUntaps(GameEventStorage &ges);
+    /// OPTIONAL-UNTAP: applies the answer to an optional-untap prompt (pending.optionalUntap).
+    Response::ResponseCode
+    answerOptionalUntap(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     Response::ResponseCode
     answerEnterTapUnlessLife(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// Takes the Entered event of @p card out of the command being processed, so its enters triggers wait; none when it

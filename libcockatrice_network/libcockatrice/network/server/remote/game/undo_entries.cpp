@@ -162,7 +162,7 @@ labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command,
 bool promptMakesRecord(const Server_Game *game)
 {
     const PendingResolve *open = game->getPendingResolve();
-    return open && !open->enterCopy && open->enterTapUnlessLife <= 0 && !open->enterTapUnlessReveal;
+    return open && !open->enterCopy && !open->optionalUntap && open->enterTapUnlessLife <= 0 && !open->enterTapUnlessReveal;
 }
 
 namespace
