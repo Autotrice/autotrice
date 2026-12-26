@@ -5514,6 +5514,24 @@ void EnterBatch::commitPreMove(Server_Game *game,
         };
         revealFromHand(plan.revealCards);
 
+        // t8-958c: a card entering through the pre-move plan (a resolving spell, a created token) is copied by a live
+        // Effect's enter-as-a-copy line here too, because its Entered event is already marked replaced.
+        if (!game->getEffectStatics().isEmpty()) {
+            serverrules::BoardEvalScope evalScope(game, library);
+            const QList<int> retiredBefore = plan.retireEffectIds; // other lines' ids are retired by their own path
+            if (const rules::CardFace *effectFace = serverrules::printedFaceOf(library, card)) {
+                applyEffectEnterCopy(game, library, controller, card, effectFace, plan, ges);
+            }
+            const QList<int> added = plan.retireEffectIds.mid(retiredBefore.size());
+            plan.retireEffectIds = retiredBefore;
+            for (int effectId : added) {
+                ResolveUndoStep step;
+                if (effectsupport::retireEffectStatic(game, effectId, step)) {
+                    undoSteps.append(step);
+                }
+            }
+        }
+
         if (!plan.chosenCopyName.isEmpty()) {
             rules::EtbCopySpec copySpec;
             const rules::CopySpec *exceptions = nullptr;

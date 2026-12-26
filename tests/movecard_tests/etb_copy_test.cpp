@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_enter_event.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -1044,7 +1045,7 @@ TEST_F(EffectEnterCopyServerTest, TheChosenCreatureLeftWithNoLastKnownRecordStay
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "nothing was copied, so the Effect is unused";
 }
 
-TEST_F(EffectEnterCopyServerTest, ATokenEnteringAsACopyStaysAToken)
+TEST_F(EffectEnterCopyServerTest, ATokenEnteringThroughThePreMovePlanCopiesAndStaysAToken)
 {
     Server_Card *bear = put(players[0], "Test Bear");
     makeEffect(bear);
@@ -1055,12 +1056,26 @@ TEST_F(EffectEnterCopyServerTest, ATokenEnteringAsACopyStaysAToken)
     token.set_pt("1/1");
     ASSERT_EQ(players[1]->cmdCreateToken(token, rc, ges), Response::RespOk);
     Server_Card *made = zone(players[1], ZoneNames::TABLE)->getCards().last();
+    made->setDestroyOnZoneChange(true); // a token
+    ASSERT_TRUE(serverrules::factsOf(server.library, made, true).isToken);
     game->noteEntered(made);
-    game->applyEnterReplacements(ges);
+
+    PreMoveEnterItem item;
+    item.card = made;
+    item.controller = players[1];
+    item.displayName = made->getName();
+    item.token = true;
+    QList<EnterPlan> plans;
+    const EnterBatch::AskFn ask = [](const PromptSpec &, QStringList &) { return false; };
+    ASSERT_TRUE(EnterBatch::planPreMove(game, server.library, {item}, ask, plans));
+    QList<ResolveUndoStep> undoSteps;
+    EnterBatch::commitPreMove(game, server.library, {made}, {players[1]}, plans, ges, undoSteps);
     game->clearTriggerEvents();
+
     EXPECT_EQ(made->getCopyOf(), QString("Test Bear"));
     EXPECT_EQ(made->getPT(), QString("2/2"));
     EXPECT_TRUE(made->getZone() && made->getZone()->getName() == ZoneNames::TABLE);
+    EXPECT_TRUE(serverrules::factsOf(server.library, made, true).isToken) << "a copy of a card is still a token";
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
