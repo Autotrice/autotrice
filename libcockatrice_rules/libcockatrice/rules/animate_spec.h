@@ -224,6 +224,10 @@ struct AnimateSpec
     static AnimateSpec parse(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 };
 
+/// An `Animate | Defined$ Imprinted` whose granted trigger reads `Remembered` in its chain: the imprinted token's own
+/// remembered list. Judged only with an earlier Token link that wrote it (`TokenRemembered$` + `ImprintTokens$`).
+bool grantsRememberedReader(const ScriptAbility &animate, const QMap<QString, QString> &svars);
+
 /// Which card type a subtype belongs to (CR 205.3): "Land", "Artifact", "Enchantment", "Battle" or "Creature" (every
 /// subtype this small table doesn't know is taken to be a creature type, as most are).
 QString subtypeOwner(const QString &subtype);

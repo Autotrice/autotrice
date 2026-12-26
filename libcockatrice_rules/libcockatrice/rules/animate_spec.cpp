@@ -91,7 +91,10 @@ bool playsNotedCard(const ScriptAbility &link)
            link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
 }
 
-void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
+void parseTriggers(AnimateSpec &spec,
+                   const QString &value,
+                   const QMap<QString, QString> &svars,
+                   bool imprintedHost = false)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (names.isEmpty() || names.size() > 8) {
@@ -169,7 +172,10 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
             const QString link = svars.value(execute);
             const ScriptAbility parsedLink = ScriptAbility::parse(link);
-            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(parsedLink) && !chainRemembers) {
+            // An imprinted token remembers the card its maker's cost exiled, so a trigger granted to it reads that
+            // list (the chain check asks for the Token link that wrote it, grantsRememberedReader).
+            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(parsedLink) && !chainRemembers &&
+                !imprintedHost) {
                 refuse(spec, QStringLiteral("trigger:remembered"));
             }
             for (const QString &key : {QStringLiteral("RememberChanged"), QStringLiteral("RememberTargets"),
@@ -759,6 +765,26 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
     }
 }
 
+bool grantsRememberedReader(const ScriptAbility &animate, const QMap<QString, QString> &svars)
+{
+    if (animate.api != QLatin1String("Animate") ||
+        animate.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Imprinted")) {
+        return false;
+    }
+    for (const QString &raw : animate.param(QStringLiteral("Triggers")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const ScriptAbility trigger = effectTriggerLine(svars.value(raw.trimmed()));
+        QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+        for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
+            const ScriptAbility link = ScriptAbility::parse(svars.value(execute));
+            if (svars.value(execute).contains(QLatin1String("Remembered")) && !playsNotedCard(link)) {
+                return true;
+            }
+            execute = link.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
+    return false;
+}
+
 AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     AnimateSpec spec;
@@ -800,7 +826,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                    key == QLatin1String("OrOtherConditionSVarCompare")) {
             continue; // the resolver's generic gate, judged by script_support for every registered family
         } else if (key == QLatin1String("Triggers")) {
-            parseTriggers(spec, value, svars);
+            parseTriggers(spec, value, svars,
+                          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
         } else if (key == QLatin1String("Abilities")) {
             parseAbilities(spec, value, svars);
         } else if (key == QLatin1String("staticAbilities")) {

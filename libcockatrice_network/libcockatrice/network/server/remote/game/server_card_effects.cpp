@@ -2946,6 +2946,14 @@ bool pausableChain(const rules::CardFace &face,
             links.append(link);
         }
     }
+    // t8-707-s1b: a Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
+    // after that payment's ChangeZone link, which runs straight through ahead of it, so it is not part of the chain
+    // read here.
+    if (first.api == QLatin1String("Token") &&
+        first.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") && links.size() > 1 &&
+        links.first().api == QLatin1String("ChangeZone")) {
+        links.removeFirst();
+    }
     // T8-678: a Charm that opens the chain stands for the modes the caster chose, spliced in its place; the chain is
     // those links read straight down, every one but the last running through (the parser's headCharm flow).
     if (first.api == QLatin1String("Charm")) {
