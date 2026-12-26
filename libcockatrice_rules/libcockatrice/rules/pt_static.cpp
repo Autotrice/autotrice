@@ -273,7 +273,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
              key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveArtifactTypes") ||
              key == QLatin1String("RemoveType") || key == QLatin1String("RemoveLandTypes"));
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
-            !allCreatureTypes && !loseAbilities && !combatKeyword && !otherLayer && !marker) {
+            !allCreatureTypes && !loseAbilities && !combatKeyword && !otherLayer && !marker &&
+            !(key == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
             return result;
         }
     }

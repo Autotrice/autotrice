@@ -5808,7 +5808,7 @@ QString enteredLabel(const rules::CardScriptLibrary &library, const TriggerEvent
     rules::CardFacts facts;
     if (card && !card->getFaceDown() && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
         facts = serverrules::factsOf(library, card, true);
-        name = serverrules::nameInEffect(card);
+        name = serverrules::nameInEffect(library, card);
         if (name.isEmpty()) {
             name = card->getActiveFace().isEmpty() ? card->getName() : card->getActiveFace();
         }
