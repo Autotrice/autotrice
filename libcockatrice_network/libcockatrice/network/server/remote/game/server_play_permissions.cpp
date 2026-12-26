@@ -396,6 +396,7 @@ void addStaticPermissions(Server_Game *game,
                     if (host != forPlayer && !ability.has(QStringLiteral("MayPlayPlayer"))) {
                         return; // another player's static is no business of this one's unless it names a player
                     }
+                    // "You" is the zone holder (the card's owner), not necessarily the granting permanent's controller.
                     rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
                     if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName) ||
                         (host != forPlayer && spec.who == rules::PlayPermissionStatic::Who::You)) {

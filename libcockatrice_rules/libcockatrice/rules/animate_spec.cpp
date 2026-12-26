@@ -395,7 +395,8 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 plain = plain && (isIgnoredParam(param.first) || plainKeys.contains(param.first) ||
                                   (inExile && exileGateKeys.contains(param.first)));
             }
-            bool gateOk = !permission.condition.conditional;
+            // A kept-in-exile grant must carry a readable gate; an ungated one stays manual.
+            bool gateOk = inExile ? false : !permission.condition.conditional;
             if (inExile && permission.condition.conditional) {
                 const StaticCondition &gate = permission.condition;
                 gateOk = gate.hasSVarCheck && !gate.hasSecondSVarCheck && !gate.hasThirdSVarCheck &&

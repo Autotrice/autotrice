@@ -317,6 +317,14 @@ TEST(T81036MonkClassSupport, UnreadableGateStaysRefused)
     EXPECT_EQ(reasonsOf(animateScript(readable, false)).join(QLatin1Char(',')), QString());
 }
 
+TEST(T81036MonkClassSupport, UngatedExileGrantStaysRefused)
+{
+    const QString line = QStringLiteral("Mode$ Continuous | MayPlay$ True | EffectZone$ Exile | "
+                                        "Affected$ Card.Self+nonLand | AffectedZone$ Exile");
+    EXPECT_TRUE(
+        reasonsOf(animateScript(line, false)).join(QLatin1Char(',')).contains("grants:staticAbilities.MayPlay"));
+}
+
 class T81036RuntimeTest : public T81036MonkClassExileMayplayTest
 {
 protected:
@@ -361,9 +369,27 @@ protected:
         return false;
     }
 
+    /// Casts @p card from @p fromZone to the stack through a real move command.
+    Response::ResponseCode castFrom(Server_Player *player, Server_Card *card, const char *fromZone)
+    {
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(fromZone);
+        cmd.set_target_player_id(player->getPlayerId());
+        cmd.set_target_zone(ZoneNames::STACK);
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdMoveCard(cmd, rc, ges);
+    }
+
+    /// Casts a Test Spell from hand (a real cast, recorded for ThisTurnCast).
     void castAnotherSpell()
     {
-        put(players[0], "Test Spell", ZoneNames::STACK);
+        Server_Card *spell = put(players[0], "Test Spell", ZoneNames::HAND);
+        ASSERT_NE(spell, nullptr);
+        ASSERT_EQ(castFrom(players[0], spell, ZoneNames::HAND), Response::RespOk);
+        ASSERT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
     }
 };
 
@@ -383,6 +409,26 @@ TEST_F(T81036RuntimeTest, PermissionExistsOnlyWhileASpellWasCastThisTurn)
     EXPECT_FALSE(exilePlayable(0, bear));
     castAnotherSpell();
     EXPECT_TRUE(exilePlayable(0, bear)) << "the grant is permanent; the gate is judged afresh each time";
+}
+
+TEST_F(T81036RuntimeTest, TheExiledCardIsCastOnlyAfterAnotherSpellAndLandsOnTheStack)
+{
+    startGame();
+    Server_Card *exiler = put(players[0], "Test Exiler");
+    Server_Card *bear = exileTopOf(players[0], exiler, put(players[0], "Test Bear", ZoneNames::HAND));
+    ASSERT_NE(bear, nullptr);
+    const int life = players[0]->getLifeTotal();
+    EXPECT_FALSE(exilePlayable(0, bear)) << "no other spell was cast yet";
+    castAnotherSpell();
+    ASSERT_TRUE(exilePlayable(0, bear));
+    ASSERT_EQ(castFrom(players[0], bear, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bear, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getCounters().size(), 0);
 }
 
 TEST_F(T81036RuntimeTest, ALandExiledThisWayIsNeverPlayable)
@@ -422,6 +468,8 @@ TEST_F(T81036RuntimeTest, PermissionEndsWhenTheCardLeavesExile)
     }
     ASSERT_NE(again, nullptr);
     EXPECT_FALSE(exilePlayable(0, again)) << "a new object (CR 400.7) has no grant";
+    // The animate buff of a card that left exile is dropped by the next recompute (the TABLE path keeps no
+    // keptOnZoneChanges check; refreshEnteredFacts recomputes on enter in a real game), so recompute by hand.
     GameEventStorage ges3;
     game->recomputeStatics(ges3);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
