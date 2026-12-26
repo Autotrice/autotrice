@@ -74,6 +74,11 @@ struct ReplacementSpec
         /// controller something as the permanent turns up (a morph form, an Aura's attach, a copy). The server asks
         /// the question in both flip paths and applies the answer; see @ref TurnFaceUpPrompt.
         TurnFaceUpPromptLine,
+        /// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ ChooseColor | Defined$ You>` on an
+        /// Equipment (Sanctuary Blade: "as this becomes attached to a creature, choose a color"). The attach handler
+        /// plans the choice with every attach of the Equipment (its Equip or another card's `Attach`) and makes it only
+        /// once the attach really happens (CR 701.3b). Read only when Equip is the face's one way to attach.
+        AttachedChooseColorLine,
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
         /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
         /// damage, fights).
@@ -852,7 +857,7 @@ struct ReplacementSpec
             PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
-        QString svar;        ///< the ReplaceWith$ name
+        QString svar; ///< the ReplaceWith$ name
         /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
         QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
         bool coinFlip = false;
@@ -1228,16 +1233,17 @@ struct ReplacementSpec
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == UntapCounterRemoval ||
                kind == TurnFaceUpPrevention || kind == StunRemovalPrevention || kind == TurnFaceUpCounterLine ||
-               kind == TurnFaceUpPromptLine || kind == DamagePrevention || kind == TokenAmountLine ||
-               kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
-               kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == RollDicePtExchangeLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
-               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine;
+               kind == TurnFaceUpPromptLine || kind == AttachedChooseColorLine || kind == DamagePrevention ||
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
+               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
+               kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
+               kind == RollDicePtExchangeLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
+               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
+               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
+               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine || kind == ConniveDrawLine || kind == CopySpellAmountLine ||
+               kind == ScryAmountLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1264,6 +1270,8 @@ struct ReplacementSpec
     static bool parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out);
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// t8-411: the SVar naming the `DB$ ChooseColor` body of the face's applied @ref AttachedChooseColorLine, or empty.
+    static QString attachedChooseColorSvar(const CardFace &face);
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
     /// regenerates the permanent instead of destroying it, without spending a shield.
     static bool hasSelfRegeneration(const CardFace &face);

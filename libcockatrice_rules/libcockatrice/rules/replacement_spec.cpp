@@ -4633,6 +4633,56 @@ bool parseSelfRegeneration(const CardFace &face, const ScriptAbility &r)
            onlyKeys(body, bodyKeys) && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedCard");
 }
 
+/// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ X` with `X:DB$ ChooseColor | Defined$ You`. Only read
+/// when the face has an Equip keyword and nothing else that attaches it (the choice rides on the equip ability).
+bool parseAttachedChooseColor(const CardFace &face, const ScriptAbility &r, QString &svarOut)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Attached")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",   "ValidTarget", "ReplaceWith",
+                                           "ActiveZones", "Description", "Secondary"};
+    if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("ValidTarget")).trimmed() != QLatin1String("Creature") ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString name = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(name));
+    static const QSet<QString> bodyKeys = {"Defined"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChooseColor") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    bool equip = false;
+    for (const QString &keyword : face.keywords) {
+        equip = equip || keyword.startsWith(QLatin1String("Equip:"));
+        if (keyword.startsWith(QLatin1String("Reconfigure")) || keyword.startsWith(QLatin1String("Enchant"))) {
+            return false;
+        }
+    }
+    if (!equip) {
+        return false;
+    }
+    // Any other way the face attaches itself would skip the choice.
+    auto attaches = [](const QString &text) {
+        return text.contains(QLatin1String("$ Attach")) || text.contains(QLatin1String("AttachedTo$")) ||
+               text.contains(QLatin1String("Attach "));
+    };
+    for (const ScriptAbility &a : face.abilities) {
+        if (a.api == QLatin1String("Attach")) {
+            return false;
+        }
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        if (attaches(it.value())) {
+            return false;
+        }
+    }
+    svarOut = name;
+    return true;
+}
+
 } // namespace
 
 bool ReplacementSpec::hasSelfRegeneration(const CardFace &face)
@@ -4643,6 +4693,17 @@ bool ReplacementSpec::hasSelfRegeneration(const CardFace &face)
         }
     }
     return false;
+}
+
+QString ReplacementSpec::attachedChooseColorSvar(const CardFace &face)
+{
+    for (const ScriptAbility &r : face.replacements) {
+        QString name;
+        if (parseAttachedChooseColor(face, r, name)) {
+            return name;
+        }
+    }
+    return {};
 }
 
 Match ReplacementSpec::matchEnterCause(const QStringList &causes,
@@ -4866,6 +4927,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseTurnFaceUpCounters(face, line, spec.turnFaceUpCounters)) {
         spec.kind = TurnFaceUpCounterLine;
+        return spec;
+    }
+
+    if (QString attachedSvar; parseAttachedChooseColor(face, line, attachedSvar)) {
+        spec.kind = AttachedChooseColorLine;
         return spec;
     }
 
