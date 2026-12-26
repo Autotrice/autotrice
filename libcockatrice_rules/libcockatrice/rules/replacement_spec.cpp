@@ -866,6 +866,41 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         return true;
     }
 
+    // "As this enters, choose a creature type" (Banner of Kinship): the same prompt `K:ETBReplacement:Other` asks, with
+    // an optional `PutCounter | ETB$ True` that counts what the choice names. Any other follow-up stays manual.
+    if (body.api == QLatin1String("ChooseType") && layer.isEmpty()) {
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        static const QSet<QString> chooseKeys = {"Defined", "ETB",        "Type",
+                                                 "AILogic", "SubAbility", "SpellDescription"};
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
+        out.svar = svar;
+        if (!onlyKeys(body, chooseKeys)) {
+            out.reasons.append(QStringLiteral("etbchoose:param"));
+            return true;
+        }
+        const QString next = body.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        static const QSet<QString> putKeys = {"Defined", "ETB", "CounterType", "CounterNum"};
+        const ScriptAbility put = ScriptAbility::parse(face.svars.value(next));
+        const QString amount = face.svars.value(put.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
+        if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+            !onlyKeys(put, putKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+            put.param(QStringLiteral("CounterType")).trimmed().isEmpty() ||
+            !amount.startsWith(QLatin1String("Count$Valid ")) ||
+            !ValidSelector::parse(amount.mid(QStringLiteral("Count$Valid ").size())).isSupported()) {
+            out.reasons.append(QStringLiteral("etbchoose:subability"));
+            return true;
+        }
+        out.chooseCounterType = put.param(QStringLiteral("CounterType")).trimmed();
+        out.chooseCounterAmount = amount;
+        return true;
+    }
+
     // Enters as a copy: a plain `Clone | Choices$ <selector>` on a Layer Copy Moved line (Protean Raider).
     if (body.api == QLatin1String("Clone") && layer == QLatin1String("Copy")) {
         QSet<QString> keys = commonKeys;
