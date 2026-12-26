@@ -26,6 +26,7 @@
 
 #include <QHash>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -188,11 +189,16 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
     return false;
 }
 
+/// Whether a type-changing line of a permanent is settled for the board being asked about.
+using SettledTypeLine = std::function<
+    bool(const Server_Player *, const Server_Card *, const rules::CardFace &, const rules::ScriptAbility &)>;
+
 bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
                                      const rules::CardScriptLibrary &library,
-                                     const QSet<const Server_Card *> &excluded)
+                                     const QSet<const Server_Card *> &excluded,
+                                     const SettledTypeLine &settled = {})
 {
-    auto cardHasUncertain = [&](const Server_Card *card, const rules::CardFace *face) {
+    auto cardHasUncertain = [&](const Server_Player *player, const Server_Card *card, const rules::CardFace *face) {
         if (excluded.contains(card) || card->getFaceDown() || !face) {
             return false;
         }
@@ -207,7 +213,7 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
             for (const QString &type : grant.types) {
                 subtypesOnly = subtypesOnly && !cardTypes.contains(type);
             }
-            if (!subtypesOnly) {
+            if (!subtypesOnly && !(settled && settled(player, card, *face, ability))) {
                 return true;
             }
         }
@@ -217,7 +223,7 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
             serverrules::ensureStaticIndex(*cache);
             for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-                if (cardHasUncertain(ref.card, ref.printedFace)) {
+                if (cardHasUncertain(ref.player, ref.card, ref.printedFace)) {
                     return true;
                 }
             }
@@ -229,7 +235,7 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
             if (excluded.contains(card) || card->getFaceDown()) {
                 continue;
             }
-            if (cardHasUncertain(card, serverrules::printedFaceOf(library, card))) {
+            if (cardHasUncertain(player, card, serverrules::printedFaceOf(library, card))) {
                 return true;
             }
         }
@@ -1968,6 +1974,22 @@ bool resolveLookaheadColors(bool all,
     return true;
 }
 
+/// Whether an entering permanent with @p face could change what a God's devotion line says about it other than by its
+/// own mana cost: a line that raises devotion or could take such a line away, or one that changes the types of
+/// anything but itself.
+bool mayDisturbDevotionTypes(const rules::CardFace *face)
+{
+    return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [](const rules::ScriptAbility &ability) {
+               if ((ability.kind == QLatin1String("Mode") && ability.api == QLatin1String("Devotion")) ||
+                   !ability.param(QStringLiteral("RemoveAllAbilities")).isEmpty()) {
+                   return true;
+               }
+               return rules::changesTypes(ability) &&
+                      ability.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Self") &&
+                      ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self");
+           });
+}
+
 QStringList canonicalLookaheadColors(QStringList colors)
 {
     colors.removeDuplicates();
@@ -2094,7 +2116,25 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     if (!result.facts.typesKnown) {
         result.typesUncertain = true;
     }
-    const bool existingUncertain = anyExistingUncertainTypeChanger(players, library, boardExcluded);
+    // #3958: buildLookaheadBoard takes a God's types from the board as it is. They hold on the lookahead board too when
+    // the God is settled now and its devotion, counted with the entering permanent and without what is left out, gives
+    // the same answer. Devotion reads mana costs only, so neither board has to doubt a type to count it.
+    const SettledTypeLine settledByDevotion = [&](const Server_Player *owner, const Server_Card *god,
+                                                  const rules::CardFace &godFace, const rules::ScriptAbility &ability) {
+        if ((!faceDown && mayDisturbDevotionTypes(face)) ||
+            !serverrules::typeSettledByDevotion(ability, godFace.svars, god, owner, players, library)) {
+            return false;
+        }
+        const rules::StaticCondition condition = serverrules::typeGrantOf(godFace, ability).condition;
+        const auto gateOn = [&](const rules::BoardView &board) {
+            return condition.evaluate(condition.measure(board, godFace.svars));
+        };
+        const rules::Match gate = gateOn(buildLookaheadBoard(game, library, players, owner, god, false, controller,
+                                                             selfCard, result.facts, boardExcluded, false));
+        return gate != rules::Match::Unknown &&
+               gate == gateOn(serverrules::buildBoard(players, library, owner, god, false));
+    };
+    const bool existingUncertain = anyExistingUncertainTypeChanger(players, library, boardExcluded, settledByDevotion);
     QList<SkippedTypeLine> skippedLines;
 
     for (const TypeSource &ts : typeSources) {
