@@ -4559,6 +4559,9 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
+    /// The API of an earlier link that asks its question when it resolves (a library search): a vote after it is asked
+    /// while the chain is planned, ahead of that question (CR 608.2c), so the chain refuses (slice 995b orders them).
+    QString askedApi;
     /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the
     /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
     /// reaches its link, and only that chooser, paying, is read.
@@ -5919,6 +5922,9 @@ void checkChain(const CardFace &face,
             flow.writesBesideChosenMove.merge(subFlow.writes);
         }
     }
+    if (ability.api == QLatin1String("Vote") && !flow.askedApi.isEmpty()) {
+        reasons.append(QStringLiteral("vote:after-asked-") + flow.askedApi);
+    }
     if (ability.api == QLatin1String("Vote")) {
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
@@ -6773,6 +6779,10 @@ void checkChain(const CardFace &face,
     // A RepeatEach whose trailing SubAbility$ is its own RepeatSubAbility$ ends with the loop (checked as its body).
     const QString sub = trailingSubAbilityIsLoopBody(ability) ? QString() : ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
+    if (ability.api == QLatin1String("ChangeZone") && ability.has(QStringLiteral("ChangeType")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        flow.askedApi = ability.api; // the zone handler asks which cards to take when the link resolves
+    }
     noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.

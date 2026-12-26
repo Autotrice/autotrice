@@ -462,7 +462,8 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
         QStringList{});
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("BlankLine")), nullptr);
-    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Cost$ 1")).isEmpty());
+    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[6][1]).faces.first()).abilities) {
         EXPECT_EQ(ability.reasons, QStringList{});
     }
     startGame();
@@ -483,15 +484,12 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
     EXPECT_EQ(players[0]->getLifeTotal(), before);
 }
 
-// Path of the Animist's shape (a copy of the card's chain; the spacer and vote are verbatim): the ChangeZone
-// search, the BlankLine spacer, then the vote. The test answers whichever question is pending (a PickCards
-// question is the search, anything else a vote) so it asserts the end state, not the order the resolver asks in.
-// Known gap: the resolver currently asks the vote before the search, though the card text (CR 608.2c) searches first.
+// Path of the Animist's shape, resolved directly (a hand-written copy of the chain: the ChangeZone search, the
+// BlankLine spacer, then the vote). The real card is refused at cast (vote:after-asked-ChangeZone, see
+// vote_after_asked_link_test) until slice 995b asks the vote after the search; this runs the resolver's BlankLine and
+// search pieces. It answers whichever question is pending, so it asserts the end state, not the order asked.
 TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsAndHoldsTheVote)
 {
-    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
-        EXPECT_EQ(ability.reasons, QStringList{});
-    }
     startGame();
     Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
     Server_CardZone *library = players[0]->getZones().value(ZoneNames::DECK);
