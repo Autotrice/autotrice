@@ -414,8 +414,14 @@ TEST_F(T8607Test, ControlWithNothingInTheWayTheFightResolves)
 
 REFUSAL_CASE(AKeywordStaticOnTheCastersSideRefusesTheFight, "Test Flyer Anthem", "Test Wall", "keywords would change")
 REFUSAL_CASE(AFighterWithProtectionRefusesTheFight, "", "Test Pro Bear", "keyword changes its damage")
-REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight, "Test Damage Doubler", "Test Wall", "changes how damage is dealt")
-REFUSAL_CASE(AStaticAffectingTheFighterRefusesTheFight, "Test Opposing Flyer Anthem", "Test Wall", "keywords would change")
+REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight,
+             "Test Damage Doubler",
+             "Test Wall",
+             "changes how damage is dealt")
+REFUSAL_CASE(AStaticAffectingTheFighterRefusesTheFight,
+             "Test Opposing Flyer Anthem",
+             "Test Wall",
+             "keywords would change")
 REFUSAL_CASE(APreventionReplacerRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage is dealt")
 REFUSAL_CASE(APreventionKeywordOnTheFighterRefusesTheFight, "", "Test Shield Wall", "stops the token's damage")
 REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
