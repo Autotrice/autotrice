@@ -402,6 +402,11 @@ void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Serv
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
 rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl);
 
+/// CR 202.3e: counts the X an X spell on the stack was cast with into @p facts' mana value (the printed cost counts X
+/// as 0). The mana value becomes unknown when the server never charged an X for it. A card not on the stack, or one
+/// with no X in its cost, is left alone.
+void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts);
+
 /// The card's printed P/T as integers: the script's for a card with one, otherwise the P/T the client
 /// supplied when the card entered. False for a script P/T like `*` or a card with no integer base.
 /// ETB-CLONE-MODS: lets a copy's set power / toughness replace the copied values in @p power / @p toughness.

@@ -49,6 +49,15 @@ QString assignGroupPassLink(const ScriptAbility &choice);
 /// run again after the loop, where `Remembered` is empty. Check and resolver both skip it through this.
 bool trailingSubAbilityIsLoopBody(const ScriptAbility &link);
 
+/// t8-989: whether @p link is a `RepeatEach` over players whose passes (the chain from its `RepeatSubAbility$`) end in
+/// a `Cleanup | ClearRemembered$ True` that nothing follows: once the loop is done no player is remembered any more.
+bool playerLoopClearsRemembered(const ScriptAbility &link, const QMap<QString, QString> &svars);
+
+/// t8-989: whether @p link reads the remembered PLAYERS and nothing else of the memory (`Defined$ Player.IsRemembered`,
+/// an amount of `Remembered$Amount`). With nobody remembered such a link does nothing (CR 121), so it follows a loop
+/// that cleared the memory as a no-op. A link that reads remembered cards is not one.
+bool readsOnlyRememberedPlayers(const ScriptAbility &link, const QMap<QString, QString> &svars);
+
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
  * player (`RepeatPlayers$ Player`, `Opponent`, `Player.Opponent`, or `OppNonDefendingPlayer`: every opponent of the

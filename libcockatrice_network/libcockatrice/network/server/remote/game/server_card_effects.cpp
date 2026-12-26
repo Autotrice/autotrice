@@ -4606,6 +4606,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &retireOfferedEffect = state.retireOfferedEffect;
     bool &expandedHasTarget = state.expandedHasTarget;
     bool &choiceResolvedToNoOp = state.choiceResolvedToNoOp;
+    // DEMONSTRATE: a link gated on "a card is remembered" (the copy the optional link before it makes).
+    const auto rememberedCardGate = [](const rules::ScriptAbility &gated) {
+        return gated.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+               gated.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card");
+    };
+    // True when that gate can no longer be met: a "may" was declined and no remembering copy link is left in the chain.
+    const auto pickGatedOnCopy = [&](const rules::ScriptAbility &gated) {
+        return rememberedCardGate(gated) && choiceResolvedToNoOp &&
+               !std::any_of(state.chain.cbegin(), state.chain.cend(), [](const rules::ScriptAbility &earlier) {
+                   return earlier.api == QLatin1String("CopySpellAbility") &&
+                          earlier.param(QStringLiteral("RememberCopies")).trimmed() == QLatin1String("True");
+               });
+    };
     int &noOpPlayerTargets = state.noOpPlayerTargets;
     bool &optionalRememberCards = state.optionalRememberCards;
     bool &optionalRememberAmount = state.optionalRememberAmount;
@@ -4792,7 +4805,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         prompts.refusal = QStringLiteral("this spell's effect chain can't be read; resolve it by hand");
         return;
     }
-    auto followSubAbility = [&](const rules::ScriptAbility &fromLink) {
+    std::function<void(const rules::ScriptAbility &)> followSubAbility = [&](const rules::ScriptAbility &fromLink) {
         // A RepeatEach whose SubAbility$ is its own RepeatSubAbility$ ran it in the passes; nothing follows the loop.
         const QString sub =
             rules::trailingSubAbilityIsLoopBody(fromLink) ? QString() : fromLink.param(QStringLiteral("SubAbility"));
@@ -4811,6 +4824,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             if (tempChooser.active) {
                 next = rules::bindTempRememberedChooser(next, tempChooser.playerId, tempChooser.bare);
+            }
+            // t8-989: a link after a player loop whose passes cleared the memory that reads only the remembered
+            // players names nobody (Incendiary Command's trailing Draw), so it is left out of the plan; what follows
+            // it still runs.
+            if (rules::playerLoopClearsRemembered(fromLink, expandFace->svars) &&
+                rules::readsOnlyRememberedPlayers(next, expandFace->svars)) {
+                followSubAbility(next);
+                return;
             }
             expandLink(state, next, depth + 1);
         }
@@ -6994,6 +7015,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                        expansionRemembered.playersProduced = true;
                    },
                    halted, prompts.refusal)) {
+    } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty() && pickGatedOnCopy(link)) {
+        // DEMONSTRATE: the pick follows an optional copy that was declined, so nobody is chosen (CR 702.144a).
     } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickPlayer;
@@ -7089,6 +7112,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             chosenPlayer = choosable[int(rng->rand(0, int(choosable.size()) - 1))];
+        } else if (rememberedCardGate(link) && choosable.size() == 1) {
+            // DEMONSTRATE: "choose an opponent" with one opponent left is no choice; nobody is asked.
+            chosenPlayer = choosable.first();
         } else {
             if (!ask(spec, keys)) {
                 return;
@@ -7428,6 +7454,20 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
         }
         rules::ScriptAbility toRun = link;
+        if (link.api == QLatin1String("CopySpellAbility") && rememberedCardGate(link)) {
+            // DEMONSTRATE: "if you do" the earlier optional copy. The copy is in the chain exactly when it was
+            // accepted, so the gate is settled here: the link is left out when it was declined and runs ungated
+            // otherwise.
+            if (pickGatedOnCopy(link)) {
+                run = false;
+            } else {
+                toRun.params.removeIf([](const QPair<QString, QString> &pair) {
+                    return pair.first == QLatin1String("ConditionDefined") ||
+                           pair.first == QLatin1String("ConditionPresent") ||
+                           pair.first == QLatin1String("ConditionCompare");
+                });
+            }
+        }
         rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
@@ -13045,6 +13085,11 @@ QString runResolveSegment(SegmentContext &seg,
                 if (api == QLatin1String("Manifest") &&
                     link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True")) {
                     remembered.produced = true;
+                }
+                // Up to one target with none chosen: nothing is removed and the remembered total is 0.
+                if (rules::removesAllFromPermanentOrOpponent(link)) {
+                    remembered.produced = true;
+                    remembered.amount = 0;
                 }
                 continue;
             }

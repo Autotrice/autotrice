@@ -26,8 +26,8 @@ Match both(Match a, Match b)
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource",
-                                        "Blitz",     "Surge",   "Dash",    "Warp"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz",
+                                        "Surge",     "Dash",    "Warp",    "isCastFaceDown"};
     return modes.contains(prop);
 }
 

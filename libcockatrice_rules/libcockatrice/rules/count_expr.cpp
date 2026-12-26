@@ -206,10 +206,11 @@ struct CountExpr::Node
         TriggeredTargetStat, ///< TriggeredTarget$LifeTotal / $CardsInHand: the player a DamageDone trigger hit
                              ///< (listProp)
         TriggeredPlayerStat, ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
-        TriggeredPlayerDomain,       ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
-        TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
-        TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
-        TriggeredPlayerAttackedYou,  ///< ...DefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 or 0
+        TriggeredPlayerDomain,        ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
+        TriggeredPlayerDamageToOpps,  ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
+        TriggeredPlayerUntappedLands, ///< TriggeredPlayer$NumPowerSurgeLands: untapped lands as the turn began
+        TriggeredPlayerLifeStarted,   ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
+        TriggeredPlayerAttackedYou,   ///< ...DefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 or 0
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
@@ -2784,6 +2785,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 }
             }
             break;
+        case Node::TriggeredPlayerUntappedLands:
+            if (board.triggeredPlayerId && board.turnHistory) {
+                value = board.turnHistory->untappedLandsAtTurnStart.value(*board.triggeredPlayerId, 0);
+            }
+            break;
         case Node::TriggeredPlayerAttackedYou:
             // Whether the triggered player's creatures attacked the viewer itself (not a planeswalker or battle of
             // theirs) this turn (Faramir, Prince of Ithilien).
@@ -5108,6 +5114,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->kind = Node::TriggeredPlayerLifeStarted;
             return node;
         }
+        if (object == QLatin1String("TriggeredPlayer") && prop == QLatin1String("NumPowerSurgeLands")) {
+            // The untapped lands that player controlled as their turn began (Power Surge).
+            node->kind = Node::TriggeredPlayerUntappedLands;
+            return node;
+        }
         if (parseTriggeredPlayerProp(object, prop, *node, reasons)) {
             return node;
         }
@@ -7265,6 +7276,7 @@ bool CountExpr::usesTriggeredPlayerNamed() const
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
                       node.kind == Node::TriggeredPlayerDamageToOpps || node.kind == Node::TriggeredPlayerLifeStarted ||
+                      node.kind == Node::TriggeredPlayerUntappedLands ||
                       node.kind == Node::TriggeredPlayerAttackedYou || node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
            });

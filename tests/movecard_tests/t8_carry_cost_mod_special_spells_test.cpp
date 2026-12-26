@@ -461,11 +461,11 @@ TEST(CarryCostModSpecialSpellsRules, PlottingIsReadAndTheOtherSpecialFormsStayMa
     EXPECT_EQ(selector.matches(plot), rules::Match::Yes);
     plot.specialAction = rules::SpellAbilityFacts::SpecialAction::Foretell;
     EXPECT_EQ(selector.matches(plot), rules::Match::No);
-    // Unlock costs and face-down spells have no pricing path yet.
+    // Unlock costs have no pricing path yet; a face-down cast is priced (reducecost_amount_test).
     EXPECT_FALSE(reasons("Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1").isEmpty());
-    EXPECT_FALSE(reasons("Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | "
-                         "Activator$ You | Amount$ 1")
-                     .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | "
+                        "Activator$ You | Amount$ 1")
+                    .isEmpty());
 }
 
 } // namespace

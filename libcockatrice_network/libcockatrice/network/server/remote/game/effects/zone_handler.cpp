@@ -3630,6 +3630,12 @@ public:
                 }
             }
         }
+        // T8-953: a stack link that also names the graveyard (Endless Detour: `Origin$ Battlefield,Stack,Graveyard`)
+        // takes a graveyard card out of its owner's graveyard the way a plain graveyard move does.
+        const bool graveListed = stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard);
+        auto graveTargetOfStackLink = [&](const Server_Card *card) {
+            return graveListed && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE);
+        };
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -3667,8 +3673,9 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
-            } else if (origin == QLatin1String(ZoneNames::TABLE) ||
-                       (stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield))) {
+            } else if (!graveTargetOfStackLink(each.card) &&
+                       (origin == QLatin1String(ZoneNames::TABLE) ||
+                        (stackLink && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield)))) {
                 if (const QString reason = mergedReturnReason(spec, each.card); !reason.isEmpty()) {
                     return reason;
                 }
@@ -3693,7 +3700,8 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
                                                            spec.withCountersType, counterAmount));
                 }
-            } else if ((origin == QLatin1String(ZoneNames::GRAVE) &&
+            } else if (graveTargetOfStackLink(each.card) ||
+                       (origin == QLatin1String(ZoneNames::GRAVE) &&
                         // T8-910: a listed Graveyard,Exile origin names the card's real zone: one in exile leaves it
                         !(definedAnywhere && spec.origins.size() > 1 && each.card->getZone() &&
                           each.card->getZone()->getName() == QLatin1String(ZoneNames::EXILE))) ||

@@ -140,7 +140,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.event = TriggerSpec::Event::Dies; // leaves the battlefield for any zone: no zone list
     } else if (origin == QLatin1String("Battlefield")) {
         spec.event = TriggerSpec::Event::Dies;
-        for (const QString &raw : destination.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList rawZones = destination.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        bool otherZone = false;
+        for (const QString &raw : rawZones) {
+            otherZone = otherZone || raw.trimmed() != QLatin1String("Ante");
+        }
+        for (const QString &raw : rawZones) {
+            // No card is ever in or moves to the ante zone, so a raw Ante among other zones can never match.
+            if (otherZone && raw.trimmed() == QLatin1String("Ante")) {
+                continue;
+            }
             const QString zone = leaveZone(raw.trimmed());
             if (zone.isEmpty()) {
                 spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") + raw.trimmed());

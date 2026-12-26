@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -198,6 +199,19 @@ const char *kScripts[][2] = {
      "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
      "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount/Minus.1\n"},
+    // t8-989 (Incendiary Command mode): the loop's own SubAbility$ is the same Draw, walked once more after the loop.
+    {"cleanedloop",
+     "Name:Test Cleaned Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | "
+     "RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered "
+     "| "
+     "SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    // The same shape with no Cleanup: the trailing Draw reads players nobody cleared, so it stays manual.
+    {"uncleanedloop",
+     "Name:Test Uncleaned Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | "
+     "RepeatSubAbility$ DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | "
+     "Mode$ Hand | RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ "
+     "Player.IsRemembered\nSVar:X:Remembered$Amount\n"},
     // Molten Psyche-like: each player's hand is exiled, then that many cards are drawn.
     {"windsofchange",
      "Name:Test Winds\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
@@ -278,14 +292,16 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Drain",      "Test All",       "Test Halve",     "Test Mill",     "Test Late",        "Test Stale",
-          "Test Cards",      "Test Remember",  "Test Each",      "Test Ordered",  "Test Grave",       "Test Selfie",
-          "Test Exiler",     "Test Bouncer",   "Test Forgetful", "Test Relayer",  "Test Sweeper",     "Test Imprint",
-          "Test Recall",     "Test Nest",      "Test Power",     "Test Value",    "Test Both",        "Test Leech",
-          "Rakdos Charm",    "Sylvan Library", "Test Razer",     "Test Smite",    "Test Pitch",       "Test Golem",
-          "Test Wheel Deal", "Test Winds",     "Test Tariff",    "Test No Wheel", "Test Leaky Wheel", "Test Equalizer",
-          "Test Hand Toll",  "Test Field Toll"}) {
+    for (const char *name : {"Test Drain",          "Test All",       "Test Halve",       "Test Mill",
+                             "Test Late",           "Test Stale",     "Test Cards",       "Test Remember",
+                             "Test Each",           "Test Ordered",   "Test Grave",       "Test Selfie",
+                             "Test Exiler",         "Test Bouncer",   "Test Forgetful",   "Test Relayer",
+                             "Test Sweeper",        "Test Imprint",   "Test Recall",      "Test Nest",
+                             "Test Power",          "Test Value",     "Test Both",        "Test Leech",
+                             "Rakdos Charm",        "Sylvan Library", "Test Razer",       "Test Smite",
+                             "Test Pitch",          "Test Golem",     "Test Wheel Deal",  "Test Winds",
+                             "Test Tariff",         "Test No Wheel",  "Test Leaky Wheel", "Test Cleaned Loop",
+                             "Test Uncleaned Loop", "Test Equalizer", "Test Hand Toll",   "Test Field Toll"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1077,6 +1093,47 @@ TEST_F(RepeatEachTest, SetLifeCountsEachIterationsCreaturesAndUndoesAsOne)
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, ADrawAfterAClearedLoopIsANoOp)
+{
+    startGame();
+    CAST(spell, "Test Cleaned Loop", players[0]);
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Forest", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 5; ++i) {
+        put(players[1], "Forest", ZoneNames::HAND);
+    }
+    int hand[2], library[2];
+    for (int i = 0; i < 2; ++i) {
+        hand[i] = handSize(players[i]);
+        library[i] = int(zone(players[i], ZoneNames::DECK)->getCards().size());
+    }
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    QStringList gaps;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        gaps << gap.code + QStringLiteral(": ") + gap.detail;
+    }
+    ASSERT_EQ(code, Response::RespOk) << gaps.join(" | ").toStdString();
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i]) << i << " discards the hand and draws as many";
+        EXPECT_EQ(int(zone(players[i], ZoneNames::DECK)->getCards().size()), library[i] - hand[i])
+            << i << ": no extra draw after the loop";
+    }
+}
+
+TEST_F(RepeatEachTest, ADrawAfterAnUnclearedLoopStaysManual)
+{
+    startGame();
+    put(players[0], "Forest", ZoneNames::HAND);
+    const int hand = handSize(players[0]);
+    Server_Card *spell = put(players[0], "Test Uncleaned Loop", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
 }
 
 TEST_F(RepeatEachTest, RememberedAmountsWithoutAProducerOrCleanupStayManual)

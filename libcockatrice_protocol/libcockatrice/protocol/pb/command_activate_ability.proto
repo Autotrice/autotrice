@@ -46,4 +46,11 @@ message Command_ActivateAbility {
     // `player_id`) until end of turn. Any player may; the payment is made in full or nothing changes. It uses no
     // stack and is undone with Command_UndoMana until the sender has used it. The other fields are ignored.
     optional bool ignore_effect = 11 [default = false];
+    // ROOM-UNLOCK (CR 709.5, 116.2): unlock the named door (a face name of the Room) of the Room `card_id` (zone
+    // "table", the sender's). With `pay_cost` it is the special action: the door's mana cost is paid from the pool, at
+    // sorcery timing (the sender's main phase, empty stack), and Command_UndoMana refunds it and locks the door again.
+    // Without `pay_cost` the door is unlocked for free. Refused (nothing paid, nothing changed) for a permanent that
+    // is not the sender's face-up Room, a name that is no door of it, an already unlocked door, bad timing or a cost
+    // that cannot be paid. The other fields are ignored.
+    optional string unlock_door = 12;
 }
