@@ -13190,6 +13190,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const Server_Card *namedSource = nullptr;
             bool namedSourceMine = true;
+            // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
+            const bool relativeSources =
+                link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
             if (const QString from = link.param(QStringLiteral("DamageSource")).trimmed();
                 from == QLatin1String("TriggeredCard") || from == QLatin1String("TriggeredCardLKICopy")) {
                 Server_Card *entered = handlerContext.triggeredCard;
@@ -13299,8 +13302,8 @@ QString runResolveSegment(SegmentContext &seg,
                 effectDamageSourceController = named.first().controller->getPlayerId();
                 namedSource = named.first().card;
                 namedSourceMine = named.first().controller == caster;
-            } else if (!from.isEmpty() && from != QLatin1String("Self") && from != QLatin1String("EffectSource") &&
-                       from != QLatin1String("OriginalHost")) {
+            } else if (!relativeSources && !from.isEmpty() && from != QLatin1String("Self") &&
+                       from != QLatin1String("EffectSource") && from != QLatin1String("OriginalHost")) {
                 return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
             }
             const QString refusal = damageRefusal(namedSource, namedSourceMine, api);
@@ -13410,7 +13413,56 @@ QString runResolveSegment(SegmentContext &seg,
                 return damagePlayers({victim}, hurtAmount);
             };
             QString reason;
-            if (api == QLatin1String("DamageAll")) {
+            if (relativeSources) {
+                const QString valid = link.param(QStringLiteral("DamageSource")).trimmed().mid(6); // "Valid <sel>"
+                const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                // Every source is picked before any damage is planned.
+                QList<std::pair<Server_Card *, Server_Player *>> sources;
+                for (Server_Player *p : players) {
+                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                        if (!serverrules::exists(permanent) || leaving.contains(permanent)) {
+                            continue;
+                        }
+                        const rules::Match m = selector.matches(
+                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                        if (m == rules::Match::Unknown) {
+                            const QString why = QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                    .arg(nameOf(permanent), valid);
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, why,
+                                              QStringLiteral("resolve"));
+                            return why;
+                        }
+                        if (m == rules::Match::Yes) {
+                            sources.append({permanent, p});
+                        }
+                    }
+                }
+                const bool toHost = defined == QLatin1String("Enchanted");
+                for (const auto &[from, controller] : sources) {
+                    effectDamageSource = from;
+                    effectDamageSourceController = controller->getPlayerId();
+                    eventSourceNamed = true;
+                    if (const QString why = damageRefusal(from, controller == caster, api); !why.isEmpty()) {
+                        return why;
+                    }
+                    if (!toHost) {
+                        reason = damagePlayers({controller}, amount);
+                    } else {
+                        Server_Card *host = from->getParentCard();
+                        Server_CardZone *hostZone = host ? host->getZone() : nullptr;
+                        auto *hostController =
+                            hostZone ? qobject_cast<Server_Player *>(hostZone->getPlayer()) : nullptr;
+                        if (!hostController || !serverrules::exists(host)) {
+                            continue; // nothing left for this source to damage
+                        }
+                        reason = damageCard(host, hostController, amount);
+                    }
+                    if (!reason.isEmpty()) {
+                        return halted ? prompts.refusal : reason;
+                    }
+                }
+            } else if (api == QLatin1String("DamageAll")) {
                 // L6a: "each <card> target player controls": the one targeted player's permanents only.
                 Server_Player *onlyPlayer = nullptr;
                 if (targeted) {
@@ -13552,6 +13604,12 @@ QString runResolveSegment(SegmentContext &seg,
                 // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets):
                 // cards one by one, then the players together.
                 QList<Server_Player *> hurtPlayers;
+                // DIVIDE-EVENLY: the total is shared by the targets still legal now, rounded down.
+                if (link.has(QStringLiteral("DivideEvenly"))) {
+                    const auto hit = std::count_if(allTargets.cbegin(), allTargets.cend(),
+                                                   [](const Target &each) { return each.card || each.player; });
+                    amount = hit > 0 ? amount / static_cast<int>(hit) : 0;
+                }
                 for (const Target &each : allTargets) {
                     if (each.card) {
                         reason = damageCard(each.card, each.controller, amount);
@@ -13562,7 +13620,7 @@ QString runResolveSegment(SegmentContext &seg,
                         hurtPlayers.append(each.player);
                     }
                 }
-                if (!hurtPlayers.isEmpty()) {
+                if (!hurtPlayers.isEmpty() && (amount > 0 || !link.has(QStringLiteral("DivideEvenly")))) {
                     reason = damagePlayers(hurtPlayers, amount);
                 }
             } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
