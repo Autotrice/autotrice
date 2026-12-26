@@ -6707,11 +6707,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
             std::optional<bool> typesMutable;
             // A dynamic amount (`SetMaxHandSize$ X`) is counted with the static's own card as the source: its
             // counters and the rest of its facts. An amount that can't be known now is not applied (never guessed).
-            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
-                                      const Server_Card *card) -> std::optional<int> {
-                if (!hs.amount) {
-                    return hs.value;
-                }
+            const auto boardOf = [&](const Server_Player *controller, const Server_Card *card) {
                 if (!typesMutable) {
                     typesMutable = serverrules::anyTypeChangingStatic(players, *library);
                 }
@@ -6722,7 +6718,19 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         board.sourceCounters = own.counters;
                     }
                 }
-                return hs.amount->evaluate(board);
+                board.yourTurn = controller && getActivePlayer() == controller->getPlayerId();
+                return board;
+            };
+            const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
+                                      const Server_Card *card) -> std::optional<int> {
+                return hs.amount ? hs.amount->evaluate(boardOf(controller, card)) : std::optional<int>(hs.value);
+            };
+            // A gate (`Condition$ Delirium`) is measured for the static's controller; one that can't be told is off.
+            const auto gateHolds = [&](const rules::HandSizeStatic &hs, const rules::CardFace &face,
+                                       const Server_Player *controller, const Server_Card *card) {
+                return !hs.condition.conditional ||
+                       hs.condition.evaluate(hs.condition.measure(boardOf(controller, card), face.svars)) ==
+                           rules::Match::Yes;
             };
             for (Server_Player *controller : players) {
                 const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -6748,7 +6756,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                                              (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
                                              (hs.target == rules::HandSizeStatic::Chosen &&
                                               card->getChosenPlayerId() == player->getPlayerId());
-                        if (!affects) {
+                        if (!affects || !gateHolds(hs, *face, controller, card)) {
                             continue;
                         }
                         if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
@@ -6782,7 +6790,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                                      (hs.target == rules::HandSizeStatic::Opponent && !isSelf) ||
                                      (hs.target == rules::HandSizeStatic::Chosen && effect.card &&
                                       effect.card->getChosenPlayerId() == player->getPlayerId());
-                if (!affects) {
+                if (!affects || !gateHolds(hs, *effect.face, effect.controller, effect.card)) {
                     continue;
                 }
                 if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
