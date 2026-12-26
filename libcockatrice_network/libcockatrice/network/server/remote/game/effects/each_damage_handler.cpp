@@ -51,6 +51,7 @@ struct Hit
     bool removesCounters = false;
     int countersRemoved = 0;
     QString counterTypeRemoved;
+    int shielded = 0;           ///< the damage of the event a shield counter prevents: that counter is the one removed
     bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
     /// T8-543: Infect or Wither turns this damage into -1/-1 counters on a creature (or, for Infect, poison counters
     /// on a player): the counters after the replacement lines, and the damage they stand for.
@@ -87,6 +88,10 @@ public:
                             undoSteps.append(step);
                         }
                     }
+                }
+                if (hit.shielded > 0) {
+                    effectsupport::noticeEffectPrevented(ges, hit.controller->getPlayerId(), hit.card, hit.shielded,
+                                                         QStringLiteral("shield counter"));
                 }
                 for (const std::shared_ptr<PlannedEffect> &effect : hit.followUp) {
                     effect->execute(ges, undoSteps);
@@ -478,10 +483,26 @@ public:
             eventHits[each].append(i);
         }
         for (Server_Card *each : eventOrder) {
+            const QList<int> event = eventHits.value(each);
+            // CR 122.1c: one shield counter prevents all of the event's damage to its permanent and comes off.
+            int shieldedHit = -1;
+            for (int i : event) {
+                if (effectsupport::shieldCounterPrevents(ctx.game, *ctx.library, hits.at(i).source,
+                                                         hits.at(i).sourceControllerId, each)) {
+                    shieldedHit = shieldedHit < 0 ? i : shieldedHit;
+                    hits[shieldedHit].shielded += hits.at(i).damage;
+                    hits[i].damage = 0;
+                }
+            }
+            if (shieldedHit >= 0) {
+                hits[shieldedHit].removesCounters = true;
+                hits[shieldedHit].countersRemoved = 1;
+                hits[shieldedHit].counterTypeRemoved = QStringLiteral("shield");
+                continue;
+            }
             if (!damagecounters::lineActive(*ctx.library, each)) {
                 continue;
             }
-            const QList<int> event = eventHits.value(each);
             QList<damagecounters::Hit> damagers;
             for (int i : event) {
                 damagers.append(
