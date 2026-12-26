@@ -127,6 +127,8 @@ const char *kScripts[][2] = {
     {"pwalker", "Name:Test Pyre Walker\nManaCost:2 R\nTypes:Planeswalker Test\nLoyalty:3\n"
                 "A:AB$ GainLife | Cost$ SubCounter<3/LOYALTY> | Planeswalker$ True | LifeAmount$ 4\n"},
     {"blank walker", "Name:Test Blank Walker\nManaCost:2 R\nTypes:Planeswalker Test\n"},
+    {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
+    {"wall", "Name:Test Wall\nManaCost:1\nTypes:Artifact Fortification\nK:Fortify:1\n"},
     {"bestow", "Name:Test Bestow\nManaCost:1 W\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:3 W\n"
                "K:Enchant:Creature\n"},
 };
@@ -138,7 +140,7 @@ std::string makeDeck()
                              "Test Other Legend", "Test Mirror", "Test Opp Mirror", "Test Aura",   "Test Aura",
                              "Test Curse",        "Test Star",   "Test Shifter",    "Test Clone",  "Test Walker",
                              "Test Vanilla Zero", "Test Warden", "Test Warden",     "Test Bestow", "Test Pyre Walker",
-                             "Test Blank Walker", "Test God",    "Test Shrine"}) {
+                             "Test Blank Walker", "Test God",    "Test Shrine",     "Test Blade",      "Test Wall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1038,4 +1040,45 @@ TEST_F(LoyaltyZeroTest, AutomationOffLeavesItToThePlayers)
     counter(players[0], pw, "loyalty", 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 1);
     EXPECT_FALSE(game->hasResolveHistory());
+}
+
+/// CR 704.5n: Equipment attached to a permanent that isn't a creature, and a Fortification attached to one that isn't
+/// a land, becomes unattached and stays on the battlefield.
+class IllegalAttachmentTest : public SbaTest
+{
+};
+
+TEST_F(IllegalAttachmentTest, EquipmentOnANonCreatureBecomesUnattachedAndStays)
+{
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *blade = put(players[0], "Test Blade");
+    ASSERT_NE(blade, nullptr);
+    attach(players[0], blade, forest);
+    ASSERT_EQ(blade->getParentCard(), forest);
+    say(players[0]);
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Blade"), 1);
+}
+
+TEST_F(IllegalAttachmentTest, EquipmentOnACreatureStays)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *blade = put(players[0], "Test Blade");
+    attach(players[0], blade, bear);
+    say(players[0]);
+    EXPECT_EQ(blade->getParentCard(), bear);
+}
+
+TEST_F(IllegalAttachmentTest, FortificationOnANonLandBecomesUnattachedButOnALandStays)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *wall = put(players[0], "Test Wall");
+    attach(players[0], wall, bear);
+    say(players[0]);
+    EXPECT_EQ(wall->getParentCard(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Wall"), 1);
+    attach(players[0], wall, forest);
+    say(players[0]);
+    EXPECT_EQ(wall->getParentCard(), forest);
 }
