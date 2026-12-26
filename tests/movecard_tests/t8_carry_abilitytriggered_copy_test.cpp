@@ -26,6 +26,8 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -131,6 +133,15 @@ const char *kScripts[][2] = {
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
                 "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ Gain 1 life.\n"
                 "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"scout", "Name:Test Scout\nManaCost:1 R\nTypes:Creature Soldier\nPT:2/2\n"
+              "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigGain | TriggerDescription$ Gain 1 life.\n"
+              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"quest", "Name:Test Quest\nManaCost:1 R\nTypes:Enchantment\n"
+              "T:Mode$ AbilityTriggered | TriggerZones$ Battlefield | ValidMode$ Attacks,AttackersDeclared | "
+              "Execute$ TrigPut | ValidSource$ Creature.YouCtrl | TriggeredOwnAbility$ True\n"
+              "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ QUEST | CounterNum$ 1 | SubAbility$ DBCopy\n"
+              "SVar:DBCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Optional$ True | "
+              "MayChooseTarget$ True | ConditionPresent$ Card.Self+counters_GE2_QUEST\n"},
     {"mimicallies", "Name:Test Mimic Allies\nManaCost:2 U\nTypes:Creature Fish\nPT:2/3\n"
                     "T:Mode$ AbilityTriggered | TriggerZones$ Battlefield | ValidDestination$ Battlefield | "
                     "ValidMode$ ChangesZone | Execute$ DBCopy | ValidSource$ Creature.YouCtrl | "
@@ -141,7 +152,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Spawn", "Test Mimic", "Test Mimic Allies", "Test Watcher"}) {
+    for (const char *name : {"Test Spawn", "Test Mimic", "Test Mimic Allies", "Test Watcher", "Test Scout", "Test Quest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -322,6 +333,27 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode declareAndConfirm(Server_Player *player, const Server_Card *card)
+    {
+        Command_DeclareAttacker declare;
+        declare.set_card_id(card->getId());
+        declare.set_defender_player_id(players[1]->getPlayerId());
+        declare.set_defender_card_id(-1);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareAttacker(declare, rc, ges);
+        ges.sendToGame(game);
+        if (response != Response::RespOk) {
+            return response;
+        }
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        confirm.set_unconfirm(false);
+        GameEventStorage ges2;
+        const Response::ResponseCode result = player->cmdConfirmCombat(confirm, rc, ges2);
+        ges2.sendToGame(game);
+        return result;
+    }
+
     Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
     {
         GameCommand command;
@@ -454,6 +486,30 @@ TEST_F(AbilityTriggeredCopyTest, AnotherPermanentsTriggerOnTheSameEntryDoesNotRa
     EXPECT_EQ(offers(players[1]).size(), 2) << "the spawn's own trigger and the watcher's";
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 1) << "only the entering creature's own trigger raises the event";
+}
+
+TEST_F(AbilityTriggeredCopyTest, AttackingCreatureRaisesItAndAConditionedCopyIsOnlyOfferedOnceItHolds)
+{
+    startGame();
+    game->setActivePhase(5);
+    Server_Card *quest = place(players[0], "Test Quest", ZoneNames::TABLE);
+    Server_Card *scout = place(players[0], "Test Scout", ZoneNames::TABLE);
+    ASSERT_EQ(declareAndConfirm(players[0], scout), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2) << "the scout's own trigger and the quest's";
+    Server_Card *own = nullptr;
+    Server_Card *watch = nullptr;
+    for (Server_Card *offer : offers(players[0])) {
+        (offer->getName() == "Test Quest" ? watch : own) = offer;
+    }
+    ASSERT_NE(watch, nullptr);
+    ASSERT_NE(own, nullptr);
+    // The copy is gated by a counter the same chain puts on: asking up front would ask while the gate is closed, so
+    // the resolution is refused whole and nothing is asked or changed.
+    const int questId = quest->counterIdForType(QStringLiteral("QUEST"));
+    resolveCmd(players[0], watch);
+    EXPECT_FALSE(lastPrompt.has_prompt()) << "no may-copy question while the gate is closed";
+    EXPECT_EQ(quest->getCounter(questId), 0) << "a refused resolution changes nothing";
+    EXPECT_EQ(offers(players[0]).size(), 2) << "both triggers wait: the player handles it by hand";
 }
 
 } // namespace

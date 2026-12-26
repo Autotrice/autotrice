@@ -6323,6 +6323,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // drop the rest.
             !((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigMultiple")) &&
               link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
+            // A copy of the triggering ability gated by ConditionPresent$ that an earlier link of the chain can change
+            // (Firebender Ascension: its own counter) is judged after that link, so asking "you may copy" up front
+            // would ask when the gate is closed. Left to the players until the question can wait for the gate.
+            if (link.api == QLatin1String("CopySpellAbility") &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbility") &&
+                link.has(QStringLiteral("ConditionPresent")) && !chain.isEmpty()) {
+                const QString gateWhy = QStringLiteral(
+                    "the copy's condition depends on an earlier step, so whether to ask can't be told up front; "
+                    "do it by hand");
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api, gateWhy,
+                                  QStringLiteral("resolve"));
+                halted = true;
+                prompts.refusal = gateWhy;
+                return;
+            }
             PromptSpec spec;
             const QString controllerParam = link.param(QStringLiteral("Controller")).trimmed();
             spec.kind = PromptSpec::Confirm;
