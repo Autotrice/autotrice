@@ -166,6 +166,13 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
         // CHARM-CHOICE-TAIL: one mana of the colour the permanent's ChooseColor recorded, read at tap time.
         out.choose = true;
         out.chosenColor = true;
+    } else if (tokens == QStringList{QStringLiteral("Special"), QStringLiteral("LastNotedType")}) {
+        if (out.counted || amount != 1 || !out.xCounter.isEmpty()) {
+            out.unsupported << QStringLiteral("produced:%1").arg(produced);
+        } else {
+            out.choose = true; // one option at tap time: no prompt
+            out.notedType = true;
+        }
     } else if (tokens == QStringList{QStringLiteral("Special"), QStringLiteral("DoubleManaInPool")}) {
         if (out.counted || amount != 1 || !out.xCounter.isEmpty()) {
             out.unsupported << QStringLiteral("produced:%1").arg(produced);
