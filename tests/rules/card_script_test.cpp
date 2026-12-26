@@ -3737,11 +3737,22 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     context.destinationZone = "grave";
     context.facts.youControl = false;
     EXPECT_FALSE(rule->matches(spec, context));
-    // ValidCauser$ is not on the event: it keeps its reason.
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+    // ValidCauser$ Player.Opponent / Player.You is read (T8-738); any other causer word keeps its reason.
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+                                                        "Execute$ TrigDraw"))
+                    .unsupported.isEmpty());
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Card.Other | "
                                                       "Execute$ TrigDraw"))
                   .unsupported,
               QStringList{"trigger-param:Destroyed.ValidCauser"});
+    context.facts.youControl = true;
+    TriggerSpec byOpponent = spec;
+    byOpponent.causer = TriggerSpec::Causer::Opponent;
+    EXPECT_FALSE(rule->matches(byOpponent, context)) << "no causer known";
+    context.causerKnown = true;
+    EXPECT_TRUE(rule->matches(byOpponent, context));
+    context.causerIsYou = true;
+    EXPECT_FALSE(rule->matches(byOpponent, context));
 }
 
 // T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.

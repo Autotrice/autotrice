@@ -27,9 +27,9 @@ namespace resolvearms
 /// F2-5: where a discarded card goes when its owner chose between replacement lines (hand cards only).
 struct DiscardRedirect
 {
-    QString zone;            ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
-    bool madness = false;    ///< exiled by madness: the owner is asked whether to cast it
-    bool reveal = false;     ///< the replacement reveals the card (library top only)
+    QString zone;         ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
+    bool madness = false; ///< exiled by madness: the owner is asked whether to cast it
+    bool reveal = false;  ///< the replacement reveals the card (library top only)
 };
 
 struct Step
@@ -57,7 +57,8 @@ struct Step
     } kind;
     QList<Server_Player *> players = {};
     int amount = 0;
-    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is on, and (CardCounter) which counter
+    /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is
+    /// on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
@@ -89,6 +90,8 @@ struct Step
     bool sacrificed = false;
     /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed (#2269)
     bool destroyed = false;
+    /// LeaveBattlefield: the player who controls the spell or ability destroying them (-1 unknown), for ValidCauser$
+    int causerId = -1;
     /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
     Server_Card *exploiter = nullptr;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
@@ -103,7 +106,8 @@ struct Step
     int endStepAction = 0;
     /// CreateTokens: AtEOTCondition$ (a rules::TokenEffect::EndStepCondition value, 0 for none) of that duty.
     int endStepCondition = 0;
-    /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
+    /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the
+    /// script's P/T.
     QString tokenPt;
     /// CreateTokens: TOKEN-COUNTERS: the counters each new token enters with (`WithCountersType$`/`Amount$`); empty
     /// means none. They are put on within this step, so undo removes them with the tokens.
@@ -177,7 +181,8 @@ struct Target
     QString zone;                        ///< the card's zone; the battlefield unless the link's handler allows more
 };
 
-/// What the resolver does after a plan arm: carry on with the next link, return the arm's string, or leave the link loop.
+/// What the resolver does after a plan arm: carry on with the next link, return the arm's string, or leave the link
+/// loop.
 enum class ArmOutcome
 {
     Continue,
@@ -243,7 +248,8 @@ bool resolveDamageDefinedCards(const PlanArmContext &arm,
 /// step's zone.
 QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step);
 
-/// Discard and Sacrifice links (effects/discard_sacrifice_arm.cpp). The returned string is the refusal when @p outcome is Return.
+/// Discard and Sacrifice links (effects/discard_sacrifice_arm.cpp). The returned string is the refusal when @p outcome
+/// is Return.
 QString planDiscardSacrificeArm(PlanArmContext &arm,
                                 const rules::ScriptAbility &link,
                                 const QString &api,
@@ -267,7 +273,10 @@ void runLeaveStep(Server_Game *game,
                   const std::function<bool(int controllerId, int cardId)> &forget = {});
 
 /// The Step::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
-void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps);
+void executeDiscardStep(Server_Game *game,
+                        const Step &step,
+                        GameEventStorage &ges,
+                        QList<ResolveUndoStep> &recordSteps);
 QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 

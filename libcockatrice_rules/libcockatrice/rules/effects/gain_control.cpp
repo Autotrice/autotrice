@@ -7,11 +7,11 @@
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
 // a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl
 // and control statics stay manual. `ControlPlayer | ValidTgts$` (T8-724, a player controls another's next turn) also
-// reads here. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
-// source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
-// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds
-// GainControlVariant's `AllValid$ | ChangeController$ NextPlayerInChosenDirection` and GAINCONTROL-OWNER its
-// `ChangeController$ CardOwner` form.
+// reads here, but stays manual until a client can play the controlled turn. GAINCONTROL-DURATION adds `LoseControl$
+// LeavesPlay / LoseControl / Untap` (until the source leaves, changes controller or untaps) and a new controller named
+// by an earlier link (`NewController$ ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$
+// UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
+// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -95,6 +95,12 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
 
 /// CR 722 (game/effects/control_player_handler.cpp): the caster controls the targeted player's next turn. Another
 /// player named by Defined$, another controller and `Combat$ True` (control of a phase only) stay manual.
+///
+/// The server side is complete, but no client can act for the controlled seat yet, so a controlled turn would stop the
+/// game: its player may not act and its controller has no way to. Every line therefore keeps `controlPlayer:no-client`.
+/// To switch it back on, once a client acts for the player whose `turn_controller_id` is its own seat
+/// (CommandContainer.acting_player_id): delete the line that adds the reason, the ControlPlayerSwitchedOn wrapper in
+/// t8_724_control_player_test.cpp and the expectations of the reason there and in t5_api_turn_structure_spec_test.cpp.
 QStringList checkControlPlayer(const ScriptAbility &ability, bool)
 {
     const ControlSpec spec = ControlSpec::parse(ability);
@@ -108,6 +114,7 @@ QStringList checkControlPlayer(const ScriptAbility &ability, bool)
     if (ability.has(QStringLiteral("Controller"))) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
+    reasons.append(QStringLiteral("controlPlayer:no-client"));
     reasons.removeDuplicates();
     return reasons;
 }

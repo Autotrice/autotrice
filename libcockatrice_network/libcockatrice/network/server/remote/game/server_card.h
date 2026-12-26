@@ -109,6 +109,11 @@ struct TriggerEventRecord
     /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$
     /// TriggeredDefendingPlayer).
     int defendingPlayer = -1;
+    /// The planeswalker or battle (a card of defendingPlayer's battlefield) an attacker attacks, -1 when it attacks the
+    /// player. defendingIsPlaneswalker says which (Defined$ TriggeredDefender.Opponent & Valid
+    /// Planeswalker.TriggeredDefender). Z: n/a; R: no; U: yes (whole record).
+    int defendingCardId = -1;
+    bool defendingIsPlaneswalker = false;
     /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
     int attackerController = -1;
     /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).

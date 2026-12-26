@@ -4102,7 +4102,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("AlternativeCost"),
     QStringLiteral("OptionalCost"),
     QStringLiteral("AlternateAdditionalCost"),
-    // CR 702.132: another player pays part of the generic cost; CostPayer has no second payer, so auto-pay is refused.
+    // CR 702.132: another player pays part of the generic cost; costChanges settles it from the assist answers.
     QStringLiteral("Assist"),
 };
 
@@ -4112,6 +4112,8 @@ struct CostChanges
     QList<rules::CostModifier> modifiers; ///< applicable and fully understood: planPayment applies them
     QList<CostAdjustment> adjustments;    ///< the cards they came from, in the same order
     QString vetoer;                       ///< first card whose change the server can't compute (auto-pay stays off)
+    int assistIndex = -1;    ///< index in modifiers of the answered Assist share (it pays after every other change)
+    bool assistOpen = false; ///< the cost stays open only because an Assist helper might still pay part of it
 };
 
 /// Forge's zone word for one of our zone names.
@@ -4325,6 +4327,35 @@ std::optional<int> costTally(const rules::CostModifier &mod,
                 continue;
             }
             ++arrows;
+            if (mod.tallyFiltered) {
+                // Only a permanent or card that matches the selector counts; a player or anything unreadable
+                // leaves the price to the payer.
+                const Server_Card *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+                if (!target) {
+                    continue;
+                }
+                // The battlefield zone's player is the permanent's controller; the owner is the card's own owner id.
+                // A card in any other zone is not controlled by anyone and is off the battlefield.
+                const Server_CardZone *targetZone = target->getZone();
+                const bool onBattlefield = targetZone && targetZone->getName() == QLatin1String(ZoneNames::TABLE);
+                const bool youControl = onBattlefield && targetZone->getPlayer() == controller;
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, target, youControl, target == source, false, source);
+                facts.offBattlefield = !onBattlefield;
+                const int ownerId = target->getOwnerPlayerId();
+                if (ownerId >= 0) {
+                    facts.ownerKnown = true;
+                    facts.ownerId = ownerId;
+                    facts.youOwn = ownerId == controller->getPlayerId();
+                }
+                const rules::Match match = mod.tallySelector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return std::nullopt;
+                }
+                if (match != rules::Match::Yes) {
+                    continue;
+                }
+            }
             distinct.insert(arrow->getTargetItem());
         }
         if (arrows == 0) {
@@ -4946,7 +4977,8 @@ CostChanges costChanges(Server_Game *game,
                         const rules::CardFace &spellFace,
                         bool optionalCostsChosen = false,
                         PricedFor pricedFor = PricedFor::Spell,
-                        const CastFacts &castFacts = {})
+                        const CastFacts &castFacts = {},
+                        int assistAmount = -1)
 {
     CostChanges out;
     const bool forAbility = pricedFor == PricedFor::Ability;
@@ -5033,6 +5065,32 @@ CostChanges costChanges(Server_Game *game,
                 }
                 continue;
             }
+        }
+        if (forSpell && keyword.trimmed() == QLatin1String("Assist")) {
+            // KW-ASSIST: once the caster and the helper have answered, the helper's share is a generic reduction.
+            // Before that the cost is open, unless nobody else has mana to give.
+            if (assistAmount > 0) {
+                rules::CostModifier assist;
+                assist.kind = rules::CostModifier::Kind::Reduce;
+                assist.applies = rules::CostModifier::Applies::Spell;
+                assist.validCardText = QStringLiteral("Card.Self");
+                assist.validCard = rules::ValidSelector::parse(assist.validCardText);
+                assist.amount = assistAmount;
+                // CR 702.132a / 601.2f: the helper pays toward the total cost, after reductions and minimums.
+                assist.paysGeneric = true;
+                out.assistIndex = int(out.modifiers.size());
+                out.modifiers.append(assist);
+                out.adjustments.append({spell->getId(), spell->getName(), false});
+                continue;
+            }
+            bool someoneCanHelp = false;
+            for (Server_Player *other : serverrules::livePlayers(game)) {
+                someoneCanHelp = someoneCanHelp || (other != caster && CostPayer::poolOf(other).total() > 0);
+            }
+            if (assistAmount >= 0 || !someoneCanHelp) {
+                continue;
+            }
+            out.assistOpen = true;
         }
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
@@ -6172,10 +6230,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
                 // sent explicitly is only checked against it, so casting it another way still works.
                 if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
-                    rules::AltCastSpec alt =
-                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Flashback);
+                    // Yixlid Jailer: the card had no abilities in the graveyard, so its printed Flashback, Escape,
+                    // Jump-start and Retrace are gone (grants are judged by grantedGraveyardKeywordsOf).
+                    const bool printedLostInGrave =
+                        game->getAutomateCardEffects() &&
+                        abilityLossInGraveyardOf(game, *library, spell).kind == AbilityLossKind::Lost;
+                    const auto printedAlt = [&](rules::AltCastSpec::Kind kind) {
+                        return printedLostInGrave ? rules::AltCastSpec{}
+                                                  : rules::AltCastSpec::firstSupported(*spellFace, kind);
+                    };
+                    rules::AltCastSpec alt = printedAlt(rules::AltCastSpec::Flashback);
                     if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Escape);
+                        alt = printedAlt(rules::AltCastSpec::Escape);
                     }
                     // GRAVEYARD-KEYWORDS: an Escape a battlefield static gives the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -6184,7 +6250,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     // KW-JUMPSTART / KW-RETRACE (CR 702.133, CR 702.81): cast from the graveyard for the card's own
                     // cost plus one discard.
                     if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::JumpStart);
+                        alt = printedAlt(rules::AltCastSpec::JumpStart);
                     }
                     // GRAVEYARD-KEYWORDS: a Jump-start a Pump granted the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -6197,7 +6263,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                     if (alt.kind == rules::AltCastSpec::None) {
-                        alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Retrace);
+                        alt = printedAlt(rules::AltCastSpec::Retrace);
                     }
                     // GRAVEYARD-KEYWORDS: a Retrace a static grants the card in the graveyard.
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -6442,7 +6508,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     castFacts.kicks = 0; // the count pays Squad or Offspring: not a kicked spell (CR 702.33d)
                 }
                 changes = costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts);
+                                      PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -6716,7 +6782,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 const QString earlierVeto = changes.vetoer;
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts);
+                                      PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
                 if (changes.vetoer != earlierVeto) {
                     const QString warning = QStringLiteral("cost may be changed by %1; check the payment");
                     result.issues.removeAll(warning.arg(earlierVeto));
@@ -8129,6 +8195,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    int assistGeneric = 0; ///< generic mana of the cost after the other changes, before an Assist helper pays
     // COST-ROLL-X: only an activated ability's own cost rolls a die (a spell, an unless cost or two dice stay manual).
     const bool allowRoll = spell->isOfferedAbility() && !request.hasCost;
     // The plan, from the pool after those taps.
@@ -8137,6 +8204,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (!changes.modifiers.isEmpty()) {
             result.adjustments = changes.adjustments;
             result.baseCost = rules::planPayment(cost, sure, result.commanderTax).effectiveCost;
+        }
+        // KW-ASSIST: the generic mana the spell costs once every other change is applied, before the helper pays.
+        QList<rules::CostModifier> withoutAssist = changes.modifiers;
+        if (changes.assistIndex >= 0 && changes.assistIndex < withoutAssist.size()) {
+            withoutAssist.removeAt(changes.assistIndex);
+        }
+        assistGeneric = rules::planPayment(cost, sure, result.commanderTax, withoutAssist, conversion, allowRoll)
+                            .effectiveCost.mana.genericAmount();
+        if (changes.assistOpen && assistGeneric == 0 && changes.vetoer == spell->getName()) {
+            // Nothing generic is left for a helper to pay, so no prompt will open: the cost is not open after all.
+            const QString warning = QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
+            if (result.issues.removeAll(warning) > 0) {
+                result.costMayChange = false;
+            }
         }
     } else {
         result.plan.status = rules::PaymentPlan::Unsupported;
@@ -8445,6 +8526,61 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.giftValue = -1;
         }
     }
+    // KW-ASSIST (CR 702.132): the caster names a player (none is fine), who then says how much of the generic cost they
+    // pay from their own pool. Asked once, before the payment is made; a payment sent explicitly is never asked.
+    bool hasAssist = false;
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
+        for (const QString &line : spellFace->keywords) {
+            hasAssist = hasAssist || line.trimmed() == QLatin1String("Assist");
+        }
+    }
+    if (hasAssist && !request.assistAnswered && !request.preview && !request.hasPayment && !altNeeded.needed &&
+        !altPickSpec && !behold && costProblems.isEmpty() && library && !result.altPick.needed) {
+        const int generic = assistGeneric;
+        CostPayResult::AltPickNeeded assistNeeded;
+        assistNeeded.players = true;
+        assistNeeded.count = 1;
+        if (request.assistPayerId < 0) {
+            for (Server_Player *other : serverrules::livePlayers(game)) {
+                if (other != player && CostPayer::poolOf(other).total() > 0 && generic > 0) {
+                    assistNeeded.options.append({other->getPlayerId(), other->getPlayerName(), -1, QString()});
+                }
+            }
+            if (!assistNeeded.options.isEmpty()) {
+                assistNeeded.needed = true;
+                assistNeeded.anyNumber = true; // none is a valid answer
+                assistNeeded.assistStage = 1;
+                assistNeeded.text =
+                    QStringLiteral("Choose a player to assist with %1 (none is fine)?").arg(result.cardName);
+            }
+        } else if (auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId))) {
+            const int most = qMin(generic, CostPayer::poolOf(helper).total());
+            for (int k = 0; k <= most; ++k) {
+                assistNeeded.options.append({k, QStringLiteral("Pay {%1}").arg(k), -1, QString()});
+            }
+            assistNeeded.needed = true;
+            assistNeeded.assistStage = 2;
+            assistNeeded.responderId = helper->getPlayerId();
+            assistNeeded.text =
+                QStringLiteral("Pay how much of the generic cost of %1 from your pool?").arg(result.cardName);
+        }
+        if (assistNeeded.needed) {
+            altNeeded = assistNeeded;
+            result.altPick = assistNeeded;
+            result.issues << QStringLiteral("another player may pay part of the generic cost (assist)");
+            payNow = false;
+        }
+    }
+    if (request.assistAnswered && request.assistAmount > 0) {
+        auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId));
+        if (!helper || helper == player || CostPayer::poolOf(helper).total() < request.assistAmount ||
+            request.assistAmount > assistGeneric) {
+            gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                              QStringLiteral("the assisting player can no longer pay that much"),
+                              QStringLiteral("cast"));
+            return refusedPayment(result, QStringLiteral("the assisting player can no longer pay that much"));
+        }
+    }
     // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: asked once (any number, none included) when the payment is ready, or short
     // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
     // asked.
@@ -8603,6 +8739,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         addToCounter(player, id, -amount, *ges);
         record.counterDeltas[id] -= amount;
+    }
+    if (request.assistAnswered && request.assistAmount > 0) {
+        // KW-ASSIST: the helper pays their share from their own pool, any mana in type order (checked above).
+        if (auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId))) {
+            rules::ManaPool free = poolOf(helper);
+            int left = request.assistAmount;
+            for (int i = 0; i < rules::ManaPool::TypeCount && left > 0; ++i) {
+                const int take = qMin(left, free.at(i));
+                if (take > 0) {
+                    addToCounter(helper, ManaTapper::counterIdFor(helper, rules::ManaPool::letter(i)), -take, *ges);
+                    left -= take;
+                }
+            }
+            result.issues << QStringLiteral("%1 paid {%2} of the cost (assist)")
+                                 .arg(helper->getPlayerName())
+                                 .arg(request.assistAmount);
+        }
     }
     if (result.spend.life > 0) {
         {

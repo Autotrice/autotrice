@@ -34,7 +34,7 @@ const QString damage = QStringLiteral("A:SP$ DealDamage | ValidTgts$ Creature | 
 
 // A named graveyard condition (Delirium) on a link after damage, without a Remember. Damage marks creatures and moves
 // no card, so the graveyard it reads is the one the spell was cast with. (Impossible Inferno's own Dig remembers its
-// card, so it stays manual, see the last test.)
+// card, so it was manual until T8-679-s3, see the last test.)
 TEST(T8609, DeliriumGateAfterDamageIsSupported)
 {
     const QString dig = QStringLiteral("SVar:DBNext:DB$ Dig | Condition$ Delirium | Defined$ You | DigNum$ 1 | "
@@ -51,10 +51,10 @@ TEST(T8609, ThresholdGateAfterDamageIsSupported)
         QString());
 }
 
-TEST(T8609, GatedRememberingProducerAfterDamageStaysManual)
+TEST(T8609, GatedRememberingProducerAfterDamageIsSupported)
 {
-    // The gate may skip the producer, leaving the ungated RememberedCard tail with nothing (the server refuses the
-    // whole spell, damage included), so this form stays manual.
+    // The gate may skip the producer, leaving the ungated RememberedCard tail with nothing: the resolver reads that as
+    // an empty list (T8-679-s3), so this form passes.
     // Damage, then a gated Dig that remembers its card, an Effect that lets the caster play it, and the cleanup.
     const QString script = QStringLiteral(
         "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 6 | SubAbility$ DBDig\n"
@@ -66,5 +66,5 @@ TEST(T8609, GatedRememberingProducerAfterDamageStaysManual)
         "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
         "Description$ You may play it until the end of your next turn.\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
-    EXPECT_NE(reasonsOf(script), QString());
+    EXPECT_EQ(reasonsOf(script), QString());
 }

@@ -1048,6 +1048,7 @@ public:
                 PromptSpec confirm;
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = chooser->getPlayerId();
+                confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks (#3761)
                 confirm.text = looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
                                                   : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
                 confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
@@ -1098,6 +1099,12 @@ public:
                 }
                 return list;
             };
+            // WITH-TOTAL-CMC: the taken cards' mana values may add up to this at most (Dig only).
+            bool hasCmcLimit = false;
+            int cmcLimit = 0;
+            if (isDig && !effectsupport::totalCmcLimit(link, ctx, &hasCmcLimit, &cmcLimit)) {
+                return QStringLiteral("this Dig's WithTotalCMC$ can't be worked out; resolve it by hand");
+            }
             auto pick = [&](const QString &text, int min, int max, const QList<Server_Card *> &cards,
                             QList<Server_Card *> &chosen) {
                 PromptSpec spec;
@@ -1107,6 +1114,13 @@ public:
                 spec.max = max;
                 spec.text = text;
                 spec.options = options(cards);
+                if (hasCmcLimit && isDig) {
+                    spec.min = 0;
+                    spec.text += QStringLiteral(" (total mana value %1 or less)").arg(cmcLimit);
+                    if (!effectsupport::budgetPromptByManaValue(spec, cmcLimit, ctx, cards)) {
+                        return false; // unreachable: the eligible cards were checked before this pick
+                    }
+                }
                 QStringList keys;
                 if (!ctx.ask(spec, keys)) {
                     return false;
@@ -1223,11 +1237,20 @@ public:
                     }
                     sureCount = maxAssignment(sureRows, int(kinds.size()));
                 }
-                const int least = (optional || takeAny) ? 0 : qMin(take, sureCount);
+                const int least = (optional || takeAny || hasCmcLimit) ? 0 : qMin(take, sureCount);
                 uncheckedCards = unchecked;
+                if (hasCmcLimit) {
+                    for (const Server_Card *c : std::as_const(eligible)) {
+                        int value = 0;
+                        if (!effectsupport::pickManaValue(ctx, c, value)) {
+                            return QStringLiteral("a card's mana value can't be read, so the WithTotalCMC$ limit can't "
+                                                  "be checked; resolve it by hand");
+                        }
+                    }
+                }
                 if (take == 0) {
                     // nothing to take
-                } else if (unchecked.isEmpty() && least == eligible.size() && least == take) {
+                } else if (!hasCmcLimit && unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
                 } else if (!multiple && link.param(QStringLiteral("RandomChange")).trimmed() == QLatin1String("True")) {
                     // RandomChange$: the cards taken are drawn at random from the matching ones, not picked.
