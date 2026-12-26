@@ -7241,6 +7241,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
     bool unlimitedHandSize = false;
     if (automateCardEffects) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+            serverrules::BoardEvalScope evalScope(this, *library); // read-only: every permanent is asked below
             std::optional<int> fixed;
             int delta = 0;
             const QList<Server_Player *> players = serverrules::livePlayers(this);
