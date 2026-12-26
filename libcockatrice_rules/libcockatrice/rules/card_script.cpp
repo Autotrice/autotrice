@@ -11,6 +11,7 @@
 #include "dice_spec.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
+#include "roll_adjust_static.h"
 #include "target_spec.h"
 #include "unless_spec.h"
 
@@ -2866,6 +2867,16 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(svar,
                               QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True").arg(counted));
             ++instance;
+        }
+    }
+    // ROLL-ADJUST keyword form: `K:After you roll a die, you may <pay>. If you do, increase or decrease the result
+    // by 1.` with RollModifyCost / RollModificationsLimit / ModsThisTurn SVars is the `S:Mode$ RollDiceIncrement` line
+    // (rollAdjustKeywordStaticText), so the static check and the roll resolver read both forms the same way.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (isRollAdjustKeyword(keyword)) {
+                face.statics.append(ScriptAbility::parse(rollAdjustKeywordStaticText(keyword, face.svars)));
+            }
         }
     }
     // KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,

@@ -105,7 +105,26 @@ const char *const kNight =
     "die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\n"
     "DeckHas:Ability$Token\nAI:RemoveDeck:All\n";
 
+// The older Forge form of the same two cards: a keyword line plus the cost and limit SVars.
+const char *const kXenoKw =
+    "Name:Test XenoK\nManaCost:1 B\nTypes:Creature Alien Squirrel\nPT:0/0\nK:etbCounter:P1P1:2\n"
+    "K:After you roll a die, you may remove a +1/+1 counter from this creature. If you do, increase or decrease the "
+    "result by 1.\n"
+    "SVar:RollModifyCost:SubCounter<1/P1P1>\nSVar:RollModificationsLimit:None\nSVar:ModsThisTurn:Number$0\n"
+    "AI:RemoveDeck:All\n";
+const char *const kNightKw =
+    "Name:Test NightK\nManaCost:3 B\nTypes:Enchantment\n"
+    "T:Mode$ RolledDie | TriggerZones$ Battlefield | Execute$ TrigToken | ValidPlayer$ You | ValidResult$ EQ6 | "
+    "TriggerDescription$ Whenever you roll a 6, create a 2/2 black Zombie Employee creature token.\n"
+    "SVar:TrigToken:DB$ Token | TokenScript$ b_2_2_zombie_employee\n"
+    "K:After you roll a die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once "
+    "each turn.\n"
+    "SVar:RollModifyCost:PayLife<1>\nSVar:RollModificationsLimit:1\nSVar:ModsThisTurn:Number$0\n"
+    "DeckHas:Ability$Token\nAI:RemoveDeck:All\n";
+
 const char *kScripts[][2] = {
+    {"xenok", kXenoKw},
+    {"nightk", kNightKw},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"xeno", kXeno},
     {"night", kNight},
@@ -121,8 +140,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Xeno", "Test Night", "Test Night", "Test Plain Roll", "Test Plain Roll",
-                             "Test Plain Roll", "Test Plain Roll", "Test Two", "Test Lock"}) {
+    for (const char *name : {"Test Xeno", "Test Night", "Test Night", "Test XenoK", "Test NightK", "Test Plain Roll",
+                             "Test Plain Roll", "Test Plain Roll", "Test Plain Roll", "Test Two", "Test Lock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -248,6 +267,16 @@ protected:
     Server_Card *xeno()
     {
         Server_Card *card = put(players[0], "Test Xeno");
+        if (card) {
+            card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 2);
+        }
+        return card;
+    }
+
+    /// A Test XenoK (the K: form) on the battlefield with two +1/+1 counters.
+    Server_Card *xenoKw()
+    {
+        Server_Card *card = put(players[0], "Test XenoK");
         if (card) {
             card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 2);
         }
@@ -551,4 +580,80 @@ TEST_F(DieRollAdjustTest, ALifeLossLockMeansNoLifeCanBePaid)
     ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+// The same two cards as an older Forge writes them: `K:After you roll a die, ...` with RollModifyCost,
+// RollModificationsLimit and ModsThisTurn SVars.
+
+TEST(DieRollAdjustKeywordSupport, TheKeywordFormIsReadAndMalformedSVarsAreNot)
+{
+    EXPECT_EQ(staticReasons(kXenoKw), QStringList{});
+    EXPECT_EQ(staticReasons(kNightKw), QStringList{});
+    const QString xeno = QString::fromLatin1(kXenoKw);
+    const auto without = [&](const QString &svarLine) {
+        QString text = xeno;
+        text.remove(svarLine + QLatin1Char('\n'));
+        return staticReasons(text.toLatin1().constData());
+    };
+    EXPECT_FALSE(without(QStringLiteral("SVar:RollModifyCost:SubCounter<1/P1P1>")).isEmpty());
+    EXPECT_FALSE(without(QStringLiteral("SVar:RollModificationsLimit:None")).isEmpty());
+    EXPECT_FALSE(without(QStringLiteral("SVar:ModsThisTurn:Number$0")).isEmpty());
+    QString badCost = xeno;
+    badCost.replace(QStringLiteral("SubCounter<1/P1P1>"), QStringLiteral("Discard<1/Card>"));
+    EXPECT_FALSE(staticReasons(badCost.toLatin1().constData()).isEmpty());
+    QString badLimit = QString::fromLatin1(kNightKw);
+    badLimit.replace(QStringLiteral("RollModificationsLimit:1"), QStringLiteral("RollModificationsLimit:2"));
+    EXPECT_FALSE(staticReasons(badLimit.toLatin1().constData()).isEmpty());
+}
+
+TEST_F(DieRollAdjustTest, KeywordFormRemovingACounterRaisesTheResultAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *card = xenoKw();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // 3 + 1
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(0, ges);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:4"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 44);
+    EXPECT_EQ(counters(card), 1);
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(counters(card), 2);
+}
+
+TEST_F(DieRollAdjustTest, KeywordFormTheResultMayBeLowered)
+{
+    startGame();
+    Server_Card *card = xenoKw();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(2, ges); // 3 - 1
+    answerPrompt(0, ges);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(counters(card), 1);
+}
+
+TEST_F(DieRollAdjustTest, KeywordFormPayingLifeAdjustsOncePerTurnAndUndoIsSymmetric)
+{
+    startGame();
+    put(players[0], "Test NightK");
+    GameEventStorage first;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, first), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, first);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 - 1 + 4); // life paid, result 4
+    GameEventStorage second;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, second), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr); // once each turn
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 - 1 + 4 + 3);
+    undo();
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    GameEventStorage again;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, again), Response::RespOk);
+    EXPECT_NE(game->getPendingResolve(), nullptr); // the turn's use came back
 }

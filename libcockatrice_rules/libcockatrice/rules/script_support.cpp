@@ -41,6 +41,7 @@
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
+#include "roll_adjust_static.h"
 #include "static_condition.h"
 #include "statics/static_checks.h"
 #include "target_spec.h"
@@ -1425,7 +1426,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::AbilityActivated:
-            scope.hasTriggeredSourceSA = true; // the activated ability on the stack
+            scope.hasTriggeredSourceSA = true;    // the activated ability on the stack
             scope.hasTriggeredTappedCards = true; // its tapXType cost's cards, read off the token
             // The activator is the event's controller, and only a permanent's controller may activate
             // its ability, so the source card's controller is that player too.
@@ -9586,11 +9587,16 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("StickerSheet")) {
             // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
-            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API (effects/put_sticker.cpp).
+            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API
+            // (effects/put_sticker.cpp).
             entry.recognised = true;
             if (parseStickerSheet(line, face.svars).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
             }
+        } else if (isRollAdjustKeyword(line)) {
+            // ROLL-ADJUST: CardScript::parse expands the keyword into a `Mode$ RollDiceIncrement` static, which the
+            // `S:` check judges (a missing or malformed SVar shows up there).
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Firebending")) {
             // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
             // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't

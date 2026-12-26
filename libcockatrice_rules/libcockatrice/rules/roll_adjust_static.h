@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "script_support.h"
 
+#include <QMap>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
@@ -19,11 +20,44 @@ constexpr int rollAdjustActivationKey()
     return 1000001;
 }
 
+/// The keyword prefix an older Forge writes this ability under (`K:After you roll a die, you may ...`).
+inline bool isRollAdjustKeyword(const QString &keyword)
+{
+    return keyword.trimmed().startsWith(QLatin1String("After you roll a die, "));
+}
+
 /**
- * `S:Mode$ RollDiceIncrement | Cost$ <cost> | ValidPlayer$ You [| ModsLimit$ 1]`: after the holder's controller rolls
- * a die, they may pay the cost to raise or lower that result by 1 (Xenosquirrels: remove a +1/+1 counter from it;
- * Night Shift of the Living Dead: pay 1 life, once each turn). Only those two costs, only `ValidPlayer$ You`, and only
- * a limit of 1 are read; anything else keeps the card manual.
+ * The `Mode$ RollDiceIncrement` line a `K:After you roll a die, ...` keyword stands for, read from its SVars:
+ * `RollModifyCost` is the Cost$, `RollModificationsLimit` is ModsLimit$ (`None` means unlimited) and `ModsThisTurn`
+ * must be the `Number$0` counter. A missing or malformed SVar is written through as a value parse() refuses, so the
+ * card stays manual the same way a bad `S:` line does.
+ */
+inline QString rollAdjustKeywordStaticText(const QString &keyword, const QMap<QString, QString> &svars)
+{
+    const auto value = [&](const char *name) {
+        QString text = svars.value(QString::fromLatin1(name)).trimmed();
+        text.replace(QLatin1Char('|'), QLatin1Char('?')); // never let an SVar add a parameter
+        return text.isEmpty() ? QStringLiteral("Missing") : text;
+    };
+    QString text = QStringLiteral("Mode$ RollDiceIncrement | Cost$ %1 | ValidPlayer$ You").arg(value("RollModifyCost"));
+    const QString limit = value("RollModificationsLimit");
+    if (limit != QLatin1String("None")) {
+        text += QStringLiteral(" | ModsLimit$ ") + limit;
+    }
+    if (svars.value(QStringLiteral("ModsThisTurn")).trimmed() != QLatin1String("Number$0")) {
+        text += QStringLiteral(" | ModsThisTurn$ Malformed");
+    }
+    QString description = keyword.trimmed();
+    description.replace(QLatin1Char('|'), QLatin1Char('?'));
+    return text + QStringLiteral(" | Description$ ") + description;
+}
+
+/**
+ * `S:Mode$ RollDiceIncrement | Cost$ <cost> | ValidPlayer$ You [| ModsLimit$ 1]`, or the `K:After you roll a die, ...`
+ * keyword with `RollModifyCost` / `RollModificationsLimit` SVars that CardScript::parse rewrites into that line: after
+ * the holder's controller rolls a die, they may pay the cost to raise or lower that result by 1 (Xenosquirrels: remove
+ * a +1/+1 counter from it; Night Shift of the Living Dead: pay 1 life, once each turn). Only those two costs, only
+ * `ValidPlayer$ You`, and only a limit of 1 are read; anything else keeps the card manual.
  */
 struct RollAdjustStatic
 {
