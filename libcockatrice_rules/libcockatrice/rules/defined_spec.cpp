@@ -460,8 +460,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         // shared resolver); another API stays manual.
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
-    if (kind == Convoked && api != QLatin1String("PutCounter")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only PutCounter reads the convoking creatures
+    if (kind == Convoked && api != QLatin1String("PutCounter") && api != QLatin1String("Connive")) {
+        // only PutCounter and Connive (each convoking creature connives in turn) read the convoking creatures
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only

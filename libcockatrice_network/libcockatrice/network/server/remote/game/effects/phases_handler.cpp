@@ -332,7 +332,10 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
     if (link.has(QStringLiteral("ConditionActivationLimit"))) {
         // This turn's activations of the ability that reached the link, this one included (counted at activation).
         rules::ConditionCompare compare;
-        const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+        int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+        if (index < 0 && ctx.spell) {
+            index = ctx.spell->getRiderActivationIndex(); // a mana ability's rider token
+        }
         Server_Card *activated = ctx.spell ? ctx.spell->getOfferedTriggerSource() : nullptr;
         if (!rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionActivationLimit")).trimmed(),
                                             compare) ||

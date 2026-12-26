@@ -12,6 +12,7 @@
 #include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_granted_abilities.h"
 #include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -649,9 +650,9 @@ public:
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
                 // t8-459: a shield on the link's own target (an amount shield, or `RememberObjects$ Targeted`).
-                const bool onTarget = line.prevention.shieldAmount > 0 ||
-                                      link.param(QStringLiteral("RememberObjects")).trimmed() ==
-                                          QLatin1String("Targeted");
+                const bool onTarget =
+                    line.prevention.shieldAmount > 0 ||
+                    link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Targeted");
                 if (line.prevention.hasTargetCard && !line.prevention.targetYou && !onTarget) {
                     QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
                     // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
@@ -808,6 +809,19 @@ public:
                     recordedScript = source->getName();
                     recordedFace = chosen->name;
                 }
+            }
+        }
+        // CONT-ADDABILITY: a granted ability's chain is SVars of the grantor's face (`ctx.svars`), not of the permanent
+        // that has the ability: the lines are read from the grantor's face, and the entry records it (Bigger on the
+        // Inside's cascade grant).
+        if (!detachedParent && ctx.spell && ctx.spell->isOfferedAbility() &&
+            ctx.spell->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+            const GrantedAbilityLine granted = grantedAbilityLineOf(*ctx.library, ctx.spell);
+            const QString grantor = ctx.spell->getOfferedTriggerSvar().split(QChar(0x1f)).value(0);
+            if (granted.face && !grantor.isEmpty() && ctx.library->find(grantor)) {
+                sourceFace = granted.face;
+                recordedScript = grantor;
+                recordedFace = granted.face->name;
             }
         }
         if (!sourceFace) {

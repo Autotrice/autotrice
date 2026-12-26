@@ -2886,6 +2886,15 @@ void checkParams(const ScriptAbility &ability,
         const bool triggerObjectForm = triggerSubject.kind == DefinedSpec::Triggered ||
                                        triggerSubject.kind == DefinedSpec::TriggeredAttacker ||
                                        triggerSubject.kind == DefinedSpec::TriggeredBlocker;
+        // Connive reads every creature that convoked the spell and connives each in turn (connive_handler.cpp, one
+        // draw and discard per creature); the handler refuses when what convoked is not known.
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Connive") &&
+            triggerSubject.kind == DefinedSpec::Convoked) {
+            if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("ConniveNum"))) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && triggerObjectForm &&
             (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("GainControl") ||
              ability.api == QLatin1String("Connive") || ability.api == QLatin1String("Endure"))) {
@@ -4274,6 +4283,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
         reasons.append(QStringLiteral("param:Discard.Mode"));
     }
+    // An Optional$ Discard of another player's hand is asked of that player only for the Mode$ TgtChoose shape the
+    // Discard arm reads (optionalDiscardPick); any other mode would send the "may" to the caster, so it stays manual.
+    if (api == QLatin1String("Discard") &&
+        ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability)) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+            reasons.append(QStringLiteral("param:Discard.Optional"));
+        }
+    }
     // RevealNumber$ is only read by RevealYouChoose.
     if (api == QLatin1String("Discard") && ability.has(QStringLiteral("RevealNumber")) &&
         ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("RevealYouChoose")) {
@@ -4650,6 +4670,55 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 static bool costRecordsSacrifice(const ScriptAbility &ability)
 {
     return costRecordsPick(ability, QStringLiteral("Sac"));
+}
+
+/// SAC-X-SELF: an activated ability whose cost is `Sac<1/CARDNAME>` and one `Sac<X/Valid>` (any number of matching
+/// permanents) with `SVar:X:Count$xPaid`, and nothing else the server pick path would count: it sacrifices the source
+/// with the picked permanents and records them all (server_mana.cpp, sacSelfToo).
+static bool costRecordsSacrificeWithSelf(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost")) ||
+        svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid")) {
+        return false;
+    }
+    const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
+    if (cost.mana.xCount() != 0) {
+        return false;
+    }
+    bool self = false;
+    const CostPart *xPart = nullptr;
+    for (const CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Return") ||
+            part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+            part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach") ||
+            part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+            return false;
+        }
+        if (part.kind != QLatin1String("Sac")) {
+            continue;
+        }
+        if (part.amountText.trimmed() == QLatin1String("1") && part.selector.trimmed() == QLatin1String("CARDNAME")) {
+            if (self) {
+                return false;
+            }
+            self = true;
+        } else if (part.amountText.trimmed() == QLatin1String("X")) {
+            if (xPart) {
+                return false;
+            }
+            xPart = &part;
+        } else {
+            return false;
+        }
+    }
+    if (!self || !xPart || xPart->selector.contains(QLatin1Char(';'))) {
+        return false;
+    }
+    CostPart one = *xPart;
+    one.amountText = QStringLiteral("1");
+    AltCostPick pick;
+    QStringList why;
+    return AltCostPick::fromAbilityCostPart(one, pick, why) && why.isEmpty() && !pick.self && !pick.originalHost;
 }
 
 static bool costRecordsReturn(const ScriptAbility &ability)
@@ -10094,7 +10163,7 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = entersChoosingPlayer(face);
         ChainFlow flow;
-        flow.sacRecorded = costRecordsSacrifice(a);
+        flow.sacRecorded = costRecordsSacrifice(a) || costRecordsSacrificeWithSelf(a, face.svars);
         flow.returnRecorded = costRecordsReturn(a);
         flow.discardRecorded = costRecordsDiscard(a);
         flow.tapRecorded = costRecordsTap(a);

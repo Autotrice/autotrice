@@ -6384,7 +6384,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // T8-816: the chosen card's "may" is asked by the move itself, where it is reached and the card is chosen.
             rules::isRecordedChosenMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
-            rules::scryAsksEachPlayer(link);
+            rules::scryAsksEachPlayer(link) ||
+            // An Optional$ TgtChoose Discard's "may" is each discarding player's own up-to-N pick (the Discard arm).
+            rules::optionalDiscardPick(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
         if (linkCheck.isEmpty() &&
@@ -7435,6 +7437,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     delayedPlayers = card->getRememberedPlayers();
                     delayedChosen = card->getChosenCards();
                 }
+            }
+            if (card->getOfferedEventCard()) {
+                // T8-445: a TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its
+                // chain reads `TriggeredCard` and `TriggeredActivator` as the TapsForMana trigger's own would.
+                triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::TapsForMana);
             }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
             // `TriggerCount$Amount`. It is not a remembering: the chain's Remembered stays whatever it carried.

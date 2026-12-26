@@ -68,10 +68,10 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaRiderIsReadFromTheGrantor)
     EXPECT_TRUE(mana.riderAsks);
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetRunsOnTheStack)
 {
-    // Bigger on the Inside: the granted ability targets a player, and a granted mana line is one tap
-    // with no targeting step to answer it.
+    // A granted mana line is one tap with no targeting step to answer it; one that targets goes to the stack path
+    // (Bigger on the Inside).
     const ScriptAbility targeted =
         ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Defined$ Targeted | Produced$ Any"));
     const ManaAbility mana = parseGrantedMana(grantorFace(), targeted, QStringLiteral("G:0:0:Targeted"));
@@ -86,8 +86,8 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | AddAbility$ ABMana"),
         QStringLiteral("SVar:ABMana:AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ Any | "
                        "Amount$ 2\n")));
-    // It is no mana ability (CR 605.1a), and the stack resolves no `Defined$ Targeted` receiver either.
-    EXPECT_FALSE(veto.isEmpty()) << veto.join(',').toStdString();
+    // It is no mana ability (CR 605.1a): the stack path runs it, giving the mana to the target player.
+    EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
 }
 
 // --- AddAbility: a granted activated ability the activation path runs ---------------------------
