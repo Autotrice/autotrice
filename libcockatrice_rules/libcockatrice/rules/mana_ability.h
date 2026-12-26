@@ -54,8 +54,8 @@ struct ManaAbility
     QStringList addsKeywords;
     QString addsKeywordsValidText;
     bool addsKeywordsPermanent = false;
-    /// MANA-SPENT-TRIGGER: `TriggersWhenSpent$` as written (an SVar of the card holding a `Mode$ SpellCast` line armed on
-    /// this ability's mana); empty for ordinary mana. Set only when the line is runnable (spentTriggerRunnable).
+    /// MANA-SPENT-TRIGGER: `TriggersWhenSpent$` as written (an SVar of the card holding a `Mode$ SpellCast` line armed
+    /// on this ability's mana); empty for ordinary mana. Set only when the line is runnable (spentTriggerRunnable).
     QString spentTriggerSvar;
     int lifeCost = 0;   ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0; ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
