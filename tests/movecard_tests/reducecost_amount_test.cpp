@@ -186,10 +186,10 @@ std::string makeDeck(bool withBanner)
         deck.addCard("Test Leader", "main");
     }
     for (const char *name :
-         {"Test Charm",       "Test Bear",       "Test Font",         "Test Unbound",      "Test Husk",
-          "Test Dismissal",   "Test Rock",       "Test Oiled",        "Test Fast Forward", "Test Boon",
-          "Test Tax",         "Test Sloth",      "Test Counter Font", "Test Rad Font",     "Test Dispute",
-          "Test Opener",      "Test Veteran",    "Test Nocturne",     "Test Zenith",       "Test Sphere",
+         {"Test Charm",       "Test Bear",        "Test Font",         "Test Unbound",      "Test Husk",
+          "Test Dismissal",   "Test Rock",        "Test Oiled",        "Test Fast Forward", "Test Boon",
+          "Test Tax",         "Test Sloth",       "Test Counter Font", "Test Rad Font",     "Test Dispute",
+          "Test Opener",      "Test Veteran",     "Test Nocturne",     "Test Zenith",       "Test Sphere",
           "Test Self Sphere", "Test Bear Sphere", "Test Chisel",       "Test Morphling"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
