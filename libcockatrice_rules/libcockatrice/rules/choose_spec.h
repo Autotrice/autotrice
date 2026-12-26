@@ -325,6 +325,8 @@ struct EtbChooseSpec
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
+    /// `DB$ ChooseEvenOdd | Defined$ You`: the controller picks odd or even as the permanent enters and it keeps it.
+    bool evenOddChoice = false;
     /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
     /// controller may pay and, when @ref payLifeMax names one, that amount.
     bool payLife = false;

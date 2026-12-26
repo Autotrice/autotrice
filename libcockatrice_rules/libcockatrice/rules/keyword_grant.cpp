@@ -144,6 +144,54 @@ bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &key
            keyword.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("ChosenName");
 }
 
+namespace
+{
+const QLatin1String kChosenParity("cmcChosenEvenOdd");
+const QLatin1String kChosenNumber("cmcNEChosenNumber");
+} // namespace
+
+QString resolveChosenValueProtection(const QString &keyword, const QString &parity, std::optional<int> number)
+{
+    if (!keyword.startsWith(QLatin1String("Protection:"))) {
+        return {};
+    }
+    QString quality = keyword.section(QLatin1Char(':'), 1, 1);
+    const bool readsParity = quality.contains(kChosenParity);
+    const bool readsNumber = quality.contains(kChosenNumber);
+    if ((!readsParity && !readsNumber) || (readsParity && parity != QLatin1String("Odd") && parity != "Even") ||
+        (readsNumber && !number)) {
+        return {};
+    }
+    quality.replace(kChosenParity, QLatin1String("cmc") + parity);
+    if (number) {
+        quality.replace(kChosenNumber, QStringLiteral("cmcNE%1").arg(*number));
+    }
+    if (quality.contains(QLatin1String("Chosen")) ||
+        !ProtectionSpec::parse(QStringLiteral("Protection:") + quality).selector.isSupported()) {
+        return {};
+    }
+    // The trailing text describes the unresolved quality, so it is dropped.
+    return QStringLiteral("Protection:") + quality;
+}
+
+bool isOwnChosenValueProtection(const ScriptAbility &ability,
+                                const QString &keyword,
+                                const QMap<QString, QString> &svars)
+{
+    if (ability.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Self") ||
+        ability.has(QStringLiteral("Affected")) ||
+        resolveChosenValueProtection(keyword, QStringLiteral("Odd"), 0).isEmpty()) {
+        return false;
+    }
+    const auto chooses = [&svars](const char *api) {
+        const QString line = QStringLiteral("DB$ ") + QLatin1String(api);
+        return std::any_of(svars.cbegin(), svars.cend(),
+                           [&line](const QString &svar) { return svar.startsWith(line + QLatin1String(" |")); });
+    };
+    return (!keyword.contains(kChosenParity) || chooses("ChooseEvenOdd")) &&
+           (!keyword.contains(kChosenNumber) || chooses("ChooseNumber"));
+}
+
 QString playerProtectionKeyword(int playerId)
 {
     return QStringLiteral("Protection:Player.PlayerUID_%1:the chosen player").arg(playerId);
@@ -509,9 +557,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // from the granted keywords of the affected permanent.
         const bool readable =
             isDamagePreventionSentence(keyword) ||
-            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
-                                  isYourChosenNameProtection(ability, keyword) || isVariableWard(keyword, svars) ||
-                                  grantedCostKeywordReadable(keyword, svars));
+            battlefieldStatic &&
+                (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
+                 isYourChosenNameProtection(ability, keyword) || isOwnChosenValueProtection(ability, keyword, svars) ||
+                 isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

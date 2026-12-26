@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
@@ -4590,6 +4591,21 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (spec.evenOddChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Odd") && keys.value(0) != QLatin1String("Even")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         if (spec.numberChoice) {
                             rules::EtbChooseSpec asked = spec;
                             if (spec.payLife) {
@@ -4612,7 +4628,18 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 asked.number.unbounded = asked.number.max > 0;
                             }
                             int value = asked.number.min;
-                            if (asked.number.unbounded || asked.number.min != asked.number.max) {
+                            if (asked.number.random) {
+                                // Drawn once: the plan is rebuilt after each later answer and keeps the first draw.
+                                // The plan is rebuilt after each later answer, so the draw is kept on the card.
+                                if (item.card && item.card->getPendingEnterDraw()) {
+                                    value = *item.card->getPendingEnterDraw();
+                                } else {
+                                    value = static_cast<int>(rng->rand(asked.number.min, asked.number.max));
+                                    if (item.card) {
+                                        item.card->setPendingEnterDraw(value);
+                                    }
+                                }
+                            } else if (asked.number.unbounded || asked.number.min != asked.number.max) {
                                 const PromptSpec pspec =
                                     effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), cardLabel);
                                 QStringList keys;
@@ -5004,6 +5031,10 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
+        if (!plan.chosenParity.isEmpty()) {
+            effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
+        }
+        card->setPendingEnterDraw(std::nullopt);
         if (plan.chosenNumber) {
             effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
                                               undoSteps);

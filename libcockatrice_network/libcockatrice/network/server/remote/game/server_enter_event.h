@@ -90,6 +90,7 @@ struct EnterPlan
     QString chosenBranch; ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
     std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
     bool chosenNumberSecret = false;
+    QString chosenParity; ///< t8-765: "Odd" or "Even" as chosen as it enters
     QString chosenName;   ///< N3: the card name an "as it enters, choose a card name" line was answered with
     bool exileAsItEnters = false;    ///< an "as this enters, exile a card from your graveyard" line was planned
     QPointer<QObject> exileChosen;   ///< Server_Card * to exile; null when nothing qualified
