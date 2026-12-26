@@ -14304,8 +14304,7 @@ QString runResolveSegment(SegmentContext &seg,
             // exiled. A cost paid by hand leaves nothing to read.
             QList<QPair<QString, QString>> gainedTriggers;
             if (tokenPlan.addTriggersFromExiled) {
-                const QList<RememberedObject> exiled =
-                    card ? card->getPaidExiledObjects() : QList<RememberedObject>();
+                const QList<RememberedObject> exiled = card ? card->getPaidExiledObjects() : QList<RememberedObject>();
                 if (exiled.isEmpty()) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
                                       QStringLiteral("the cards the cost exiled are not known"),
@@ -14313,8 +14312,7 @@ QString runResolveSegment(SegmentContext &seg,
                     return QStringLiteral("the cards the cost exiled are not known; create the tokens by hand");
                 }
                 for (const RememberedObject &object : exiled) {
-                    const rules::CardFace *face =
-                        object.object ? serverrules::faceOf(library, object.card) : nullptr;
+                    const rules::CardFace *face = object.object ? serverrules::faceOf(library, object.card) : nullptr;
                     if (!face) {
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
                                           QStringLiteral("an exiled card's abilities are not known"),

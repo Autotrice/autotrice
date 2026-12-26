@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_mana.h"
@@ -40,7 +41,6 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include "game/server_eval_cache.h"
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -99,7 +99,6 @@ public:
         return hasLibrary ? &library : nullptr;
     }
 };
-
 
 QString forgeFile(const QString &path)
 {
@@ -366,7 +365,8 @@ TEST_F(AddTriggersFromTest, TokenGainsTheExiledCardsTriggersAndBothStepsUndo)
     for (const bool cached : {true, false}) {
         serverrules::setEvalCacheEnabledForTest(cached);
         serverrules::BoardEvalScope scope(game, library);
-        EXPECT_EQ(grantedTriggersOf(game, library, vecna).lines.size(), 4) << "the Eye's two, the Hand's and the Book's own; cached " << cached;
+        EXPECT_EQ(grantedTriggersOf(game, library, vecna).lines.size(), 4)
+            << "the Eye's two, the Hand's and the Book's own; cached " << cached;
     }
     serverrules::setEvalCacheEnabledForTest(true);
 
