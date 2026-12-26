@@ -1,3 +1,4 @@
+// Built by the *_test.cpp glob in tests/movecard_tests/CMakeLists.txt (test-list.cmake was removed in #3694).
 /** @file t8_carry_abilitytriggered_copy_test.cpp
  *  @brief Mode$ AbilityTriggered (ValidMode ChangesZone, ValidSource, TriggeredOwnAbility): a creature entering
  *         causes a triggered ability of that creature to trigger, and the watcher copies it (Defined$
