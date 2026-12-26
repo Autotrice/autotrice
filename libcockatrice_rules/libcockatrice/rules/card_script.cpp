@@ -2789,6 +2789,64 @@ CardScript CardScript::parse(const QString &text)
             "combat damage to a player, its controller may cast a copy of the encoded card without paying its mana "
             "cost.")));
     }
+    // KW-EPIC (CR 702.50): a bare `K:Epic` on an instant or sorcery with one `SP$` line. As the spell resolves its
+    // controller can't cast spells for the rest of the game (a permanent Effect carrying the CantBeCast static) and the
+    // Effect's upkeep trigger copies the spell each of their upkeeps (CopySpellAbility of the remembered spell card,
+    // new targets allowed). A copy is a token and doesn't add the Effect again, so it has no epic ability.
+    for (CardFace &face : script.faces) {
+        const bool spell =
+            face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+        if (!spell || !face.keywords.contains(QLatin1String("Epic")) ||
+            face.svars.contains(QStringLiteral("EpicEffect"))) {
+            continue;
+        }
+        int spellIndex = -1;
+        int spells = 0;
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            if (face.abilities[i].kind == QLatin1String("SP")) {
+                spellIndex = i;
+                ++spells;
+            }
+        }
+        if (spells != 1) {
+            continue;
+        }
+        QString tail; // empty: the SP$ line itself
+        QSet<QString> seen;
+        bool walkable = true;
+        QString next = face.abilities[spellIndex].param(QStringLiteral("SubAbility"));
+        while (!next.isEmpty()) {
+            const auto found = face.svars.constFind(next);
+            if (found == face.svars.constEnd() || seen.contains(next)) {
+                walkable = false;
+                break;
+            }
+            seen.insert(next);
+            tail = next;
+            next = ScriptAbility::parse(found.value()).param(QStringLiteral("SubAbility"));
+        }
+        if (!walkable) {
+            continue;
+        }
+        if (tail.isEmpty()) {
+            face.abilities[spellIndex].params.append({QStringLiteral("SubAbility"), QStringLiteral("EpicEffect")});
+        } else {
+            face.svars[tail] += QStringLiteral(" | SubAbility$ EpicEffect");
+        }
+        face.svars.insert(QStringLiteral("EpicEffect"),
+                          QStringLiteral("DB$ Effect | StaticAbilities$ EpicLock | Triggers$ EpicUpkeep | "
+                                         "RememberObjects$ Self | Duration$ Permanent | ConditionDefined$ Self | "
+                                         "ConditionPresent$ Card.token | ConditionCompare$ EQ0"));
+        face.svars.insert(QStringLiteral("EpicLock"),
+                          QStringLiteral("Mode$ CantBeCast | ValidCard$ Card | Caster$ You | Description$ For the "
+                                         "rest of the game, you can't cast spells."));
+        face.svars.insert(QStringLiteral("EpicUpkeep"),
+                          QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | "
+                                         "Execute$ EpicCopy | TriggerDescription$ At the beginning of each of your "
+                                         "upkeeps, copy this spell except for its epic ability."));
+        face.svars.insert(QStringLiteral("EpicCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ Remembered | MayChooseTarget$ True"));
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.

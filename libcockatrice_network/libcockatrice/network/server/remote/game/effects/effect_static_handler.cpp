@@ -1269,7 +1269,11 @@ public:
                 cards.append(attacker);
             } else if (form == QLatin1String("Self")) {
                 Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
-                if (!selfInPlace(self)) {
+                // KW-EPIC: a resolving spell remembers itself (the upkeep copy reads it after it has left the stack).
+                const bool resolvingSpell = self && self == ctx.spell && !self->isOfferedTrigger() &&
+                                            !self->isOfferedAbility() && self->getZone() &&
+                                            self->getZone()->getName() == QLatin1String(ZoneNames::STACK);
+                if (!selfInPlace(self) && !resolvingSpell) {
                     return QStringLiteral(
                         "the permanent this effect remembers has left the battlefield; apply it by hand");
                 }
