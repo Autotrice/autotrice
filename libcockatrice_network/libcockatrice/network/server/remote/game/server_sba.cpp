@@ -9,6 +9,7 @@
 #include "server_exile_links.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_keyword_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -124,6 +125,10 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     if (!host && !graveHost && enchantedPlayer < 0) {
         return QStringLiteral("is not attached to anything");
     }
+    // CR 704.5m / 303.4d: a host that gained protection from the Aura (Gods Willing on a Pacifism host) is illegal.
+    if (host && protectedFrom(library, host, card) == rules::Match::Yes) {
+        return QStringLiteral("is attached to %1, which has protection from it").arg(host->getName());
+    }
     // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
     rules::AttachSpec spec;
     for (const QString &keyword : serverrules::effectiveEnchantKeywords(game, card, &face)) {
@@ -199,8 +204,7 @@ const QStringList &unmodelledPtKeywords()
         QStringLiteral("graft"),          QStringLiteral("fabricate"),  QStringLiteral("bloodthirst"),
         QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
         QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
-        QStringLiteral("mutate"),         QStringLiteral("level"),
-        QStringLiteral("reconfigure"),
+        QStringLiteral("mutate"),         QStringLiteral("level"),      QStringLiteral("reconfigure"),
     };
     return keywords;
 }
@@ -497,10 +501,11 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                     const QString illegal = auraHostIllegality(library, player, card, *face, game);
                     if (!illegal.isEmpty()) {
+                        // amount 1: attached to a battlefield host it can't legally have (not a host that left)
                         add({SbaFinding::UnattachedAura,
                              playerId,
                              {card->getId()},
-                             0,
+                             card->getParentCard() ? 1 : 0,
                              QStringLiteral("%1 %2").arg(cardLabel(card), illegal)});
                     }
                 }
@@ -917,7 +922,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     needFinalFindings = true;
                     continue;
                 }
-                if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
+                if (!card || !face || !(card->getHostLeftBattlefield() || finding.amount == 1) || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;
                 }
