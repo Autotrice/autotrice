@@ -2126,6 +2126,84 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
     filter(out.mutable_unknown_cards());
 }
 
+/// Whether @p link picks a stack object that has targets (`TargetType$ SpellAbility.numTargets GE1`, Wyll's Reversal):
+/// a spell or an ability on the stack that someone has drawn an arrow from.
+bool picksStackObjectWithTargets(const rules::ScriptAbility &link)
+{
+    if (link.api != QLatin1String("TargetOnly") || !link.has(QStringLiteral("TargetType"))) {
+        return false;
+    }
+    rules::StackTargetKinds::Options options;
+    options.spellAbilityBase = true;
+    options.minTargets = true;
+    const rules::StackTargetKinds kinds =
+        rules::StackTargetKinds::parse(link.param(QStringLiteral("TargetType")).trimmed(), options);
+    return kinds.isSupported() && !kinds.terms.isEmpty();
+}
+
+/// The legality of @p card as the stack object a link with `TargetType$ SpellAbility.numTargets GE1` picks: a spell or
+/// an ability token other than @p spell that has at least one arrow. An ability token is judged by its source, the
+/// way a counterspell reads it.
+Legality stackObjectWithTargetsLegality(const rules::CardScriptLibrary &library,
+                                        Server_Player *caster,
+                                        const rules::TargetSpec &spec,
+                                        const QString &valid,
+                                        const Server_Card *card,
+                                        const Server_Card *spell,
+                                        const Server_Card *source,
+                                        const QStringList &otherZones,
+                                        Server_Player *&controller,
+                                        QString &reason,
+                                        std::optional<int> xValue)
+{
+    if (card->isOfferedTrigger() || card->isOfferedAbility()) {
+        Server_CardZone *zone = card->getZone();
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK) || card == spell) {
+            reason = QStringLiteral("%1 is not another object on the stack").arg(nameOf(card));
+            return Legality::Illegal;
+        }
+        controller = dynamic_cast<Server_Player *>(zone->getPlayer());
+        if (!controller || controller->getConceded()) {
+            reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
+            return Legality::Unknown;
+        }
+        const Server_Card *abilitySource = card->getOfferedTriggerSource();
+        if (abilitySource) {
+            const rules::Match sourceMatch =
+                spec.cards.matches(factsOf(library, abilitySource, controller == caster, false));
+            if (sourceMatch == rules::Match::No) {
+                reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
+                return Legality::Illegal;
+            }
+            if (sourceMatch == rules::Match::Unknown) {
+                reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+                return Legality::Unknown;
+            }
+        } else {
+            bool anySource = !spec.cardTerms.isEmpty();
+            for (const QString &term : spec.cardTerms) {
+                anySource = anySource && (term == QLatin1String("Card") || term == QLatin1String("Emblem"));
+            }
+            if (!anySource) {
+                reason = QStringLiteral("the source of %1 is gone, so %2 can't be checked; resolve it by hand")
+                             .arg(nameOf(card), valid);
+                return Legality::Unknown;
+            }
+        }
+    } else {
+        const Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, reason, source,
+                                                     otherZones, spell, xValue);
+        if (legality != Legality::Legal) {
+            return legality;
+        }
+    }
+    if (!controller || arrowsFrom(controller, card).isEmpty()) {
+        reason = QStringLiteral("%1 has no targets").arg(nameOf(card));
+        return Legality::Illegal;
+    }
+    return Legality::Legal;
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -2169,6 +2247,9 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     const Legality legality = link.api == QLatin1String("Counter")
                                   ? stackTargetLegality(library, caster, spec, valid, card, spell, controller,
                                                         reasonOut, xValue, &counterKinds)
+                              : picksStackObjectWithTargets(link)
+                                  ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source,
+                                                                   otherZones, controller, reasonOut, xValue)
                                   : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut,
                                                        source, otherZones, spell, xValue,
                                                        link.api == QLatin1String("CopySpellAbility") ||
@@ -2597,8 +2678,11 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 Server_Player *controller = nullptr;
                 const Legality legality =
-                    cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source, otherZones,
-                                       spell, xValue, link.api == QLatin1String("CopySpellAbility"));
+                    picksStackObjectWithTargets(link)
+                        ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source, otherZones,
+                                                         controller, ignored, xValue)
+                        : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source,
+                                             otherZones, spell, xValue, link.api == QLatin1String("CopySpellAbility"));
                 if (legality == Legality::Unknown) {
                     unknownSeen = true;
                 } else if (legality == Legality::Legal && (!constrained || named.contains(controller)) &&
@@ -18236,8 +18320,12 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                                              : player->getZones().value(zoneName);
                 for (const Server_Card *card : other ? other->getCards() : QList<Server_Card *>()) {
                     Server_Player *controller = nullptr;
-                    Legality legality = cardTargetLegality(library, caster, spec, valid, card, controller, ignored,
-                                                           nullptr, otherZones, spell, targetX);
+                    Legality legality = picksStackObjectWithTargets(link)
+                                            ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell,
+                                                                             nullptr, otherZones, controller, ignored,
+                                                                             targetX)
+                                            : cardTargetLegality(library, caster, spec, valid, card, controller,
+                                                                 ignored, nullptr, otherZones, spell, targetX);
                     // T5-TARGET-KEYS: a stack object offered to ChangeZone / CopySpellAbility must itself target
                     // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
