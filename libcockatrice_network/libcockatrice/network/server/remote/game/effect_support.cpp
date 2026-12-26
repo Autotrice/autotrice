@@ -2829,8 +2829,9 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                               spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
                     // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
-                    (redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
-                                        spec.kind == rules::ReplacementSpec::MoveBodyLine));
+                    (redirectsBlock &&
+                     (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
+                      (spec.kind == rules::ReplacementSpec::MoveBodyLine && !spec.moveBody.foundSearching)));
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
                     // C2a: an enters-the-battlefield exile/shuffle line whose selector certainly rejects this card
@@ -3562,7 +3563,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         DiscardCause cause,
                         bool cycled,
                         const MoveFollowUpPlanner &planFollowUp,
-                        int causeControllerId)
+                        int causeControllerId,
+                        bool foundSearching)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -3601,9 +3603,16 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (MoveChoice &have : results) {
             // An Effect's link (ExiledWith), its retirement and which Effect it is change what the move does beyond
             // where the card lands, so such lines are separate results the affected player orders (CR 616.1).
+            // A follow-up runs for its line's controller ("You"), so the same follow-up held by two different
+            // players' permanents (two Opposition Agents) is two results too.
+            const auto controllerOf = [](const Server_Card *holder) {
+                return holder && holder->getZone() ? holder->getZone()->getPlayer() : nullptr;
+            };
+            const bool sameFollowUpController = have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
+                                                controllerOf(have.followUp.source) == controllerOf(followUp.source);
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
-                have.exiledWithEffect == exiledWithEffect) {
+                have.exiledWithEffect == exiledWithEffect && sameFollowUpController) {
                 if (have.followUp.svar != followUp.svar || have.followUp.counterType != followUp.counterType) {
                     verdict.blocker = redirector; // two lines with different follow-ups: not decided here
                 }
@@ -3652,6 +3661,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const bool shuffle = body && spec.moveBody.shuffle;
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
+        }
+        if (body && spec.moveBody.foundSearching && !foundSearching) {
+            return false; // `FoundSearchingLibrary$ True`: only the card a library search found
         }
         if (body && spec.moveBody.exiledWithEffectSource && !fromEffect) {
             verdict.blocker = holder; // the link is the Effect's: a permanent's own line has none to write
@@ -3923,6 +3935,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
             if (each.exiledWithEffect && each.redirector) {
                 each.label += QStringLiteral(" (exiled with %1)").arg(each.redirector->getName());
+            } else if (!each.followUp.svar.isEmpty() && each.followUp.source) {
+                // Results that differ only in whose line runs the follow-up name the line's holder and controller.
+                const Server_AbstractPlayer *holderController =
+                    each.followUp.source->getZone() ? each.followUp.source->getZone()->getPlayer() : nullptr;
+                each.label += holderController && holderController->getUserInfo()
+                                  ? QStringLiteral(" (%1's %2)")
+                                        .arg(QString::fromStdString(holderController->getUserInfo()->name()),
+                                             each.followUp.source->getName())
+                                  : QStringLiteral(" (%1)").arg(each.followUp.source->getName());
             }
         }
         verdict.choices = results;

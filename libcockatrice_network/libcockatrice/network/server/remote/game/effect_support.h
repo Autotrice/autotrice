@@ -612,7 +612,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         DiscardCause cause = DiscardCause::Unknown,
                         bool cycled = false,
                         const MoveFollowUpPlanner &planFollowUp = {},
-                        int causeControllerId = -1);
+                        int causeControllerId = -1,
+                        bool foundSearching = false);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the

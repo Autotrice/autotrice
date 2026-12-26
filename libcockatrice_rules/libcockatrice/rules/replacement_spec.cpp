@@ -914,6 +914,28 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         if (next.isEmpty()) {
             return true;
         }
+        // "Then you may pay N life. If you don't, it enters tapped" (Multiversal Passage): the self-Tap follow-up the
+        // enters-tapped path already asks, here after the choice. Any other Tap form (no cost, another cost or payer)
+        // is refused with etbchoose:subability.
+        const ScriptAbility tap = ScriptAbility::parse(face.svars.value(next));
+        if (tap.isValid() && tap.kind == QLatin1String("DB") && tap.api == QLatin1String("Tap")) {
+            static const QSet<QString> tapKeys = {"Defined", "ETB", "UnlessCost", "UnlessPayer"};
+            static const QRegularExpression payLife(QStringLiteral("^PayLife<(\\d+)>$"));
+            const QRegularExpressionMatch m = payLife.match(tap.param(QStringLiteral("UnlessCost")).trimmed());
+            bool ok = false;
+            const int amount = m.hasMatch() ? m.captured(1).toInt(&ok) : 0;
+            // Defined and UnlessPayer must be written out; a missing one is not read as Self / You.
+            if (!onlyKeys(tap, tapKeys) || !ok || amount <= 0 || !tap.has(QStringLiteral("Defined")) ||
+                !tap.has(QStringLiteral("UnlessPayer")) ||
+                tap.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+                tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+                tap.param(QStringLiteral("UnlessPayer")).trimmed() != QLatin1String("You")) {
+                out.reasons.append(QStringLiteral("etbchoose:subability"));
+                return true;
+            }
+            out.tapUnlessPayLife = amount;
+            return true;
+        }
         static const QSet<QString> putKeys = {"Defined", "ETB", "CounterType", "CounterNum"};
         const ScriptAbility put = ScriptAbility::parse(face.svars.value(next));
         const QString amount = face.svars.value(put.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
@@ -1804,12 +1826,31 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
-                                           "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect",
-                                           "Fizzle"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ValidCard",
+                                           "ValidLKI",
+                                           "Origin",
+                                           "Destination",
+                                           "ReplaceWith",
+                                           "ReplacementResult",
+                                           "ActiveZones",
+                                           "Cycling",
+                                           "ExcludeDestination",
+                                           "EffectZone",
+                                           "RetiresEffect",
+                                           "Fizzle",
+                                           "FoundSearchingLibrary"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
+    }
+    // FoundSearchingLibrary$ True (Opposition Agent): the line concerns only a card a library search found. The
+    // move verdict matches it only when its caller says the move is a search's (never a draw, mill or scry).
+    if (r.has(QStringLiteral("FoundSearchingLibrary"))) {
+        if (r.param(QStringLiteral("FoundSearchingLibrary")).trimmed() != QLatin1String("True") ||
+            r.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+            return false;
+        }
+        out.foundSearching = true;
     }
     // Fizzle$ False (Rod of Absorption): "the spell is exiled instead of going to the graveyard as it finishes
     // resolving". Only the resolve path moves a spell stack to graveyard without being countered or fizzled, and only
