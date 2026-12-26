@@ -95,12 +95,11 @@ const char *kScripts[][2] = {
     {"curse", "Name:Test Curse\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"},
     {"plain", "Name:Test Plain Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
     // Put a card from the hand into the graveyard, then return what that moved attached to you (Lynde's shape).
-    {"cycle",
-     "Name:Test Cycle\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Graveyard | ChangeType$ Aura | "
-     "RememberChanged$ True | SubAbility$ DBBack\n"
-     "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Battlefield | "
-     "AttachedToPlayer$ You\n"},
+    {"cycle", "Name:Test Cycle\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Graveyard | ChangeType$ Aura | "
+              "RememberChanged$ True | SubAbility$ DBBack\n"
+              "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Battlefield | "
+              "AttachedToPlayer$ You\n"},
 };
 
 std::string makeDeck()

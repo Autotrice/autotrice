@@ -2587,12 +2587,12 @@ public:
             !spec.faceDown && !spec.attacking && !spec.imprint && !spec.shuffle && spec.staticEffect.isEmpty();
         // t8-800: remembered Curses (a delayed trigger's cards) return from a graveyard attached to the caster
         // (`AttachedToPlayer$ You`, Lynde): planCards checks each can enchant a player.
-        const bool attachedRememberedToYou =
-            !ctx.targeted && spec.defined == QLatin1String("Remembered") &&
-            spec.attachedToPlayer == QLatin1String("You") && !spec.transformed &&
-            origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE) &&
-            !spec.faceDown && !spec.attacking && !spec.imprint && !spec.shuffle && spec.staticEffect.isEmpty() &&
-            !spec.tapped && !spec.gainControl;
+        const bool attachedRememberedToYou = !ctx.targeted && spec.defined == QLatin1String("Remembered") &&
+                                             spec.attachedToPlayer == QLatin1String("You") && !spec.transformed &&
+                                             origin == QLatin1String(ZoneNames::GRAVE) &&
+                                             destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown &&
+                                             !spec.attacking && !spec.imprint && !spec.shuffle &&
+                                             spec.staticEffect.isEmpty() && !spec.tapped && !spec.gainControl;
         if (!attachedSearch && !attachedSelfReturn && !attachedTargetedReturn && !attachedRememberedTransform &&
             !attachedTriggeredTransform && !attachedSelfTransform && !attachedRememberedToYou &&
             (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
@@ -5764,7 +5764,8 @@ private:
                 // t8-800: the card itself must be an Aura that enchants a player (a Curse), or it would enter
                 // attached to somebody it can't enchant.
                 const auto lookup = ctx.library->find(card->getName());
-                const rules::CardFace *face = lookup && !lookup.script->faces.isEmpty() ? &lookup.script->faces[0] : nullptr;
+                const rules::CardFace *face =
+                    lookup && !lookup.script->faces.isEmpty() ? &lookup.script->faces[0] : nullptr;
                 if (!face || !hasTypeWord(face, QStringLiteral("Aura"))) {
                     return QStringLiteral("%1 is not an Aura, so it can't enter attached to a player; resolve it by "
                                           "hand")
