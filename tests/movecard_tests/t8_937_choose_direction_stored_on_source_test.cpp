@@ -6,9 +6,12 @@
 
 #include <QStringList>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
