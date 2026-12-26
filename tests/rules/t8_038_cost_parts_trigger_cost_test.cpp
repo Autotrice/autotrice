@@ -103,10 +103,12 @@ TEST(T8CostPartsTriggerCost, AnnouncedXThroughAManaPart)
     expectManual(kEnters, "Mana<X R>", "SVar:X:Count$CardPower\n");
 }
 
-TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
+TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsIsReadOnlyForTheTriggerCost)
 {
-    // Forage is a choice between two payments: the reader names the missing choice.
-    expectManual(kAttacks, "Forage");
+    // t8-838: Forage is a choice between two payments; the server asks which when it pays a trigger's own cost.
+    const UnlessSpec forage = specOf("Forage");
+    EXPECT_TRUE(forage.isSupported()) << forage.unsupported.join(',').toStdString();
+    EXPECT_EQ(forage.paymentLinks().size(), 1);
     // Beholding one card is one ChooseCard over the hand and the battlefield since #2543; beholding more stays manual.
     const UnlessSpec behold = specOf("Behold<1/Dragon>");
     EXPECT_TRUE(behold.isSupported()) << behold.unsupported.join(',').toStdString();

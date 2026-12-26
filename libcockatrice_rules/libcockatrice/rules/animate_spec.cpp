@@ -1086,6 +1086,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.duration = UntilEndOfYourNextTurn;
             } else if (value == QLatin1String("UntilYourNextUpkeep")) {
                 spec.duration = UntilYourNextUpkeep;
+            } else if (value == QLatin1String("UntilTheEndOfYourNextUpkeep")) {
+                spec.duration = UntilEndOfYourNextUpkeep;
+            } else if (value == QLatin1String("UntilAnimatedFaceup")) {
+                spec.duration = UntilAnimatedFaceup;
             } else if (value == QLatin1String("UntilEndOfCombat")) {
                 spec.duration = UntilEndOfCombat;
             } else {

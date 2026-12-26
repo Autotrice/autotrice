@@ -3787,7 +3787,21 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // came off than asked" (`Count$RememberedSize` < the damage amount); the server needs that removal first.
         static const QSet<QString> keys = {"SacValid",   "ConditionCheckSVar", "ConditionSVarCompare",
                                            "SubAbility", "SpellDescription",   "StackDescription"};
-        if (!onlyKeys(link, keys) || link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+        // t8-831: "sacrifice that many permanents instead" (Dralnu, Lich Lord): the holder's controller picks that
+        // many of their own permanents through the sacrifice handler; the count is the damage the line replaces.
+        static const QSet<QString> pickKeys = {"Defined",    "SacValid",         "Amount",
+                                               "SubAbility", "SpellDescription", "StackDescription"};
+        // Only untyped permanents: the body offers every sacrificable permanent, so a type selector isn't filtered.
+        static const QRegularExpression pickable(QStringLiteral("^Permanent(\\.YouCtrl)?$"));
+        const QString sacValid = link.param(QStringLiteral("SacValid")).trimmed();
+        if (sacValid != QLatin1String("Self")) {
+            return onlyKeys(link, pickKeys) && pickable.match(sacValid).hasMatch() &&
+                   (!link.has(QStringLiteral("Defined")) ||
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You")) &&
+                   link.has(QStringLiteral("Amount")) &&
+                   damageBodyAmountOk(face, link.param(QStringLiteral("Amount")), true);
+        }
+        if (!onlyKeys(link, keys)) {
             return false;
         }
         if (!link.has(QStringLiteral("ConditionCheckSVar")) && !link.has(QStringLiteral("ConditionSVarCompare"))) {

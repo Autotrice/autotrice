@@ -3,6 +3,7 @@
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -1451,6 +1452,90 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             }
             for (const auto &effect : plan.effects) {
                 planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+            }
+        } else if (link.api == QLatin1String("Sacrifice") &&
+                   link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+            // t8-831: "sacrifice that many permanents": the controller picks that many of their own permanents (all of
+            // them when they have no more than the count), with the damage the line replaces bound as the amount.
+            // The picked cards leave through the move handler, so leaves-the-battlefield rules and undo come with it.
+            int amount = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
+                amount < 0) {
+                return refuse(request, link.api,
+                              QStringLiteral("this sacrifice has an amount the server can't work out; resolve it by "
+                                             "hand"));
+            }
+            if (amount > 0) {
+                QList<Server_Card *> candidates;
+                if (const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE)) {
+                    for (Server_Card *card : table->getCards()) {
+                        if (serverrules::canSacrifice(card, false, controller)) {
+                            candidates.append(card);
+                        }
+                    }
+                }
+                QList<Server_Card *> picked = candidates;
+                if (candidates.size() > amount) {
+                    PromptSpec prompt;
+                    prompt.kind = PromptSpec::PickCards;
+                    prompt.responderId = controller->getPlayerId();
+                    prompt.min = amount;
+                    prompt.max = amount;
+                    prompt.text = QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
+                    for (Server_Card *card : candidates) {
+                        PromptOption option;
+                        option.key = QStringLiteral("c%1").arg(card->getId());
+                        option.label = card->getName();
+                        option.playerId = controller->getPlayerId();
+                        option.zoneName = ZoneNames::TABLE;
+                        option.cardId = card->getId();
+                        prompt.options.append(option);
+                    }
+                    QStringList keys;
+                    if (!ctx.ask) {
+                        // No way to put the question (non-combat card damage): don't prevent the damage and
+                        // sacrifice nothing.
+                        return refuse(request, link.api,
+                                      QStringLiteral("this sacrifice needs a choice the server can't ask here; "
+                                                     "resolve it by hand"));
+                    }
+                    if (!ctx.ask(prompt, keys)) {
+                        break; // the resolver reports the question; this plan is redone with the answer
+                    }
+                    picked.clear();
+                    for (const QString &key : keys) {
+                        for (Server_Card *card : candidates) {
+                            if (card->getId() == key.mid(1).toInt() && !picked.contains(card)) {
+                                picked.append(card);
+                            }
+                        }
+                    }
+                    if (picked.size() != amount) {
+                        return refuse(request, link.api,
+                                      QStringLiteral("the sacrifice was not answered with %1 permanents; resolve it "
+                                                     "by hand")
+                                          .arg(amount));
+                    }
+                }
+                if (!picked.isEmpty()) {
+                    const rules::ScriptAbility move = rules::ScriptAbility::parse(QStringLiteral(
+                        "DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Graveyard"));
+                    const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
+                    if (!handler || !handler->handles(move)) {
+                        return refuse(request, link.api,
+                                      QStringLiteral("this sacrifice can't run inside a replacement body; resolve it "
+                                                     "by hand"));
+                    }
+                    remembered->cards = picked;
+                    remembered->produced = true;
+                    EffectPlan plan;
+                    if (const QString reason = handler->plan(move, ctx, plan); !reason.isEmpty()) {
+                        return refuse(request, link.api, reason);
+                    }
+                    for (const auto &effect : plan.effects) {
+                        planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+                    }
+                }
             }
         } else if (link.api == QLatin1String("Sacrifice")) {
             // t8-597: `SacValid$ Self` (Underdark Beholder: "if you can't, sacrifice it"). Gated on fewer counters

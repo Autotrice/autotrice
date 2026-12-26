@@ -479,6 +479,10 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     if (resetsCard) {
         resetState(toZone == ZoneNames::STACK);
     }
+    // CR 123.5: stickers stay through every public zone; only a move to a hand or library removes them.
+    if (toZone == ZoneNames::HAND || toZone == ZoneNames::DECK) {
+        stickers.clear();
+    }
     rules.resetOnZoneChange(fromZone, toZone);
     if (toZone != ZoneNames::TABLE) {
         lastTablePlayerId = -1;
@@ -577,6 +581,11 @@ void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
 QList<Server_Card *> Server_Card::getRememberedCards() const
 {
     return sameCards(rules.rememberedCards);
+}
+
+QList<Server_Card *> Server_Card::getRememberedCardsEvenMoved() const
+{
+    return liveCards(rules.rememberedCards);
 }
 
 std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneChangesThen) const
