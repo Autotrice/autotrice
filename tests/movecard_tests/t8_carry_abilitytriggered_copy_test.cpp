@@ -127,6 +127,10 @@ const char *kScripts[][2] = {
               "TriggeredOwnAbility$ True | TriggerDescription$ Copy it.\n"
               "SVar:DBCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Optional$ True | "
               "MayChooseTarget$ True\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2 U\nTypes:Creature Fish\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
+                "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ Gain 1 life.\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"mimicallies", "Name:Test Mimic Allies\nManaCost:2 U\nTypes:Creature Fish\nPT:2/3\n"
                     "T:Mode$ AbilityTriggered | TriggerZones$ Battlefield | ValidDestination$ Battlefield | "
                     "ValidMode$ ChangesZone | Execute$ DBCopy | ValidSource$ Creature.YouCtrl | "
@@ -137,7 +141,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Spawn", "Test Mimic", "Test Mimic Allies"}) {
+    for (const char *name : {"Test Spawn", "Test Mimic", "Test Mimic Allies", "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -438,6 +442,18 @@ TEST_F(AbilityTriggeredCopyTest, ValidSourceIsJudgedAgainstTheEnteringCreature)
     Server_Card *spawn = place(players[0], "Test Spawn", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {spawn}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "only the creature's own trigger: it is not an opponent's";
+}
+
+TEST_F(AbilityTriggeredCopyTest, AnotherPermanentsTriggerOnTheSameEntryDoesNotRaiseTheEvent)
+{
+    startGame();
+    place(players[0], "Test Mimic", ZoneNames::TABLE);
+    place(players[1], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *spawn = place(players[1], "Test Spawn", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], {spawn}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 2) << "the spawn's own trigger and the watcher's";
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 1) << "only the entering creature's own trigger raises the event";
 }
 
 } // namespace

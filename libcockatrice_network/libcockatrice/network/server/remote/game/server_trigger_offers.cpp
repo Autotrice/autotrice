@@ -3483,7 +3483,9 @@ void offerTriggers(Server_Game *game,
             createdOut->append({controller->getPlayerId(), offer->getId()});
         }
         offerNotices.append({offer, controller, watcher.name});
-        if (!fromEffect && watcher.card &&
+        // Only a trigger of the entering or attacking permanent itself is "its own": another permanent's trigger on
+        // the same event is not.
+        if (!fromEffect && watcher.card && watcher.card.data() == event.subject.data() &&
             (event.kind == rules::TriggerSpec::Event::Entered || event.kind == rules::TriggerSpec::Event::Attacks)) {
             TriggerEvent own;
             own.kind = rules::TriggerSpec::Event::AbilityTriggered;
