@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -30,6 +31,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -99,6 +101,12 @@ const char *kScripts[][2] = {
     {"fell", "Name:Test Fell\nManaCost:4 W\nTypes:Creature Giant\nPT:2/2\n"
              "A:AB$ DestroyAll | Cost$ 0 | ValidCards$ Creature.powerGTX | ValidTgts$ Creature\n"
              "SVar:X:Targeted$CardPower\n"},
+    // Steel Hellkite: destroy nonland permanents with mana value X controlled by a player it dealt combat damage.
+    {"hellkite", "Name:Test Hellkite\nManaCost:6\nTypes:Artifact Creature Dragon\nPT:5/5\n"
+                 "A:AB$ DestroyAll | Cost$ X | ValidCards$ Permanent.nonLand+cmcEQX+ControlledBy "
+                 "Player.wasDealtCombatDamageThisTurnBySource | ActivationLimit$ 1 | Hidden$ True\n"
+                 "SVar:X:Count$xPaid\n"},
+    {"three", "Name:Test Three\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n"},
     {"aura", "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
@@ -111,7 +119,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strip Bare", "Test Sweeper", "Test Fell", "Test Bear", "Test Giant", "Test Aura",
-                             "Test Sword", "Test Land Aura", "Test Meadow"}) {
+                             "Test Sword", "Test Land Aura", "Test Meadow", "Test Hellkite", "Test Three"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -260,6 +268,58 @@ protected:
         return player->cmdResolveCard(resolveCmd, rc, done);
     }
 
+    /// Records @p amount combat damage from @p source to @p victim in this turn's history.
+    void recordCombatDamage(Server_Card *source, Server_Player *victim, int amount = 5)
+    {
+        rules::TurnDamageEvent event;
+        event.source = qMakePair(quintptr(source), source->getZoneChanges());
+        event.recipientPlayerId = victim->getPlayerId();
+        event.combat = true;
+        event.amount = amount;
+        auto history = std::make_shared<rules::TurnHistory>(*game->getTurnHistory());
+        history->damageEvents.append(event);
+        game->restoreTurnHistory(history, game->getTurnHistoryEpoch());
+    }
+
+    /// Activates the Hellkite with X paid from the green pool and resolves it.
+    static Response::ResponseCode
+    runHellkite(Server_Player *player, Server_Card *source, int x, bool sourceLeavesFirst = false)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == QLatin1String("g")) {
+                c->setCount(x);
+            }
+        }
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(true);
+        cmd.set_x(x);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const auto activated = player->cmdActivateAbility(cmd, rc, ges);
+        if (activated != Response::RespOk) {
+            return activated;
+        }
+        const QList<Server_Card *> stack = player->getZones().value(ZoneNames::STACK)->getCards();
+        if (stack.isEmpty()) {
+            return Response::RespContextError;
+        }
+        if (sourceLeavesFirst) {
+            // In response, the Hellkite dies: the ability resolves on its last known information (CR 608.2h).
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            CardToMove move;
+            move.set_card_id(source->getId());
+            GameEventStorage leaves;
+            EXPECT_EQ(player->moveCard(leaves, table, {&move}, player->getZones().value(ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+        }
+        Command_ResolveCard resolveCmd;
+        resolveCmd.set_card_id(stack.last()->getId());
+        GameEventStorage done;
+        return player->cmdResolveCard(resolveCmd, rc, done);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -316,6 +376,60 @@ TEST(DestroyAllRelativeToSupport, TapAllCardTargetStaysManual)
     // A TapAll limited to a player keeps working.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature | ValidTgts$ Player")).isEmpty());
+}
+
+TEST(DestroyAllRelativeToSupport, SteelHellkiteScriptIsSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$xPaid")}};
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ DestroyAll | Cost$ X | ValidCards$ "
+                                                      "Permanent.nonLand+cmcEQX+ControlledBy "
+                                                      "Player.wasDealtCombatDamageThisTurnBySource | "
+                                                      "ActivationLimit$ 1 | Hidden$ True"),
+                                 false, &svars)
+                    .isEmpty());
+}
+
+TEST_F(DestroyAllRelativeToTest, SteelHellkiteDestroysOnlyTheDamagedPlayersPermanentsOfValueX)
+{
+    startGame();
+    Server_Card *hellkite = put(players[0], "Test Hellkite", ZoneNames::TABLE);
+    Server_Card *hitBear = put(players[1], "Test Bear", ZoneNames::TABLE);   // mana value 2
+    Server_Card *hitThree = put(players[1], "Test Three", ZoneNames::TABLE); // mana value 3
+    Server_Card *hitLand = put(players[1], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *ownBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(hellkite && hitBear && hitThree && hitLand && ownBear);
+    recordCombatDamage(hellkite, players[1]);
+    ASSERT_EQ(runHellkite(players[0], hellkite, 2), Response::RespOk);
+    EXPECT_FALSE(onTable(players[1], hitBear));
+    EXPECT_TRUE(onTable(players[1], hitThree));
+    EXPECT_TRUE(onTable(players[1], hitLand));
+    EXPECT_TRUE(onTable(players[0], ownBear)); // its controller was not dealt damage
+}
+
+TEST_F(DestroyAllRelativeToTest, SteelHellkiteStillDestroysAfterItLeavesInResponse)
+{
+    startGame();
+    Server_Card *hellkite = put(players[0], "Test Hellkite", ZoneNames::TABLE);
+    Server_Card *hitBear = put(players[1], "Test Bear", ZoneNames::TABLE); // mana value 2
+    ASSERT_TRUE(hellkite && hitBear);
+    recordCombatDamage(hellkite, players[1]);
+    ASSERT_EQ(runHellkite(players[0], hellkite, 2, true), Response::RespOk);
+    EXPECT_FALSE(onTable(players[0], hellkite));
+    EXPECT_FALSE(onTable(players[1], hitBear)); // the damage was dealt by that object before it left
+}
+
+TEST_F(DestroyAllRelativeToTest, SteelHellkiteDestroysNothingWithoutCombatDamage)
+{
+    startGame();
+    Server_Card *hellkite = put(players[0], "Test Hellkite", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ownBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(hellkite && bear && ownBear);
+    ASSERT_EQ(runHellkite(players[0], hellkite, 2), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], bear));
+    EXPECT_TRUE(onTable(players[0], ownBear));
 }
 
 TEST_F(DestroyAllRelativeToTest, StripBareDestroysOnlyWhatIsAttachedToTheTargetAndUndoes)

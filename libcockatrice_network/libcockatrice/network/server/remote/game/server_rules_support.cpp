@@ -3162,7 +3162,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool readHost,
                             const bool *knownTypesMutable = nullptr,
                             bool needKeywords = true,
-                            bool youControlKnown = true)
+                            bool youControlKnown = true,
+                            int sourceZoneChanges = -1)
 {
     rules::CardFacts facts;
     BoardEvalCache *noHostCache =
@@ -4117,6 +4118,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     seen.insert(damage.source);
                     facts.controllerDamagers.push_back(damage.sourceFacts);
                 }
+                if (source) {
+                    // `Player.wasDealtCombatDamageThisTurnBySource`: the ability's source is one of those damagers.
+                    const auto key = qMakePair(quintptr(source),
+                                               sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges());
+                    facts.controllerDamagedBySourceKnown = true;
+                    facts.controllerDamagedBySource = seen.contains(key);
+                }
             }
         }
         const QString &zoneName = zone->getName();
@@ -5067,7 +5075,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool isSource,
                          bool sourceAttachedTo,
                          const Server_Card *source,
-                         bool needKeywords)
+                         bool needKeywords,
+                         int sourceZoneChanges)
 {
     // applyAbilityChanges needs a board index anyway, so with no scope around this read it is opened here, where the
     // type, colour and keyword walks can use it too. A walk already running without one reads many cards: no index
@@ -5079,8 +5088,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         readScope.emplace(game, library);
     }
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
-    rules::CardFacts facts =
-        buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
+                                        needKeywords, true, sourceZoneChanges);
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
