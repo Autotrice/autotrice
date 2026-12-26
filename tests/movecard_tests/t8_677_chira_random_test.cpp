@@ -2,10 +2,13 @@
 // (no random-discard, random-target or random-dilemma event is tracked, so a Random$ trigger could not be judged).
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
