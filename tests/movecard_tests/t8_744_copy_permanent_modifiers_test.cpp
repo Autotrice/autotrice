@@ -98,15 +98,14 @@ const char *kScripts[][2] = {
      "Name:Test Walker\nManaCost:1 U U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"
      "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigCopy\n"
      "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | NonLegendary$ True | SetLoyalty$ 1\n"},
-    {"yenna",
-     "Name:Test Yenna\nManaCost:2 G W\nTypes:Legendary Creature Elf Noble\nPT:4/4\n"
-     "A:AB$ CopyPermanent | Cost$ 2 T | Defined$ Targeted | RememberTokens$ True | NonLegendary$ True | "
-     "ValidTgts$ Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield | SubAbility$ DBUntap\n"
-     "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
-     "SubAbility$ DBScry\n"
-     "SVar:DBScry:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
-     "SubAbility$ DBCleanup\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"yenna", "Name:Test Yenna\nManaCost:2 G W\nTypes:Legendary Creature Elf Noble\nPT:4/4\n"
+              "A:AB$ CopyPermanent | Cost$ 2 T | Defined$ Targeted | RememberTokens$ True | NonLegendary$ True | "
+              "ValidTgts$ Enchantment.YouCtrl+doesNotShareNameWith OtherYourBattlefield | SubAbility$ DBUntap\n"
+              "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
+              "SubAbility$ DBScry\n"
+              "SVar:DBScry:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Remembered | ConditionPresent$ Card.Aura | "
+              "SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"auraench", "Name:Test Legend Aura\nManaCost:1 W\nTypes:Legendary Enchantment Aura\nK:Enchant creature\n"},
     {"plainench", "Name:Test Legend Shrine\nManaCost:1 W\nTypes:Legendary Enchantment\n"},
 };
@@ -276,17 +275,17 @@ protected:
 };
 
 /// t8-927: activates Yenna's ability (index 0) aimed at @p target and resolves it.
-#define YENNA_RESOLVE(target, ges)                                                                                    \
-    do {                                                                                                              \
-        Command_ActivateAbility act;                                                                                  \
-        act.set_card_id(yenna->getId());                                                                              \
-        act.set_ability_index(0);                                                                                     \
-        ResponseContainer actRc(0);                                                                                   \
-        GameEventStorage actGes;                                                                                      \
-        ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);                              \
-        Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();                     \
-        ASSERT_EQ(arrow(players[0], ability, target), Response::RespOk);                                              \
-        ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();               \
+#define YENNA_RESOLVE(target, ges)                                                                                     \
+    do {                                                                                                               \
+        Command_ActivateAbility act;                                                                                   \
+        act.set_card_id(yenna->getId());                                                                               \
+        act.set_ability_index(0);                                                                                      \
+        ResponseContainer actRc(0);                                                                                    \
+        GameEventStorage actGes;                                                                                       \
+        ASSERT_EQ(players[0]->cmdActivateAbility(act, actRc, actGes), Response::RespOk);                               \
+        Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();                      \
+        ASSERT_EQ(arrow(players[0], ability, target), Response::RespOk);                                               \
+        ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();                \
     } while (false)
 
 TEST_F(CopyTest, YennaSupportCheck)
