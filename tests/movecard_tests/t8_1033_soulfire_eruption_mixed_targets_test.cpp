@@ -1,7 +1,6 @@
 /** @file t8_1033_soulfire_eruption_mixed_targets_test.cpp
- *  @brief t8-1033: Soulfire Eruption, RepeatEach over mixed player/creature/planeswalker targets with an SVar
- * TargetMax: t8-1033: Soulfire Eruption, RepeatEach over mixed player/creature/planeswalker targets with an SVar
- * TargetMax Uses made-up scripts only.
+ *  @brief t8-1033: RepeatEach over mixed player/creature/planeswalker targets with an SVar TargetMax. The real
+ * Soulfire Eruption stays refused (Dig ImprintRevealed$); runtime tests use a MODIFIED copy of it.
  *  @ingroup Tests
  */
 
@@ -154,9 +153,10 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        // The real script, except that the Dig keeps its exiled card with Imprint$ (the form the Dig handler reads)
-        // instead of ImprintRevealed$, and the closing MayPlay Effect is dropped: the Dig does not record what it
-        // exiles as "exiled with" the spell, so that Effect still stays manual (second seam, not widened here).
+        // MODIFIED copy of the real script (NOT the real card): the Dig keeps its exiled card with Imprint$ (the form
+        // the Dig handler reads) instead of ImprintRevealed$, and the closing MayPlay Effect is dropped so the runtime
+        // never runs it. Its ExiledWithSource read depends on exile records the Dig may not write, so the MayPlay grant
+        // is NOT covered by any test here.
         QString soulfire = realScript("s/soulfire_eruption.txt");
         soulfire.replace("ImprintRevealed$ True", "Imprint$ True");
         soulfire.replace(" | SubAbility$ DBEffect", "");
@@ -307,7 +307,9 @@ TEST(T81033SoulfireEruptionSupport, RealScriptOnlyLacksDigImprintRevealed)
     EXPECT_EQ(reasonsOf(text), QStringList{QStringLiteral("param:Dig.ImprintRevealed")});
 }
 
-TEST(T81033SoulfireEruptionSupport, RealScriptWithDigImprintHasNoReasons)
+// Verdict on a MODIFIED script (ImprintRevealed$ -> Imprint$, Effect kept): it only shows the mixed-target loop adds
+// no reason of its own; it does not claim the MayPlay Effect works at runtime (untested).
+TEST(T81033SoulfireEruptionSupport, ModifiedScriptWithDigImprintHasNoLoopReasons)
 {
     QString text = realScript("s/soulfire_eruption.txt");
     if (text.isEmpty()) {
@@ -316,6 +318,18 @@ TEST(T81033SoulfireEruptionSupport, RealScriptWithDigImprintHasNoReasons)
     text.replace("ImprintRevealed$ True", "Imprint$ True");
     const QStringList reasons = reasonsOf(text);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+// Kaboom! (RepeatTargeted$ Targeted over players/planeswalkers, DigUntil ImprintFound$) is reached by the widened gate;
+// stays refused: its X reads Imprinted$ set by DigUntil ImprintFound$, which the pass does not track.
+TEST(T81033SoulfireEruptionSupport, RealKaboomVerdictIsPinned)
+{
+    const QString text = realScript("k/kaboom.txt");
+    if (text.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_EQ(reasons.join(",").toStdString(), "repeat:DealDamage.NumDmg.expr");
 }
 
 TEST(T81033SoulfireEruptionSupport, UnreadableTargetMaxStaysRefused)

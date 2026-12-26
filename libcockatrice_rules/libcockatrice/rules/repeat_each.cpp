@@ -273,7 +273,8 @@ bool fightsPassTokenWithImprinted(const QString &defined, const QList<ScriptAbil
 }
 
 /// True when a link of @p chain keeps the cards it moves or reveals as imprinted (a Dig with ImprintRevealed$): a
-/// later link of the same pass reads them through `Imprinted$...`.
+/// later link of the same pass reads them through `Imprinted$...`. Coarse on purpose: any link of the chain carrying
+/// the flag counts, not only the link that exiles (a later reader of an unset Imprinted resolves to nothing).
 bool imprintedByEarlierPassLink(const QList<ScriptAbility> &chain)
 {
     for (const ScriptAbility &link : chain) {
