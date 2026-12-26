@@ -5339,11 +5339,31 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
     // here, so the effect waits for the turn that is actually taken.
     const bool wasControlled = rules->turnControlledId >= 0;
+    const int endingControlled = rules->turnControlledId;
+    const int endingController = rules->turnControllerId;
     const RulesState::TurnControl control = rules->pendingTurnControls.take(_activePlayer);
     rules->turnControlledId = control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
     rules->turnControllerId = rules->turnControlledId >= 0 ? control.controllerId : -1;
     if (wasControlled || rules->turnControlledId >= 0) {
         rewindResyncPending = true; // what each seat may see changed: send everyone their state again
+    }
+    if (wasControlled || rules->turnControlledId >= 0) {
+        // The table is told when control of a turn ends and when the next one starts; the player is the controlled one,
+        // value the controller's seat.
+        GameEventStorage controlGes;
+        if (wasControlled) {
+            Event_GameLogNotice ended;
+            ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
+            ended.set_value(endingController);
+            controlGes.enqueueGameEvent(ended, endingControlled);
+        }
+        if (rules->turnControlledId >= 0) {
+            Event_GameLogNotice started;
+            started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
+            started.set_value(rules->turnControllerId);
+            controlGes.enqueueGameEvent(started, rules->turnControlledId);
+        }
+        controlGes.sendToGame(this);
     }
     rules->currentTurnIsExtra = rules->startingExtraTurn;
     if (!rules->startingExtraTurn) {

@@ -191,6 +191,11 @@ message Event_GameLogNotice {
         // Commander rules (HAND-SIZE-HOLD): the held player chose to keep a hand over their limit instead of discarding
         // (Command_KeepHandSize); value is the hand size, limit the maximum. The turn then goes on.
         HAND_SIZE_KEPT = 77;
+        // CR 722 (ControlPlayer): another player starts controlling the turn of the player the event is for; value is the
+        // controller's seat.
+        TURN_CONTROL_STARTED = 78;
+        // That turn ended, and with it the control; value is the controller's seat.
+        TURN_CONTROL_ENDED = 79;
     }
 
     extend GameEvent {
