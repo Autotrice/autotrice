@@ -7836,8 +7836,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         continue;
                     }
                     rules::ScriptAbility paidLink = payment;
-                    if (unless.switched && payment.api == QLatin1String("Sacrifice") &&
-                        payment.has(QStringLiteral("SacValid"))) {
+                    if (unless.switched && payment.api == QLatin1String("Sacrifice")) {
                         // T8-935: the card sacrificed to pay a switched unless is the `Sacrificed` card of the links
                         // after it (the later gate reads the remembered one).
                         paidLink.params.append({QStringLiteral("RememberSacrificed"), QStringLiteral("True")});

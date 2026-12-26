@@ -105,12 +105,16 @@ const char *kScripts[][2] = {
               "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1 | "
               "UnlessCost$ Sac<1/Permanent.Other> | UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | ConditionCompare$ GE1\n"},
+    {"selfqueen", "Name:Test Self Queen\nManaCost:2 B G\nTypes:Legendary Planeswalker Vraska\nLoyalty:4\n"
+                  "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 1 | "
+                  "UnlessCost$ Sac<1/CARDNAME> | UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | ConditionCompare$ GE1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Queen"}) {
+    for (const char *name : {"Test Queen", "Test Self Queen"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -291,6 +295,27 @@ TEST_F(UnlessSacSwitchedTest, PayingTheSacrificeGainsLifeAndDraws)
     EXPECT_EQ(queen->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
+TEST_F(UnlessSacSwitchedTest, SacrificingItselfStillRecordsTheSacrificedCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *queen = put(p, "Test Self Queen");
+    ASSERT_NE(queen, nullptr);
+    const int hand = zone(p, ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(p, queen, ges), Response::RespOk);
+    Server_Card *token = zone(p, ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(p, token, ges2), Response::RespOk);
+    ANSWER(p, 0); // pay: sacrifice itself
+    for (int guard = 0; game->getPendingResolve() && guard < 4; ++guard) {
+        ANSWER(p, 0);
+    }
+    EXPECT_EQ(p->getLifeTotal(), 41);
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards().size(), hand + 1);
+    EXPECT_EQ(queen->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
 TEST_F(UnlessSacSwitchedTest, DecliningGainsNothingAndDrawsNothing)
 {
     startGame();
@@ -322,10 +347,8 @@ TEST_F(UnlessSacSwitchedTest, OnlyThePlaneswalkerOnTheTableIsNotSacrificable)
     Server_Card *token = zone(p, ZoneNames::STACK)->getCards().last();
     GameEventStorage ges2;
     ASSERT_EQ(resolve(p, token, ges2), Response::RespOk);
-    // Nothing else to sacrifice: nothing can be paid, so nothing is gained and Vraska stays.
-    for (int guard = 0; game->getPendingResolve() && guard < 3; ++guard) {
-        ANSWER(p, 1);
-    }
+    // Nothing else to sacrifice: nothing can be paid, so no prompt is asked, nothing is gained, Vraska stays.
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(p->getLifeTotal(), 40);
     EXPECT_EQ(queen->getZone()->getName(), QString(ZoneNames::TABLE));
 }
@@ -374,4 +397,17 @@ TEST(UnlessSacSwitchedSupport, TheQueenShapeIsSupportedAndNothingMoreIsAccepted)
     const rules::FaceSupport p = rules::checkSupport(rules::CardScript::parse(plain).faces[0]);
     ASSERT_FALSE(p.abilities.isEmpty());
     EXPECT_FALSE(p.abilities[0].supported);
+
+    // An earlier Remember producer would alias into Sacrificed: that shape stays refused.
+    const QString aliased =
+        QStringLiteral("Name:Test Alias\nManaCost:2\nTypes:Artifact\n"
+                       "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Card | "
+                       "RememberChanged$ True | SubAbility$ DBGain\n"
+                       "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | UnlessCost$ Sac<1/Permanent.Other> | "
+                       "UnlessSwitched$ True | UnlessPayer$ You | SubAbility$ DBDraw\n"
+                       "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Card | "
+                       "ConditionCompare$ GE1\n");
+    const rules::FaceSupport a = rules::checkSupport(rules::CardScript::parse(aliased).faces[0]);
+    ASSERT_FALSE(a.abilities.isEmpty());
+    EXPECT_FALSE(a.abilities[0].supported);
 }

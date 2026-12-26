@@ -6559,7 +6559,9 @@ void checkChain(const CardFace &face,
     if (ability.has(QStringLiteral("UnlessCost"))) {
         const UnlessSpec paying = UnlessSpec::parse(ability, &face.svars);
         if (paying.isSupported() && paying.switched && paying.payer == UnlessSpec::Payer::You && paying.hasPart &&
-            paying.extraParts.isEmpty() && paying.part.kind == QLatin1String("Sac") && paying.xText.isEmpty()) {
+            paying.extraParts.isEmpty() && paying.part.kind == QLatin1String("Sac") && paying.xText.isEmpty() &&
+            // The record shares the resolve's remembered set: an earlier Remember producer would alias into it.
+            !flow.rememberedPlanned && !flow.rememberedPending && !flow.rememberedSacrificed) {
             flow.unlessSacrificed = true;
         }
     }
