@@ -119,7 +119,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Hideaway)", K::Read);
     add(R"(Embalm)", K::Read);
     add(R"(Cipher)", K::Read);
-    add(R"(Casualty)", K::Manual, R"(pay the extra cost and copy the spell)");
+    add(R"(Casualty)", K::Read);
     add(R"(Unleash)", K::Read);
     add(R"(Transmute)", K::Read);
     add(R"(Skulk)", K::Read);

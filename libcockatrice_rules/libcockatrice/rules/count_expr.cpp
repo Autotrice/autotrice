@@ -83,6 +83,7 @@ struct CountExpr::Node
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
         UnrecordedCount,          ///< a count form the server records nothing for yet: always unknown (manual)
         TriggeredSpellKicked,     ///< TriggeredCard$TimesKicked: times the kicker was paid on the triggering spell
+        TriggeredSpellBargained, ///< TriggeredCard$Casualty: 1 when the casualty cost was paid on the triggering spell
         TriggeredSpellReplicated, ///< TriggeredCard$TimesReplicated: times Replicate was paid on the triggering spell
         PromisedGift,
         Kicked,
@@ -3376,6 +3377,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = *board.triggeredSpellKicked;
             }
             break;
+        case Node::TriggeredSpellBargained:
+            if (board.triggeredSpellBargained) {
+                value = *board.triggeredSpellBargained;
+            }
+            break;
         case Node::TriggeredSpellReplicated:
             if (board.triggeredSpellReplicated) {
                 value = *board.triggeredSpellReplicated;
@@ -4520,6 +4526,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         if (prop == QLatin1String("TimesKicked")) {
             node->kind = Node::TriggeredSpellKicked;
+            node->triggeredSpell = true;
+            return node;
+        }
+        if (prop == QLatin1String("Casualty")) {
+            // CASUALTY: 1 when the sacrifice was paid as the triggering spell was cast; unknown for a manual cast.
+            node->kind = Node::TriggeredSpellBargained;
             node->triggeredSpell = true;
             return node;
         }

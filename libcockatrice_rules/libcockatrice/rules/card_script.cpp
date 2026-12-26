@@ -2217,6 +2217,28 @@ CardScript CardScript::parse(const QString &text)
             ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ ReplicateCopy | "
                                                 "TriggerDescription$ Replicate")));
     }
+    // CASUALTY (CR 702.153) N: "as you cast this spell, you may sacrifice a creature with power N or greater. When
+    // you do, copy this spell." The optional sacrifice is the cast's additional-cost question (ExtraCostChoice, kept
+    // as the spell's bargained answer); the copy trigger reads whether it was paid, the copy's targets chosen anew.
+    for (CardFace &face : script.faces) {
+        if (face.svars.contains(QStringLiteral("CasualtyCopy"))) {
+            continue;
+        }
+        const bool casualty = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &line) {
+            return line.trimmed().startsWith(QLatin1String("Casualty:"));
+        });
+        if (!casualty) {
+            continue;
+        }
+        face.svars.insert(
+            QStringLiteral("CasualtyCopy"),
+            QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ CasualtyCount | "
+                           "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("CasualtyCount"), QStringLiteral("TriggeredCard$Casualty"));
+        face.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ CasualtyCopy | "
+                                                "TriggerDescription$ Casualty")));
+    }
     // SQUAD (CR 702.157) and OFFSPRING (CR 702.175): the optional additional cost is paid with the cast (CostPayer
     // records the count as timesCostRepeated, never as a kick; it stays on the permanent), and "when this creature
     // enters, if its squad/offspring cost was paid, create a token that's a copy of it" (Offspring: one copy with base

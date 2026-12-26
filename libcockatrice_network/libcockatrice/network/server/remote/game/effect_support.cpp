@@ -1375,6 +1375,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (cast && cast->getTimesReplicated() >= 0) {
             board.triggeredSpellReplicated = cast->getTimesReplicated();
         }
+        // CASUALTY: the caster's answer to the optional sacrifice, asked as the spell was cast.
+        if (cast && cast->getBargained() >= 0) {
+            board.triggeredSpellBargained = cast->getBargained() > 0 ? 1 : 0;
+        }
     }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
     const auto liveFacts = [&](const Server_Card *card) -> std::optional<rules::CardFacts> {
