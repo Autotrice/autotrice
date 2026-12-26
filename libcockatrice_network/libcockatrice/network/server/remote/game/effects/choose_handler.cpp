@@ -364,15 +364,32 @@ public:
             }
             const QSet<QString> known(creatureTypes.cbegin(), creatureTypes.cend());
             QSet<QString> found;
-            for (const Server_CardZone *zone : targeted.first()->getZones()) {
-                for (const Server_Card *card : zone->getCards()) {
-                    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
-                    if (!face) {
+            // Cards the target owns (a stolen one sits in another player's zones), not the sideboard, tokens or
+            // copies: each counts by the printed face of the real card (the name, not a copy's or a back face).
+            Server_Player *target = targeted.first();
+            for (Server_AbstractPlayer *other : ctx.game->getPlayers()) {
+                auto *holder = qobject_cast<Server_Player *>(other);
+                if (!holder) {
+                    continue;
+                }
+                for (const Server_CardZone *zone : holder->getZones()) {
+                    if (zone->getName() == ZoneNames::SIDEBOARD) {
                         continue;
                     }
-                    for (const QString &word : face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-                        if (known.contains(word)) {
-                            found.insert(word);
+                    for (const Server_Card *card : zone->getCards()) {
+                        if (!card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
+                            effectsupport::cardOwner(ctx.game, card, holder) != target) {
+                            continue;
+                        }
+                        const auto lookup = ctx.library->find(card->getName());
+                        if (!lookup) {
+                            continue;
+                        }
+                        const rules::CardFace &face = lookup.script->faces[lookup.face];
+                        for (const QString &word : face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                            if (known.contains(word)) {
+                                found.insert(word);
+                            }
                         }
                     }
                 }

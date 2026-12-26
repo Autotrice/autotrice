@@ -144,6 +144,12 @@ const char *kScripts[][2] = {
                "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
                "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
                "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
+    // t8-823: a random type from the targeted player's deck, then the life it counts.
+    {"jaguar", "Name:Test Jaguar\nManaCost:2\nTypes:Sorcery\n"
+               "A:SP$ ChooseType | ValidTgts$ Opponent | AtRandom$ True | Type$ CreatureInTargetedDeck | "
+               "SubAbility$ DBNext\n"
+               "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
+               "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
     // No choice of its own: it must not read the one an earlier spell made.
     {"leech", "Name:Test Leech\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
@@ -180,9 +186,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Palisade", "Test Fear", "Test Cheer", "Test Melody", "Test Leech", "Test Wipe",
-                             "Test Purge", "Test Cull", "Test Late", "Test Delve", "Test Purgehand", "Test Morph",
-                             "Pact of the Serpent", "Raise the Palisade", "Roar of the Crowd", "Coordinated Barrage"}) {
+    for (const char *name :
+         {"Test Palisade", "Test Fear", "Test Cheer", "Test Melody", "Test Leech", "Test Wipe", "Test Purge",
+          "Test Cull", "Test Jaguar", "Test Late", "Test Delve", "Test Purgehand", "Test Morph", "Pact of the Serpent",
+          "Raise the Palisade", "Roar of the Crowd", "Coordinated Barrage"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -577,6 +584,42 @@ TEST_F(ChooseTypeSpellTest, AnAmountCountsThePermanentsOfTheChosenTypeAndUndoes)
     EXPECT_EQ(life(players[0]), before + 4) << "the Elf and the changeling, twice";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ChooseTypeSpellTest, ARandomTypeOfTheTargetedDeckLeavesOutTheSideboard)
+{
+    startGame();
+    // Every Bear the target has goes to the sideboard: it is not part of the deck, so Bear is not on offer and the
+    // lowest draw is the Elf.
+    for (const char *zoneName : {ZoneNames::DECK, ZoneNames::HAND}) {
+        Server_CardZone *from = players[1]->getZones().value(zoneName);
+        Server_CardZone *sideboard = players[1]->getZones().value(ZoneNames::SIDEBOARD);
+        for (bool moved = true; moved;) {
+            moved = false;
+            const QList<Server_Card *> cards = from->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() != QLatin1String("Test Bear")) {
+                    continue;
+                }
+                CardToMove move;
+                move.set_card_id(
+                    from->getName() == ZoneNames::DECK ? i : cards[i]->getId()); // the library is addressed by position
+                GameEventStorage ges;
+                ASSERT_EQ(players[1]->moveCard(ges, from, {&move}, sideboard, 0, 0), Response::RespOk);
+                moved = true;
+                break;
+            }
+        }
+    }
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    const int before = life(players[0]);
+    Server_Card *spell = put(players[0], "Test Jaguar", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 4) << "Elf was drawn (two Elves, twice), not the sideboard's Bear";
 }
 
 TEST_F(ChooseTypeSpellTest, TheChoiceDoesNotReachALaterSpell)
