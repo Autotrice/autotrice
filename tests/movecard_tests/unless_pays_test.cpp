@@ -284,6 +284,21 @@ const char *kScripts[][2] = {
                  "SVar:TrigUnless:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Card.TriggeredSource> | "
                  "UnlessPayer$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    // t8-321: a cost priced from the card an earlier link remembered (Flash's "pay its mana cost reduced by {2}").
+    {"flasher", "Name:Test Flasher\nManaCost:U\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
+                "RememberChanged$ True | SubAbility$ DBPay\n"
+                "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"flasheropt", "Name:Test Flasheropt\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
+                   "TargetMin$ 0 | TargetMax$ 1 | RememberChanged$ True | SubAbility$ DBPay\n"
+                   "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
+                   "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"bigbear", "Name:Test Bigbear\nManaCost:3 G\nTypes:Creature Bear\nPT:3/3\n"},
+    {"freebear", "Name:Test Freebear\nManaCost:no cost\nTypes:Creature Bear\nPT:1/1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -309,7 +324,8 @@ std::string makeDeck()
           "Abandon Attachments", "Crypt Lurker",    "Test Subsa",        "Test Subsb",      "Test Subsc",
           "Test Subsd",          "Test Subsb",      "Test Subsd",        "Test Insight",    "Test Revunless",
           "Test Tapunless",      "Test Lairunless", "Test Addother",     "Test Discunless", "Test Snubdisc",
-          "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner"}) {
+          "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner",
+          "Test Flasher",        "Test Flasheropt", "Test Bigbear",      "Test Freebear"}) {
         deck.addCard(name, "main");
     }
     // #2351
@@ -512,6 +528,19 @@ protected:
         cmd->set_start_card_id(source->getId());
         cmd->set_target_player_id(to->getPlayerId());
         cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_target_card_id(target->getId());
+        return send(from, command);
+    }
+
+    Response::ResponseCode graveArrowCmd(Server_Player *from, Server_Card *source, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(from->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
         cmd->set_target_card_id(target->getId());
         return send(from, command);
     }
@@ -883,6 +912,51 @@ TEST_F(UnlessPaysTest, VariableUnlessForTheCasterAsksTheCasterForX)
     ResponseContainer rc2(0);
     ASSERT_EQ(players[0]->cmdPromptResponse(decline, rc2, ges), Response::RespOk);
     EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatRemembersIt)
+{
+    // t8-321 (Flash): the remembered creature costs {3}{G}, so the caster owes {1}{G}; declining lets the effect
+    // happen.
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(graveArrowCmd(players[0], spell, bear), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(pending->spec.text.contains(QStringLiteral("{1}{G}"))) << pending->spec.text.toStdString();
+    EXPECT_EQ(lifeOf(players[0]), life) << "nothing happens before the answer";
+    ASSERT_TRUE(answer(players[0], 1)); // decline
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromARememberedCardWithNoManaCostCountsAsDeclinedWithoutAsking)
+{
+    // CR 118.6: a card with no mana cost has no cost to pay, so the caster can't pay and the effect happens.
+    startGame();
+    Server_Card *bear = place(players[0], "Test Freebear", ZoneNames::GRAVE);
+    Server_Card *spell = place(players[0], "Test Flasher", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(graveArrowCmd(players[0], spell, bear), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing is owed, so nothing is asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, CostPricedFromARememberedCardAsksNothingWhenNoCardWasChosen)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Flasheropt", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    resolveCmd(players[0], spell);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no card, so no cost to price";
+    EXPECT_EQ(lifeOf(players[0]), life) << "nothing was owed: the payer has paid";
 }
 
 TEST_F(UnlessPaysTest, UnreadableVariableAmountStaysManual)

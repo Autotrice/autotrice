@@ -301,8 +301,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return matching >= part.amount;
     }
-    if (part.kind == QLatin1String("DefinedCost_Self")) {
-        return true; // t8-318: the source's own mana is planned by the caller
+    if (rules::definedCostSource(part.kind)) {
+        return true; // t8-318 / t8-321: mana priced from a card (own, chosen, remembered, spell) is planned by the
+                     // caller
     }
     if (part.kind == QLatin1String("Reveal")) {
         // N cards of the type in the payer's hand, shown through the Reveal link.

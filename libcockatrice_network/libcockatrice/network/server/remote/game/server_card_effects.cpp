@@ -489,9 +489,13 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 rules::Cost &cost,
                 QString &text,
                 bool &free,
-                int times = 0)
+                int times = 0,
+                bool *unpayable = nullptr)
 {
     free = false;
+    if (unpayable) {
+        *unpayable = false;
+    }
     if (!unless.perCounter.isEmpty() && !unless.hasPart) {
         // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
         free = times <= 0;
@@ -555,8 +559,14 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             if (!face) {
                 return false; // the card that prices the cost is gone or not one card: it can't be read
             }
+            const rules::ManaCost printed = rules::ManaCost::parse(face->manaCost);
+            if (printed.noCost && unpayable) {
+                // CR 118.6: a card with no mana cost has no cost to pay, so the payer can't pay: it counts as declined.
+                *unpayable = true;
+                return true;
+            }
             int reduce = priced->reduce;
-            for (rules::ManaShard shard : rules::ManaCost::parse(face->manaCost).shards) {
+            for (rules::ManaShard shard : printed.shards) {
                 if (shard.kind == rules::ManaShard::X) {
                     // CR 107.3a / 202.3e: an X shard counts 0 off the stack or battlefield, but a spell on the stack
                     // counts the X its caster chose.
@@ -4485,9 +4495,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     rules::ScriptAbility judgedLink = link;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
-         std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &each) {
-            return each.api == QLatin1String("ChooseNumber");
-        }))) {
+         std::any_of(chain.cbegin(), chain.cend(),
+                     [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
         judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
     }
     const QStringList linkCheck =
@@ -6658,6 +6667,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 rules::Cost owedCost;
                 QString costText;
                 bool owedFree = false;
+                bool owedUnpayable = false;
                 // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
                 // resolve put on it (the age counter goes on first, and counts, after counter replacements).
                 int perCounterTimes = 0;
@@ -6880,7 +6890,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 if (amountsKnown && !(askedBefore && keys.first() == QLatin1String("decline")) &&
                     !unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                                costText, owedFree, perCounterTimes)) {
+                                costText, owedFree, perCounterTimes, &owedUnpayable)) {
                     amountsKnown = false;
                 }
                 if (!amountsKnown) {
@@ -6903,6 +6913,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                 if (askedBefore) {
                     // G9c: a free X was asked above; keys hold the answer.
+                } else if (owedUnpayable) {
+                    keys = QStringList{QStringLiteral("decline")}; // the priced card has no cost: nothing to pay or ask
                 } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty() &&
                                         !unlessPricesOwnMana(unless))) {
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
@@ -8999,8 +9011,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rules::Cost owedCost;
             QString costText;
             bool owedFree = false;
+            bool owedUnpayable = false;
             if (!unlessOwed(unless, withUnless.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                            costText, owedFree)) {
+                            costText, owedFree, 0, &owedUnpayable)) {
                 return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
                     .arg(withUnless.param(QStringLiteral("UnlessCost")).trimmed());
             }
@@ -9022,7 +9035,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             QStringList keys;
-            if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
+            if (owedUnpayable) {
+                keys = QStringList{QStringLiteral("decline")}; // the priced card has no cost: it can't be paid
+            } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
                 keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                 owedFree = true;
             } else if (unless.hasPart &&

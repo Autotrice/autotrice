@@ -2991,9 +2991,8 @@ void checkParams(const ScriptAbility &ability,
             // RepeatEach pass: the server keeps one chosen player for the whole resolve, so each pass's pick would be
             // overwritten by the next before the piles are chosen (and the separations must all happen first, CR
             // 101.4). A pass's TwoPiles stays manual.
-            const bool iterationPlayer =
-                isRememberedPlayer(v) ||
-                (playerChosen && !triggerScope.hasRememberedPlayer && v == QLatin1String("ChosenPlayer"));
+            const bool iterationPlayer = isRememberedPlayer(v) || (playerChosen && !triggerScope.hasRememberedPlayer &&
+                                                                   v == QLatin1String("ChosenPlayer"));
             const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
             // ACTOR-FROM-TARGET: the link's own player target (the handler reads the one targeted player).
             const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) &&
@@ -7417,7 +7416,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                 !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
                 !withUnless.has(QStringLiteral("UnlessTriggerCost"));
             if (!late) {
-                reasons.append(QStringLiteral("unless:cost:ChosenNumber"));
+                reasons.append(unless.pricesEarlierCard && !unless.readsChosenNumber
+                                   ? QStringLiteral("unless:cost:DefinedCost")
+                                   : QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
             }
         }
