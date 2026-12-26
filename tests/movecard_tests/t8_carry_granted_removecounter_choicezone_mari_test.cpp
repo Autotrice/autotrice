@@ -105,9 +105,10 @@ const char *kMari =
     "SVar:X:Count$RememberedSize\n";
 
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
-const char *kRemover = "Name:Test Remover\nManaCost:2\nTypes:Artifact\n"
-                       "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ HIT | CounterNum$ 1 | Choices$ Card.counters_GE1_HIT | "
-                       "ChoiceZone$ Exile\n";
+const char *kRemover =
+    "Name:Test Remover\nManaCost:2\nTypes:Artifact\n"
+    "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ HIT | CounterNum$ 1 | Choices$ Card.counters_GE1_HIT | "
+    "ChoiceZone$ Exile\n";
 
 std::string makeDeck()
 {
@@ -295,7 +296,6 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 };
-
 
 } // namespace
 

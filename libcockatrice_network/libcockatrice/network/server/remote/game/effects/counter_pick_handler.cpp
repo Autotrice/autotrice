@@ -116,8 +116,7 @@ public:
                       bool _takeEveryKind = false,
                       QString _fromZone = QString(ZoneNames::TABLE))
         : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds)),
-          landing(std::move(_landing)), takeAll(_takeAll), takeEveryKind(_takeEveryKind),
-          fromZone(std::move(_fromZone))
+          landing(std::move(_landing)), takeAll(_takeAll), takeEveryKind(_takeEveryKind), fromZone(std::move(_fromZone))
     {
     }
 
@@ -706,9 +705,9 @@ public:
             if (take <= 0) {
                 continue;
             }
-            out.effects.append(std::make_shared<CounterPickEffect>(
-                subject.controller, subject.card, nullptr, nullptr, QMap<QString, int>{{kind, take}},
-                QMap<QString, int>{}, false, false, poolZone));
+            out.effects.append(std::make_shared<CounterPickEffect>(subject.controller, subject.card, nullptr, nullptr,
+                                                                   QMap<QString, int>{{kind, take}},
+                                                                   QMap<QString, int>{}, false, false, poolZone));
             total += take;
         }
         markProduced(total);
