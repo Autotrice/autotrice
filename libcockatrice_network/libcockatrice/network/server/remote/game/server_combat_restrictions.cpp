@@ -892,12 +892,20 @@ bool unlessDefenderAllows(Context &ctx,
 /// `DefenderNotNearestToYouInChosenDirection$`: whether @p attack goes at a player other than the nearest opponent of
 /// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Seats run in player-id order and
 /// a player who has left the game is skipped; right is the next seat, as ChooseDirection's other readers take it. A
-/// source with no direction chosen bars nothing.
+/// source with no direction chosen bars nothing. Only a player or a planeswalker is judged: the restriction names no
+/// battle, so an attack on a battle is never barred, whoever controls or protects it.
 bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Server_Card *source)
 {
     const QString chosen = source ? source->getChosenParity() : QString();
     if (chosen != QLatin1String("Left") && chosen != QLatin1String("Right")) {
         return false;
+    }
+    if (attack.defenderCardId >= 0) {
+        const Server_Card *target = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+        if (!target ||
+            !serverrules::factsOf(ctx.library, target, true, true).types.contains(QStringLiteral("Planeswalker"))) {
+            return false;
+        }
     }
     QList<const Server_Player *> seats;
     for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {

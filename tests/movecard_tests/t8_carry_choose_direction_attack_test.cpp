@@ -37,8 +37,8 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -99,6 +99,8 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 W\nTypes:Legendary Planeswalker Test\nLoyalty:3\n"},
+    {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:4\n"},
     {"wall", "Name:Test Wall\nManaCost:2 W\nTypes:Legendary Creature Wall\nPT:1/5\n"
              "K:ETBReplacement:Other:ChooseDirection\n"
              "SVar:ChooseDirection:DB$ ChooseDirection | SpellDescription$ As CARDNAME enters, choose left or right.\n"
@@ -109,6 +111,8 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Wall", "main");
+    deck.addCard("Test Walker", "main");
+    deck.addCard("Test Siege", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -309,6 +313,28 @@ TEST_F(DirectionAttackTest, LeftGoesTheOtherWay)
     Server_Card *b = put(players[1], "Test Bear");
     EXPECT_TRUE(issues({attack(a, 0, 2), attack(b, 1, 0)}).isEmpty());
     EXPECT_EQ(issues({attack(a, 0, 1)}).size(), 1);
+}
+
+TEST_F(DirectionAttackTest, BattleIsNeverBarredButPlaneswalkerIsJudgedByController)
+{
+    startGame();
+    enterWall("Right"); // player 0 may attack only player 1
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *siege = put(players[2], "Test Siege");
+    Server_Card *walker2 = put(players[2], "Test Walker");
+    Server_Card *walker1 = put(players[1], "Test Walker");
+    ASSERT_NE(siege, nullptr);
+    ASSERT_NE(walker2, nullptr);
+    ASSERT_NE(walker1, nullptr);
+    CombatAttack onBattle = attack(a, 0, 2);
+    onBattle.defenderCardId = siege->getId();
+    EXPECT_TRUE(issues({onBattle}).isEmpty());
+    CombatAttack farWalker = attack(a, 0, 2);
+    farWalker.defenderCardId = walker2->getId();
+    EXPECT_EQ(issues({farWalker}).size(), 1);
+    CombatAttack nearWalker = attack(a, 0, 1);
+    nearWalker.defenderCardId = walker1->getId();
+    EXPECT_TRUE(issues({nearWalker}).isEmpty());
 }
 
 TEST_F(DirectionAttackTest, ConcededSeatIsSkipped)
