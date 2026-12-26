@@ -198,6 +198,8 @@ struct EffectStatic
 };
 Q_DECLARE_METATYPE(EffectStatic) // STATIC-ENDS: an ended effect rides in its undo step
 
+struct ResolveUndoStep;
+
 namespace serverrules
 {
 
@@ -436,6 +438,10 @@ effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
 
 /// Whether @p card is the emblem card an Effect's carried abilities live on (its @ref EffectStatic::emblemCardId).
 bool isEffectEmblemCard(Server_Game *game, const Server_Card *card);
+
+/// The undo step that puts the ended effect @p entry back at @p index of the effect list, as it was when it ended.
+/// Whoever removes an effect inside a resolve records it, so the undo of that resolve gets the effect back.
+ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index);
 
 } // namespace serverrules
 

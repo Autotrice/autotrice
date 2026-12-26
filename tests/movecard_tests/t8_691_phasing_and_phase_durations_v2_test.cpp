@@ -121,6 +121,7 @@ std::string makeDeck()
     deck.addCard("Test Watcher", "main");
     deck.addCard("Test Flicker", "main");
     deck.addCard("Test Aura", "main");
+    deck.addCard("Test Smite", "main");
     deck.addCard("Test Blade", "main");
     for (int i = 0; i < 12; ++i) {
         deck.addCard("Test Bear", "main");
@@ -157,6 +158,7 @@ protected:
                                             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
                                             "Destination$ Battlefield | SubAbility$ DBCleanup\n"
                                             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
+        server.library.addScript("smite", "Name:Test Smite\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n");
         server.library.addScript("aura", "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
         server.library.addScript("blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n");
         for (const auto &[file, name] : kRealScripts) {
@@ -713,6 +715,38 @@ TEST_F(T8691Test, ABlinkedSourceStillPhasesTheCreatureIn)
     ASSERT_EQ(resolve(players[0], flicker, ges), Response::RespOk) << refusalOf(ges).toStdString();
     // It left (and came back as a new object), so the effect that held the creature has ended.
     EXPECT_FALSE(bear->getPhasedOut());
+}
+
+TEST_F(T8691Test, UndoingAResolveThatPrunedTheSourcelessEffectPutsItBack)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oubliette = holdWithOubliette(bear);
+    ASSERT_TRUE(bear->getPhasedOutHeld());
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    oubliette->setDestroyOnZoneChange(true); // a token copy: it ceases to exist, so no trigger event finds it
+    // A resolve takes the token away: the prune ends the effect and phases the bear in as part of that resolve.
+    Server_Card *smite = put(players[0], "Test Smite", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], smite, oubliette), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], smite, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_FALSE(bear->getPhasedOut());
+    ASSERT_TRUE(game->getEffectStatics().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_TRUE(bear->getPhasedOutHeld());
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the effect the prune ended is back with what it holds";
+    // Forward again: phased in by hand, the restored effect forgets it and ends.
+    GameCommand phaseIn;
+    auto *attr = phaseIn.MutableExtension(Command_SetCardAttr::ext);
+    attr->set_zone(ZoneNames::TABLE);
+    attr->set_card_id(bear->getId());
+    attr->set_attribute(AttrPhasedOut);
+    attr->set_attr_value("0");
+    ASSERT_EQ(command(players[1], phaseIn), Response::RespOk);
+    EXPECT_FALSE(bear->getPhasedOut());
+    EXPECT_FALSE(bear->getPhasedOutHeld());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 } // namespace

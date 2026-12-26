@@ -3155,7 +3155,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     // ForgetOnPhasedIn$: an effect that ends because its source is gone (a token copy that left, a controller who
     // conceded) ends its "until" duration: what it holds phases in (CR 610.3, 702.26b). The step lets an undo of the
     // resolve that did it phase them out again.
-    const auto releaseHeld = [&](const EffectStatic &held) {
+    const auto releaseHeld = [&](const EffectStatic &held, int index) {
         if (!held.forgetOnPhasedIn) {
             return;
         }
@@ -3196,6 +3196,8 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 step.data.insert(QStringLiteral("returned"), returned);
                 step.data.insert(QStringLiteral("tapped"), tapped);
                 rules->resolveHistory[last].steps.append(step);
+                // The effect ends with it: an undo of this resolve puts the effect back along with what it holds.
+                rules->resolveHistory[last].steps.append(serverrules::effectEndedStep(this, held, index));
             }
         }
     };
@@ -3234,7 +3236,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
             serverrules::effectSourceCard(this, rules->effectStatics[i]) ||
             (rules->effectStatics[i].detachedSource && !rules->effectStatics[i].sourceName.isEmpty());
         if (!controller || controller->getConceded() || !hasSource) {
-            releaseHeld(rules->effectStatics[i]);
+            releaseHeld(rules->effectStatics[i], i);
             rules->effectStatics.removeAt(i);
             continue;
         }

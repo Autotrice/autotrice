@@ -843,4 +843,18 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
     return false;
 }
 
+ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = QStringLiteral("EffectStatic");
+    step.playerId = entry.controllerId;
+    step.cardId = entry.sourceCardId;
+    step.data.insert(QStringLiteral("ended"), true);
+    step.data.insert(QStringLiteral("endedIndex"), index);
+    step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
+    step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+    return step;
+}
+
 } // namespace serverrules

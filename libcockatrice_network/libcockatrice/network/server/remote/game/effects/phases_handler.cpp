@@ -178,15 +178,7 @@ public:
                             [&was](const EffectStatic &other) { return other.id == was.id; })) {
                 continue;
             }
-            ResolveUndoStep ended;
-            ended.kind = ResolveUndoStep::Handler;
-            ended.handler = QStringLiteral("EffectStatic");
-            ended.playerId = was.controllerId;
-            ended.cardId = was.sourceCardId;
-            ended.data.insert(QStringLiteral("ended"), true);
-            ended.data.insert(QStringLiteral("endedIndex"), i);
-            ended.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
-            ended.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(was));
+            const ResolveUndoStep ended = serverrules::effectEndedStep(game, was, i);
             endedSteps.append(ended);
         }
         if (!all.isEmpty()) {
