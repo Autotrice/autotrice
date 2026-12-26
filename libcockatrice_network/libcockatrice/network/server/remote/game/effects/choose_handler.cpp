@@ -355,6 +355,56 @@ public:
             }
             spec.chooserId = targeted.first()->getPlayerId();
         }
+        if (spec.deckOfTarget) {
+            // Aswan Jaguar: the creature types among the cards the targeted player owns (every zone: the deck as
+            // it is now). Only types the library knows as creature types count.
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1 || !ctx.library) {
+                return QStringLiteral("the player whose deck is read is not a single chosen target; choose by hand");
+            }
+            const QSet<QString> known(creatureTypes.cbegin(), creatureTypes.cend());
+            QSet<QString> found;
+            // Cards the target owns (a stolen one sits in another player's zones), not the sideboard, tokens or
+            // copies: each counts by the printed face of the real card (the name, not a copy's or a back face).
+            Server_Player *target = targeted.first();
+            for (Server_AbstractPlayer *other : ctx.game->getPlayers()) {
+                auto *holder = qobject_cast<Server_Player *>(other);
+                if (!holder) {
+                    continue;
+                }
+                for (const Server_CardZone *zone : holder->getZones()) {
+                    if (zone->getName() == ZoneNames::SIDEBOARD) {
+                        continue;
+                    }
+                    for (const Server_Card *card : zone->getCards()) {
+                        if (!card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
+                            effectsupport::cardOwner(ctx.game, card, holder) != target) {
+                            continue;
+                        }
+                        const auto lookup = ctx.library->find(card->getName());
+                        if (!lookup) {
+                            continue;
+                        }
+                        const rules::CardFace &face = lookup.script->faces[lookup.face];
+                        for (const QString &word : face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                            if (known.contains(word)) {
+                                found.insert(word);
+                            }
+                        }
+                    }
+                }
+            }
+            QStringList deckTypes(found.cbegin(), found.cend());
+            deckTypes.sort();
+            if (deckTypes.isEmpty()) {
+                const QString reason =
+                    QStringLiteral("the targeted deck has no creature type to choose; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            spec.options = deckTypes;
+        }
         QString value;
         const bool randomName = isName && spec.random;
         if (randomName) {
