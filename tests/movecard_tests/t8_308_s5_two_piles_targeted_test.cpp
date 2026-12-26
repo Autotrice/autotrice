@@ -32,8 +32,8 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -97,7 +97,8 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"portal",
      "Name:Test Portal\nManaCost:3\nTypes:Sorcery\n"
-     "A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ You | PeekAmount$ 10 | RememberPeeked$ True | NoPeek$ True | "
+     "A:SP$ PeekAndReveal | ValidTgts$ Opponent | Defined$ You | PeekAmount$ 10 | RememberPeeked$ True | NoPeek$ True "
+     "| "
      "NoReveal$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ GE10 | SubAbility$ DBTwoPiles\n"
      "SVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | Separator$ Targeted | FaceDown$ True | "
      "ChosenPile$ DBHand | UnchosenPile$ DBExile\n"
@@ -283,7 +284,6 @@ protected:
     QStringList asked;
 };
 
-
 TEST_F(TwoPilesTargetedTest, TheTargetedPlayerSeparatesAndTheChosenPileIsSearchedWhileTheOtherIsExiled)
 {
     startGame();
@@ -317,8 +317,8 @@ TEST_F(TwoPilesTargetedTest, TheTargetedPlayerSeparatesAndTheChosenPileIsSearche
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
-    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size() + zone(players[0], ZoneNames::DECK)->getCards().size() +
-                  1,
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size() +
+                  zone(players[0], ZoneNames::DECK)->getCards().size() + 1,
               libraryBefore);
     EXPECT_GT(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
 }
