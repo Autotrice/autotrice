@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -98,6 +99,10 @@ public:
 const char *kScripts[][2] = {
     {"extorter", "Name:Test Extorter\nManaCost:1 W/B\nTypes:Creature Human Cleric\nPT:1/2\nK:Extort\n"},
     {"bolt", "Name:Test Bolt\nManaCost:2\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2 B\nTypes:Enchantment\n"
+                "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | ActiveZones$ Battlefield | "
+                "Description$ x\n"
+                "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -105,7 +110,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Extorter", "Test Bolt"}) {
+         {"Test Extorter", "Test Bolt", "Test Doubler"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -419,4 +424,68 @@ TEST_F(ExtortLifeLostTest, DecliningToPayDrainsNobody)
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(life(players[2]), 40);
+}
+
+// The drain goes through the life-loss replacements the mutator applies: with every opponent's loss doubled, each
+// opponent loses 2 and the controller gains the 4 the drains really took.
+TEST_F(ExtortLifeLostTest, DoubledDrainGainsWhatWasReallyLost)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Extorter"), nullptr);
+    ASSERT_NE(put(players[0], "Test Doubler"), nullptr);
+    game->setActivePhase(3);
+    addMana(players[0], QLatin1Char('C'), 2);
+    Server_Card *spell = castFromHand("Test Bolt");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(payCost(spell, 2), Response::RespOk);
+    addMana(players[0], QLatin1Char('W'), 1);
+    Server_Card *offer = firstOffer();
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(offer, asked), Response::RespOk) << notices(asked).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage paid;
+    const auto code = answer(0, paid);
+    ASSERT_EQ(code, Response::RespOk) << "error: code " << int(code) << " " << notices(paid).toStdString().substr(0, 400);
+    EXPECT_EQ(life(players[1]), 38);
+    EXPECT_EQ(life(players[2]), 38);
+    EXPECT_EQ(life(players[0]), 44) << notices(paid).toStdString();
+}
+
+namespace
+{
+QStringList lifeLostReasons(const QString &text)
+{
+    const rules::CardScript script = rules::CardScript::parse(text);
+    if (script.faces.isEmpty()) {
+        return {QStringLiteral("unparsed")};
+    }
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    QStringList reasons = support.vetoReasons;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        reasons += ability.reasons;
+    }
+    return reasons;
+}
+} // namespace
+
+// Count$AFLifeLost is read only by a GainLife link after a LoseLife link of its chain; any other reader has nothing
+// recorded and stays manual.
+TEST(ExtortLifeLostSupport, OnlyAGainAfterALoseLifeReadsAFLifeLost)
+{
+    EXPECT_FALSE(lifeLostReasons(QStringLiteral("Name:Test Drain\nManaCost:1 B\nTypes:Sorcery\n"
+                                                "A:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1 | "
+                                                "SubAbility$ Gain\nSVar:Gain:DB$ GainLife | LifeAmount$ X\n"
+                                                "SVar:X:Count$AFLifeLost\n"))
+                     .contains(QStringLiteral("count:AFLifeLost")));
+    // No LoseLife before it.
+    EXPECT_TRUE(lifeLostReasons(QStringLiteral("Name:Test Gain Only\nManaCost:1 B\nTypes:Sorcery\n"
+                                               "A:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$AFLifeLost\n"))
+                    .contains(QStringLiteral("count:AFLifeLost")));
+    // Not a GainLife reader.
+    EXPECT_TRUE(lifeLostReasons(QStringLiteral("Name:Test Draw Lost\nManaCost:1 B\nTypes:Sorcery\n"
+                                               "A:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1 | "
+                                               "SubAbility$ Draw\nSVar:Draw:DB$ Draw | NumCards$ X\n"
+                                               "SVar:X:Count$AFLifeLost\n"))
+                    .contains(QStringLiteral("count:AFLifeLost")));
 }

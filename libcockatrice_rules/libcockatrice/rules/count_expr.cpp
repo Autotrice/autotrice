@@ -7042,6 +7042,11 @@ bool CountExpr::usesParentTarget() const
     return root && nodeUsesParentTarget(*root);
 }
 
+bool CountExpr::usesLifeLost() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::LifeLost; });
+}
+
 bool CountExpr::usesTriggerRememberedCmc() const
 {
     return root && nodeUsesTriggerRememberedCmc(*root);

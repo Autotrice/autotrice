@@ -11,6 +11,7 @@
 #include "effects/entering_amount.h"
 #include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
+#include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
 #include "effects/minigame_expand.h"
@@ -13118,9 +13119,30 @@ QString runResolveSegment(SegmentContext &seg,
             if (sign < 0 && !readsOwnDamage) {
                 // `Count$AFLifeLost`: the life this link takes, for a later link of the chain (Extort's gain). A
                 // player a lock stops from losing life lost none.
+                // The loss goes through the same life-loss replacements as mutators::changeLife (doubling,
+                // prevention), so the gain reads what each player really loses.
+                const rules::CardScriptLibrary *lossLibrary =
+                    game && game->getRoom() && game->getRoom()->getServer()
+                        ? game->getRoom()->getServer()->getCardScriptLibrary()
+                        : nullptr;
+                QList<Server_Player *> everyone;
+                if (lossLibrary && game->getAutomateCardEffects()) {
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        if (auto *real = qobject_cast<Server_Player *>(other)) {
+                            everyone.append(real);
+                        }
+                    }
+                }
                 int taken = 0;
                 for (const Server_Player *p : affected) {
-                    taken += serverrules::canLoseLife(p) ? amount : 0;
+                    if (!serverrules::canLoseLife(p)) {
+                        continue;
+                    }
+                    const Server_Card *unreadable = nullptr;
+                    taken += lossLibrary && game->getAutomateCardEffects() && amount > 0
+                                 ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false,
+                                                                   &unreadable)
+                                 : amount;
                 }
                 remembered.lifeLost = taken;
             }

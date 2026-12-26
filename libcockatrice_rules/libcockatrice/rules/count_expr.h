@@ -531,6 +531,8 @@ public:
     /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
     /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
     [[nodiscard]] bool usesParentTarget() const;
+    /// Whether it reads `Count$AFLifeLost`, the life an earlier LoseLife link of the chain took.
+    [[nodiscard]] bool usesLifeLost() const;
     /// The expression reads `TriggerRemembered$CardManaCost` (a reflexive trigger's remembered triggering spell) or the
     /// carried cards' `$CardPower` / `$CardToughness` / `$Amount`.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;

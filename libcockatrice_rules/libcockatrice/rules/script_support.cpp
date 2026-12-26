@@ -4430,6 +4430,7 @@ struct ChainFlow
     bool choseCard = false;    ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
     bool choseOneCard = false; ///< ... and it is the only ChooseCard so far, a plain one-pick (`Amount$ 1`, the caster)
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
+    bool lostLifePlanned = false; ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
@@ -5003,6 +5004,24 @@ void checkChain(const CardFace &face,
             break;
         }
     }
+    // AFLIFELOST: only a GainLife `LifeAmount$` after a LoseLife link of the chain reads the life that link took (the
+    // GainLife handler fills it in); any other reader has nothing recorded and stays manual.
+    {
+        bool readsLifeLost = false;
+        for (const auto &param : ability.params) {
+            const QString text = param.second.trimmed();
+            const QString body = chainSvars.contains(text) ? chainSvars.value(text) : text;
+            readsLifeLost = readsLifeLost || (body.contains(QLatin1String("AFLifeLost")) &&
+                                              CountExpr::parseAmount(body, chainSvars).usesLifeLost());
+        }
+        const bool gainReads = ability.api == QLatin1String("GainLife") && flow.lostLifePlanned &&
+                               CountExpr::parseAmount(ability.param(QStringLiteral("LifeAmount")).trimmed(),
+                                                      chainSvars)
+                                   .usesLifeLost();
+        if (readsLifeLost && !gainReads) {
+            linkReasons.append(QStringLiteral("count:AFLifeLost"));
+        }
+    }
     if (isOptionalRepeat(ability) && (!flow.plain || !tailRunsStraight(face, ability))) {
         // #2900: "you may repeat this process" is decided on what the last pass did, and the resolver only pauses to
         // ask in a chain that runs straight through (Dance with Calamity's loop is inside a choice).
@@ -5319,6 +5338,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChooseColor")) {
         flow.choseColor = true;
+    }
+    if (ability.api == QLatin1String("LoseLife")) {
+        flow.lostLifePlanned = true;
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
