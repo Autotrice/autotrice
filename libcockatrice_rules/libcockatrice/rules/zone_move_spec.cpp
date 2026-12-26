@@ -312,6 +312,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
+        } else if (key == QLatin1String("Exactly") && !spec.all) {
+            isTrue(key, value, spec.exactly);
         } else if (key == QLatin1String("SameNameAsEach") && !spec.all) {
             spec.sameNameAsEach = value;
         } else if (key == QLatin1String("ShareLandType") && !spec.all) {
@@ -536,7 +538,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             refuse(QStringLiteral("zone-param:") + key);
         }
     }
-    if (!spec.hasDestination) {
+    // T8-308-S3: a pick out of the caster's sideboard that only reveals and remembers the cards (`Exactly$ True`, no
+    // Destination$): a later link moves one of them. Only that shape may leave the destination out.
+    const bool sideboardRevealPick = spec.exactly && !spec.all && spec.origins.size() == 1 &&
+                                     spec.origins.first() == Zone::Sideboard && spec.rememberChanged;
+    if (spec.exactly && !sideboardRevealPick) {
+        refuse(QStringLiteral("zone-param:Exactly"));
+    }
+    if (!spec.hasDestination && !sideboardRevealPick) {
         refuse(QStringLiteral("zone-zone:"));
     }
     // Only a library search reads NoShuffle; any other origin leaves it as an unsupported parameter. DifferentNames
