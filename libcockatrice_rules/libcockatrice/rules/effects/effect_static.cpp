@@ -2563,6 +2563,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.untilEndOfNextTurn = true; // lasts through its owner's next turn: untilEndOfTurnOf, or a stored permission
     } else if (duration == QLatin1String("UntilYourNextUpkeep")) {
         spec.untilNextUpkeep = true;
+    } else if (duration == QLatin1String("UntilTargetedUntaps")) {
+        spec.untilTargetedUntaps = true; // read with the remembered cards: checked below
     } else if (duration == QLatin1String("ThisTurnAndNextTurn")) {
         spec.thisTurnAndNextTurn = true; // a stored permission has no such lapse: checked below
     } else if (duration == QLatin1String("UntilTheEndOfYourNextUntap")) {
@@ -3323,6 +3325,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                  spec.replacements.isEmpty() && spec.effectAbilities.isEmpty();
     if ((spec.untilUntaps || (spec.asLongAsInPlay && !permissionsOnly)) && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
+    }
+    if (spec.untilTargetedUntaps &&
+        (!spec.remembersCards || spec.remembersPlayer || !spec.mayPlay.isEmpty() || !spec.effectAbilities.isEmpty() ||
+         !link.has(QStringLiteral("RememberObjects")))) {
+        spec.reasons.append(QStringLiteral("duration:UntilTargetedUntaps")); // it needs remembered cards to watch
     }
     if (spec.thisTurnAndNextTurn && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:ThisTurnAndNextTurn")); // a stored permission can't last so

@@ -261,7 +261,7 @@ public:
                 continue;
             }
             entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
-            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty()) {
+            if (library && !entry.forgetOnMoved && entry.forgetCounter.isEmpty() && !entry.forgetUntapped) {
                 const rules::CardFacts facts = serverrules::factsOf(*library, card, false);
                 if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
                     entry.rememberedNames.append(facts.name);
@@ -1010,6 +1010,8 @@ public:
                 e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->getTurnNumber());
             } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
+            } else if (spec.untilTargetedUntaps) {
+                e.duration = serverrules::Duration::permanent(); // ends when its last remembered card untaps
             } else if (spec.untilNextTurn && !permissionsOnly) {
                 e.duration = serverrules::Duration::untilTurnOf(e.controllerId);
             } else if (tiedEntry && !permissionsOnly) {
@@ -1332,6 +1334,7 @@ public:
         }
         entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
+        entry.forgetUntapped = spec.untilTargetedUntaps;
         entry.forgetOnPhasedIn = spec.forgetOnPhasedIn;
         entry.phaseInTapped = spec.phaseInTapped;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not

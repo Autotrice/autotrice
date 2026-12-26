@@ -3443,6 +3443,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
         EffectStatic &entry = rules->effectStatics[i];
         bool ended = false;
         bool watchedLeft = false;
+        bool endsWhenEmpty = false; // UntilTargetedUntaps: the effect ends with its last remembered card
         std::optional<EffectStatic> beforeDrop; // what an undo gets when the effect ends here
         QList<DroppedObject> dropped;           // what an undo gets when it goes on
         const auto drop = [&](int r) {
@@ -3459,6 +3460,15 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                     const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
                     if (held && !held->getPhasedOut()) {
                         watchedLeft = true;
+                        drop(r);
+                        continue;
+                    }
+                }
+                // UntilTargetedUntaps: the effect lasts while the card stays tapped; untapped, it is forgotten.
+                if (entry.forgetUntapped) {
+                    const Server_Card *held = serverrules::rememberedCard(this, entry.remembered[r]);
+                    if (held && !held->getTapped()) {
+                        endsWhenEmpty = true;
                         drop(r);
                         continue;
                     }
@@ -3487,6 +3497,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 drop(r);
             }
         }
+        watchedLeft = watchedLeft || (endsWhenEmpty && entry.forgetUntapped);
         const int last =
             beforeDrop && undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
         if (last >= 0 && !(watchedLeft && entry.remembered.isEmpty())) {
@@ -5743,6 +5754,11 @@ void Server_Game::untapActivePlayer()
         }
     }
     serverUntapTurn = turnNumber;
+    // UntilTargetedUntaps: an effect that lasts while its remembered cards stay tapped ends as they untap.
+    if (std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
+                    [](const EffectStatic &e) { return e.forgetUntapped; })) {
+        recomputeStatics(ges);
+    }
     // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
     offerTriggers(ges);
     flushRulesState(ges);

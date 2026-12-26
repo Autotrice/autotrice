@@ -103,6 +103,11 @@ const char *kScripts[][2] = {
              "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"},
     {"mask", "Name:Test Mask\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | ValidTgts$ Creature | "
              "Keywords$ Flying | Duration$ UntilAnimatedFaceup\n"},
+    {"net", "Name:Test Net\nManaCost:2 U\nTypes:Artifact\n"
+            "A:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | SubAbility$ DBEffect\n"
+            "SVar:DBEffect:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ CantActivate | "
+            "ForgetOnMoved$ Battlefield | Duration$ UntilTargetedUntaps\n"
+            "SVar:CantActivate:Mode$ CantBeActivated | ValidCard$ Card.IsRemembered | ValidSA$ Activated\n"},
     {"truce", "Name:Test Truce\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | Stackable$ False | "
               "StaticAbilities$ STCantAttack | Duration$ ThisTurnAndNextTurn\n"
               "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature | Description$ Creatures can't attack.\n"},
@@ -115,6 +120,7 @@ std::string makeDeck()
         deck.addCard("Test Dusk", "main");
         deck.addCard("Test Truce", "main");
         deck.addCard("Test Mask", "main");
+        deck.addCard("Test Net", "main");
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
@@ -373,4 +379,44 @@ TEST_F(DurationWordsTest, AnimateFaceDownBuffUndoesAsOneUnitAndSkipsAFaceUpPerma
     Server_Card *up = put(players[0], "Test Bear");
     activate(mask, up);
     EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "already face up: nothing to last";
+}
+
+TEST(DurationWordsRules, UntilTargetedUntapsNeedsRememberedCards)
+{
+    EXPECT_TRUE(supported("Name:Test Net\nManaCost:2\nTypes:Artifact\nA:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | "
+                          "SubAbility$ DBEffect\nSVar:DBEffect:DB$ Effect | RememberObjects$ Targeted | "
+                          "StaticAbilities$ CantActivate | ForgetOnMoved$ Battlefield | Duration$ UntilTargetedUntaps\n"
+                          "SVar:CantActivate:Mode$ CantBeActivated | ValidCard$ Card.IsRemembered | ValidSA$ Activated\n"));
+    EXPECT_FALSE(supported("Name:Test Net\nManaCost:2\nTypes:Artifact\nA:AB$ Tap | Cost$ 0 | ValidTgts$ Creature | "
+                           "SubAbility$ DBEffect\nSVar:DBEffect:DB$ Effect | StaticAbilities$ CantActivate | "
+                           "Duration$ UntilTargetedUntaps\n"
+                           "SVar:CantActivate:Mode$ CantBeActivated | ValidCard$ Creature | ValidSA$ Activated\n"));
+}
+
+TEST_F(DurationWordsTest, TappedTargetHoldsTheEffectUntilItUntaps)
+{
+    startGame();
+    Server_Card *net = put(players[0], "Test Net");
+    Server_Card *bear = put(players[0], "Test Bear");
+    activate(net, bear);
+    ASSERT_TRUE(bear->getTapped());
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    advance(1); // an opponent's turn: the bear stays tapped, the effect outlives the turn
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    advance(2); // my untap step untaps the bear
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationWordsTest, TappedTargetEffectUndoesWithItsResolve)
+{
+    startGame();
+    Server_Card *net = put(players[0], "Test Net");
+    Server_Card *bear = put(players[0], "Test Bear");
+    activate(net, bear);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_FALSE(bear->getTapped());
 }
