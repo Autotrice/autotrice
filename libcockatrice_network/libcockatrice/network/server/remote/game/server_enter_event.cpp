@@ -2162,7 +2162,8 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                      [](const TypeSource &a, const TypeSource &b) { return a.timestamp < b.timestamp; });
 
     QList<serverrules::TypeGrantStep> grantSteps;
-    // The grants but this card's own `AddType$ ChosenType` line (see below): what decides whether it keeps its abilities.
+    // The grants but this card's own `AddType$ ChosenType` line (see below): what decides whether it keeps its
+    // abilities.
     QList<serverrules::TypeGrantStep> otherSteps;
     const QStringList baseTypes = result.facts.types;
     const bool baseChangeling = result.facts.changeling;

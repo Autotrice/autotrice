@@ -4,8 +4,8 @@
  *  @ingroup Tests
  */
 
-#include "game/game_config.h"
 #include "game/effect_handler.h"
+#include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -22,12 +22,12 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -39,7 +39,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // `RNG_Abstract *rng` is defined once for the grouped movecard suite by movecard_rng.cpp.
 namespace
@@ -93,11 +92,13 @@ public:
     }
 };
 
-const char *kPassageHead = "Name:%1\nManaCost:no cost\nTypes:Land\n"
-                           "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseBasic | "
-                           "ReplacementResult$ Updated\n"
-                           "SVar:DBChooseBasic:DB$ ChooseType | ETB$ True | Type$ Basic Land | SubAbility$ DBTap\n";
-const char *kPassageStatic = "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType | RemoveLandTypes$ True\n";
+const char *kPassageHead =
+    "Name:%1\nManaCost:no cost\nTypes:Land\n"
+    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseBasic | "
+    "ReplacementResult$ Updated\n"
+    "SVar:DBChooseBasic:DB$ ChooseType | ETB$ True | Type$ Basic Land | SubAbility$ DBTap\n";
+const char *kPassageStatic =
+    "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType | RemoveLandTypes$ True\n";
 
 QString passage(const QString &name, const QString &tapLine)
 {
@@ -148,7 +149,8 @@ protected:
         server.library.addScript("p/test_passage_opp.txt",
                                  passage("Test Passage Opp", "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | "
                                                              "UnlessCost$ PayLife<2> | UnlessPayer$ Opponent\n"));
-        server.library.addScript("i/island.txt", "Name:Island\nTypes:Basic Land Island\nA:AB$ Mana | Cost$ T | Produced$ U\n");
+        server.library.addScript("i/island.txt",
+                                 "Name:Island\nTypes:Basic Land Island\nA:AB$ Mana | Cost$ T | Produced$ U\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
