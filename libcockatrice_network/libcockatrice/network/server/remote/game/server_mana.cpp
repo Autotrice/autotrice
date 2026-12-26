@@ -3116,6 +3116,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 lot.keywords = ability.addsKeywords;
                 lot.keywordValid = ability.addsKeywordsValidText;
                 lot.keywordPermanent = ability.addsKeywordsPermanent;
+                // MANA-SPENT-TRIGGER: the "when this mana is spent" line travels with this ability's own mana.
+                lot.spentSvar = ability.spentTriggerSvar;
                 if (lot.count > 0) {
                     record.provAdded.append(lot);
                 }

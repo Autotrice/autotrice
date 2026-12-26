@@ -888,6 +888,61 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
 
 namespace
 {
+/// MANA-SPENT-TRIGGER: whether the `TriggersWhenSpent$` SVar @p svar of @p face is a line the server runs when the
+/// mana is spent on a spell: `Mode$ SpellCast` with a `ValidCard$` selector that parses and `ValidActivatingPlayer$
+/// You` (or none), and an `Execute$` body that is a single Draw, GainLife or Scry link with a literal amount.
+bool spentTriggerRunnable(const CardFace &face, const QString &svar)
+{
+    if (svar.isEmpty() || !face.svars.contains(svar)) {
+        return false;
+    }
+    const ScriptAbility line = ScriptAbility::parse(face.svars.value(svar));
+    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("SpellCast")) {
+        return false;
+    }
+    static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "Execute", "TriggerDescription"};
+    for (const auto &pair : line.params) {
+        if (!known.contains(pair.first)) {
+            return false;
+        }
+    }
+    const QString player = line.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
+    if (!player.isEmpty() && player != QLatin1String("You")) {
+        return false;
+    }
+    const QString valid = line.param(QStringLiteral("ValidCard")).trimmed();
+    if (!valid.isEmpty() && !ValidSelector::parse(valid).isSupported()) {
+        return false;
+    }
+    const QString execute = line.param(QStringLiteral("Execute")).trimmed();
+    if (!face.svars.contains(execute)) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(execute));
+    if (!body.isValid() || body.has(QStringLiteral("SubAbility")) || body.has(QStringLiteral("ValidTgts")) ||
+        body.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    static const QHash<QString, QString> amountKey = {
+        {"Draw", "NumCards"}, {"GainLife", "LifeAmount"}, {"Scry", "ScryNum"}};
+    if (!amountKey.contains(body.api)) {
+        return false;
+    }
+    const QString amountParam = amountKey.value(body.api);
+    for (const auto &pair : body.params) {
+        if (pair.first != amountParam &&
+            (pair.first != QLatin1String("Defined") || pair.second.trimmed() != QLatin1String("You")) &&
+            pair.first != QLatin1String("SpellDescription")) {
+            return false;
+        }
+    }
+    bool ok = true;
+    if (body.has(amountParam)) {
+        body.param(amountParam).trimmed().toInt(&ok);
+    }
+    return ok;
+}
+
 /// One `AB$ Mana` / `ManaReflected` line as a ManaAbility; false when its cost has a part the mana path does not read.
 /// @p face supplies the SVars the line names (the grantor's, for a granted line).
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
@@ -904,9 +959,18 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     // mana.condition below, which the server checks on activation. SorcerySpeed$ and ActivationPhases$ are not
     // listed either: they are read below (MANA-ACTIVATION-GATES) and the server enforces them at the tap.
     // InstantSpeed$ only widens timing, and the server has no priority model to enforce it against.
-    // TriggersWhenSpent$: the "when this mana is spent" trigger (CR 106.6) is not implemented, so the mana would be
-    // added without it; refuse as `param:Mana.TriggersWhenSpent`.
-    static const QStringList vetoed = {QStringLiteral("Activator"), QStringLiteral("TriggersWhenSpent")};
+    // TriggersWhenSpent$: the "when this mana is spent" trigger (CR 106.6) is run only for a SpellCast line that
+    // spentTriggerRunnable() accepts (read below); any other would add the mana without it, so it is refused as
+    // `param:Mana.TriggersWhenSpent`.
+    QStringList vetoed = {QStringLiteral("Activator")};
+    if (ability.has(QStringLiteral("TriggersWhenSpent"))) {
+        const QString svar = ability.param(QStringLiteral("TriggersWhenSpent")).trimmed();
+        if (spentTriggerRunnable(face, svar)) {
+            mana.spentTriggerSvar = svar;
+        } else {
+            vetoed << QStringLiteral("TriggersWhenSpent");
+        }
+    }
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs

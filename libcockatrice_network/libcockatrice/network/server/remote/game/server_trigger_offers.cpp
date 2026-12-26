@@ -540,6 +540,82 @@ static void endEffectStatic(Server_Game *game, int effectId, const QString &sour
     game->pushResolveRecord(record);
 }
 
+namespace
+{
+/// MANA-SPENT-TRIGGER (CR 106.6, 603.2, 605.1a): a spell paid with mana its source tagged with `TriggersWhenSpent$`
+/// raises that source's SpellCast line once per mana spent, controlled by the caster, when the line's `ValidCard$` and
+/// `ValidActivatingPlayer$` accept the spell. The offer is a granted-trigger token named for the source (the face
+/// holding the SVars). Only mana tapped for this very payment is counted (low > 0); mana floated earlier, and a
+/// payment made by hand, tag nothing.
+void offerSpentManaTriggers(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const QList<TriggerEvent> &events,
+                            GameEventStorage &ges,
+                            QList<QPair<int, int>> *createdOut)
+{
+    const rules::TriggerEventRule *rule =
+        rules::TriggerModeRegistry::instance().ruleFor(rules::TriggerSpec::Event::SpellCast);
+    for (const TriggerEvent &event : events) {
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || !event.spellPaidEvent || !rule ||
+            !event.spell.spentFrom.known) {
+            continue;
+        }
+        auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
+        Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
+        Server_CardZone *table = caster ? caster->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!stack || !table || caster->getConceded()) {
+            continue;
+        }
+        for (const rules::SpentProvenance::Source &source : event.spell.spentFrom.sources) {
+            Server_Card *host = source.spentSvar.isEmpty() || source.low <= 0 ? nullptr : table->getCard(source.id);
+            if (!host || host->getZoneChanges() != source.zoneChanges || host->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, host);
+            if (!face || !face->svars.contains(source.spentSvar)) {
+                continue;
+            }
+            const rules::ScriptAbility line = rules::effectTriggerLine(face->svars.value(source.spentSvar));
+            const rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+            if (!spec.unsupported.isEmpty() || !rules::checkTriggerLine(*face, line).isEmpty() ||
+                !spec.matches(rules::TriggerSpec::Event::SpellCast)) {
+                continue;
+            }
+            rules::TriggerContext context;
+            context.spell = event.spell;
+            context.spell.card.isSource = false;
+            context.spell.card.youControl = true;
+            context.casterIsController = true;
+            context.turnPlayerKnown = event.turnPlayerId >= 0;
+            context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
+            context.controllerIsTurnPlayer = context.casterIsTurnPlayer;
+            if (!rule->matches(spec, context)) {
+                continue;
+            }
+            for (int n = 0; n < source.low; ++n) {
+                Server_Card *offer = caster->createTokenCard(
+                    stack, {host->getName(), host->getProviderId()}, stack->getCards().size(), 0,
+                    annotationFor(line, host->getName(), rules::TriggerSpec::Event::SpellCast), true, ges, false,
+                    QString(), QString(), AbilityTokenMark{host, -1, rules::kGrantedTriggerOffer});
+                if (!host->getActiveFace().isEmpty()) {
+                    offer->setActiveFace(host->getActiveFace());
+                }
+                offer->setOfferedTriggerSvar(source.spentSvar);
+                offer->setOfferedEvent(eventRecordFor(event));
+                if (createdOut) {
+                    createdOut->append({caster->getPlayerId(), offer->getId()});
+                }
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+                notice.set_card_id(offer->getId());
+                notice.set_card_name(host->getName().toStdString());
+                ges.enqueueGameEvent(notice, caster->getPlayerId());
+            }
+        }
+    }
+}
+} // namespace
+
 void offerTriggers(Server_Game *game,
                    const QList<TriggerEvent> &rawEvents,
                    GameEventStorage &ges,
@@ -556,6 +632,7 @@ void offerTriggers(Server_Game *game,
 
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, *library);
+    offerSpentManaTriggers(game, *library, rawEvents, ges, createdOut);
 
     // KW-HAUNT: pruneEffectStatics keeps a haunt link past the death of its haunted creature so the offers below can
     // still see it (a state-based death prunes before it offers). Once they have judged this batch, drop the links
@@ -3772,7 +3849,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Dies, Event::Cycled, Event::Discarded, Event::DiscardedAll, Event::Sacrificed, Event::Exploited,
         Event::TapsForMana, Event::LifeLost,
         Event::DamagePrevented, // damage to a player an effect or combat prevention stopped
-        Event::Drawn, // a Draw effect's cards
+        Event::Drawn,           // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
         Event::TurnFaceUp, // a SetState effect turned a face-down permanent up (the flip hook notes the same event)
         // A Room's door an effect unlocked or locked (UnlockDoor), and the second door's FullyUnlock: the active face

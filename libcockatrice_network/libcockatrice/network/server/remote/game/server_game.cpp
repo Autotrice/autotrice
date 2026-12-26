@@ -3364,6 +3364,14 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
             if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellTargetEvent &&
                 !event.spellPaidEvent && spell) {
                 rules->castOffers[{event.controllerId, spell->getId()}] = made;
+            } else if (event.kind == rules::TriggerSpec::Event::SpellCast && event.spellPaidEvent && spell) {
+                // MANA-SPENT-TRIGGER: the offers the spent mana raised are taken back with the cast.
+                QList<QPair<int, int>> &kept = rules->castOffers[{event.controllerId, spell->getId()}];
+                for (const QPair<int, int> &offer : made) {
+                    if (!kept.contains(offer)) {
+                        kept.append(offer);
+                    }
+                }
             }
         }
     }
