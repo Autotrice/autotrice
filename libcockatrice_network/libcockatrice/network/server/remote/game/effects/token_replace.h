@@ -36,14 +36,18 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
 /// (`Amount$`, or "that many" of the matching tokens when omitted). When one order gives at least as many of each kind
 /// as every other it is used; otherwise (MTG 616.1: the creating player picks) the effect stays manual. @p plan.total
 /// is kept to the whole resolve: the 100 token cap applies to the best order's amounts. Returns the reason the plan
-/// can't be applied, or empty. A "you may" line (`Optional$`) that applies is put to @p owner through @p ask;
-/// without @p ask it refuses. @p pending is set when the question is still open: the caller stops there.
+/// can't be applied, or empty. t8-438a: a line that changes who controls the tokens (Crafty Cutpurse) is applied first
+/// and the other lines are read for the new controller, who is stored in @p controllerOut; a caller that passes none
+/// (every caller that can't create the tokens under someone else) is refused. A "you may" line (`Optional$`) that
+/// applies is put to @p owner through @p ask; without @p ask it refuses. @p pending is set when the question is still
+/// open: the caller stops there.
 QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const QList<Server_Player *> &players,
                                const Server_Player *owner,
                                TokenPlan &plan,
                                const TokenAsk &ask = {},
-                               bool *pending = nullptr);
+                               bool *pending = nullptr,
+                               Server_Player **controllerOut = nullptr);
 
 } // namespace effectsupport
 
