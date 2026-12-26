@@ -7341,7 +7341,8 @@ bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigg
         return false;
     }
     const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
-    return execute.isValid() && execute.kind == QLatin1String("DB") && execute.api == QLatin1String("ChooseDirection") &&
+    return execute.isValid() && execute.kind == QLatin1String("DB") &&
+           execute.api == QLatin1String("ChooseDirection") &&
            execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
 }
 

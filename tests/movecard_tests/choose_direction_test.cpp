@@ -449,11 +449,12 @@ TEST_F(ChooseDirectionTest, ABarrierFaceIsReadableAndAStaticWithNoChooserIsNot)
     for (const char *mode : {"Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
                              "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self",
                              "Mode$ Sacrificed | ValidCard$ Card.Self"}) {
-        EXPECT_TRUE(faceReasonsOf(QStringLiteral("Name:Test D\nTypes:Enchantment\nT:%1 | Execute$ T1\n"
-                                                 "SVar:T1:DB$ ChooseDirection\n"
-                                                 "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n")
-                                      .arg(QLatin1String(mode)))
-                        .contains("choosedirection:unused"))
+        EXPECT_TRUE(
+            faceReasonsOf(QStringLiteral("Name:Test D\nTypes:Enchantment\nT:%1 | Execute$ T1\n"
+                                         "SVar:T1:DB$ ChooseDirection\n"
+                                         "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n")
+                              .arg(QLatin1String(mode)))
+                .contains("choosedirection:unused"))
             << mode;
     }
     // So does a bare choice reached from a top-level ability, which the server cannot run off the battlefield.
@@ -466,7 +467,8 @@ TEST_F(ChooseDirectionTest, ABarrierFaceIsReadableAndAStaticWithNoChooserIsNot)
 
 TEST_F(ChooseDirectionTest, BarrierKeepsTheDirectionAndNewChoiceReplacesItAndLeavingEndsIt)
 {
-    seats = 4; // "the nearest opponent in that direction" needs two opponents on each side to be told from "an opponent"
+    seats =
+        4; // "the nearest opponent in that direction" needs two opponents on each side to be told from "an opponent"
     startGame();
     // Enters under player 0, and its enters trigger is offered.
     Server_Card *inHand = put(players[0], "Test Barrier", ZoneNames::HAND);

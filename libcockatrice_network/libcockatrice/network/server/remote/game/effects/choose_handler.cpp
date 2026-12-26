@@ -863,10 +863,11 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kDirectionFamily);
-        // The choice is kept only by an offered trigger whose face carries the static that reads it, checked here on the
-        // face itself rather than assumed from the offer.
+        // The choice is kept only by an offered trigger whose face carries the static that reads it, checked here on
+        // the face itself rather than assumed from the offer.
         rules::TriggerScope scope;
-        const rules::CardFace *face = ctx.library && ctx.sourcePermanent ? serverrules::faceOf(*ctx.library, ctx.sourcePermanent) : nullptr;
+        const rules::CardFace *face =
+            ctx.library && ctx.sourcePermanent ? serverrules::faceOf(*ctx.library, ctx.sourcePermanent) : nullptr;
         scope.keepsDirection = ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger() && face &&
                                rules::hasChosenDirectionStatic(*face);
         if (!check || !check->checkWithScope || !check->checkWithScope(link, false, ctx.svars, scope).isEmpty() ||
