@@ -4325,6 +4325,26 @@ std::optional<int> costTally(const rules::CostModifier &mod,
                 continue;
             }
             ++arrows;
+            if (mod.tallyFiltered) {
+                // Only a permanent or card that matches the selector counts; a player or anything unreadable
+                // leaves the price to the payer.
+                const Server_Card *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+                if (!target) {
+                    continue;
+                }
+                const auto *owner = target->getZone() ? target->getZone()->getPlayer() : nullptr;
+                rules::CardFacts facts = serverrules::factsOf(library, target, owner == controller,
+                                                              target == source, false, source);
+                facts.ownerKnown = true;
+                facts.youOwn = owner == controller;
+                const rules::Match match = mod.tallySelector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return std::nullopt;
+                }
+                if (match != rules::Match::Yes) {
+                    continue;
+                }
+            }
             distinct.insert(arrow->getTargetItem());
         }
         if (arrows == 0) {
