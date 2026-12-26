@@ -111,6 +111,10 @@ const char *kScripts[][2] = {
     {"star", "Name:Test Star\nManaCost:3\nTypes:Creature Elemental\nPT:*/*\n"},
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact\n"},
+    {"god", "Name:Test God\nManaCost:3 B\nTypes:Legendary Enchantment Creature God\nPT:2/2\n"
+            "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT5\n"
+            "SVar:X:Count$Devotion.Black\n"},
+    {"shrine", "Name:Test Shrine\nManaCost:B B B B\nTypes:Enchantment\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"clone",
      "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
@@ -134,7 +138,7 @@ std::string makeDeck()
                              "Test Other Legend", "Test Mirror", "Test Opp Mirror", "Test Aura",   "Test Aura",
                              "Test Curse",        "Test Star",   "Test Shifter",    "Test Clone",  "Test Walker",
                              "Test Vanilla Zero", "Test Warden", "Test Warden",     "Test Bestow", "Test Pyre Walker",
-                             "Test Blank Walker"}) {
+                             "Test Blank Walker", "Test God",    "Test Shrine"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -625,6 +629,60 @@ TEST_F(SbaTest, TypeChangingStaticSkipsTypeChecksButNotCounters)
     const QList<SbaFinding> got = sbas();
     ASSERT_EQ(got.size(), 1);
     EXPECT_EQ(got[0].kind, SbaFinding::CounterCancel);
+}
+
+// #3955: a God's type is settled by its devotion, so it doesn't stop the checks for the other permanents.
+TEST_F(SbaTest, AGodLeavesTheLegendRuleOn)
+{
+    put(players[1], "Test God");
+    put(players[0], "Test Legend");
+    put(players[0], "Test Legend");
+    EXPECT_EQ(sbasOfKind(SbaFinding::LegendRule).size(), 1);
+}
+
+TEST_F(SbaTest, AGodLeavesTheZeroToughnessCheckOn)
+{
+    put(players[1], "Test God");
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(SbaTest, AGodLeavesTheUnattachedAuraCheckOn)
+{
+    put(players[1], "Test God");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    move(players[0], bear, ZoneNames::GRAVE);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+}
+
+TEST_F(SbaTest, AGodDiesOfZeroToughnessOnlyWhileItIsACreature)
+{
+    Server_Card *god = put(players[0], "Test God");
+    counter(players[0], god, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test God"), 1); // devotion 1: no creature
+    put(players[0], "Test Shrine");
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test God"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test God"), 1);
+}
+
+TEST_F(SbaTest, NothingDiesWhileATypeIsInDoubt)
+{
+    Server_Card *god = put(players[0], "Test God");
+    Server_Card *unread = put(players[0], "Forest");
+    unread->setManualTypes({"Land"}); // types given by hand: its mana cost, and so the devotion, isn't known
+    put(players[0], "Test Shrine");
+    counter(players[0], god, "-1/-1", 2);
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test God"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::ZeroToughness).isEmpty());
 }
 
 TEST_F(SbaTest, OutputIsCappedWithOneMoreEntry)
