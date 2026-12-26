@@ -10369,13 +10369,19 @@ QString runResolveSegment(SegmentContext &seg,
     };
     // Divided amounts (damage, counters): the caster splits @p total among the targets, at least 1 each, through a
     // DIVIDE prompt. One target takes it all without asking. False: the prompt is pending or refused (prompts.refusal).
-    auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split) {
+    // @p responder answers instead of the caster (DividerOnResolution$); @p minEach 0 lets a target get none ("any
+    // number of those Wolves").
+    auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split,
+                           Server_Player *responder = nullptr, int minEach = 1) {
         if (hit.size() == 1) {
             split.append(total);
         } else if (hit.size() > 1) {
             PromptSpec spec;
             spec.kind = PromptSpec::Divide;
-            spec.min = 1; // the least any one target may get
+            if (responder) {
+                spec.responderId = responder->getPlayerId();
+            }
+            spec.min = minEach; // the least any one target may get
             spec.max = total;
             spec.total = total;
             spec.text = QStringLiteral("Divide %1 %2 among the targets").arg(total).arg(what);
@@ -15102,6 +15108,60 @@ QString runResolveSegment(SegmentContext &seg,
                 if (resolvearms::resolveDamageDefinedCards(armContext, defined, definedCards, definedReason)) {
                     if (!definedReason.isEmpty()) {
                         return definedReason;
+                    }
+                    if (link.has(QStringLiteral("DividerOnResolution"))) {
+                        // DIVIDER-ON-RESOLUTION: the decider (the parent target's controller) may decline, then
+                        // divides the amount among the cards as this resolves (any number of them, none included).
+                        // Support admits only ParentTargetedController for both, so the controller is read here.
+                        Server_Player *decider = handlerContext.parentTargetController;
+                        if (!decider) {
+                            const QString why =
+                                QStringLiteral("who divides this damage can't be told; deal it by hand");
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                              QStringLiteral("resolve"));
+                            return why;
+                        }
+                        QList<Target> hit;
+                        for (const EffectTarget &each : definedCards) {
+                            if (each.card && serverrules::exists(each.card)) {
+                                Target t;
+                                t.card = each.card;
+                                t.controller = each.controller;
+                                hit.append(t);
+                            }
+                        }
+                        if (hit.isEmpty() || amount <= 0) {
+                            definedCards.clear(); // nothing to divide among: nobody is asked
+                        } else {
+                            PromptSpec may;
+                            may.kind = PromptSpec::Confirm;
+                            may.responderId = decider->getPlayerId();
+                            may.text = QStringLiteral("Do you want to deal %1 damage divided among the remembered "
+                                                      "creatures for %2?")
+                                           .arg(amount)
+                                           .arg(nameOf(card));
+                            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                           {QStringLiteral("no"), QStringLiteral("No")}};
+                            QStringList mayKeys;
+                            if (!handlerContext.ask(may, mayKeys)) {
+                                return prompts.refusal; // empty when the cursor holds the question
+                            }
+                            definedCards.clear();
+                            if (mayKeys.value(0) == QLatin1String("yes")) {
+                                QList<int> split;
+                                if (!divideAmong(hit, amount, QStringLiteral("damage"), split, decider, 0)) {
+                                    return prompts.refusal;
+                                }
+                                for (int i = 0; i < hit.size() && i < split.size(); ++i) {
+                                    if (split[i] > 0) {
+                                        reason = damageCard(hit[i].card, hit[i].controller, split[i]);
+                                        if (!reason.isEmpty()) {
+                                            return halted ? prompts.refusal : reason;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     for (const EffectTarget &each : definedCards) {
                         reason = damageCard(each.card, each.controller, amount);
