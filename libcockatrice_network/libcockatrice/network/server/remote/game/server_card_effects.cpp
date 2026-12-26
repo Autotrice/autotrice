@@ -12911,6 +12911,12 @@ QString runResolveSegment(SegmentContext &seg,
                 (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
             if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
+                // A Manifest that remembers its cards with no target player remembers nothing: the set is known
+                // (empty), so a later `Remembered$Amount` link reads 0 instead of an unknown amount.
+                if (api == QLatin1String("Manifest") &&
+                    link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True")) {
+                    remembered.produced = true;
+                }
                 continue;
             }
         }
