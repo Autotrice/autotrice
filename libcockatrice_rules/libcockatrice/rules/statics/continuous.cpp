@@ -312,6 +312,15 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool youKeyword = playerKeyword.supported() &&
                             ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
                             !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
+    // PLAYER-HAND-KEYWORD: `Affected$ You | AddKeyword$ PayLifeInsteadOf:B` (K'rrik): the keyword is shown and the
+    // players apply the alternative payment by hand, the way a granted copy on a card is (keyword_grant.cpp). `You`
+    // is a player, not a card selector, so it is not a `valid:` reason.
+    const QString handKeyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    const bool youHandKeyword =
+        !youKeyword && ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+        handKeyword.startsWith(QLatin1String("PayLifeInsteadOf:")) &&
+        !handKeyword.section(QLatin1Char(':'), 1).trimmed().isEmpty() && !ability.has(QStringLiteral("AddPower")) &&
+        !ability.has(QStringLiteral("AddToughness"));
     // PLAYER-KEYWORD-MIXED: `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` also grants the keyword to
     // permanents; KeywordGrant judges those, so the Affected$ check below sees only the permanent parts.
     const QString affectedParam = ability.param(QStringLiteral("Affected")).trimmed();
@@ -336,6 +345,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
              value.trimmed() == QLatin1String("True")) ||
             key == QLatin1String("AddSVar")) {
             continue;
+        }
+        if (youHandKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
+                               key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
+            continue; // the players apply the payment by hand
         }
         if (youKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                            key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
