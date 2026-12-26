@@ -1892,7 +1892,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Imprinted"));
         static const QSet<QString> fromLibrary = {"Hand", "Graveyard", "Exile", "Battlefield"};
-        if (!fromLibrary.contains(destination)) {
+        if (defined == QLatin1String("Imprinted") && isRandomLibraryBottom(ability)) {
+            // T8-778: the rest of the looked cards go to the bottom (see planLibraryRemembered).
+            reasons.removeAll(QStringLiteral("param:ChangeZone.LibraryPosition"));
+            reasons.removeAll(QStringLiteral("param:ChangeZone.RandomOrder"));
+        } else if (!fromLibrary.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
         const LinkCondition condition = LinkCondition::parse(ability);

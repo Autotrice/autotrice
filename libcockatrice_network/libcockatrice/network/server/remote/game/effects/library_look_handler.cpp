@@ -753,6 +753,16 @@ public:
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
         const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
+        // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
+        // `ImprintRest$ True` keeps the unpicked ones for it.
+        const bool changeLater = link.param(QStringLiteral("ChangeLater")).trimmed() == QLatin1String("True");
+        const bool imprintRest = link.param(QStringLiteral("ImprintRest")).trimmed() == QLatin1String("True");
+        if ((changeLater && (!remember || !ctx.remembered)) || (imprintRest && !changeLater)) {
+            const QString reason = QStringLiteral("this pick has no later move to make; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         if (isDig && (pickedZone.isEmpty() || restZone.isEmpty() || restZone == QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("Dig puts cards somewhere the server doesn't; resolve it by hand");
         }
@@ -1335,8 +1345,8 @@ public:
                     }
                 }
             }
-            const bool orderRest =
-                !isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder);
+            const bool orderRest = !changeLater && (!isDig || (restZone == QLatin1String(ZoneNames::DECK) &&
+                                                               !randomRest && !skipReorder));
             if (isDig && randomRest) {
                 for (int i = 0; i < ordered.size() - 1; ++i) {
                     ordered.swapItemsAt(i, int(rng->rand(i, ordered.size() - 1)));
@@ -1467,7 +1477,10 @@ public:
                     }
                 }
             }
-            for (const Server_Card *c : chosen) {
+            if (changeLater && imprintRest) {
+                ctx.remembered->imprinted.append(ordered);
+            }
+            for (const Server_Card *c : changeLater ? decltype(chosen){} : chosen) {
                 if (api == QLatin1String("Scry")) {
                     result.bottom.append(c->getId());
                 } else if (api == QLatin1String("Surveil")) {
@@ -1483,7 +1496,7 @@ public:
                     }
                 }
             }
-            for (const Server_Card *c : ordered) {
+            for (const Server_Card *c : changeLater ? decltype(ordered){} : ordered) {
                 if (isDig) {
                     place(c->getId(), restZone, restPos);
                     if (restZone == QLatin1String(ZoneNames::TABLE)) {
@@ -1496,7 +1509,7 @@ public:
                 }
             }
             if (ctx.remembered) {
-                for (Server_Card *c : looked) {
+                for (Server_Card *c : changeLater ? decltype(looked){} : looked) {
                     const int id = c->getId();
                     if (!result.top.contains(id) && !result.bottom.contains(id) && !result.mid.contains(id)) {
                         ctx.remembered->movedFromLibrary.insert(c);
