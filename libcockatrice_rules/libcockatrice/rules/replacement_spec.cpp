@@ -1665,7 +1665,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",          "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",        "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination", "EffectZone",    "RetiresEffect"};
+                                           "Cycling",     "ExcludeDestination", "EffectZone",        "RetiresEffect"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -3761,7 +3761,21 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // came off than asked" (`Count$RememberedSize` < the damage amount); the server needs that removal first.
         static const QSet<QString> keys = {"SacValid",   "ConditionCheckSVar", "ConditionSVarCompare",
                                            "SubAbility", "SpellDescription",   "StackDescription"};
-        if (!onlyKeys(link, keys) || link.param(QStringLiteral("SacValid")).trimmed() != QLatin1String("Self")) {
+        // t8-831: "sacrifice that many permanents instead" (Dralnu, Lich Lord): the holder's controller picks that
+        // many of their own permanents through the sacrifice handler; the count is the damage the line replaces.
+        static const QSet<QString> pickKeys = {"Defined",    "SacValid",         "Amount",
+                                               "SubAbility", "SpellDescription", "StackDescription"};
+        static const QRegularExpression pickable(
+            QStringLiteral("^(Permanent|Creature|Land|Artifact|Enchantment)(\\.YouCtrl)?$"));
+        const QString sacValid = link.param(QStringLiteral("SacValid")).trimmed();
+        if (sacValid != QLatin1String("Self")) {
+            return onlyKeys(link, pickKeys) && pickable.match(sacValid).hasMatch() &&
+                   (!link.has(QStringLiteral("Defined")) ||
+                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You")) &&
+                   link.has(QStringLiteral("Amount")) &&
+                   damageBodyAmountOk(face, link.param(QStringLiteral("Amount")), true);
+        }
+        if (!onlyKeys(link, keys)) {
             return false;
         }
         if (!link.has(QStringLiteral("ConditionCheckSVar")) && !link.has(QStringLiteral("ConditionSVarCompare"))) {
