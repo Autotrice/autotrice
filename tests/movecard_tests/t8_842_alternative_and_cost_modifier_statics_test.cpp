@@ -30,14 +30,14 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -113,8 +113,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You",
-                             "Test Fist"}) {
+    for (const char *name :
+         {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You", "Test Fist"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
