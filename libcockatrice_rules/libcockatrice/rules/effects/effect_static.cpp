@@ -2343,8 +2343,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     const bool readsCards = phaseWho == TriggerSpec::PlayerFilter::ControlsRememberedCard ||
                                             phaseWho == TriggerSpec::PlayerFilter::ControlsRememberedCreature;
                     const bool readsPlayer = trigger.api == QLatin1String("Phase") && !readsCards;
-                    const bool keepsWhatItReads =
-                        readsPlayer ? spec.remembersPlayer : (!mentionsRemembered || spec.remembersCards);
+                    // t8-931: a combat DamageDone trigger whose victim is exactly `Player.IsRemembered` reads the
+                    // player the link remembered (Great Train Heist: a targeted opponent); the server matches the
+                    // damaged player against the effect's remembered players.
+                    const bool readsDamagedPlayer =
+                        trigger.api == QLatin1String("DamageDone") && mentionsRemembered &&
+                        trigger.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True") &&
+                        trigger.param(QStringLiteral("ValidTarget")).trimmed() ==
+                            QLatin1String("Player.IsRemembered") &&
+                        !trigger.param(QStringLiteral("ValidSource")).contains(QLatin1String("Remembered"));
+                    const bool keepsWhatItReads = readsPlayer || readsDamagedPlayer
+                                                      ? spec.remembersPlayer
+                                                      : (!mentionsRemembered || spec.remembersCards);
                     refused = refused || !keepsWhatItReads || !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
