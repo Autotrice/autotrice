@@ -17,6 +17,7 @@
 class GameEventStorage;
 class CombatState;
 class Server_Card;
+struct DepartedEventCard;
 class Server_Game;
 class Server_Player;
 struct CombatBlockSnapshot;
@@ -279,6 +280,9 @@ private:
     const TriggeredObjectsScope *previous;
 };
 
+/// Records in the turn history that @p controller sacrificed @p card; call before it moves.
+void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card);
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.
@@ -300,7 +304,7 @@ nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &librar
 /// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
 /// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
 /// the legend rule read this; script lookups keep Server_Card::getName().
-QString nameInEffect(const Server_Card *card);
+QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
 /// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
@@ -423,7 +427,9 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source,
                             const Server_Card *triggeredCard = nullptr,
-                            const rules::TriggerContext *context = nullptr);
+                            const rules::TriggerContext *context = nullptr,
+                            const DepartedEventCard *departed = nullptr,
+                            const QList<int> *rememberedPlayers = nullptr);
 
 /// Just @p condition (one gate expression), measured from @p controller's side now: what `ResolvingCheck$ <key>`
 /// judges again as the trigger resolves, without the trigger's other gate expressions or its zone/designation
@@ -435,7 +441,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const Server_Player *controller,
                                 const Server_Card *source,
                                 const Server_Card *triggeredCard = nullptr,
-                                const rules::TriggerContext *context = nullptr);
+                                const rules::TriggerContext *context = nullptr,
+                                const DepartedEventCard *departed = nullptr);
 
 /// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
 bool isGrantingTypes();

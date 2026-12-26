@@ -143,6 +143,7 @@ struct TokenPlan
     bool chosenType = false;                        ///< TokenTypes$ ChosenType: the source's chosen creature type
     bool chosenColor = false;                       ///< TokenColors$ ChosenColor: the source's chosen colour
     bool rememberSource = false; ///< RememberSource$: each token remembers the resolving source permanent
+    bool addTriggersFromExiled = false; ///< AddTriggersFrom$ ExiledCards
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
     /// TOKEN-COUNTERS: `WithCountersType$` / `WithCountersAmount$`: counters each new token enters with.
     QString counterType;
@@ -443,6 +444,17 @@ int replacedMillCount(const rules::CardScriptLibrary &library,
                       int count,
                       const Server_Card **unknownReplacer = nullptr);
 
+/// How many more cards @p player draws when a creature of theirs connives, copies they make of a spell, or cards
+/// they look at when they scry, after the face-up battlefield lines of @p kind (rules::ReplacementSpec::eventBonus)
+/// they control. @p eventBit is that event's ReplacementSpec::EventKind. When a line the server can't apply could
+/// apply, @p unknownReplacer names the card and the result is 0: the caller refuses.
+int replacedEventBonus(const rules::CardScriptLibrary &library,
+                       const QList<Server_Player *> &players,
+                       const Server_Player *player,
+                       int eventBit,
+                       rules::ReplacementSpec::Kind kind,
+                       const Server_Card **unknownReplacer);
+
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {
@@ -466,6 +478,7 @@ struct MoveChoice
     bool shuffle = false;    ///< for the library: the card is shuffled in (no fixed position)
     bool madness = false;    ///< exiled by madness: its owner may cast it for the madness cost
     QString label;           ///< what the player sees ("Exile it")
+    bool reveal = false;     ///< the card is revealed as it is redirected
     MoveFollowUp followUp;   ///< the links that run after the move (empty otherwise)
 };
 
@@ -492,6 +505,8 @@ struct MoveVerdict
     bool shuffle = false;
     /// The redirect is the card's madness (CR 702.35a).
     bool madness = false;
+    /// The redirect reveals the card (Nephalia Academy shape).
+    bool reveal = false;
     /// F2-5: two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
     /// caller that can't ask refuses as before; a planner that can ask calls askMoveChoice().
     QList<MoveChoice> choices;
@@ -536,7 +551,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &destination,
                         DiscardCause cause = DiscardCause::Unknown,
                         bool cycled = false,
-                        const MoveFollowUpPlanner &planFollowUp = {});
+                        const MoveFollowUpPlanner &planFollowUp = {},
+                        int causeControllerId = -1);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
@@ -561,12 +577,14 @@ void retireSpentPreventShields(Server_Game *game, ResolveRecord &record);
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
 /// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
-/// prevention functions below ask this themselves; only Fog and the combat plan need to call it.
+/// prevention functions below ask this themselves; only Fog and the combat plan need to call it. @p victimCard is the
+/// permanent the damage is dealt to (null for a player or unknown): an `Affected$` line only covers a card it names.
 bool damageCantBePrevented(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *source,
                            int sourceControllerId,
-                           bool combat);
+                           bool combat,
+                           const Server_Card *victimCard = nullptr);
 
 /// CANT-PREVENT: the card whose "prevent that damage and make tokens" line applies to this combat damage although it
 /// can't be prevented, or null. What the tokens line still does isn't read, so the damage is left to the players.

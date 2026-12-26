@@ -497,13 +497,14 @@ TEST_F(AttachMoveAuraTest, SupportCheckOfEveryCardWithAnAttachedToAttachLine)
     EXPECT_TRUE(supported("Test Creature Bravo"));
     // "Another permanent of the type of the Aura's host" is read by the Attach handler.
     EXPECT_TRUE(supported("Test Instant Charlie"));
-    // The server doesn't judge these clauses (several Auras): manual.
+    // The server doesn't judge this clause (several Auras): manual.
     EXPECT_FALSE(supported("Test Sorcery Delta"));
-    EXPECT_FALSE(supported("Test Creature Echo"));
+    // Every Aura on the target moves to another permanent with the target's controller (Glamer Spinners).
+    EXPECT_TRUE(supported("Test Creature Echo"));
     // "Same controller as the permanent the Aura is attached to" is read by the Attach handler.
     EXPECT_TRUE(supported("Test Creature Foxtrot"));
-    // GainControl takes the Aura first, so the planned attach finds nothing and would leave it where it was.
-    EXPECT_FALSE(supported("Test Instant Golf"));
+    // GainControl takes the Aura first and the attach follows it to the new controller's battlefield (Aura Graft).
+    EXPECT_TRUE(supported("Test Instant Golf"));
 }
 
 } // namespace

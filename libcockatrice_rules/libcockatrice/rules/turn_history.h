@@ -38,6 +38,7 @@ struct TurnAttacker
     int defenderId = -1;                ///< the attacked player, or the controller of the attacked planeswalker/battle
     QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
     CardFacts facts;                    ///< the attacker as declared
+    int combat = 0;                     ///< the combat it was declared in (TurnHistory::combatsBegun)
 };
 
 /// A spell cast this turn.
@@ -85,6 +86,7 @@ struct TurnSacrifice
     int playerId = -1; ///< the player who sacrificed it
     int ownerId = -1;  ///< -1 when not known
     CardFacts facts;   ///< typesKnown is false when hidden (face-down)
+    QPair<quintptr, int> card{0, -1}; ///< the object sacrificed (card, zone changes then); only compared
 };
 
 /// Noncombat damage one source dealt this turn, with the source as it was when it dealt it (last-known facts).
@@ -181,6 +183,8 @@ struct TurnHistory
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
+    /// Every player's hand size as this turn began (`Player.CardsInHandAtBeginningOfTurn`, Mindstorm Crown).
+    QHash<int, int> handStarted;
     QHash<int, int> diceRolled; ///< dice each player rolled this turn (RolledDie Number$: the Nth one)
     QHash<int, int> drawn;
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
@@ -319,6 +323,9 @@ struct TurnHistory
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
     QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// TURNED-FACE-UP-THIS-TURN: the permanents turned face up this turn, by identity and zone-change count
+    /// (`turnedFaceUpThisTurn`, Kaust, Eyes of the Glade).
+    QSet<QPair<quintptr, int>> turnedFaceUp;
     /// Whether @p key blocked in any combat this turn.
     [[nodiscard]] bool blocked(QPair<quintptr, int> key) const
     {
@@ -339,6 +346,9 @@ struct TurnHistory
 
     void addMove(const TurnMove &move);
     void addAttacker(const TurnAttacker &attacker);
+    /// Takes the declared attackers from @p now: undoing a resolve or a payment brings an earlier history back, but
+    /// doesn't declare or take back attackers.
+    void keepAttackersOf(const TurnHistory &now);
     void addCast(const TurnCast &cast);
     void addActivation(const TurnActivation &activation);
     void addLandPlay(const TurnLandPlay &play);
@@ -433,7 +443,8 @@ struct TurnHistory
     /// nullopt when an in-scope sacrifice could not be judged or entries were dropped.
     [[nodiscard]] std::optional<int> countSacrifices(const ValidSelector &selector,
                                                      int viewerId,
-                                                     SacrificeScope scope = SacrificeScope::AnyPlayer) const;
+                                                     SacrificeScope scope = SacrificeScope::AnyPlayer,
+                                                     std::optional<QPair<quintptr, int>> self = std::nullopt) const;
     /// `PlayerCountPropertyYou$SacrificedPermanentTypesThisTurn`: how many distinct card types are among the permanents
     /// @p viewerId sacrificed this turn; nullopt when a sacrifice's types are unknown or entries were dropped.
     [[nodiscard]] std::optional<int> countSacrificedTypes(int viewerId) const;

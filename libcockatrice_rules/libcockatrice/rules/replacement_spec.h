@@ -125,6 +125,11 @@ struct ReplacementSpec
         /// Ignore | VarValue$ ReplaceCount$Ignore/Plus.1>>` (Grant an Advantage): the holder's roll of dice rolls one
         /// more die and ignores the lowest. The server applies it where it rolls a RollDice link.
         RollDiceAdvantageLine,
+        /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ValidSides$ 6 | ReplaceWith$ <SVar: DB$
+        /// ReplaceEffect | VarName$ DicePTExchanges | VarType$ CardSet | VarValue$ Self>` (Vedalken Squirrel-Whacker):
+        /// the holder's roller may exchange one six-sided result with the holder's base power or base toughness. The
+        /// server offers it where it rolls a RollDice link.
+        RollDicePtExchangeLine,
         DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
                                   ///< DamageCounterRemoval)
         /// F2-8: `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
@@ -204,6 +209,16 @@ struct ReplacementSpec
         /// Skip$ True` ("if a player would begin an extra turn, that player skips that turn instead"). The server
         /// drops that extra turn from the queue when it would begin (see @ref extraTurnSkip).
         ExtraTurnSkipLine,
+        /// `Event$ Connive | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | ReplaceWith$ <SVar: DB$ Draw |
+        /// SubAbility$ <DB$ Connive | Defined$ ReplacedCard>>` (Leader, Super-Genius): the holder draws @ref
+        /// eventBonus extra cards before a creature they control connives. The server adds them in the Connive link.
+        ConniveDrawLine,
+        /// `Event$ CopySpell | ... | ValidPlayer$ You | ValidSpell$ Spell | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ Amount | VarValue$ ReplaceCount$Amount/Plus.N>` (Twinning Staff): N more copies of a spell.
+        CopySpellAmountLine,
+        /// `Event$ Scry | ... | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Num | VarValue$
+        /// ReplaceCount$Num/Plus.N>` (Kenessos, Priest of Thassa): the holder's scry looks at N more cards.
+        ScryAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -225,6 +240,9 @@ struct ReplacementSpec
         /// RemoveCounter: stun counters taken off by an automated effect. Only `StunRemovalPrevention` lines carry it
         /// (the server enforces those at the untap step, so every other removal path refuses while one is live).
         RemoveCounterEvent = 8192,
+        ConniveEvent = 16384,   ///< Connive: a permanent conniving
+        CopySpellEvent = 32768, ///< CopySpell: copies of a spell being made
+        ScryEvent = 65536,      ///< Scry
     };
 
     Kind kind = Unsupported;
@@ -316,6 +334,9 @@ struct ReplacementSpec
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
         bool optional = false;
+        /// `ValidCause$ SpellAbility.OppCtrl`: only when an opponent of the line's controller causes the discard
+        bool opponentCauseOnly = false;
+        bool reveal = false; ///< the card is revealed as it is redirected
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
@@ -454,6 +475,16 @@ struct ReplacementSpec
         /// `Type$ ReplaceToken | TokenScript$ a,b` (Divine Visitation, Academy Manufactor): each matching token becomes
         /// one of every script here. Empty for a line that only scales the count.
         QStringList replaceScripts;
+        /// `Optional$ True` (Flitwing): the controller may decline the replacement, so the token planner asks.
+        bool optional = false;
+        /// `ReplaceWith$` a `DB$ GenericChoice` between `Type$ ReplaceToken` bodies (Jinnie Fay): the label and the
+        /// scripts of each branch. Empty for any other line; replaceScripts is then filled from the chosen branch.
+        QList<QPair<QString, QStringList>> choices;
+        /// `IsPresent$ Card.Self+IsSolved` (Case of the Pilfered Proof): only while the holding Case is solved.
+        bool holderSolved = false;
+        /// `Type$ ReplaceController | NewController$ You` with `Layer$ Control` (Crafty Cutpurse): the matching tokens
+        /// are created under the holder's controller instead. The count and kinds do not change.
+        bool controllerYou = false;
 
         /// The new count of one matching token kind: Multiply scales it, HalfDown/HalfUp halve it.
         [[nodiscard]] int apply(int count) const
@@ -522,6 +553,9 @@ struct ReplacementSpec
         /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
+        /// With @ref chosenSource: the prevented damage is dealt by the Effect's card to the controller of the chosen
+        /// source (Deflecting Palm).
+        bool reflectsToSourceController = false;
         /// With @ref chosenSource, above 0: "prevent the next N damage" to the one target the Effect remembered
         /// (`ReplaceWith$ <DB$ ReplaceDamage | Amount$ N>`); the shield is used up as it prevents.
         int shieldAmount = 0;
@@ -718,6 +752,10 @@ struct ReplacementSpec
         bool opponent = false; ///< `ValidPlayer$ Opponent` or `Player.Opponent`
     } millAmount;
 
+    /// How many more a `ConniveDrawLine` (cards drawn), `CopySpellAmountLine` (copies) or `ScryAmountLine` (cards
+    /// looked at) adds. The line covers only its controller's own event.
+    int eventBonus = 0;
+
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
     /// `hellbent` (Blood Scrivener, Phial of Galadriel).
@@ -811,9 +849,13 @@ struct ReplacementSpec
             Choice,
             ChoosePlayer,
             PayBefore,
+            PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
         QString svar;        ///< the ReplaceWith$ name
+        /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
+        QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
+        bool coinFlip = false;
         QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
         /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
         QString sacrificeSelector;
@@ -821,6 +863,8 @@ struct ReplacementSpec
         /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
         QString paySelector;
         int payAmount = 1;
+        /// PayLife: the SVar capping the life paid (XMax$); empty when only the life total caps it.
+        QString payLifeMax;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;
@@ -1187,12 +1231,13 @@ struct ReplacementSpec
                kind == TurnFaceUpPromptLine || kind == DamagePrevention || kind == TokenAmountLine ||
                kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
                kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
-               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
-               kind == SelfRegeneration || kind == DamageRedirectLine || kind == DamageBodyLine ||
-               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
-               kind == ManaProduceLine || kind == GameLossShieldLine || kind == GameWinShieldLine ||
-               kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == MillAmountLine || kind == RollDiceAdvantageLine || kind == RollDicePtExchangeLine ||
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
+               kind == GrantedCantBeCountered || kind == SelfRegeneration || kind == DamageRedirectLine ||
+               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
+               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
+               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
+               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

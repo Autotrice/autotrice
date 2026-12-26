@@ -638,6 +638,41 @@ QString firebendingAmount(const QString &line, const QMap<QString, QString> &sva
     return ok && n >= 1 && line.count(QLatin1Char(':')) == 1 ? QString::number(n) : QString();
 }
 
+QString graveyardTokenCopyAbility(const QString &family, const QString &cost)
+{
+    const bool embalm = family == QLatin1String("Embalm");
+    if ((!embalm && family != QLatin1String("Eternalize")) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+        cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+        return {};
+    }
+    // CR 702.128a Embalm: white Zombie copy; CR 702.129a Eternalize: black 4/4 Zombie copy. Both have no mana cost.
+    return QStringLiteral("AB$ CopyPermanent | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                          "SorcerySpeed$ True | Defined$ Exiled | SetColor$ %3 | AddTypes$ Zombie | "
+                          "SetManaCost$ None%4 | PrecostDesc$ %2")
+        .arg(cost, family, embalm ? QStringLiteral("White") : QStringLiteral("Black"),
+             embalm ? QString() : QStringLiteral(" | SetPower$ 4 | SetToughness$ 4"));
+}
+
+QString graveyardKeywordAbility(const QString &family, const QString &cost, QMap<QString, QString> *svars)
+{
+    if (family == QLatin1String("Embalm")) {
+        return graveyardTokenCopyAbility(family, cost);
+    }
+    if (family != QLatin1String("Encore") || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+        cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+        return {};
+    }
+    if (svars) {
+        svars->insert(QStringLiteral("DBEncoreCopy"),
+                      QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
+                                     "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
+    }
+    return QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                          "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
+                          "PrecostDesc$ Encore")
+        .arg(cost);
+}
+
 namespace
 {
 
@@ -896,6 +931,24 @@ CardScript CardScript::parse(const QString &text)
                                "enters, sacrifice it if its evoke cost was paid.)")));
             face.svars.insert(QStringLiteral("EvokeSac"), QStringLiteral("DB$ Sacrifice | Condition$ Evoked"));
             break;
+        }
+    }
+    // t8-638: "as this enters, pay any amount of life" keeps the amount in an SVar (`StoreSVar`) that the card's other
+    // lines read. The permanent holds it as its chosen number, so the SVar reads that. Only for a face that names no
+    // number of its own.
+    for (CardFace &face : script.faces) {
+        if (text.contains(QLatin1String("ChooseNumber")) || text.contains(QLatin1String("ChosenNumber"))) {
+            break;
+        }
+        for (const ScriptAbility &line : std::as_const(face.replacements)) {
+            const ScriptAbility body =
+                ScriptAbility::parse(face.svars.value(line.param(QStringLiteral("ReplaceWith")).trimmed()));
+            const QString stored = body.param(QStringLiteral("SVar")).trimmed();
+            if (line.api == QLatin1String("Moved") && body.api == QLatin1String("StoreSVar") &&
+                body.param(QStringLiteral("Cost")).trimmed() == QLatin1String("Mandatory PayLife<X>") &&
+                face.svars.value(stored).trimmed() == QLatin1String("Number$0")) {
+                face.svars.insert(stored, QStringLiteral("Count$ChosenNumber"));
+            }
         }
     }
     // KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
@@ -1542,8 +1595,8 @@ CardScript CardScript::parse(const QString &text)
     }
     // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
     // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
-    // cost-paid record. Embalm and Eternalize stay manual: their token has no mana cost (CR 702.128a, 702.129a) and
-    // CopySpec has no `SetManaCost$ None` yet.
+    // cost-paid record. Embalm (CR 702.128a) is written through graveyardTokenCopyAbility, which t8-553a2 (Eternalize)
+    // and t8-553b (granted Embalm) reuse; Eternalize (CR 702.129a) goes through the same helper.
     for (CardFace &face : script.faces) {
         if (face.pt.section(QLatin1Char('/'), 0, 0).contains(QLatin1Char('*'))) {
             continue; // CR 604.3: a `*` power is defined in the graveyard too; the paid record can't read it yet
@@ -1569,6 +1622,20 @@ CardScript CardScript::parse(const QString &text)
                     .arg(cost)));
         }
     }
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const int colon = keyword.indexOf(QLatin1Char(':'));
+            if (colon < 0 || (keyword.left(colon) != QLatin1String("Embalm") &&
+                              keyword.left(colon) != QLatin1String("Eternalize"))) {
+                continue;
+            }
+            const QString line = graveyardTokenCopyAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed());
+            if (!line.isEmpty()) {
+                face.abilities.append(ScriptAbility::parse(line));
+            }
+            break;
+        }
+    }
     // KW-ENCORE (CR 702.141): `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,
     // create a token copy that attacks that opponent this turn if able. They gain haste. Sacrifice them at the next
     // end step. Activate only as a sorcery." Written as the RepeatEach over opponents it stands for: each pass copies
@@ -1588,14 +1655,15 @@ CardScript CardScript::parse(const QString &text)
             if (face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
                 continue; // a second line would share the first one's SVars; leave it for checkKeywords
             }
-            face.svars.insert(QStringLiteral("DBEncoreCopy"),
-                              QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
-                                             "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
-            face.abilities.append(ScriptAbility::parse(
-                QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
-                               "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
-                               "PrecostDesc$ Encore")
-                    .arg(cost)));
+            QMap<QString, QString> encoreSvars;
+            const QString line = graveyardKeywordAbility(QStringLiteral("Encore"), cost, &encoreSvars);
+            if (line.isEmpty()) {
+                continue;
+            }
+            for (auto it = encoreSvars.cbegin(); it != encoreSvars.cend(); ++it) {
+                face.svars.insert(it.key(), it.value());
+            }
+            face.abilities.append(ScriptAbility::parse(line));
             break;
         }
     }
@@ -2496,6 +2564,47 @@ CardScript CardScript::parse(const QString &text)
                                              "DestinationZone2$ Library | LibraryPosition2$ -1 | RestRandomOrder$ True")
                                   .arg(amount));
             ++instance;
+        }
+    }
+    // KW-HAUNT (CR 702.55): `K:Haunt:<SVar>` on a creature is "when this creature enters or the creature it haunts
+    // dies, <SVar>" plus "when this creature dies, exile it haunting target creature". Written the way Forge scripts
+    // it: the entry and the haunt-host triggers both run the card's own SVar, and the exile is a ChangeZone carrying
+    // `Haunting$ True` (the server links the exiled card to the target). A Haunt on a spell stays manual: it needs a
+    // "put into a graveyard after resolving" trigger, which the script does not write.
+    for (CardFace &face : script.faces) {
+        const bool creature =
+            face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Creature"));
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            if (!line.startsWith(QLatin1String("Haunt:"))) {
+                continue;
+            }
+            const QString svar = line.mid(6).trimmed();
+            if (svar.isEmpty() || !creature || face.svars.value(svar).isEmpty()) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString exileSvar = QStringLiteral("HauntExile") + suffix;
+            ++instance;
+            if (!face.svars.contains(exileSvar)) {
+                face.svars.insert(exileSvar,
+                                  QStringLiteral("DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ "
+                                                 "Graveyard | Destination$ Exile | ValidTgts$ Creature | Haunting$ "
+                                                 "True"));
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ %1")
+                    .arg(svar)));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+                               "Card.Self | Execute$ %1")
+                    .arg(exileSvar)));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+                               "Creature.HauntedBy | TriggerZones$ Exile | Execute$ %1")
+                    .arg(svar)));
         }
     }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this

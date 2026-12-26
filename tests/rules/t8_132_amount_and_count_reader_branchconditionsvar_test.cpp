@@ -70,3 +70,38 @@ TEST(T8132Branch, FaramirStaysManual)
         "SVar:X:PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn\n";
     EXPECT_TRUE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
 }
+
+TEST(T8132Branch, GrislySigilTargetDealtNoncombatDamageIsRead)
+{
+    const QString script =
+        "Name:G\nManaCost:B\nTypes:Instant\n"
+        "A:SP$ Branch | ValidTgts$ Creature,Planeswalker | BranchConditionSVar$ X | TrueSubAbility$ Damage3 | "
+        "FalseSubAbility$ Damage1\n"
+        "SVar:Damage3:DB$ DealDamage | Defined$ Targeted | NumDmg$ 3 | SubAbility$ DBGain3Life\n"
+        "SVar:Damage1:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1 | SubAbility$ DBGain1Life\n"
+        "SVar:DBGain3Life:DB$ GainLife | LifeAmount$ 3\nSVar:DBGain1Life:DB$ GainLife | LifeAmount$ 1\n"
+        "SVar:X:Targeted$Valid Card.wasDealtNonCombatDamageThisTurn\n";
+    EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
+}
+
+TEST(T8132Branch, ExploredThisTurnIsRead)
+{
+    const QString script = "Name:H\nManaCost:B\nTypes:Instant\n"
+                           "A:SP$ Branch | BranchConditionSVar$ PlayerCountPropertyYou$ExploredThisTurn | "
+                           "TrueSubAbility$ DBSeek | FalseSubAbility$ DBDraw\n"
+                           "SVar:DBSeek:DB$ Seek | Type$ Merfolk\nSVar:DBDraw:DB$ Draw\n";
+    EXPECT_FALSE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
+}
+
+TEST(T8132Branch, TargetAttackingBattleStaysUnsupported)
+{
+    const QString script =
+        "Name:R\nManaCost:B\nTypes:Instant\n"
+        "A:SP$ Branch | ValidTgts$ Creature.attacking | BranchConditionSVar$ X | TrueSubAbility$ PutCounter | "
+        "FalseSubAbility$ Pump\n"
+        "SVar:PutCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1\n"
+        "SVar:Pump:DB$ Pump | Defined$ Targeted | NumAtt$ +1 | NumDef$ +1\n"
+        "SVar:X:Targeted$Valid Card.attackingBattle\n";
+    // attackingBattle needs server combat-target type tracking; must remain flagged.
+    EXPECT_TRUE(reasonsOf(script).contains("param:Branch.BranchConditionSVar"));
+}

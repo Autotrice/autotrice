@@ -52,8 +52,17 @@ enum CardAttribute : int;
 /// TRIG-CTX: one record of the event that set an offered trigger off, carried by the offer token on the stack.
 /// Each field is -1 / null when the event doesn't supply it. Rules-side, TriggerScope (script_support.h) says which of
 /// these a trigger mode fills, so the support check and the resolver agree.
+/// `CheckOnTriggeredCard$` on a leaves-the-battlefield trigger: the card that left, as it last was there.
+struct DepartedEventCard
+{
+    QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
+    rules::CardFacts facts;          ///< last-known facts
+    int controllerId = -1;
+};
+
 struct TriggerEventRecord
 {
+    std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
     /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
     /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
     int player = -1;
@@ -72,6 +81,8 @@ struct TriggerEventRecord
     /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
     /// TriggerAmount$ fills (TriggerCount$Amount).
     int rememberedAmount = -1;
+    /// t8-777: this is a `ReturnAbility$` trigger, so its chain reads the returned card as the triggered card.
+    bool returnedFromExile = false;
     /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
     /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
     int opponentsAttacked = -1;
@@ -199,6 +210,8 @@ struct TriggerEventRecord
     [[nodiscard]] QList<Server_Card *> eventAttackerPtrs() const;
     [[nodiscard]] QList<Server_Card *> eventBlockerPtrs() const;
     [[nodiscard]] QList<Server_Card *> eventSourcePtrs() const;
+    /// t8-763: the eventSources that are still the same object, each judged alone (one of them is picked).
+    [[nodiscard]] QList<Server_Card *> remainingEventSources() const;
     [[nodiscard]] QList<Server_Card *> eventTargetPtrs() const;
     /// The objects of @p objects that are still the same object (each one's zone count unchanged), or empty.
     [[nodiscard]] static QList<Server_Card *> sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
@@ -271,6 +284,7 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
+        bool noManaCost = false;        ///< "has no mana cost" (Embalm token): mana value 0 (CR 707.9b, 202.3)
         QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
@@ -289,8 +303,8 @@ struct CardRulesState
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
-                   !setsToughness && !nonLegendary && !setsColor && addColors.isEmpty() && !removeCardTypes &&
-                   !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
+                   !setsToughness && !nonLegendary && !setsColor && !noManaCost && addColors.isEmpty() &&
+                   !removeCardTypes && !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
         /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
@@ -314,6 +328,13 @@ struct CardRulesState
     bool tempCopy = false;
     /// tempCopy: -1 ends at the turn's cleanup; a player id ends as that player's next turn begins.
     int tempCopyUntilPlayer = -1;
+    /// T8-506: a copy tied to a source (tempCopyUntilPlayer == kTempCopyWhileSource): the Aura or Equipment (or the
+    /// ability's source) it lasts with, that source's zone-change count then, and whether the source must stay
+    /// attached to this card (`UntilUnattached`) or only on the battlefield (`UntilHostLeavesPlay`). Z: any reset;
+    /// R: no; U: yes (restore() copies the struct).
+    QPointer<Server_ArrowTarget> tempCopySource;
+    int tempCopySourceZoneChanges = -1;
+    bool tempCopySourceAttached = false;
     QString tempBeforeCopyOf;
     QString tempBeforeNote;
     CopyMods tempBeforeMods;
@@ -330,6 +351,7 @@ struct CardRulesState
     /// RING-TEMPTS: this permanent is its controller's Ring-bearer (CR 701.54). Z: any reset; R: no (the Ring emblem's
     /// annotation names the bearer); U: yes (whole-struct snapshot; the RingTempts undo step restores it by hand).
     bool ringBearer = false;
+    QList<QPair<QString, QString>> gainedTriggers; ///< AddTriggersFrom (tokens only)
     /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
@@ -349,6 +371,12 @@ struct CardRulesState
     /// U: yes (the Choose undo step restores it).
     std::optional<int> chosenNumber;
     bool chosenNumberSecret = false;
+    /// t8-765: "Odd" or "Even" as chosen for this permanent as it entered (`cmcChosenEvenOdd`). Z: any reset except
+    /// onto the stack; R: chosen (summary); U: yes (the Choose undo step restores it).
+    QString chosenParity;
+    /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
+    /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
+    std::optional<int> pendingEnterDraw;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -497,10 +525,19 @@ struct CardRulesState
     /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
     /// (-1: none or paid by hand). Z, R, U as xPaid.
     int costCountersRemoved = -1;
+    /// COST-ROLL-X, server-only: the die a `RollDice<1/SIDES/NAME>` activation cost rolled, stored as the ability's
+    /// SVar `costRollName` (-1: none or paid by hand, so the amount that reads it stays manual). Z, R, U as xPaid.
+    int costRollResult = -1;
+    QString costRollName;
     /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
+    /// Server-only: the creatures CostPayer tapped to convoke it, read by `Convoked$Amount` (-1: unknown, a manual cast
+    /// or no cast). Z, R, U as manaSpent.
+    int convoked = -1;
+    /// The creatures tapped to convoke it, as the objects they are (`Defined$ Convoked`). Empty with `convoked`.
+    QList<RememberedObject> convokedObjects;
     /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
     /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
     bool spendMatchesPrintedCost = false;
@@ -638,6 +675,9 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
+    /// PHASING: "phases out until ..." (`WontPhaseInNormal$`): the untap step leaves it phased out. Z: phasing in, any
+    /// move off the battlefield; R: no, the clients only see phased_out; U: no, kept live with phasedOut.
+    bool phasedOutHeld = false;
     /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its
     /// controller's next untap step", so the controller's next untap-all clears it instead of keeping it. A manual
     /// doesn't-untap toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the
@@ -1413,6 +1453,19 @@ public:
     {
         rules.costCountersRemoved = value;
     }
+    int getCostRollResult() const
+    {
+        return rules.costRollResult;
+    }
+    const QString &getCostRollName() const
+    {
+        return rules.costRollName;
+    }
+    void setCostRollResult(const QString &name, int value)
+    {
+        rules.costRollName = value < 0 ? QString() : name;
+        rules.costRollResult = value;
+    }
     const QList<int> &getManaSpent() const
     {
         return rules.manaSpent;
@@ -1420,6 +1473,19 @@ public:
     void setManaSpent(const QList<int> &spent)
     {
         rules.manaSpent = spent;
+    }
+    int getConvoked() const
+    {
+        return rules.convoked;
+    }
+    void setConvoked(int value, QList<RememberedObject> objects = {})
+    {
+        rules.convoked = value;
+        rules.convokedObjects = std::move(objects);
+    }
+    const QList<RememberedObject> &getConvokedObjects() const
+    {
+        return rules.convokedObjects;
     }
     bool getSpendMatchesPrintedCost() const
     {
@@ -1739,6 +1805,15 @@ public:
     {
         return rules.paidDiscardedObjects;
     }
+    /// AddTriggersFrom: triggered abilities a token was made with, as {card name, "#T<n>"}.
+    const QList<QPair<QString, QString>> &getGainedTriggers() const
+    {
+        return rules.gainedTriggers;
+    }
+    void setGainedTriggers(const QList<QPair<QString, QString>> &triggers)
+    {
+        rules.gainedTriggers = triggers;
+    }
     const QList<RememberedObject> &getPaidExiledObjects() const
     {
         return rules.paidExiledObjects;
@@ -2030,6 +2105,22 @@ public:
     {
         rules.chosenColor = value;
     }
+    QString getChosenParity() const
+    {
+        return rules.chosenParity;
+    }
+    void setChosenParity(const QString &parity)
+    {
+        rules.chosenParity = parity;
+    }
+    std::optional<int> getPendingEnterDraw() const
+    {
+        return rules.pendingEnterDraw;
+    }
+    void setPendingEnterDraw(std::optional<int> value)
+    {
+        rules.pendingEnterDraw = value;
+    }
     std::optional<int> getChosenNumber() const
     {
         return rules.chosenNumber;
@@ -2077,6 +2168,11 @@ public:
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
     /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
     QList<Server_Card *> getRememberedCards() const;
+    /// How many objects were remembered, counting those that have since moved or been deleted.
+    int getRememberedRecordCount() const
+    {
+        return static_cast<int>(rules.rememberedCards.size());
+    }
     QList<int> getRememberedPlayers() const
     {
         return rules.rememberedPlayers;
@@ -2179,6 +2275,36 @@ public:
     {
         rules.tempCopy = false;
         rules.tempCopyUntilPlayer = -1;
+        rules.tempCopySource = nullptr;
+        rules.tempCopySourceZoneChanges = -1;
+        rules.tempCopySourceAttached = false;
+    }
+    /// The value of tempCopyUntilPlayer for a copy that lasts while its source stays (T8-506).
+    static constexpr int kTempCopyWhileSource = -3;
+    /// Ties the temporary copy to @p source: it ends when @p source leaves the battlefield or, with @p attached, stops
+    /// being attached to this card (Server_Game::endSourceTempCopies).
+    void tieTempCopyToSource(Server_ArrowTarget *source, int zoneChanges, bool attached)
+    {
+        rules.tempCopyUntilPlayer = kTempCopyWhileSource;
+        rules.tempCopySource = source;
+        rules.tempCopySourceZoneChanges = zoneChanges;
+        rules.tempCopySourceAttached = attached;
+    }
+    bool isTempCopyTiedToSource() const
+    {
+        return rules.tempCopy && rules.tempCopyUntilPlayer == kTempCopyWhileSource;
+    }
+    Server_ArrowTarget *getTempCopySource() const
+    {
+        return rules.tempCopySource.data();
+    }
+    int getTempCopySourceZoneChanges() const
+    {
+        return rules.tempCopySourceZoneChanges;
+    }
+    bool getTempCopySourceAttached() const
+    {
+        return rules.tempCopySourceAttached;
     }
     int getTempCopyUntilPlayer() const
     {
@@ -2565,10 +2691,20 @@ public:
     {
         rules.summoningSick = sick;
     }
+    /// Phased out and not by the untap step's phasing in: only an effect that says so phases it in.
+    bool getPhasedOutHeld() const
+    {
+        return rules.phasedOut && rules.phasedOutHeld;
+    }
+    void setPhasedOutHeld(bool held)
+    {
+        rules.phasedOutHeld = held;
+    }
     void setPhasedOut(bool out, bool indirectly = false)
     {
         rules.phasedOut = out;
         rules.phasedOutIndirectly = out && indirectly;
+        rules.phasedOutHeld = out && rules.phasedOutHeld;
     }
     void setDoesntUntap(bool _doesntUntap)
     {
@@ -2759,6 +2895,15 @@ inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
 inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
 {
     return sameObjects(eventSources, eventSourceZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < eventSources.size(); ++i) {
+        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
+    }
+    return result;
 }
 
 inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const

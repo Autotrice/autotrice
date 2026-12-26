@@ -22,9 +22,9 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
-#include "server_cant_actions.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
@@ -41,6 +41,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QHash>
 #include <QList>
@@ -1818,6 +1819,11 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     setConceded(true);
+    // CR 722: a conceded controller or controlled player ends that control; everyone's state names who controls whom.
+    if (game->dropTurnControlOf(playerId)) {
+        game->markRewindResync();
+    }
+    undoentries::forgetHistory(game);
     game->cancelPromptFor(playerId, ges);
     if (game->getAutomateCardEffects()) {
         // Mode$ LosesGame is offered now: the losing player's zones are gone by the end of the command.
@@ -1828,12 +1834,15 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->unattachCards(ges, this);
         clearZones();
         game->recomputeStatics(ges);
+        // What that ended raised events (a held permanent phasing in tapped): offered with this command.
+        game->offerTriggers(ges);
     } else {
         game->removeArrowsRelatedToPlayer(ges, this);
         game->unattachCards(ges, this);
         game->returnCardsFromPlayer(ges, this);
         clearZones();
     }
+    undoentries::forgetHistory(game); // what the steps above recorded
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(true);
@@ -1870,6 +1879,7 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
     }
 
     setConceded(false);
+    undoentries::forgetHistory(game);
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(false);
@@ -3206,8 +3216,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
-        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() &&
-        !targetCard->isOfferedTrigger()) {
+        targetZone->getName() == ZoneNames::TABLE && !targetCard->isOfferedTrigger()) {
         game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(),
                             startCard);
     }

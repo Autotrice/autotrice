@@ -133,6 +133,7 @@ bool isHandExtremeForm(const QString &form)
 bool localConditionCount(const QString &form)
 {
     return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
+           form == QLatin1String("PlayerCountPropertyYou$HasPropertyMaxSpeed") ||
            form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) || isHandExtremeForm(form);
 }
 
@@ -156,6 +157,13 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
             best = best ? qMax(*best, *player.life) : *player.life;
         }
         return best.value_or(0);
+    }
+    if (form == QLatin1String("PlayerCountPropertyYou$HasPropertyMaxSpeed")) {
+        // 1 when you are at max speed, else 0 (Hazoret, Godseeker's `unless you have max speed` gate).
+        if (!board.yourSpeed) {
+            return std::nullopt;
+        }
+        return *board.yourSpeed >= 4 ? 1 : 0; // 4 duplicates Server_Player::MAX_SPEED, as below
     }
     if (form.startsWith(QLatin1String("MaxSpeed."))) {
         // `Count$MaxSpeed.<at max speed>.<below it>` (CR 702.178): speed 4 is max.
@@ -572,6 +580,37 @@ bool StaticCondition::isCastFlag(const QString &name)
 {
     const QString text = name.trimmed();
     return kickedCount(text) > 0 || text == QLatin1String("Bargain") || text == QLatin1String("Foretold");
+}
+
+NameStatic NameStatic::parse(const ScriptAbility &ability)
+{
+    NameStatic result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("SetName"))) {
+        return result;
+    }
+    result.present = true;
+    result.name = ability.param(QStringLiteral("SetName")).trimmed();
+    result.affectedDefined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+    result.hasAffected = ability.has(QStringLiteral("Affected"));
+    if (result.hasAffected) {
+        result.affected = ValidSelector::parse(ability.param(QStringLiteral("Affected")).trimmed());
+    }
+    const auto onBattlefield = [&ability](const char *key) {
+        const QString zone = ability.param(QLatin1String(key)).trimmed();
+        return zone.isEmpty() || zone == QLatin1String("Battlefield");
+    };
+    static const QStringList defined = {QStringLiteral("Self"), QStringLiteral("Enchanted"),
+                                        QStringLiteral("Equipped")};
+    // `ChosenName` and the like are read from a choice, not written on the line. Every script that renames an
+    // enchanted or equipped permanent also says what it must be (`Affected$`); a line without one stays manual.
+    result.supported = !result.name.isEmpty() && !result.name.startsWith(QLatin1String("Chosen")) &&
+                       !result.name.contains(QLatin1Char('$')) && defined.contains(result.affectedDefined) &&
+                       (result.affectedDefined == QLatin1String("Self") || result.hasAffected) &&
+                       (!result.hasAffected || result.affected.isSupported()) && onBattlefield("AffectedZone") &&
+                       onBattlefield("EffectZone") && !ability.has(QStringLiteral("CharacteristicDefining")) &&
+                       !StaticCondition::parse(ability).conditional;
+    return result;
 }
 
 bool StaticCondition::isGateKey(const QString &key)

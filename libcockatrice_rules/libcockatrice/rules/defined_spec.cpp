@@ -295,6 +295,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Sacrificed;
     } else if (v == QLatin1String("Tapped")) {
         spec.kind = PaidTapped;
+    } else if (v == QLatin1String("Convoked")) {
+        spec.kind = Convoked;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
         // Combined forms (`A & B`) are read as a union of parts by the branch above; a selector's own `&` is not.
@@ -452,6 +454,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         // PAID-TAPPED: only PutCounter reads the cost-tapped permanents (the handler resolves them through the
         // shared resolver); another API stays manual.
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
+    }
+    if (kind == Convoked && api != QLatin1String("PutCounter")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // only PutCounter reads the convoking creatures
     }
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only

@@ -155,6 +155,9 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
         result.set_test_player(true);
         result.set_test_player_controller_id(testPlayerControllerId);
     }
+    if (const int controller = game->turnControllerOf(playerId); controller >= 0) {
+        result.set_turn_controller_id(controller);
+    }
     getPlayerProperties(result);
 }
 
@@ -1168,21 +1171,28 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         postCmdScope.emplace(g, *perfLib);
     }
     g->recomputeStatics(ges);
+    if (response == Response::RespOk && !isUndo && !justPaused &&
+        (commandOffersTriggers(type) || commandOffersZoneBatches(type))) {
+        // What the recompute itself did (a held permanent phasing in tapped as its holder left) raised events after the
+        // offers above; they are offered with this command, not left to the next one's clear.
+        g->offerTriggers(ges);
+    }
     const qint64 recomputeNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     if (response == Response::RespOk && !justPaused &&
-        ((type == GameCommand::SET_CARD_ATTR &&
-          command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
-         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER)) {
+        ((type == GameCommand::SET_CARD_ATTR && command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
+         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER ||
+         undoentries::keepsEntry(g))) {
         // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
         undoentries::closeSegment(g);
     }
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
@@ -1243,7 +1253,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
         undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
-                          getManaActionsRecorded() == manaBefore);
+                          (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);

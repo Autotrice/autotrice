@@ -348,6 +348,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "AttachedToPlayer",
                                        "AttachAfter",
                                        "ExileFaceDown",
+                                       "ShuffleChangedPile",
                                        "GainControl",
                                        "ForgetChanged",
                                        "Imprint",
@@ -565,7 +566,21 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a search that puts the found card onto the
     // battlefield; the shared reader judges the counter names and the amount.
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Library")}, QStringLiteral("Battlefield"), svars));
+    // T8-778: `ShuffleChangedPile$ True`: the found cards are exiled as a shuffled pile (Mangara's Tome).
+    if (ability.has(QStringLiteral("ShuffleChangedPile")) &&
+        (ability.param(QStringLiteral("ShuffleChangedPile")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ShuffleChangedPile"));
+    }
     return reasons;
+}
+
+bool isRandomLibraryBottom(const ScriptAbility &ability)
+{
+    return ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") &&
+           ability.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") &&
+           ability.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") &&
+           !ability.has(QStringLiteral("Shuffle"));
 }
 
 bool movesRememberedFromLibraryIf(const ScriptAbility &ability)
@@ -574,6 +589,16 @@ bool movesRememberedFromLibraryIf(const ScriptAbility &ability)
            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
            (ability.has(QStringLiteral("ConditionPresent")) || ability.has(QStringLiteral("ConditionCheckSVar")));
+}
+
+bool asksRememberedExileMove(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile") &&
+           ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+           ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+           ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
 }
 
 /// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, as in
@@ -588,6 +613,16 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
                                           "Shuffle",          "Imprint",          "Mandatory",        "RememberChanged",
                                           "NoShuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // T8-778: "return the chosen cards to your hand or put them onto the battlefield" (Green Sun's Twilight).
+    const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
+    const QString primary = ability.param(QStringLiteral("Destination")).trimmed();
+    if (ability.has(QStringLiteral("DestAltSVar")) &&
+        ((primary == QLatin1String("Hand") && alternative == QLatin1String("Battlefield")) ||
+         (primary == QLatin1String("Battlefield") && alternative == QLatin1String("Hand")))) {
+        for (const char *key : {"DestinationAlternative", "DestAltSVar", "DestAltSVarCompare"}) {
+            reasons.removeAll(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+        }
+    }
     // Z6: `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
     if (ability.has(QStringLiteral("Mandatory")) &&
         ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True")) {
@@ -615,8 +650,11 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
         reasons.append(QStringLiteral("param:ChangeZone.NoShuffle"));
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
-        destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile")) {
+    if (isRandomLibraryBottom(ability)) {
+        reasons.removeAll(QStringLiteral("param:ChangeZone.LibraryPosition"));
+        reasons.removeAll(QStringLiteral("param:ChangeZone.RandomOrder"));
+    } else if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
+               destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();

@@ -12,6 +12,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -342,7 +343,11 @@ public:
                     }
                 }
             }
-            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(facts.keywords);
+            QStringList damageKeywords = facts.keywords;
+            if (serverrules::witherDamageActive(ctx.game, *ctx.library)) {
+                damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
+            }
+            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
             int amount = 0;
             bool isInteger = false;
             amount = amountText.toInt(&isInteger);
@@ -406,8 +411,8 @@ public:
                 hit.source = damager.card;
                 hit.sourceControllerId = damager.controller->getPlayerId();
                 hit.asMinusCounters = keywordDamage.minusCounters && !counterRecipient;
-                hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
-                                                                         damager.controller->getPlayerId(), false);
+                hit.unpreventable = effectsupport::damageCantBePrevented(
+                    ctx.game, *ctx.library, damager.card, damager.controller->getPlayerId(), false, recipient.card);
                 if (counterRecipient) {
                     // CR 120.3c, 120.3h: a planeswalker loses loyalty counters, a battle defense counters.
                     hit.asCounter = true;

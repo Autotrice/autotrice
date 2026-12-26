@@ -14,6 +14,7 @@ using rules::CardFacts;
 using rules::CountExpr;
 using rules::PlayerStats;
 using rules::TurnAttacker;
+using rules::TurnDamageEvent;
 using rules::TurnHistory;
 
 namespace
@@ -157,6 +158,8 @@ TEST(T5CountPlayerCount, HasPropertyTests)
     attacker.defenderId = 2;
     history->attackers.append(attacker);
     EXPECT_EQ(eval("PlayerCountPlayers$HasPropertyDefending", view), 1); // Pack Attack
+    history->combatsBegun = 1; // another combat: the earlier attack no longer counts
+    EXPECT_EQ(eval("PlayerCountPlayers$HasPropertyDefending", view), 0);
 }
 
 TEST(T5CountPlayerCount, CombatDamageBySelector)
@@ -165,20 +168,38 @@ TEST(T5CountPlayerCount, CombatDamageBySelector)
     view.sourceKey = {123, 1};
     auto history = std::make_shared<TurnHistory>();
     view.turnHistory = history;
-    TurnAttacker self;
-    self.defenderId = 1;
-    self.card = {123, 1};
-    self.facts = creature();
-    history->attackers.append(self);
-    TurnAttacker dragon;
-    dragon.defenderId = 2;
-    dragon.card = {456, 1};
-    dragon.facts = creature();
-    dragon.facts.types.append(QStringLiteral("Dragon"));
-    history->attackers.append(dragon);
     // Estinien: opponents dealt combat damage by him or a Dragon this turn.
-    EXPECT_EQ(
-        eval("PlayerCountRegisteredOpponents$HasPropertywasDealtCombatDamageThisTurnBy Card.Self,Dragon GE1", view), 2);
+    const char *estinien =
+        "PlayerCountRegisteredOpponents$HasPropertywasDealtCombatDamageThisTurnBy Card.Self,Dragon GE1";
+    TurnAttacker attacker;
+    attacker.defenderId = 1;
+    attacker.card = {123, 1};
+    attacker.facts = creature();
+    history->attackers.append(attacker);
+    EXPECT_EQ(eval(estinien, view), 0) << "attacking is not dealing damage";
+    TurnDamageEvent self;
+    self.source = {123, 1};
+    self.sourceFacts = creature();
+    self.recipientPlayerId = 1;
+    self.combat = true;
+    self.amount = 2;
+    history->damageEvents.append(self);
+    TurnDamageEvent dragon = self;
+    dragon.source = {456, 1};
+    dragon.sourceFacts.types.append(QStringLiteral("Dragon"));
+    dragon.recipientPlayerId = 2;
+    dragon.combat = false;
+    history->damageEvents.append(dragon);
+    EXPECT_EQ(eval(estinien, view), 1) << "the Dragon's damage was not combat damage";
+    dragon.combat = true;
+    history->damageEvents.append(dragon);
+    EXPECT_EQ(eval(estinien, view), 2);
+    history->damageEvents.append(dragon); // double strike: still one source
+    const char *twoSources =
+        "PlayerCountRegisteredOpponents$HasPropertywasDealtCombatDamageThisTurnBy Card.Self,Dragon GE2";
+    EXPECT_EQ(eval(twoSources, view), 0);
+    history->damageTruncated = true;
+    EXPECT_EQ(eval(estinien, view), std::nullopt);
 }
 
 TEST(T5CountPlayerCount, TriggeredPlayerSets)

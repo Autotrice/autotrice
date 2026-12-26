@@ -255,7 +255,10 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
-        if (!grantedCostPayable(line.param(QStringLiteral("Cost")))) {
+        // GRANTED-COST: `Q` and own counters are paid on the battlefield only.
+        if (!grantedCostPayable(line.param(QStringLiteral("Cost"))) ||
+            (line.has(QStringLiteral("ActivationZone")) &&
+             Cost::parse(line.param(QStringLiteral("Cost"))).hasGrantPaidPart())) {
             refuse(spec, QStringLiteral("grants:Abilities.cost"));
             continue;
         }
@@ -394,6 +397,36 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 spec.statics.append(name);
             }
             continue;
+        }
+        // 687b: `Mode$ Continuous | AffectedDefined$ Enchanted | RemoveKeyword$ K` (Earthbind) is the holder's own
+        // static aimed at the permanent it is attached to. The server reads it from the buff like any granted line
+        // (ContinuousWalk::forEach), with the holder as the line's source, so it ends with the buff. Only the plain
+        // removal of the attached permanent is read: another selector, a gate or any other key stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.has(QStringLiteral("RemoveKeyword"))) {
+            const QString defined = line.param(QStringLiteral("AffectedDefined")).trimmed();
+            bool plain = defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped");
+            for (const auto &param : line.params) {
+                const QString &key = param.first;
+                if (!isIgnoredParam(key) && key != QLatin1String("AffectedDefined") &&
+                    key != QLatin1String("RemoveKeyword")) {
+                    plain = false;
+                }
+            }
+            if (plain) {
+                const KeywordRemoval removal = KeywordRemoval::parse(line);
+                if (!removal.supported()) {
+                    refuse(spec, QStringLiteral("grants:staticAbilities"));
+                    for (const QString &reason : removal.unsupported) {
+                        refuse(spec, QStringLiteral("granted:") + reason);
+                    }
+                    continue;
+                }
+                if (!spec.statics.contains(name)) {
+                    spec.statics.append(name);
+                }
+                continue;
+            }
         }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
@@ -923,6 +956,18 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
                 for (const QString &reason : parsed.unsupported) {
                     refuse(spec, reason);
+                }
+                // Keywords that put counters on a card as it enters (CR 702.44a Sunburst and kin) are read from the
+                // printed keywords only; a granted one would do nothing, so it stays manual.
+                static const QStringList etbCounterKeywords{
+                    QStringLiteral("sunburst"), QStringLiteral("bloodthirst"), QStringLiteral("ravenous"),
+                    QStringLiteral("modular"),  QStringLiteral("graft"),       QStringLiteral("fabricate"),
+                    QStringLiteral("riot"),     QStringLiteral("unleash"),     QStringLiteral("amplify"),
+                    QStringLiteral("devour"),   QStringLiteral("mutate"),      QStringLiteral("reconfigure")};
+                for (const QString &keyword : plain) {
+                    if (etbCounterKeywords.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed().toLower())) {
+                        refuse(spec, QStringLiteral("keyword:") + keyword);
+                    }
                 }
             }
         } else if (key == QLatin1String("RemoveThisAbility")) {

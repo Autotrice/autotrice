@@ -372,7 +372,15 @@ LibrarySearchStatic LibrarySearchStatic::parse(const ScriptAbility &ability)
     out.present = true;
     static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
-        Q_UNUSED(value);
+        if (key == QLatin1String("IgnoreEffectCost")) {
+            // Only a generic mana amount can be paid by the server; sacrifice and exile costs stay manual.
+            bool number = false;
+            out.ignoreCost = value.trimmed().toInt(&number);
+            if (number && out.ignoreCost > 0) {
+                continue;
+            }
+            out.ignoreCost = 0;
+        }
         if (!plain.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }

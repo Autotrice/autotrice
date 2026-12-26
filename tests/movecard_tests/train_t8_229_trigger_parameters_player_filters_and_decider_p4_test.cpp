@@ -74,7 +74,7 @@ TEST(T8229DeciderP4Test, AnAttackedPlayerNeedsAnOpponentWhoIsNotAttacked)
 TEST(T8229DeciderP4Test, OtherCheckDefinedPlayerFormsStayManual)
 {
     const rules::TriggerSpec always = parseLine("T:Mode$ Always | TriggerZones$ Battlefield | CheckDefinedPlayer$ "
-                                                "Player.IsRemembered+counters_EQ0_Contract | Execute$ TrigS");
+                                                "Player.IsRemembered+counters_Contract | Execute$ TrigS");
     EXPECT_FALSE(always.unsupported.isEmpty());
     const rules::TriggerSpec attackers = parseLine("T:Mode$ AttackersDeclared | AttackedTarget$ You | "
                                                    "CheckDefinedPlayer$ Player.Foo | Execute$ TrigS");

@@ -28,7 +28,7 @@ bool supported(const char *line)
 } // namespace
 
 // The server automates combat damage division and the echo sacrifice, which these two override, so accepting them
-// would run the card wrongly. Library searches, Piracy, Shaman's Trance and PayLifeInsteadOf likewise.
+// would run the card wrongly. Piracy, Shaman's Trance and PayLifeInsteadOf likewise.
 TEST(PlayerKeywordGrants, KeywordsTheServerDoesNotEnforceStayManual)
 {
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You may pay 0 rather than pay the echo "
@@ -36,11 +36,21 @@ TEST(PlayerKeywordGrants, KeywordsTheServerDoesNotEnforceStayManual)
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ You assign combat damage of each "
                            "creature attacking you. | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ PayLifeInsteadOf:B | Description$ x"));
-    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x"));
-    EXPECT_FALSE(
-        supported("S:Mode$ Continuous | Affected$ Player.Opponent | AddKeyword$ LimitSearchLibrary | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Piracy | Description$ x"));
     EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ You | AddKeyword$ Shaman's Trance | Description$ x"));
+}
+
+// Mindlock Orb and Aven Mindcensor: the server applies both to a library search. Leonin Arbiter's mana payment to
+// ignore the effect is supported too; another kind of cost stays refused.
+TEST(PlayerKeywordGrants, LibrarySearchLimitsAreSupportedAlsoWithAManaPaymentToIgnoreThem)
+{
+    EXPECT_TRUE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x"));
+    EXPECT_TRUE(
+        supported("S:Mode$ Continuous | Affected$ Player.Opponent | AddKeyword$ LimitSearchLibrary | Description$ x"));
+    EXPECT_TRUE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | "
+                          "IgnoreEffectCost$ 2 | Description$ x"));
+    EXPECT_FALSE(supported("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | "
+                           "IgnoreEffectCost$ Sac<1/Permanent> | Description$ x"));
 }
 
 TEST(PlayerKeywordGrants, EffectHostedProtectionFromEverythingIsSupported)

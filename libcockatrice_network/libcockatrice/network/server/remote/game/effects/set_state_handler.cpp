@@ -48,6 +48,7 @@ const QString kTurnUpStage = QStringLiteral("TurnUpStage");
 const QString kTurnUpCtrl = QStringLiteral("TurnUpCtrl");
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
+const QString kExileTurnedUp = QStringLiteral("exileTurnedUp");
 const QString kTurnUpCounters = QStringLiteral("turnUpCounters");
 const QString kPtOverride = QStringLiteral("ptOverride");
 const QString kManualPower = QStringLiteral("manualPowerDelta");
@@ -319,6 +320,62 @@ private:
     Server_AbstractPlayer *controller;
     Server_Card *card;
 };
+
+void enqueueExileFlip(GameEventStorage &ges, int playerId, const Server_Card *card, bool faceDown)
+{
+    Event_FlipCard event;
+    event.set_zone_name(ZoneNames::EXILE);
+    event.set_card_id(card->getId());
+    if (!faceDown) {
+        event.set_card_name(card->getName().toStdString());
+        event.set_card_provider_id(card->getProviderId().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            event.set_card_foil(card->getFoil().toStdString());
+        }
+    }
+    event.set_face_down(faceDown);
+    ges.enqueueGameEvent(event, playerId);
+}
+
+/// Turns a card lying face down in exile face up. It is no permanent, so nothing triggers. The card gets its exile id
+/// when the earlier link moves it there, so the id is read when this runs.
+class TurnExiledFaceUpEffect : public PlannedEffect
+{
+public:
+    explicit TurnExiledFaceUpEffect(Server_Card *_card) : card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card->getZone();
+        if (!zone || zone->getName() != ZoneNames::EXILE || !card->getFaceDown()) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = zone->getPlayer()->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(kExileTurnedUp, true);
+        // Read by the undo check: a later link that moves the card on puts it back before this step is checked.
+        undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::EXILE));
+        card->setFaceDown(false);
+        enqueueExileFlip(ges, undoStep.playerId, card, false);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Card *card;
+};
+
+/// The card an exile turn-up step turned, if it is still in that player's exile.
+Server_Card *exiledCard(Server_Game *game, const ResolveUndoStep &step)
+{
+    Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId);
+    Server_CardZone *exile = p ? p->getZones().value(ZoneNames::EXILE) : nullptr;
+    return exile ? exile->getCard(step.cardId) : nullptr;
+}
 
 /// MELD (#2067): exiles both halves, then returns the source to the battlefield showing the meld face as one new
 /// object (CR 701.37a, 712.4). The other half stays in exile, linked to the melded permanent: exiled with it
@@ -611,6 +668,10 @@ public:
             (turnDown && spec.target == rules::SetStateSpec::Other)) {
             return QStringLiteral("this change of state is done by hand");
         }
+        // `Defined$ Remembered` cards an earlier link put face down into exile are turned face up where they lie.
+        if (turnUp && planExileTurnUp(link, spec, ctx, out)) {
+            return {};
+        }
         QList<EffectTarget> subjects;
         // The second half of a revealed optional turn-up: the card was shown by the first half, the caster is asked
         // now.
@@ -846,6 +907,15 @@ public:
             }
             return {};
         }
+        if (step.data.contains(kExileTurnedUp)) {
+            const Server_Card *card = exiledCard(game, step);
+            if (!card) {
+                return QStringLiteral("a card that was turned face up is no longer in exile");
+            }
+            return card->getFaceDown()
+                       ? QStringLiteral("%1 has been turned face down since the resolve").arg(nameOf(card))
+                       : QString();
+        }
         if (step.data.contains(kMeldFollowed)) {
             return followedCard(game, step) ? QString()
                                             : QStringLiteral("a melded card has moved since it followed its permanent");
@@ -903,6 +973,13 @@ public:
             backToExile(game, step, ges);
             return;
         }
+        if (step.data.contains(kExileTurnedUp)) {
+            if (Server_Card *card = exiledCard(game, step)) {
+                card->setFaceDown(true);
+                enqueueExileFlip(ges, step.playerId, card, true);
+            }
+            return;
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         if (step.data.contains(kUnlockDoors)) {
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -929,6 +1006,32 @@ public:
     }
 
 private:
+    /// The plain `Defined$ Remembered | Mode$ TurnFaceUp` link over cards that will all lie face down in exile. False
+    /// leaves every other form to the battlefield reading.
+    static bool planExileTurnUp(const rules::ScriptAbility &link,
+                                const rules::SetStateSpec &spec,
+                                const EffectPlanContext &ctx,
+                                EffectPlan &out)
+    {
+        if (spec.defined != QLatin1String("Remembered") || spec.optional || spec.revealFirst ||
+            !spec.validNewFace.isEmpty() || !spec.choices.isEmpty() || link.has(kTurnUpStage) || !ctx.remembered ||
+            !ctx.remembered->produced || ctx.remembered->cards.isEmpty()) {
+            return false;
+        }
+        for (const Server_Card *card : std::as_const(ctx.remembered->cards)) {
+            const bool planned = ctx.remembered->exiledFaceDown.contains(card);
+            const bool there = card->getZone() && card->getZone()->getName() == ZoneNames::EXILE && card->getFaceDown();
+            if ((!planned && !there) || ctx.remembered->turnedFaceUp.contains(card)) {
+                return false;
+            }
+        }
+        for (Server_Card *card : std::as_const(ctx.remembered->cards)) {
+            out.effects.append(std::make_shared<TurnExiledFaceUpEffect>(card));
+            ctx.remembered->turnedFaceUp.insert(card);
+        }
+        return true;
+    }
+
     /// UNLOCK-DOOR-CHOICES: the Room an UnlockDoor link's `Choices$` selector lists, picked by the controller
     /// (Ghostly Dancers) instead of targeted. One candidate is taken without asking, unless the link is optional.
     /// None does nothing. @p picked stays empty while a question is open.

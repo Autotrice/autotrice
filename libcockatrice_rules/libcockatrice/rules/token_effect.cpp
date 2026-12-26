@@ -2,15 +2,18 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "token_effect.h"
 
+#include "cost.h"
 #include "count_expr.h"
 #include "defined_spec.h"
 #include "repeat_each.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -218,6 +221,25 @@ bool tokenSharesParam(const QString &key)
            key == QLatin1String("TargetMax") || key == QLatin1String("XMin") || key == QLatin1String("XMax");
 }
 
+bool readCostExilePart(const CostPart &part, AltCostPick &pick)
+{
+    if (part.kind != QLatin1String("Exile") || part.amountText.trimmed() != QLatin1String("1")) {
+        return false;
+    }
+    if (part.targetsSelf()) {
+        pick = AltCostPick();
+        pick.kind = AltCostPick::ReturnToHand;
+        pick.self = true;
+        pick.raw = part.raw;
+        return true;
+    }
+    CostPart battlefield = part;
+    battlefield.kind = QStringLiteral("Return");
+    pick = AltCostPick();
+    QStringList reasons;
+    return AltCostPick::fromAbilityCostPart(battlefield, pick, reasons);
+}
+
 TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
@@ -247,6 +269,17 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             // server applies no token-substitution replacement (the amount replacements change the count, never
             // the script), so there is nothing to skip: accepted as a no-op. Revisit if a substitution is added.
             if (value != QLatin1String("True") && value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("AddTriggersFrom")) {
+            const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+            effect.addTriggersFromExiled = ability.kind == QLatin1String("AB") &&
+                                           value == QLatin1String("ExiledCards") && !cost.parts.isEmpty() &&
+                                           std::all_of(cost.parts.begin(), cost.parts.end(), [](const CostPart &part) {
+                                               AltCostPick pick;
+                                               return readCostExilePart(part, pick);
+                                           });
+            if (!effect.addTriggersFromExiled) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenScript")) {
@@ -501,6 +534,18 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
     }
+    // "Target (opponent|player) creates a token": a players-only ValidTgts on a link whose owner is the default `You`
+    // (no TokenOwner) or the bare `Opponent` form names the targeted player as the owner, as `TokenOwner$ Targeted`
+    // does.
+    if (sawValidTgts && !readsTargetExpr && effect.attachedTo.isEmpty() &&
+        (!ability.has(QStringLiteral("TokenOwner")) || effect.owner.kind == PlayerSpec::Kind::Opponents)) {
+        const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (tgts.players != TargetSpec::None && !tgts.hasCards) {
+            const QString form = effect.owner.form;
+            effect.owner = PlayerSpec::parse(QStringLiteral("Targeted"));
+            effect.owner.form = form.isEmpty() ? QStringLiteral("Targeted") : form;
+        }
+    }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
         effect.owner.kind != PlayerSpec::Kind::TargetedAndYou &&
@@ -522,9 +567,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         effect.owner.kind != PlayerSpec::Kind::You) {
         refuse(QStringLiteral("token-param:AtEOT"));
     }
-    if (!effect.attachedTo.isEmpty() &&
-        (effect.rememberTokens || effect.imprintTokens || effect.atEot != EndStep::None ||
-         effect.attacking != Attacking::None || effect.tapped)) {
+    if (!effect.attachedTo.isEmpty() && (effect.imprintTokens || effect.atEot != EndStep::None ||
+                                         effect.attacking != Attacking::None || effect.tapped)) {
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
     // `TokenPower$ X` alone (an X/1 token): the other side stays what the token script prints; the server reads it

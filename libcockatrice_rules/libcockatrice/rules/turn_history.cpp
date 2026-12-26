@@ -228,6 +228,14 @@ void TurnHistory::addAttacker(const TurnAttacker &attacker)
     attackers.append(attacker);
 }
 
+void TurnHistory::keepAttackersOf(const TurnHistory &now)
+{
+    attackers = now.attackers;
+    attackersTruncated = now.attackersTruncated;
+    attackersDeclared = now.attackersDeclared;
+    attackersByCombat = now.attackersByCombat;
+}
+
 std::optional<int> TurnHistory::countAttackers(const ValidSelector &selector, int viewerId) const
 {
     int total = 0;
@@ -448,7 +456,10 @@ bool TurnHistory::noWarpCast() const
     return true;
 }
 
-std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector, int viewerId, SacrificeScope scope) const
+std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector,
+                                                int viewerId,
+                                                SacrificeScope scope,
+                                                std::optional<QPair<quintptr, int>> self) const
 {
     int total = 0;
     bool unknown = false;
@@ -461,6 +472,7 @@ std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector, i
         facts.youControl = sac.playerId == viewerId;
         facts.ownerKnown = sac.ownerId >= 0;
         facts.youOwn = sac.ownerId == viewerId;
+        facts.isSource = self && sac.card == *self; // `StrictlySelf`: the same object, not only the same card
         const Match m = selector.matches(facts);
         if (m == Match::Unknown) {
             unknown = true;

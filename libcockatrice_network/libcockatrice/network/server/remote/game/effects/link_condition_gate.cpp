@@ -186,6 +186,17 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return {};
         }
+        case Kind::TopOfLibrary: {
+            // ZO1: the top card of the caster's library as the link resolves; none when it is empty (the count is 0).
+            Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
+            if (!deck) {
+                return manual;
+            }
+            if (!deck->getCards().isEmpty()) {
+                out.append(deck->getCards().first());
+            }
+            return {};
+        }
         default:
             return manual;
     }
@@ -692,6 +703,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         // `Card.NamedCard`: the name an earlier link of this resolve chose (Vexing Arcanix) is only on the plan yet.
         effectsupport::applySpellChosenType(facts, ctx.remembered);
         if (zone && !onTable) {
+            facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
             facts.ownerKnown = true; // off the battlefield a card is in its owner's zone
             facts.youOwn = holder == ctx.caster;
         }
@@ -710,11 +722,22 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.isImprinted = imprinted.contains(card);
             rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;
             values.known = true;
+            // T8-675: `sharesCardTypeWith Imprinted` reads the types of the same cards (Creeping Dread).
+            rules::CardFacts::CreatureTypeRef &types = facts.imprintedTypeRef;
+            types.known = true;
             for (const Server_Card *each : imprinted) {
                 if (!serverrules::exists(each)) {
                     continue;
                 }
                 const rules::CardFacts other = serverrules::factsOf(*ctx.library, each, false);
+                types.known = types.known && other.typesKnown;
+                types.typesMutable = types.typesMutable || other.typesMutable;
+                types.changeling = types.changeling || other.changeling;
+                for (const QString &t : other.types) {
+                    if (!types.types.contains(t)) {
+                        types.types.append(t);
+                    }
+                }
                 if (!other.cmcKnown) {
                     values.known = false;
                 } else if (!values.values.contains(other.cmc)) {
@@ -758,7 +781,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             sel.bindX(x);
         }
-        if (gate.sacrificed || gate.returned || gate.discarded) {
+        if (gate.sacrificed || gate.returned || gate.discarded || gate.tapped) {
             // COST-PAID-LKI: the facts recorded when the spell or ability's cost was paid (`ConditionDefined$
             // Sacrificed|Returned|Discarded`). Not recorded (a cost the picker didn't take, a payment by hand):
             // manual, never false.
@@ -767,6 +790,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             const std::optional<QList<rules::CardFacts>> &paid = gate.sacrificed ? ctx.spell->getPaidSacrificed()
                                                                  : gate.returned ? ctx.spell->getPaidReturned()
+                                                                 : gate.tapped   ? ctx.spell->getPaidTapped()
                                                                                  : ctx.spell->getPaidDiscarded();
             if (!paid) {
                 return manual;

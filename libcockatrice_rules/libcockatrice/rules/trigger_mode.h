@@ -111,6 +111,10 @@ struct TriggerContext
     /// BecomesTarget events: the targeting spell's own card (types, subtypes), when the server could read it.
     bool sourceCardKnown = false;
     CardFacts sourceCard;
+    /// BecomesTarget events: the source is an activated ability (not a triggered one) of its host card, whose facts
+    /// sourceCard then carries when known. sourceIsWatcher: that host is the watcher itself (`Other` reads it).
+    bool sourceIsActivated = false;
+    bool sourceIsWatcher = false;
     bool targetIsPlayer = false;    ///< BecomesTarget events: the thing targeted is a player, not a permanent
     bool targetPlayerIsYou = false; ///< BecomesTarget events: that targeted player is the watcher's controller
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
@@ -166,6 +170,8 @@ struct TriggerContext
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller
+    /// DamageDone events: the damaged player owns the damage source (`TargetRelativeToSource$ Player.CardOwner`).
+    bool damageTargetIsSourceOwner = false;
     /// DamageDone events: the damaged player is the one the watcher (an Aura) enchants (`Player.EnchantedBy`).
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).

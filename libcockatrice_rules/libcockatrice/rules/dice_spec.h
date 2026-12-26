@@ -50,6 +50,11 @@ struct DiceSpec
     int sides = 6;               ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
+    /// A coin flipped `Amount$` times with `NoCall$ True` Heads/Tails branches, where a branch reads the count as an
+    /// SVar (`NumTurns$ X`): every coin is flipped first, then each branch runs once with `countSVar` bound to its
+    /// own count (heads for the Heads branch, tails for the Tails branch), only if that count is above zero.
+    bool headsCountOnce = false;
+    QString countSVar;   ///< `SaveNumFlipsToSVar$` (default `X`): the name the branch reads the count by
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
 
     /// Reads @p ability (a `RollDice` or `FlipCoin` link). @p svars are the face's SVars: with them an `Amount$` or
@@ -93,6 +98,13 @@ inline QString rolledHighestParam()
 inline QString rolledStoreParam()
 {
     return QStringLiteral("RolledStore");
+}
+
+/// The `playerId:cardId:P|T:value` entries a roll sets as base power (P) or toughness (T), after its roller exchanged
+/// a die's result with it.
+inline QString rolledBasePtParam()
+{
+    return QStringLiteral("RolledBasePt");
 }
 
 /// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script

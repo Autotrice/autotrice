@@ -66,6 +66,7 @@ struct CountExpr::Node
         InOwnMainPhase,        ///< Count$InOwnMainPhase.A.B
         StartingLife,
         XPaid,
+        Convoked,
         XColorPaid, ///< Count$xColorPaid <C>: the mana of colour C (`number`, index in `WUBRGC`) that paid for X
         CostCountersRemoved, ///< SVar$CostCountersRemoved: counters the ability's `SubCounter<All/TYPE>` cost removed
         ChosenNumber,
@@ -1587,24 +1588,29 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
         if (!board.turnHistory) {
             return std::nullopt;
         }
+        // "Being attacked": the attackers of the combat going on, not of an earlier one this turn.
         for (const TurnAttacker &attacker : board.turnHistory->attackers) {
-            if (attacker.defenderId == id) {
+            if (attacker.combat == board.turnHistory->combatsBegun && attacker.defenderId == id) {
                 return true;
             }
         }
         return false;
     }
     if (test == QLatin1String("wasDealtCombatDamageThisTurnBy")) {
-        if (!board.turnHistory || !board.sourceKey || board.turnHistory->attackersTruncated) {
+        if (!board.turnHistory || !board.sourceKey || board.turnHistory->damageTruncated) {
             return std::nullopt;
         }
+        // Each source counts once, however often it hit.
         int hits = 0;
-        for (const TurnAttacker &attacker : board.turnHistory->attackers) {
-            if (attacker.defenderId != id) {
+        QSet<QPair<quintptr, int>> seen;
+        for (const TurnDamageEvent &damage : board.turnHistory->damageEvents) {
+            if (!damage.combat || damage.amount <= 0 || damage.recipientPlayerId != id ||
+                seen.contains(damage.source)) {
                 continue;
             }
-            CardFacts facts = attacker.facts;
-            facts.isSource = attacker.card == *board.sourceKey;
+            seen.insert(damage.source);
+            CardFacts facts = damage.sourceFacts;
+            facts.isSource = damage.source == *board.sourceKey;
             const Match m = node.selector.matches(facts);
             if (m == Match::Unknown) {
                 return std::nullopt;
@@ -1988,6 +1994,10 @@ std::optional<int> triggeredPlayerNumber(const QString &object, const QString &p
     if (prop == QLatin1String("Graveyard")) {
         return view->graveyard;
     }
+    if (prop == QLatin1String("SpellsCastThisTurn")) {
+        // The spells that player cast this turn, the one being cast included (Rug of Smothering).
+        return playerHistoryStat(prop, view->id, board);
+    }
     if (prop.startsWith(QLatin1String("Counters."))) {
         return view->counters.value(playerCounterKey(prop.mid(9)), 0);
     }
@@ -2191,6 +2201,17 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = countDevotion(node, board);
             break;
         case Node::Hand: {
+            if (node.listName == QLatin1String("RememberedCards")) {
+                if (!board.rememberedPlayerIds || !board.rememberedHandOwnerIds) {
+                    break; // not named: the amount stays manual
+                }
+                int total = 0;
+                for (int id : *board.rememberedHandOwnerIds) {
+                    total += board.rememberedPlayerIds->contains(id) ? 1 : 0;
+                }
+                value = total;
+                break;
+            }
             if (node.listName == QLatin1String("Remembered")) {
                 // `ValidHand Card.OwnedBy Player.IsRemembered`: the hand sizes of the players an earlier link
                 // remembered, when the server named them and their numbers.
@@ -3182,7 +3203,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistorySacrificed:
             if (board.turnHistory) {
-                value = board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope);
+                value =
+                    board.turnHistory->countSacrifices(node.selector, board.viewerId, node.sacScope, board.sourceKey);
             }
             break;
         case Node::HistorySacrificedTypes:
@@ -3264,6 +3286,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::XPaid:
             value = board.xPaid;
+            break;
+        case Node::Convoked:
+            value = board.convoked;
             break;
         case Node::CostCountersRemoved:
             value = board.costCountersRemoved;
@@ -4320,6 +4345,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::Number;
+        return node;
+    }
+    if (head == QLatin1String("Convoked$Amount")) {
+        node->kind = Node::Convoked;
         return node;
     }
     if (head == QLatin1String("Targeted$CardPower")) {
@@ -6237,6 +6266,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listName = QStringLiteral("Remembered");
             return node;
         }
+        // T8-610: the cards the remembered player(s) revealed from their hand (Kamahl's Summons): remembered cards
+        // only, so nothing hidden is read.
+        if (arg == QLatin1String("Card.IsRemembered+RememberedPlayerCtrl")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("RememberedCards");
+            node->readsRemembered = true;
+            return node;
+        }
         // A whole hand the server names by a player form: only its size is public, so no filter may look inside it.
         if (arg == QLatin1String("Card.RememberedPlayerCtrl")) {
             node->kind = Node::Hand;
@@ -6650,6 +6687,12 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
         node.kind = Node::TriggeredPlayerProp;
         node.listName = object;
         node.listProp = stats.value(prop);
+        return true;
+    }
+    if (!playerOnly && prop == QLatin1String("SpellsCastThisTurn")) {
+        node.kind = Node::TriggeredPlayerProp;
+        node.listName = object;
+        node.listProp = prop;
         return true;
     }
     if (!playerOnly && prop == QLatin1String("OpponentsAttackedThisTurn")) {

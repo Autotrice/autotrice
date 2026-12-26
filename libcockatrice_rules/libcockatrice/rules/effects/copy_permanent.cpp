@@ -130,8 +130,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
                                 !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
-    const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
-                                                                spec.duration == CopySpec::Duration::UntilYourNextTurn);
+    // T8-506: a Clone that lasts while its source stays attached / on the battlefield is ended by the same sweep.
+    const bool tempClone =
+        spec.api == CopySpec::Api::Clone &&
+        (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn ||
+         spec.duration == CopySpec::Duration::UntilUnattached ||
+         spec.duration == CopySpec::Duration::UntilHostLeavesPlay);
     if (spec.duration != CopySpec::Duration::Permanent && !tempClone &&
         !(pumpAsKeywords &&
           (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
@@ -193,8 +197,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
         // included) is left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
-                                spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
-                                spec.removeCardTypes || spec.removeSubTypes || !spec.newName.isEmpty();
+                                spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsNoManaCost ||
+                                spec.setsCreatureTypes || spec.removeCardTypes || spec.removeSubTypes ||
+                                !spec.newName.isEmpty() || !spec.withoutSelfSvar.isEmpty() || spec.setsLoyalty;
         // A targeted token is copied the way populate copies one, without the link's exceptions; when every target
         // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
         // a face-down token or a token without a script: the handler refuses those at resolve.)
@@ -233,6 +238,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             (spec.cloneTarget == QLatin1String("Self") && spec.clonesDefinedCard());
         if (!spec.cloneTarget.isEmpty() && !cloneForm) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
+        }
+        // `CloneZone$` is run only for the named-becomer form (planCloneOntoNamed in copy_permanent_handler.cpp).
+        if (spec.cloneZoneBattlefield && !spec.clonesOntoNamedCard()) {
+            reasons.append(QStringLiteral("param:Clone.CloneZone"));
         }
         if (spec.intoPlayTapped) {
             reasons.append(QStringLiteral("param:Clone.IntoPlayTapped"));

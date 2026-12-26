@@ -121,7 +121,8 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostStaysMan
 TEST(T8_310ContinuousStaticKeysPart2, GrantedCounterCostIsNotPayable)
 {
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("1 T AddCounter<1/M1M1>")));
-    EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
+    // Taking a fixed number of its own counters is paid on the receiver.
+    EXPECT_TRUE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<X/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<All/AIM/OriginalHost/Hankyu>")));
 }

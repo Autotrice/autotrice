@@ -84,6 +84,7 @@ const QString kPrefix = QStringLiteral("Chosen: ");
 const QString kNumber = QStringLiteral("number"); // -1: no number was chosen before
 const QString kNumberSecret = QStringLiteral("numberSecret");
 const QString kNumberAfter = QStringLiteral("numberAfter"); // a secret number is not in the summary
+const QString kParity = QStringLiteral("parity");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
 QString annotationWith(const QString &annotation, const QString &summary)
@@ -171,6 +172,35 @@ private:
     Server_Card *source;
     Server_Player *controller;
     QString name;
+};
+
+/// A ChooseNumber that nothing in its chain reads: the number is kept on the source permanent (undone as one unit)
+/// for its statics' `Count$ChosenNumber`.
+class KeepChosenNumberEffect : public PlannedEffect
+{
+public:
+    KeepChosenNumberEffect(Server_Card *_card, int _value) : card(_card), value(_value)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        // The source may have left the battlefield since planning: nothing to keep the number on then.
+        if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        // The permanent's current controller (it may have changed since the trigger went on the stack), not the
+        // chooser.
+        auto *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        if (!controller) {
+            return;
+        }
+        effecthandlers::applyChosenNumber(card, controller, value, false, ges, undoSteps);
+    }
+
+private:
+    Server_Card *card;
+    int value;
 };
 
 class ChooseEffect : public PlannedEffect
@@ -612,6 +642,16 @@ public:
             }
             spec.chooserId = choosers.first()->getPlayerId();
         }
+        const bool keepOnSource = rules::ChooseNumberSpec::keptOnSource(link, svars);
+        if (keepOnSource) {
+            // Checked before anyone is asked: the number is kept on the source permanent, which must still be on the
+            // battlefield (a QPointer stays set after the card moves zones).
+            const Server_Card *source = ctx.sourcePermanent;
+            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (ctx.isLeaving && ctx.isLeaving(source))) {
+                return refuseBounds(QStringLiteral("the source is not on the battlefield to keep the number"));
+            }
+        }
         int value = spec.min;
         if (spec.unbounded) {
             // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the
@@ -670,6 +710,11 @@ public:
             ctx.remembered->amount = value;
             ctx.remembered->produced = true;
         }
+        if (keepOnSource) {
+            // Nothing later in the chain reads the number: the source permanent keeps it for its statics.
+            out.effects.append(std::make_shared<KeepChosenNumberEffect>(ctx.sourcePermanent, value));
+            return {};
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -704,6 +749,10 @@ public:
             const int number = step.data.value(kNumber).toInt();
             card->setChosenNumber(number < 0 ? std::nullopt : std::optional<int>(number),
                                   step.data.value(kNumberSecret).toBool());
+            serverrules::invalidateActiveEvalCache(game);
+        }
+        if (step.data.contains(kParity)) {
+            card->setChosenParity(step.data.value(kParity).toString());
             serverrules::invalidateActiveEvalCache(game);
         }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
@@ -2081,6 +2130,44 @@ void effecthandlers::applyChosenNumber(Server_Card *card,
     serverrules::invalidateActiveEvalCache(controller->getGame());
     step.data.insert(kAfter, card->chosenSummary());
     undoSteps.append(step);
+}
+
+void effecthandlers::applyChosenParity(Server_Card *card,
+                                       Server_Player *controller,
+                                       const QString &parity,
+                                       GameEventStorage &ges,
+                                       QList<ResolveUndoStep> &undoSteps)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kType, card->getChosenType());
+    step.data.insert(kColor, card->getChosenColor());
+    step.data.insert(kName, card->getChosenName());
+    step.data.insert(kNames, card->getChosenNames());
+    step.data.insert(kBeforeNote, card->getAnnotation());
+    step.data.insert(kParity, card->getChosenParity());
+    card->setChosenParity(parity);
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                  annotationWith(card->getAnnotation(), card->chosenSummary()));
+    serverrules::invalidateActiveEvalCache(controller->getGame());
+    step.data.insert(kAfter, card->chosenSummary());
+    undoSteps.append(step);
+}
+
+PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Choose odd or even for %1").arg(cardName);
+    prompt.options.append({QStringLiteral("Odd"), QStringLiteral("Odd")});
+    prompt.options.append({QStringLiteral("Even"), QStringLiteral("Even")});
+    return prompt;
 }
 
 PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName)

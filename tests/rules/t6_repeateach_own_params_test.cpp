@@ -100,26 +100,14 @@ TEST(RepeatEachOwnParamsT6, ChosenCardWithACardAmountStaysManual)
 TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
 {
     // Each names a different loop set or asks the RepeatEach itself to target: the resolver has no pass list for it.
-    for (const char *header : {"RepeatPlayers$ You",
-                               "RepeatPlayers$ NonOpponent",
-                               "RepeatPlayers$ Player.YourTeam",
-                               "RepeatPlayers$ Targeted",
-                               "RepeatPlayers$ TargetedAndYou",
-                               "RepeatPlayers$ TargetedController",
-                               "RepeatPlayers$ ImprintedOwner",
-                               "RepeatPlayers$ RememberedController",
-                               "RepeatPlayers$ .Chosen",
-                               "RepeatPlayers$ Opponent.LostLifeThisTurn",
-                               "RepeatPlayers$ OppNonRememberedController",
-                               "RepeatPlayers$ Player.Allies",
-                               "RepeatPlayers$ Player.HasCardsInHand_Card_LTX",
-                               "RepeatPlayers$ TriggeredAttackedTarget",
-                               "RepeatTypesFrom$ Card",
-                               "RepeatCards$ Creature | Zone$ Ante",
-                               "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl",
-                               "RepeatPlayers$ Player | RepeatTargeted$ True",
-                               "RepeatPlayers$ Player | AmountFromVotes$ True",
-                               "RepeatPlayers$ Player | NextTurnForEachPlayer$ True"}) {
+    for (const char *header :
+         {"RepeatPlayers$ NonOpponent", "RepeatPlayers$ Targeted", "RepeatPlayers$ TargetedAndYou",
+          "RepeatPlayers$ TargetedController", "RepeatPlayers$ ImprintedOwner", "RepeatPlayers$ RememberedController",
+          "RepeatPlayers$ .Chosen", "RepeatPlayers$ OppNonRememberedController",
+          "RepeatPlayers$ Player.HasCardsInHand_Card_LTX", "RepeatPlayers$ TriggeredAttackedTarget",
+          "RepeatTypesFrom$ Card", "RepeatCards$ Creature | Zone$ Ante",
+          "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl", "RepeatPlayers$ Player | RepeatTargeted$ True",
+          "RepeatCards$ Creature | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));
         EXPECT_FALSE(plan.isSupported()) << header;
     }

@@ -66,6 +66,19 @@ struct Server_Game::RulesState
         bool live = true;
         bool used = false;
     };
+    /// One paid `IgnoreEffectCost$`: `playerId` ignores the statics of `source` while it is the same object (its
+    /// battlefield timestamp) and the turn is `turnEpoch`.
+    struct IgnoredEffect
+    {
+        int playerId = -1;
+        const Server_Card *source = nullptr; ///< compared, never read
+        quint64 timestamp = 0;
+        int turnEpoch = 0;
+        /// The id of the resolve record of the first search it allowed; -1 before. The ignore counts as used while that
+        /// resolve waits for an answer or stays in the history, so undoing the resolution frees it again.
+        int usedAtRecord = -1;
+        bool operator==(const IgnoredEffect &) const = default;
+    };
     /// A queued extra turn: whose it is, whether its untap step is skipped (`AddTurn | SkipUntap$ True`), and any
     /// delayed trigger (`AddTurn | ExtraTurnDelayedTrigger$`) registered when that extra turn begins.
     struct PendingExtraTurn
@@ -91,6 +104,8 @@ struct Server_Game::RulesState
     bool spliceOfferHidden = false;     ///< another question closed: the client may have lost an open offer
     int nextSpliceOfferId = 0x40000000; ///< ids of their own: a gap in nextPromptId would give an offer away
     CombatState combatState;
+    int combatSerial = 0;     ///< Server_Game::getCombatSerial
+    int lastCombatSerial = 0; ///< the last number given out; no undo takes it back
     QList<StackRef> stackOrder;
     bool stackDirty = false;
     bool hasLastRemovedStack = false;
@@ -141,12 +156,18 @@ struct Server_Game::RulesState
     QSet<int> citysBlessingHolders;
     /// Bookkeeping `NoteCardsFor$` names: the players noted under each (`Player.NotedFor<name>`).
     QHash<QString, QSet<int>> notedPlayers;
+    /// `IgnoreEffectCost$`: the permanents whose static a player paid to ignore this turn.
+    QList<IgnoredEffect> ignoredEffects;
     bool endStepHandled = false;
     int handSizeHold = -1;       ///< the active player whose cleanup waits for a hand within the limit; -1 none
     int handSizeHoldLimit = -1;  ///< the limit the last HAND_SIZE_EXCEEDED named
     int cleanupTriggerHold = -1; ///< the active player whose cleanup waits for an offered trigger to be dealt with
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
+    QList<PassedMoment> passedMoments; ///< of the whole game, oldest first (a few each turn)
+    int nextMomentId = 0;
+    int effectsNextMoment = 0; ///< the first moment whose sweep has not reached the lasting Effects yet
+    int controlNextMoment = 0; ///< the same for control changes, which end last in a change of turn
     int offeredPhasesThisTurn = 0;
     /// ECHO: per player, the game timestamps of their previous and their most recent upkeep start (prev, last). A card
     /// whose control stamp is later than `prev` came under its controller's control since the upkeep before this
@@ -174,6 +195,20 @@ struct Server_Game::RulesState
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
     QList<PendingExtraTurn> extraTurnQueue;
+    /// CR 722: who will control a player's next turn, by the controlled player. The latest effect wins.
+    struct TurnControl
+    {
+        int controllerId = -1;
+        int serial = 0; ///< tells undo whether this effect's entry is still the one waiting
+        bool operator==(const TurnControl &other) const
+        {
+            return controllerId == other.controllerId && serial == other.serial;
+        }
+    };
+    QHash<int, TurnControl> pendingTurnControls;
+    int nextTurnControlSerial = 1;
+    int turnControlledId = -1; ///< the active player while another player controls this turn
+    int turnControllerId = -1;
     QMap<int, int> turnsToSkip;
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false;

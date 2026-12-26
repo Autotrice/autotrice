@@ -16,6 +16,7 @@
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -222,7 +223,21 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // nothing is asked.
     QSet<const Server_Card *> namedCards;
     QList<Server_Player *> namedControllers;
-    if (!discard && !sacSelf) {
+    // t8-763: a plural `TriggeredSources` with an Amount$ (a trigger cost's payment link) picks that many of the
+    // named cards among the payer's own.
+    const bool picksSources = !discard && link.has(QStringLiteral("Amount")) &&
+                              rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredSource &&
+                              rules::DefinedSpec::parse(defined).plural;
+    if (picksSources) {
+        const Server_Card *offer = handlerContext.spell;
+        if (offer && offer->isOfferedTrigger()) {
+            for (Server_Card *source : offer->getOfferedEvent().remainingEventSources()) {
+                if (source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    namedCards.insert(source);
+                }
+            }
+        }
+    } else if (!discard && !sacSelf) {
         const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(defined).kind;
         if (definedKind == rules::DefinedSpec::Kind::TriggeredBlocker ||
             definedKind == rules::DefinedSpec::Kind::TriggeredSource) {
@@ -243,11 +258,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
     }
-    QList<Server_Player *> affected = !namedControllers.isEmpty() ? namedControllers
-                                      : sacSelf                   ? QList<Server_Player *>{caster}
-                                      : targeted                  ? targetedAffected
-                                      : readsOwnTarget            ? definedTargeted
-                                                                  : definedPlayers(defined);
+    QList<Server_Player *> affected = picksSources                  ? QList<Server_Player *>{caster}
+                                      : !namedControllers.isEmpty() ? namedControllers
+                                      : sacSelf                     ? QList<Server_Player *>{caster}
+                                      : targeted                    ? targetedAffected
+                                      : readsOwnTarget              ? definedTargeted
+                                                                    : definedPlayers(defined);
     if (targetChooses) {
         // RevealTgtChoose: the Defined player discards (Forge: getDefinedPlayersOrTargeted) and the link's target
         // chooses from that player's revealed hand, so the target is not the discarder.
@@ -305,7 +321,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
-        if (!namedCards.isEmpty()) {
+        if (picksSources || !namedCards.isEmpty()) {
             pool.removeIf([&namedCards](const Server_Card *c) { return !namedCards.contains(c); });
         }
         if (discard) {
@@ -453,7 +469,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     if (m == rules::Match::Yes) {
                         // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it. A
                         // Destroy$ sacrifice destroys the card instead, which that static does not stop.
-                        if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
+                        if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/picksSources, caster)) {
                             continue;
                         }
                         candidates.append(c);
@@ -606,6 +622,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         if (prompts.truncated) {
             break; // the rest of the picks is left for the players (a discard that depends on a draw)
         }
+        if (picksSources) {
+            // t8-763: CR 603.10, read before it leaves.
+            for (Server_Card *c : chosen) {
+                remembered.paymentSacrificed.append(
+                    factsOf(library, c, yours, sourcePermanent && c == sourcePermanent));
+            }
+        }
         if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {
             Step show{Step::Handler};
             show.effect = std::make_shared<ShowHandEffect>(p, shownIds, revealsHand, caster->getPlayerId());
@@ -643,9 +666,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 // F2-5: a card two replacement lines move differently (madness against exile, exile against hand):
                 // its owner picks the result now, before anything changes (the card is hidden: only the owner asks).
                 for (Server_Card *c : chosen) {
-                    effectsupport::MoveVerdict verdict =
-                        effectsupport::moveVerdict(library, arm.players, c, p, p, QStringLiteral("Hand"),
-                                                   QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+                    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                        library, arm.players, c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                        effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
                     if (verdict.choices.isEmpty()) {
                         if (verdict.blocker) {
                             return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
@@ -681,6 +704,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     DiscardRedirect redirect;
                     redirect.zone = verdict.zone;
                     redirect.madness = verdict.madness;
+                    redirect.reveal = verdict.reveal;
                     step.discardRedirects.insert(c->getId(), redirect);
                 }
                 steps.append(step);
@@ -817,9 +841,9 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
-                                           QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;
@@ -841,11 +865,20 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
     moveCards(ges, p, hand, toGrave, grave, 0);
     QStringList topNames; // the discarded cards now on top of the library, in discard order (for undo)
     for (Server_Card *c : onTop) {
+        const bool revealed = step.discardRedirects.value(c->getId()).reveal; // before the move renumbers it
         moveCards(ges, p, hand, {c}, deckZone, 0);
         if (!deckZone->getCards().isEmpty()) {
             // Still discarded (CR 701.9c): the discard triggers see it.
             topNames.append(deckZone->getCards().first()->getName());
             game->noteDiscard(deckZone->getCards().first(), p->getPlayerId(), step.causeControllerId);
+            if (revealed) {
+                Event_RevealCards reveal;
+                reveal.set_zone_name(ZoneNames::DECK);
+                reveal.set_number_of_cards(1);
+                reveal.add_card_id(0);
+                deckZone->getCards().first()->getInfo(reveal.add_cards());
+                ges.enqueueGameEvent(reveal, p->getPlayerId());
+            }
         }
     }
     if (!topNames.isEmpty()) {

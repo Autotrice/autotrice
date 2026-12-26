@@ -90,6 +90,9 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         if (hiddenKeyword && param.first == QLatin1String("AddHiddenKeyword")) {
             continue;
         }
+        if (param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) {
+            continue; // NAME-STATIC: the layer 3 name, read by nameInEffect
+        }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {
             hasDisallowedParam = true;

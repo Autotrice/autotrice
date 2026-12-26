@@ -4,8 +4,12 @@
 /// Capture, comparison and restore of the game-wide rules state (Server_Game::RulesState) for undo (S2).
 ///
 /// Internal to the snapshot code: include game_state_snapshot.h for the API. The fields of RulesState are listed in
-/// five groups below, so a delta keeps only the groups that changed. Left OUT on purpose:
+/// seven groups below, so a delta keeps only the groups that changed. What nearly every command changes (marks, by
+/// sagaLoreWatchOpen alone) is apart from the effects and the moments: undoing one that left those alone, such as an
+/// arrow, must not put back what they were then. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
+///   nextMomentId, lastCombatSerial, nextTimestamp (what a rewind leaves alone, such as a kept mana record or a control
+///   effect an undo made again, has its number, so a number must not come twice),
 ///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
 ///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
 ///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
@@ -369,7 +373,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
-           rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
+           rsame(a.exiledWith, b.exiledWith) && rsame(a.hauntLink, b.hauntLink) && rsame(a.melded, b.melded) &&
            rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }
@@ -397,7 +401,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.preventSourceCardId, b.preventSourceCardId) &&
            rsame(a.preventSourceZoneChanges, b.preventSourceZoneChanges) && rsame(a.preventOnce, b.preventOnce) &&
            rsame(a.preventCombatOnly, b.preventCombatOnly) && rsame(a.preventSpent, b.preventSpent) &&
-           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) &&
+           rsame(a.preventGainLifePlayerId, b.preventGainLifePlayerId) && rsame(a.preventReflect, b.preventReflect) &&
            rsame(a.preventFollowUpPlayerId, b.preventFollowUpPlayerId) &&
            rsame(a.preventFollowUpGainLife, b.preventFollowUpGainLife) &&
            rsame(a.preventFollowUpCounterType, b.preventFollowUpCounterType) && rsame(a.exileIfDies, b.exileIfDies) &&
@@ -460,7 +464,7 @@ inline bool rsame(const serverrules::PlayPermission &a, const serverrules::PlayP
            rsame(a.castMode, b.castMode);
 }
 
-/// CastKeyword: every field (7).
+/// CastKeyword: every field (8).
 inline bool rsame(const serverrules::CastKeyword &a, const serverrules::CastKeyword &b)
 {
     return rsame(a.id, b.id) && rsame(a.playerId, b.playerId) && rsame(a.zone, b.zone) && rsame(a.card, b.card) &&
@@ -481,7 +485,7 @@ inline bool rsame(const CombatAttack &a, const CombatAttack &b)
     return rsame(a.attackerPlayerId, b.attackerPlayerId) && rsame(a.attackerCardId, b.attackerCardId) &&
            rsame(a.defenderPlayerId, b.defenderPlayerId) && rsame(a.defenderCardId, b.defenderCardId) &&
            rsame(a.blockers, b.blockers) && rsame(a.blocked, b.blocked) &&
-           rsame(a.enteredAttacking, b.enteredAttacking);
+           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId);
 }
 
 /// CombatIssue: every field (3).
@@ -530,7 +534,7 @@ inline bool rsame(const RulesAccess::RulesState::PendingExtraTurn &a,
            rsame(a.delayedTrigger, b.delayedTrigger);
 }
 
-// ---- the five groups ------------------------------------------------------------------------------------------
+// ---- the seven groups -----------------------------------------------------------------------------------------
 
 template <class T> struct ValueTuple;
 template <class... T> struct ValueTuple<std::tuple<T &...>>
@@ -549,8 +553,8 @@ struct RuleFields
     }
     static auto prompts(auto &r)
     {
-        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatAdvance,
-                        r.enterPrompts);
+        return std::tie(r.pendingResolve, r.nextPromptId, r.spliceOffers, r.combatState, r.combatSerial,
+                        r.combatAdvance, r.enterPrompts);
     }
     static auto turn(auto &r)
     {
@@ -560,15 +564,23 @@ struct RuleFields
                         r.turnStartPending, r.untapHolds, r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer,
                         r.startingExtraTurn, r.currentTurnIsExtra, r.startingExtraTurnSkipUntap,
                         r.startingExtraTurnDelayed, r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty,
-                        r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId);
+                        r.mainTwoEndedThisTurn, r.startingExtraPhase, r.phaseSkips, r.nextPhaseSkipId,
+                        r.pendingTurnControls, r.nextTurnControlSerial, r.turnControlledId, r.turnControllerId);
     }
     static auto effects(auto &r)
     {
-        return std::tie(r.effectStatics, r.nextEffectId, r.nextTimestamp, r.eotBuffs, r.departedTriggerBuffs,
-                        r.controlEffects, r.nextControlEffectId, r.playBook, r.endStepDuties, r.departedUnearths,
-                        r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers, r.effectOffers,
-                        r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders, r.notedPlayers,
-                        r.monarchId, r.initiativeId, r.pendingDesignations);
+        return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
+                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects);
+    }
+    static auto moments(auto &r)
+    {
+        return std::tie(r.passedMoments, r.effectsNextMoment, r.controlNextMoment);
+    }
+    static auto marks(auto &r)
+    {
+        return std::tie(r.playBook, r.stateTriggerLatches, r.stateTriggerResolvesSeen, r.tokenBatch, r.castOffers,
+                        r.effectOffers, r.sagaReadAhead, r.sagaLoreWatchOpen, r.sbaState, r.citysBlessingHolders,
+                        r.notedPlayers, r.monarchId, r.initiativeId, r.pendingDesignations);
     }
     static auto history(auto &r)
     {
@@ -577,7 +589,7 @@ struct RuleFields
     }
 };
 
-#define GAMESTATE_RULE_GROUPS(X) X(stack) X(prompts) X(turn) X(effects) X(history)
+#define GAMESTATE_RULE_GROUPS(X) X(stack) X(prompts) X(turn) X(effects) X(moments) X(marks) X(history)
 
 #define GAMESTATE_GROUP_TYPE(g)                                                                                        \
     using g##Group = ValueTuple<decltype(RuleFields::g(std::declval<RulesAccess::RulesState &>()))>::type;
@@ -590,7 +602,19 @@ struct RulesCapture
     std::optional<promptsGroup> prompts;
     std::optional<turnGroup> turn;
     std::optional<effectsGroup> effects;
+    std::optional<momentsGroup> moments;
+    std::optional<marksGroup> marks;
     std::optional<historyGroup> history;
+
+    /// Only in a delta over which the turn or the phase moved: what goes back too when a turn or phase change made
+    /// since has no entry of its own (a creature died in it, and that record is the entry).
+    struct TurnBack
+    {
+        effectsGroup effects;
+        momentsGroup moments;
+        int lastMoment = -1; ///< id of the last one at the end of the delta: a later one means such a change was made
+    };
+    std::optional<TurnBack> turnBack;
 };
 
 } // namespace gamestate

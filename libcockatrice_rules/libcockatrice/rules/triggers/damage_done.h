@@ -98,6 +98,8 @@ struct DamageDoneSpec
     int amountOperand = 0; ///< `DamageAmount$` / `AtLeastOneInstance$` number
     /// `DamageAmount$` compares with the damaged card's toughness instead of a number (`EQTargetToughness`).
     bool amountTargetToughness = false;
+    /// `TargetRelativeToSource$ Player.CardOwner`: the damaged thing must be the player who owns the damage source.
+    bool targetIsSourceOwner = false;
     QString execute; ///< the `Execute$` SVar name
 
     /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every

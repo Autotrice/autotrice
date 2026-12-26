@@ -172,6 +172,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),
          QStringLiteral("the turn-face-up payment failed (short pool or an unpayable cost part): the plan's issues "
                         "are shown to the player, not an automation gap")},
+        {QStringLiteral("server_ignore_effect.cpp|event.set_reason(why.toStdString());"),
+         QStringLiteral("T8-616: no ignorable effect on the permanent, already ignored, or the pool cannot pay: a "
+                        "refused player action, not an automation gap")},
     };
     QStringList bad;
     for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {

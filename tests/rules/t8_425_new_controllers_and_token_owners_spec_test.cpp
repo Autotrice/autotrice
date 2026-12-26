@@ -117,3 +117,25 @@ TEST(T8425NewControllersAndTokenOwnersSpecTest, FewestCreaturesTokenOwnerNeedsIt
     EXPECT_TRUE(otherReasons.contains(QStringLiteral("token-owner:Player.controlsCreature_EQX")))
         << joined(otherReasons);
 }
+
+TEST(T8425NewControllersAndTokenOwnersSpecTest, TokenWithPlayerTargetNamesTheTargetAsOwner)
+{
+    // Questing Phelddagrif: "Target opponent creates a 1/1 Hippo" (TokenOwner$ Opponent); Rootcast Apprenticeship:
+    // "Target player creates a Squirrel" (no TokenOwner).
+    const QStringList opp =
+        reasonsOf("Name:Test Hippo\nManaCost:1 G\nTypes:Creature Test\nPT:1/1\n"
+                  "A:AB$ Pump | Cost$ G | Defined$ Self | NumAtt$ +1 | NumDef$ +1 | SubAbility$ DBToken\n"
+                  "SVar:DBToken:DB$ Token | ValidTgts$ Opponent | TokenScript$ g_1_1_hippo | "
+                  "TokenOwner$ Opponent\n");
+    EXPECT_TRUE(opp.isEmpty()) << joined(opp);
+    const QStringList any = reasonsOf("Name:Test Squirrel\nManaCost:3 G\nTypes:Sorcery\n"
+                                      "A:SP$ Token | ValidTgts$ Player | TokenScript$ g_1_1_squirrel\n");
+    EXPECT_TRUE(any.isEmpty()) << joined(any);
+}
+
+TEST(T8425NewControllersAndTokenOwnersSpecTest, TokenWithCardTargetStillRefusesValidTgts)
+{
+    const QStringList r = reasonsOf("Name:Test Cardtgt\nManaCost:3 G\nTypes:Sorcery\n"
+                                    "A:SP$ Token | ValidTgts$ Creature | TokenScript$ g_1_1_squirrel\n");
+    EXPECT_TRUE(r.contains(QStringLiteral("token-param:Token.ValidTgts"))) << joined(r);
+}

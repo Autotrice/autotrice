@@ -196,6 +196,11 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 /// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
 /// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
 bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
+/// T8-778: "put them on the bottom of your library in a random order": `Destination$ Library | LibraryPosition$ -1 |
+/// RandomOrder$ True`, the one library-to-library move of named cards the server reads.
+bool isRandomLibraryBottom(const ScriptAbility &ability);
+/// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
+bool asksRememberedExileMove(const ScriptAbility &ability);
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);

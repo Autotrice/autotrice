@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_SERVER_UNLESS_COST_H
 #define COCKATRICE_SERVER_UNLESS_COST_H
 
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -23,7 +24,8 @@ inline QList<Server_Card *> unlessTriggeredSourceObjects(const rules::CostPart &
     }
     const QString form = part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector;
     if (rules::DefinedSpec::parse(form).plural) {
-        return event->eventSourcePtrs();
+        // t8-763: a Sacrifice picks one of them, so one that left takes only itself out; Return takes all or none.
+        return part.kind == QLatin1String("Sac") ? event->remainingEventSources() : event->eventSourcePtrs();
     }
     Server_Card *source = event->damageSourcePtr();
     return source ? QList<Server_Card *>{source} : QList<Server_Card *>();
@@ -46,6 +48,21 @@ unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *pa
     const QList<Server_Card *> sources = unlessTriggeredSourceObjects(part, event);
     if (sources.isEmpty()) {
         return QStringLiteral("the trigger's source has left the battlefield or is a different object now");
+    }
+    // t8-763: a plural source list is one pick among them, so any one the payer can give up pays it.
+    const bool anyOne = rules::DefinedSpec::parse(
+                            part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector)
+                            .plural;
+    if (anyOne && part.kind == QLatin1String("Sac")) {
+        for (Server_Card *source : sources) {
+            const Server_CardZone *zone = source->getZone();
+            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+                qobject_cast<Server_Player *>(zone->getPlayer()) == payer &&
+                serverrules::canSacrifice(source, /*forCost=*/true, const_cast<Server_Player *>(payer))) {
+                return {};
+            }
+        }
+        return QStringLiteral("none of the trigger's sources can be sacrificed now");
     }
     for (const Server_Card *source : sources) {
         const Server_CardZone *zone = source->getZone();
@@ -74,7 +91,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const Server_Player *caster,
                                  const Server_Card *sourcePermanent,
                                  const TriggerEventRecord *triggerEvent = nullptr,
-                                 const Server_Card *alsoExiled = nullptr)
+                                 const Server_Card *alsoExiled = nullptr,
+                                 int plannedEnergy = 0)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
@@ -105,10 +123,11 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // G9b: a player who never had energy has none to pay.
         for (const Server_Counter *counter : payer->getCounters()) {
             if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
-                return counter->getCount() >= part.amount;
+                // t8-796b: energy an earlier link of the resolve plans to give (or take) counts as held.
+                return counter->getCount() + plannedEnergy >= part.amount;
             }
         }
-        return false;
+        return plannedEnergy >= part.amount;
     }
     if (part.kind == QLatin1String("Blight")) {
         // A creature the payer controls to put the counters on; with none they can't pay (rule 118.3). A permanent
@@ -232,6 +251,33 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             }
         }
         return false;
+    }
+    if (part.kind == QLatin1String("ExileFromStack") || part.kind == QLatin1String("FlipCoin")) {
+        return true; // t8-319: the resolving spell is on the stack; a coin can always be flipped
+    }
+    if (part.kind == QLatin1String("ExileFromTop")) {
+        // t8-319: the payer's library has to hold that many cards to exile.
+        const Server_CardZone *library = payer->getZones().value(ZoneNames::DECK, nullptr);
+        return library && library->getCards().size() >= part.amount;
+    }
+    if (part.kind == QLatin1String("GainControl")) {
+        // t8-319: a permanent of the type on any battlefield the payer does not already control.
+        if (!payer->getGame()) {
+            return false;
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
+        int matching = 0;
+        for (const Server_AbstractPlayer *each : payer->getGame()->getPlayers()) {
+            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE, nullptr);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (selector.matches(serverrules::factsOf(library, card, each == payer,
+                                                          sourcePermanent && card == sourcePermanent)) !=
+                    rules::Match::No) {
+                    ++matching;
+                }
+            }
+        }
+        return matching >= part.amount;
     }
     if (part.kind == QLatin1String("AddMana")) {
         return true; // t8-318: adding the mana is always possible; the payment link does it
@@ -441,7 +487,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const Server_Player *payer,
                               const Server_Player *caster,
                               const Server_Card *sourcePermanent,
-                              const TriggerEventRecord *triggerEvent = nullptr)
+                              const TriggerEventRecord *triggerEvent = nullptr,
+                              int plannedEnergy = 0)
 {
     // A dying card the cost exiles itself (`ExileAnyGrave<1/Card.TriggeredNewCard>`) is gone before a CollectEvidence
     // pick. By then the card has moved, so the event's new card (not cardPtr(), which is null after the move) is it.
@@ -451,9 +498,12 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
             alsoExiled = triggerEvent->newCardPtr();
         }
     }
-    for (const rules::CostPart &each : unless.allParts()) {
-        if (each.amount >= 1 &&
-            !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent, alsoExiled)) {
+    for (rules::CostPart each : unless.allParts()) {
+        if (each.kind == QLatin1String("GainControl") && !unless.perCounter.isEmpty()) {
+            each.amount *= qMax(0, unless.repeatPayments); // t8-319: one distinct permanent per age counter
+        }
+        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent,
+                                                      alsoExiled, plannedEnergy)) {
             return false;
         }
     }
@@ -467,14 +517,15 @@ inline int unlessPartCapacity(rules::CostPart part,
                               const Server_Player *payer,
                               const Server_Player *caster,
                               const Server_Card *sourcePermanent,
-                              const TriggerEventRecord *triggerEvent = nullptr)
+                              const TriggerEventRecord *triggerEvent = nullptr,
+                              int plannedEnergy = 0)
 {
     int low = 0;
     int high = 4096;
     while (low < high) {
         const int middle = (low + high + 1) / 2;
         part.amount = middle;
-        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent, triggerEvent)) {
+        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent, triggerEvent, nullptr, plannedEnergy)) {
             low = middle;
         } else {
             high = middle - 1;

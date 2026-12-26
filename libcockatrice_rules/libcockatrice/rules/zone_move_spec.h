@@ -121,6 +121,13 @@ struct ZoneMoveSpec
     bool unimprint = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// t8-777 `ReturnAbility$` / `ReturnValid$` (ChangeZone, with untilHostLeaves): the SVar run as a trigger for each
+    /// returning card the selector names (empty: every returning card).
+    QString returnAbility;
+    QString returnValid;
+    /// KW-HAUNT `Haunting$ True` (ChangeZone only): the card `Defined$` names is exiled and linked to the creatures
+    /// this link targets, which it haunts. See ZoneHandler's haunting plan.
+    bool haunting = false;
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
     /// this move puts onto the battlefield.
     bool leaveExile = false;

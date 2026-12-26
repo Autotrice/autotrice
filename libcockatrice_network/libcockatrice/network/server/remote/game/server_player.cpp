@@ -3590,6 +3590,15 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         return true;
     };
 
+    // #3713: checked before anyone is asked and before anything changes, so a longer rewind doesn't stop halfway.
+    const auto losesPaidAbility = [&](int firstIndex) {
+        const QString why = paused ? QString() : undoentries::paidAbilityInTheWay(game, firstIndex, playerId);
+        if (!why.isEmpty()) {
+            fail({}, why);
+        }
+        return !why.isEmpty();
+    };
+
     // QOL-UNDO-TO-POINT: how many records, newest first, this command takes back.
     int count = 1;
     if (cmd.has_to_record_id()) {
@@ -3603,6 +3612,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         count = game->resolveRecordCount() - index;
+        if (losesPaidAbility(index)) {
+            return Response::RespContextError;
+        }
         if (askOthers(index, cmd.to_record_id())) {
             return gateResponse;
         }
@@ -3629,6 +3641,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             game->markRewindResync();
             return Response::RespOk;
         }
+    } else if (losesPaidAbility(game->resolveRecordCount() - 1)) {
+        return Response::RespContextError;
     } else if (askOthers(game->resolveRecordCount() - 1, -1)) {
         return gateResponse;
     }
@@ -3770,6 +3784,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
+        undoentries::keepEntry(game, playerId,
+                               manaActionsRecorded); // Undo mana refuses it: the card is not on the stack
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -4255,6 +4271,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     if (conceded) {
         return Response::RespContextError;
+    }
+    if (cmd.ignore_effect()) {
+        return payToIgnoreEffect(cmd, ges);
     }
     if (cmd.cycle()) {
         return cycleFromHand(cmd, ges);
@@ -5158,10 +5177,26 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
 void Server_Player::recordManaAction(const ManaRecord &record)
 {
     manaHistory.append(record);
-    ++manaActionsRecorded;
+    manaHistory.last().serial = ++manaActionsRecorded;
     while (manaHistory.size() > MAX_MANA_HISTORY) {
         manaHistory.removeFirst();
     }
+}
+
+bool Server_Player::canUndoManaSince(int serial)
+{
+    if (manaHistory.isEmpty() || manaHistory.last().serial <= serial) {
+        return false;
+    }
+    GameEventStorage unused;
+    return ManaTapper::undo(game, this, manaHistory.last(), unused, true).isEmpty();
+}
+
+bool Server_Player::hasPaymentFor(int spellId) const
+{
+    return std::any_of(manaHistory.cbegin(), manaHistory.cend(), [spellId](const ManaRecord &record) {
+        return record.kind == ManaRecord::PayCost && record.cardId == spellId;
+    });
 }
 
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)

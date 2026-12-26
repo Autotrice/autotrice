@@ -531,10 +531,29 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
+        // "If a creature you control would connive, instead you draw a card, then that creature connives": the holder
+        // draws the extra cards first, so they join the draw and the discard count stays N.
+        int extra = 0;
+        if (!recruit) {
+            const Server_Card *unknown = nullptr;
+            const auto creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
+            if (creature.matches(serverrules::factsOf(*ctx.library, subject, true, false, false)) != rules::Match::No) {
+                extra = effectsupport::replacedEventBonus(*ctx.library, ctx.players, controller,
+                                                          rules::ReplacementSpec::ConniveEvent,
+                                                          rules::ReplacementSpec::ConniveDrawLine, &unknown);
+            }
+            if (unknown) {
+                const QString reason = QStringLiteral("%1 changes how %2 connives; resolve it by hand")
+                                           .arg(nameOf(unknown), nameOf(subject));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+        }
         // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, num, {},
+            ctx.game, *ctx.library, controller, num + extra, {},
             recruit ? effectsupport::DrawBodies::Refuse : effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
@@ -549,11 +568,20 @@ public:
         if (!hand || !deck) {
             return QStringLiteral("%1's hand or library is unavailable").arg(controller->getPlayerName());
         }
+        // With extra draws only the plain case is done: every card drawn, then the discard asked.
+        if (extra > 0 && (!drawPlan.outcomes.isEmpty() || drawPlan.draws != num + extra ||
+                          deck->getCards().size() < num + extra || (counters > 1 && num > 1) || !ctx.canPauseAfter)) {
+            const QString reason = QStringLiteral("an extra draw before this connive can't be done here; resolve it "
+                                                  "by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         if (!drawPlan.outcomes.isEmpty()) {
             return planReplacedDraw(link, ctx, controller, subject ? subject->getId() : -1, num, num, counters,
                                     drawPlan, out);
         }
-        if (num > 1 && (drawPlan.draws != num || deck->getCards().size() < num || counters > 1)) {
+        if (extra == 0 && num > 1 && (drawPlan.draws != num || deck->getCards().size() < num || counters > 1)) {
             const QString reason =
                 QStringLiteral(
                     "connive %1 needs %1 cards to draw and no draw or counter replacement; resolve it by hand")
@@ -562,7 +590,7 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        if (num == 1 && drawPlan.draws > 1 && deck->getCards().size() > 1) {
+        if (extra == 0 && num == 1 && drawPlan.draws > 1 && deck->getCards().size() > 1) {
             const QString reason =
                 QStringLiteral("a draw replacement makes %1 draw %2 cards before discarding; resolve it by hand")
                     .arg(controller->getPlayerName())

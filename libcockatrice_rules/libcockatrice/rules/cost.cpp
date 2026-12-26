@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cost.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 
@@ -317,6 +318,45 @@ bool CostPart::isCountersAll() const
            !selector.trimmed().isEmpty() && selector != QLatin1String("LOYALTY");
 }
 
+bool CostPart::isOwnCounters() const
+{
+    const bool own =
+        description.isEmpty() || description == QLatin1String("CARDNAME") || description == QLatin1String("NICKNAME");
+    return kind == QLatin1String("SubCounter") && !amountIsX && amount > 0 && own && !selector.trimmed().isEmpty() &&
+           selector != QLatin1String("LOYALTY");
+}
+
+int CostPart::rollSides() const
+{
+    bool ok = false;
+    const int sides = selector.trimmed().toInt(&ok);
+    return ok ? sides : 0;
+}
+
+bool CostPart::isRollDice() const
+{
+    static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    const int sides = rollSides();
+    return kind == QLatin1String("RollDice") && amountText.trimmed() == QLatin1String("1") && sides >= 2 &&
+           sides <= 1000 && name.match(description.trimmed()).hasMatch();
+}
+
+Cost Cost::withoutGrantPaid() const
+{
+    Cost out = *this;
+    out.untap = false;
+    const auto isOwn = [](const CostPart &p) { return p.isOwnCounters(); };
+    if (std::count_if(out.parts.cbegin(), out.parts.cend(), isOwn) == 1) {
+        out.parts.removeIf(isOwn);
+    }
+    return out;
+}
+
+bool Cost::hasGrantPaidPart() const
+{
+    return untap || std::any_of(parts.cbegin(), parts.cend(), [](const CostPart &p) { return p.isOwnCounters(); });
+}
+
 bool Cost::hasLoyaltyCost() const
 {
     for (const CostPart &p : parts) {
@@ -434,7 +474,7 @@ Cost Cost::plus(const Cost &extra, int times) const
     return out;
 }
 
-QStringList Cost::unsupportedReasons() const
+QStringList Cost::unsupportedReasons(bool allowRollDice) const
 {
     QStringList reasons;
     auto add = [&reasons](const QString &r) {
@@ -468,6 +508,8 @@ QStringList Cost::unsupportedReasons() const
             continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
         } else if (p.isCountersAll()) {
             continue; // CostPayer removes every counter of the type from the source and records how many
+        } else if (allowRollDice && p.isRollDice()) {
+            continue; // CostPayer rolls the die and records the result as the named SVar
         } else {
             add(QStringLiteral("cost:") + p.kind);
         }

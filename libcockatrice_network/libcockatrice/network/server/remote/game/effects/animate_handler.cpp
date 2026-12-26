@@ -518,10 +518,16 @@ public:
                 // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
                 const QString form =
                     spec.defineTriggeredForm.isEmpty() ? QStringLiteral("TriggeredCard") : spec.defineTriggeredForm;
-                if (const QString reason =
-                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
-                    !reason.isEmpty()) {
-                    return reason;
+                // A spell-cast trigger's card is the spell on the stack: the buff is kept on it and follows it onto
+                // the battlefield (aimAtCard), so it is looked for there when the battlefield has no such card.
+                const rules::DefinedSpec named = rules::DefinedSpec::parse(form);
+                const QString reason = definedresolver::resolveCards(named, ctx, ZoneNames::TABLE, subjects);
+                if (!reason.isEmpty()) {
+                    subjects.clear();
+                    if (!definedresolver::resolveCards(named, ctx, ZoneNames::STACK, subjects).isEmpty()) {
+                        subjects.clear();
+                        return reason;
+                    }
                 }
                 if (subjects.isEmpty()) {
                     return QStringLiteral("this Animate needs a permanent; animate it by hand");

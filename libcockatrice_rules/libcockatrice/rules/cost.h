@@ -93,6 +93,12 @@ struct CostPart
     /// `SubCounter<All/TYPE>` on the source (a counter type other than loyalty): the activation removes every counter
     /// of the type, and `SVar$CostCountersRemoved` reads how many.
     [[nodiscard]] bool isCountersAll() const;
+    /// `SubCounter<N/TYPE>`: N (a number, at least 1) counters of one type, not loyalty, off the ability's source.
+    [[nodiscard]] bool isOwnCounters() const;
+    /// `RollDice<1/SIDES/NAME>`: roll one die as a cost; the result is the ability's SVar NAME (Clay Golem's X).
+    /// SIDES is 2..1000 and NAME a plain SVar name; anything else is not a roll cost the server can pay.
+    [[nodiscard]] bool isRollDice() const;
+    [[nodiscard]] int rollSides() const;
 
     [[nodiscard]] bool targetsSelf() const
     {
@@ -133,6 +139,11 @@ struct Cost
     [[nodiscard]] bool hasLoyaltyCost() const;
     /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
+    /// GRANTED-COST: this cost without what the activation of a granted ability pays on its source itself: `Q`, and
+    /// the one `SubCounter<N/TYPE>` part (two such parts are left in, and stay unsupported).
+    [[nodiscard]] Cost withoutGrantPaid() const;
+    /// True when the cost has a `Q` or own-counter part: only a granted ability activated on the battlefield pays it.
+    [[nodiscard]] bool hasGrantPaidPart() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
     [[nodiscard]] int lifeXCount() const;
     /// This cost with every `X` mana shard charged as @p x generic mana and every `PayLife<X>` as @p x life (X >= 0);
@@ -145,7 +156,9 @@ struct Cost
     /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, twobrid,
     /// Phyrexian, snow, `T`, `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Q`,
     /// `cost:unknown`, ... Empty when v1 can pay it. Never needed to resolve a card.
-    [[nodiscard]] QStringList unsupportedReasons() const;
+    /// @p allowRollDice: the caller is paying an activated ability's cost itself, so a `RollDice<1/SIDES/NAME>` part
+    /// is payable (alt, mana-ability, unless and mode costs leave it `cost:RollDice`).
+    [[nodiscard]] QStringList unsupportedReasons(bool allowRollDice = false) const;
     [[nodiscard]] bool isSupported() const
     {
         return unsupportedReasons().isEmpty();

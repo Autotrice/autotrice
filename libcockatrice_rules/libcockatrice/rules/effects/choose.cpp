@@ -776,20 +776,67 @@ static bool choosesAnotherNumber(const CardFace &face, const QString &svar)
     return false;
 }
 
+/// A mandatory exile of one card you own from your graveyard that the permanent remembers, with no other parameter.
+static bool isEnterGraveyardExile(const ScriptAbility &link)
+{
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    static const QSet<QString> allowed = {QStringLiteral("ChangeType"),  QStringLiteral("ChangeNum"),
+                                          QStringLiteral("Hidden"),      QStringLiteral("Origin"),
+                                          QStringLiteral("Destination"), QStringLiteral("RememberChanged"),
+                                          QStringLiteral("Mandatory"),   QStringLiteral("SpellDescription")};
+    for (const auto &param : link.params) {
+        if (!allowed.contains(param.first)) {
+            return false;
+        }
+    }
+    const auto is = [&](const char *name, const char *value) {
+        return link.param(QLatin1String(name)).trimmed() == QLatin1String(value);
+    };
+    if (!is("Origin", "Graveyard") || !is("Destination", "Exile") || !is("ChangeNum", "1") || !is("Hidden", "True") ||
+        !is("RememberChanged", "True") || !is("Mandatory", "True")) {
+        return false;
+    }
+    // Card types only, each restricted to cards you own: the server reads your graveyard alone.
+    static const QRegularExpression ownCard(
+        QStringLiteral("^(Card|Artifact|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery)\\.YouOwn$"));
+    const QStringList alternatives = link.param(QStringLiteral("ChangeType")).trimmed().split(QLatin1Char(','));
+    for (const QString &alternative : alternatives) {
+        if (!ownCard.match(alternative.trimmed()).hasMatch()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
 {
     EtbChooseSpec out;
     const QStringList parts = line.split(QLatin1Char(':'));
+    const QString layer = parts.value(1).trimmed();
     if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") ||
-        parts.value(1).trimmed() != QLatin1String("Other")) {
+        (layer != QLatin1String("Other") && layer != QLatin1String("Copy"))) {
         return out;
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(parts.value(2).trimmed()));
+    // Forge files the graveyard exile under the Copy layer (Living Lore), though nothing is copied.
+    if (parts.size() == 3 && isEnterGraveyardExile(link)) {
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.exileChoice = true;
+        return out;
+    }
+    if (layer != QLatin1String("Other")) {
+        return out;
+    }
     if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
         static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
                                               QStringLiteral("Max"),      QStringLiteral("ListTitle"),
                                               QStringLiteral("Secretly"), QStringLiteral("KeepSecret"),
-                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription")};
+                                              QStringLiteral("AILogic"),  QStringLiteral("SpellDescription"),
+                                              QStringLiteral("Random")};
         for (const auto &param : link.params) {
             if (!allowed.contains(param.first)) {
                 return out;
@@ -806,7 +853,8 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         }
         const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
         // The kept number is the one named on entry: a face that names another later stays manual.
-        if (!number.reasons.isEmpty() || choosesAnotherNumber(face, parts.value(2).trimmed())) {
+        if (!number.reasons.isEmpty() || (number.random && number.unbounded) ||
+            choosesAnotherNumber(face, parts.value(2).trimmed())) {
             return out;
         }
         out.present = true;
@@ -815,6 +863,24 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         out.numberChoice = true;
         out.secretNumber = flag("KeepSecret");
         out.number = number;
+        return out;
+    }
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseEvenOdd")) {
+        static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("AILogic"),
+                                              QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                return out;
+            }
+        }
+        if (parts.size() != 3 ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.evenOddChoice = true;
         return out;
     }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
@@ -902,17 +968,33 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
     // T5B: an `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
+        const bool payLife = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::PayLife;
+        if (!payLife && spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
             continue;
         }
         if (out.present) {
             out.unsupported.append(QStringLiteral("etbchoose:several"));
             return out;
         }
+        if (payLife) {
+            out.present = true;
+            out.svar = spec.enterPrompt.svar;
+            out.link = ScriptAbility::parse(face.svars.value(out.svar));
+            out.numberChoice = true;
+            out.payLife = true;
+            out.payLifeMax = spec.enterPrompt.payLifeMax;
+            out.number.min = 0;
+            out.number.max = ChooseNumberSpec::kMaxFree; // the server lowers it to what may be paid
+            out.number.unbounded = true;
+            out.unsupported.append(spec.enterPrompt.reasons);
+            continue;
+        }
         out.present = true;
         out.svar = spec.enterPrompt.svar;
         out.link = ScriptAbility::parse(face.svars.value(out.svar));
         out.branchSvars = spec.enterPrompt.choices;
+        out.coinFlip = spec.enterPrompt.coinFlip;
+        out.sacrificeAll = spec.enterPrompt.sacrificeAll;
         out.unsupported.append(spec.enterPrompt.reasons);
     }
     return out;
@@ -954,9 +1036,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.definedCards = QStringLiteral("ExiledWith");
         } else if (defined.isEventObject() &&
                    (defined.kind == DefinedSpec::TriggeredAttacker || defined.kind == DefinedSpec::TriggeredBlocker ||
-                    defined.kind == DefinedSpec::TriggeredCards)) {
+                    defined.kind == DefinedSpec::TriggeredSource || defined.kind == DefinedSpec::TriggeredCards)) {
             // TRIGGER-POOL: the objects of the event that set the trigger off (an attacker, a blocker, a batch, a
-            // filtered batch), read by the shared Defined resolver from the offer's record.
+            // filtered batch, the damage sources of a batch), read by the shared Defined resolver from the offer's
+            // record.
             spec.definedCards = cards;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:definedcards.") + cards);
@@ -1553,6 +1636,40 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
     return spec;
 }
 
+bool ChooseNumberSpec::keptOnSource(const ScriptAbility &link, const QMap<QString, QString> *svars)
+{
+    if (!svars || link.kind != QLatin1String("DB") || !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
+        link.has(QStringLiteral("Secretly")) || link.has(QStringLiteral("Random")) ||
+        link.has(QStringLiteral("RememberChosen")) || link.has(QStringLiteral("RememberHighest"))) {
+        return false;
+    }
+    const ChooseNumberSpec spec = parse(link, svars);
+    if (spec.group || spec.chooserRemembered || !spec.chooserDefined.isEmpty() || !spec.reasons.isEmpty()) {
+        return false;
+    }
+    // A link another SVar chains to (`SubAbility$ <name>`) belongs to an ability chain, not to a trigger's own
+    // execute: the number is read by a later link there, or its source need not be a permanent that keeps it.
+    QStringList names;
+    for (auto it = svars->cbegin(); it != svars->cend(); ++it) {
+        const ScriptAbility same = ScriptAbility::parse(it.value());
+        if (same.isValid() && same.kind == link.kind && same.api == link.api && same.params == link.params) {
+            names.append(it.key());
+        }
+    }
+    for (const QString &text : *svars) {
+        const ScriptAbility other = ScriptAbility::parse(text);
+        if (other.isValid() && names.contains(other.param(QStringLiteral("SubAbility")).trimmed())) {
+            return false;
+        }
+    }
+    for (const QString &text : *svars) {
+        if (text.contains(QLatin1String("Count$ChosenNumber"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, int number)
 {
     const QString count = QStringLiteral("Count$ChosenNumber");
@@ -1609,8 +1726,8 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it. A RepeatEach
     // chain is flattened and drops each link's SubAbility (repeat_each.cpp), so the iteration player's ChooseNumber
     // is judged on the face's SVars alone: its reader is a later link of the same chain.
-    bool read =
-        spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() || iterationChooser(defined);
+    bool read = spec.group || !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty() ||
+                iterationChooser(defined) || ChooseNumberSpec::keptOnSource(ability, svars);
     // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
     const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
                            ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");

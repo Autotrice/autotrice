@@ -753,6 +753,16 @@ public:
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
         const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
+        // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
+        // `ImprintRest$ True` keeps the unpicked ones for it.
+        const bool changeLater = link.param(QStringLiteral("ChangeLater")).trimmed() == QLatin1String("True");
+        const bool imprintRest = link.param(QStringLiteral("ImprintRest")).trimmed() == QLatin1String("True");
+        if ((changeLater && (!remember || !ctx.remembered)) || (imprintRest && !changeLater)) {
+            const QString reason = QStringLiteral("this pick has no later move to make; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         if (isDig && (pickedZone.isEmpty() || restZone.isEmpty() || restZone == QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("Dig puts cards somewhere the server doesn't; resolve it by hand");
         }
@@ -814,6 +824,11 @@ public:
                 return reason;
             }
             *out = named.first();
+        }
+        // ForgetOtherRemembered$: what earlier links remembered is forgotten once, before any player's dig adds to it.
+        if (isDig && ctx.remembered &&
+            link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->cards.clear();
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
@@ -966,11 +981,30 @@ public:
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
             const int chooserPlayerId = chooser ? chooser->getPlayerId() : -1;
             const int activatorId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            // "If you would scry a number of cards, scry that many plus N instead": the scrying player's own lines.
+            int lookCount = count;
+            if (api == QLatin1String("Scry")) {
+                const Server_Card *unknown = nullptr;
+                lookCount +=
+                    effectsupport::replacedEventBonus(*ctx.library, ctx.players, p, rules::ReplacementSpec::ScryEvent,
+                                                      rules::ReplacementSpec::ScryAmountLine, &unknown);
+                if (unknown || lookCount > kMaxLook) {
+                    const QString reason =
+                        unknown ? QStringLiteral("%1 changes how this scry is done; resolve it by hand")
+                                      .arg(nameOf(unknown))
+                                : QStringLiteral("Scry %1 is more than the server looks at; resolve it by hand")
+                                      .arg(lookCount);
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+            }
             // The top (or FromBottom$: bottom) cards as they will be once the earlier links have taken theirs out of
             // the library. Both keep library order, top first.
             QList<int> indexes;
             for (int i = fromBottom ? int(deck->getCards().size()) - 1 : 0;
-                 fromBottom ? i >= 0 && indexes.size() < count : i < deck->getCards().size() && indexes.size() < count;
+                 fromBottom ? i >= 0 && indexes.size() < lookCount
+                            : i < deck->getCards().size() && indexes.size() < lookCount;
                  i += fromBottom ? -1 : 1) {
                 Server_Card *card = deck->getCards().at(i);
                 if (!ctx.remembered || !ctx.remembered->movedFromLibrary.contains(card)) {
@@ -1312,7 +1346,7 @@ public:
                 }
             }
             const bool orderRest =
-                !isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder);
+                !changeLater && (!isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder));
             if (isDig && randomRest) {
                 for (int i = 0; i < ordered.size() - 1; ++i) {
                     ordered.swapItemsAt(i, int(rng->rand(i, ordered.size() - 1)));
@@ -1443,7 +1477,11 @@ public:
                     }
                 }
             }
-            for (const Server_Card *c : chosen) {
+            if (changeLater && imprintRest) {
+                ctx.remembered->imprinted.append(ordered);
+                ctx.remembered->imprintedProduced = true;
+            }
+            for (const Server_Card *c : changeLater ? decltype(chosen){} : chosen) {
                 if (api == QLatin1String("Scry")) {
                     result.bottom.append(c->getId());
                 } else if (api == QLatin1String("Surveil")) {
@@ -1459,7 +1497,7 @@ public:
                     }
                 }
             }
-            for (const Server_Card *c : ordered) {
+            for (const Server_Card *c : changeLater ? decltype(ordered){} : ordered) {
                 if (isDig) {
                     place(c->getId(), restZone, restPos);
                     if (restZone == QLatin1String(ZoneNames::TABLE)) {
@@ -1472,10 +1510,13 @@ public:
                 }
             }
             if (ctx.remembered) {
-                for (Server_Card *c : looked) {
+                for (Server_Card *c : changeLater ? decltype(looked){} : looked) {
                     const int id = c->getId();
                     if (!result.top.contains(id) && !result.bottom.contains(id) && !result.mid.contains(id)) {
                         ctx.remembered->movedFromLibrary.insert(c);
+                    }
+                    if (exileFaceDown && result.exile.contains(id)) {
+                        ctx.remembered->exiledFaceDown.insert(c);
                     }
                 }
                 // SURVEIL-REMEMBER: the cards the surveil put into the graveyard (`RememberMoved`) or left on top

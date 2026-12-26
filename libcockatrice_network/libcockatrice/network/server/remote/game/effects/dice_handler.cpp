@@ -11,6 +11,7 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_card_effects.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -35,13 +36,14 @@ public:
                QList<int> _dice,
                QList<int> _kept,
                bool _called,
-               int _highest)
+               int _highest,
+               QList<EndOfTurnBuff> _basePt)
         : roller(_roller), sides(_sides), value(_value), highest(_highest), isDie(_isDie), dice(std::move(_dice)),
-          kept(std::move(_kept)), called(_called)
+          kept(std::move(_kept)), called(_called), basePt(std::move(_basePt))
     {
     }
 
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undo) override
     {
         Event_RollDie event;
         event.set_sides(static_cast<uint32_t>(sides));
@@ -58,6 +60,20 @@ public:
         // IgnoreLower$) was announced but is considered never to have happened (CR 706.6), so it neither triggers
         // nor advances the Number$ ordinal.
         Server_Game *game = roller->getGame();
+        // The base P/T an exchanged die result set (one buff per card, so each can carry its own player).
+        for (const EndOfTurnBuff &buff : std::as_const(basePt)) {
+            if (!game) {
+                break;
+            }
+            game->addEotBuffs({buff});
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::Handler;
+            step.handler = QStringLiteral("Dice");
+            step.playerId = buff.targetPlayerId;
+            step.cardId = buff.targetCardId;
+            step.addedBuffs = {buff};
+            undo.append(step);
+        }
         if (isDie && game && game->getAutomateCardEffects()) {
             if (dice.isEmpty()) {
                 noteRoll(game, rules::TriggerSpec::Event::RolledDie, value);
@@ -95,6 +111,7 @@ private:
     QList<int> dice;
     QList<int> kept; ///< the dice that count after ignored ones are dropped; empty for a single-die roll
     bool called;
+    QList<EndOfTurnBuff> basePt;
 };
 
 class DiceHandler : public EffectHandler
@@ -158,9 +175,28 @@ public:
         }
         bool hasHighest = false;
         const int highest = link.param(rules::rolledHighestParam()).toInt(&hasHighest);
-        out.effects.append(std::make_shared<RollEffect>(
-            ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
-            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1));
+        QList<EndOfTurnBuff> basePt;
+        for (const QString &entry : link.param(rules::rolledBasePtParam()).split(',', Qt::SkipEmptyParts)) {
+            const QStringList parts = entry.split(':');
+            if (parts.size() != 4) {
+                return QStringLiteral("this roll's exchange can't be read; resolve it by hand");
+            }
+            const bool power = parts.at(2) == QLatin1String("P");
+            EndOfTurnBuff buff;
+            buff.targetPlayerId = parts.at(0).toInt();
+            buff.targetCardId = parts.at(1).toInt();
+            buff.setsPT = true;
+            buff.setsPower = power;
+            buff.setsToughness = !power;
+            buff.setPower = power ? parts.at(3).toInt() : 0;
+            buff.setToughness = power ? 0 : parts.at(3).toInt();
+            buff.duration = serverrules::Duration::permanent();
+            basePt.append(buff);
+        }
+        out.effects.append(
+            std::make_shared<RollEffect>(ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each,
+                                         kept, link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"),
+                                         hasHighest ? highest : -1, basePt));
         return {};
     }
 
@@ -168,8 +204,9 @@ public:
     {
         return {};
     }
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
+        game->removeEotBuffs(step.addedBuffs);
     }
 };
 
@@ -229,14 +266,23 @@ public:
             } else {
                 value = base;
             }
-        } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
+        } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted") ||
+                   type == QLatin1String("Triggered")) {
             // The expression is an amount text (an SVar name, `Count$...`, `Targeted$CardPower`), worked out now.
             // A Targeted store reads the link's target, so with none chosen yet it is refused, never stored as 0.
             if (type == QLatin1String("Targeted") && !ctx.targetCard) {
                 return QStringLiteral("this stored number reads a target that is not chosen; resolve it by hand");
             }
             // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
-            if (expr.isEmpty() || (!effectsupport::evalAmount(expr, ctx, &value) &&
+            // A bare Targeted/Triggered property (`CardToughness`, `CardCounters.LOYALTY`) takes its list head.
+            QString text = expr;
+            if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
+                (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
+                text = (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$")
+                                                          : QStringLiteral("TriggeredCard$")) +
+                       text;
+            }
+            if (expr.isEmpty() || (!effectsupport::evalAmount(text, ctx, &value) &&
                                    !(type == QLatin1String("Count") &&
                                      effectsupport::evalAmount(QStringLiteral("Count$") + expr, ctx, &value)))) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
@@ -296,6 +342,12 @@ std::shared_ptr<const EffectHandler> makeStoreSvarHandler();
 std::shared_ptr<const EffectHandler> effecthandlers::makeStoreSvarHandler()
 {
     return std::make_shared<StoreSvarHandler>();
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeUncalledCoinFlipEffect(Server_Player *roller, int face)
+{
+    return std::make_shared<RollEffect>(roller, 2, face, false, QList<int>(), QList<int>(), false, -1,
+                                        QList<EndOfTurnBuff>());
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeDiceHandler()

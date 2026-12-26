@@ -226,6 +226,10 @@ struct ChooseNumberSpec
     /// With @p svars (the face's SVars) a bound that is not an integer is accepted when the expression is one the
     /// server evaluates and reads no target; without them it is refused as `choosenumber:bounds`.
     static ChooseNumberSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
+    /// A chain-ending, non-random, non-secret `DB$ ChooseNumber` whose number is read by `Count$ChosenNumber` on the
+    /// face rather than by a later link (Shapeshifter's upkeep choice): the server keeps it on the source permanent
+    /// for statics to read, as the enters-the-battlefield choice does.
+    static bool keptOnSource(const ScriptAbility &link, const QMap<QString, QString> *svars);
 };
 
 /// SECRET-NUMBERS: @p svars with each read of `Count$ChosenNumber` standing as @p number, for judging and planning
@@ -307,6 +311,9 @@ struct EtbChooseSpec
     /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
+    /// No one chooses: an uncalled coin flip picks between @ref branchSvars {heads, tails} (Molten Sentry).
+    QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
+    bool coinFlip = false;
     /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
     {
@@ -322,6 +329,16 @@ struct EtbChooseSpec
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
+    /// `DB$ ChooseEvenOdd | Defined$ You`: the controller picks odd or even as the permanent enters and it keeps it.
+    bool evenOddChoice = false;
+    /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
+    /// controller may pay and, when @ref payLifeMax names one, that amount.
+    bool payLife = false;
+    QString payLifeMax;
+    /// `K:ETBReplacement:Copy|Other:<SVar>` whose SVar is a mandatory `DB$ ChangeZone` of one card from your graveyard
+    /// into exile that the permanent remembers (Living Lore); @ref link is that ability and its `ChangeType$` picks
+    /// the cards on offer. Only the fully readable shape is present: any other stays an unread keyword.
+    bool exileChoice = false;
     /// The players on offer out of @p livePlayerIds (the controller @p controllerId is among them).
     [[nodiscard]] QList<int> choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const;
 
