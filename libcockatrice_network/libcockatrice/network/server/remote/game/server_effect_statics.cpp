@@ -648,7 +648,8 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             }
             sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
                             entry.delayed, entry.extraTurnDelayed, entry.delayedExecute, sourceName,
-                            card ? card->getProviderId() : entry.sourceProviderId, activeFace});
+                            card ? card->getProviderId() : entry.sourceProviderId, activeFace, entry.chosenName,
+                            entry.chosenColor});
         }
     }
     return sources;

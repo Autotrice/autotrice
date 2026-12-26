@@ -897,6 +897,11 @@ public:
             entry.chosenColor = ctx.remembered->spellChosenColor.value_or(QString());
             entry.chosenName = ctx.remembered->plannedChosenName.value_or(QString());
         }
+        if (ctx.sourcePermanent && !(ctx.remembered && ctx.remembered->plannedChosenName)) {
+            // The permanent named the card in an earlier resolve (a Saga's previous chapter). Its Cleanup may forget
+            // the name right after this link, so the Effect keeps its own copy.
+            entry.chosenName = ctx.sourcePermanent->getChosenName();
+        }
         if (ctx.chosenPlayer) {
             // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
             entry.chosenPlayerId = ctx.chosenPlayer->getPlayerId();
