@@ -164,14 +164,21 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
          QStringLiteral("unless:cost:DefinedSACost_TriggeredSpellAbility")},
         {QStringLiteral("CollectEvidence<X>"), QStringLiteral("unless:cost:CollectEvidence<X>")},
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
-        {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
-        {QStringLiteral("FlipCoin<1>"), QStringLiteral("unless:cost:FlipCoin<1>")},
+        {QStringLiteral("ExileFromTop<1/Creature>"), QStringLiteral("unless:cost:ExileFromTop<1/Creature>")},
     };
     for (const auto &each : refused) {
         const UnlessSpec spec = specOf(each.first);
         EXPECT_FALSE(spec.isSupported()) << each.first.toStdString();
         EXPECT_TRUE(spec.unsupported.contains(each.second))
             << each.first.toStdString() << " -> " << spec.unsupported.join(",").toStdString();
+    }
+}
+
+TEST(T5CostUnless, TopCardsAndACoinArePaid)
+{
+    for (const char *cost : {"ExileFromTop<1/Card>", "FlipCoin<1>"}) {
+        const UnlessSpec spec = specOf(QString::fromLatin1(cost));
+        EXPECT_TRUE(spec.isSupported()) << cost << ": " << spec.unsupported.join(",").toStdString();
     }
 }
 

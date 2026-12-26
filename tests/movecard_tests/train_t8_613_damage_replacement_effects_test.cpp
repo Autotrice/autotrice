@@ -461,10 +461,15 @@ std::string unsupportedReasons(const char *text)
     }
 
 STILL_MANUAL(BoneMask)
-STILL_MANUAL(Palm)
 STILL_MANUAL(Samite)
 STILL_MANUAL(Comeuppance)
 STILL_MANUAL(Judgment)
+
+// Deflecting Palm's shield is read since #3661 (choosesource_prevention_test deals the reflected damage).
+TEST(T8613, PalmIsSupported)
+{
+    EXPECT_EQ(unsupportedReasons(kPalm), std::string());
+}
 
 // The generic shapes the cards are made of, without the chosen source, are supported.
 TEST(T8613, DigThenSelfExileTailIsASupportedBody)

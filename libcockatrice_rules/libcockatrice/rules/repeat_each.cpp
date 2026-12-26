@@ -873,6 +873,13 @@ linkfacts::Reads deferredCountReads(const RepeatEachPlan::Amount &amount)
         return reads;
     }
     const QString head = amount.stat.section(QLatin1Char(' '), 0, 0);
+    // T8-610: the revealed cards the pass player holds (Kamahl's Summons) are in a hand: only a write to a hand
+    // changes them, not a token entering the battlefield.
+    if (amount.stat == QLatin1String("Count$ValidHand Card.IsRemembered+RememberedPlayerCtrl")) {
+        reads.facts = linkfacts::Facts();
+        reads.facts.bits = linkfacts::Hand;
+        return reads;
+    }
     if (head == QLatin1String("Count$ValidHand")) {
         reads.facts.bits |= linkfacts::Hand;
     } else if (head == QLatin1String("Count$ValidLibrary")) {

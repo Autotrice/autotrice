@@ -1344,8 +1344,11 @@ public:
     {
         if (step.data.value(QStringLiteral("ended")).toBool()) {
             // STATIC-ENDS: the effect exiled itself; it comes back where it was, with its id and what it remembered.
-            game->insertEffectStaticAt(step.data.value(QStringLiteral("endedIndex")).toInt(),
-                                       step.data.value(QStringLiteral("endedEntry")).value<EffectStatic>());
+            auto entry = step.data.value(QStringLiteral("endedEntry")).value<EffectStatic>();
+            if (!game->lapsedSince(entry,
+                                   step.data.value(QStringLiteral("endedMoment"), game->effectsNextMoment()).toInt())) {
+                game->insertEffectStaticAt(step.data.value(QStringLiteral("endedIndex")).toInt(), entry);
+            }
             return;
         }
         if (step.data.contains(QStringLiteral("endStepDutyCard"))) {

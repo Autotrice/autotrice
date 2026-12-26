@@ -133,6 +133,7 @@ bool isHandExtremeForm(const QString &form)
 bool localConditionCount(const QString &form)
 {
     return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
+           form == QLatin1String("PlayerCountPropertyYou$HasPropertyMaxSpeed") ||
            form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) || isHandExtremeForm(form);
 }
 
@@ -156,6 +157,13 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
             best = best ? qMax(*best, *player.life) : *player.life;
         }
         return best.value_or(0);
+    }
+    if (form == QLatin1String("PlayerCountPropertyYou$HasPropertyMaxSpeed")) {
+        // 1 when you are at max speed, else 0 (Hazoret, Godseeker's `unless you have max speed` gate).
+        if (!board.yourSpeed) {
+            return std::nullopt;
+        }
+        return *board.yourSpeed >= 4 ? 1 : 0; // 4 duplicates Server_Player::MAX_SPEED, as below
     }
     if (form.startsWith(QLatin1String("MaxSpeed."))) {
         // `Count$MaxSpeed.<at max speed>.<below it>` (CR 702.178): speed 4 is max.

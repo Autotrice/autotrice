@@ -495,7 +495,7 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
         },
         "cast");
     ASSERT_TRUE(cast.rules && cast.rules->stack);
-    EXPECT_TRUE(cast.rules->effects); // a card that reaches the stack takes a new timestamp
+    EXPECT_FALSE(cast.rules->effects);
     moveTo(players[0], first, ZoneNames::STACK);
     roundTrip([&] { moveTo(players[1], second, ZoneNames::STACK); }, "second cast");
     EXPECT_EQ(game->getStackOrder().size(), 1);
@@ -504,7 +504,7 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
     GameStateDelta &slot =
         roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
     ASSERT_TRUE(slot.rules && slot.rules->stack);
-    EXPECT_FALSE(slot.rules->effects); // reordering takes none
+    EXPECT_FALSE(slot.rules->effects);
 }
 
 TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)

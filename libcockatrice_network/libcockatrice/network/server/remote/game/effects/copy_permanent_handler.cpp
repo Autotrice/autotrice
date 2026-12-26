@@ -61,6 +61,7 @@ const QString kBeforePower = QStringLiteral("beforePower");
 const QString kBeforeToughness = QStringLiteral("beforeToughness");
 const QString kBeforeNonLegendary = QStringLiteral("beforeNonLegendary");
 const QString kBeforeSetsColor = QStringLiteral("beforeSetsColor");
+const QString kBeforeNoManaCost = QStringLiteral("beforeNoManaCost");
 const QString kBeforeColors = QStringLiteral("beforeColors");
 const QString kBeforeAddColors = QStringLiteral("beforeAddColors");
 const QString kBeforeRemoveCardTypes = QStringLiteral("beforeRemoveCardTypes");
@@ -127,6 +128,7 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforeNonLegendary, mods.nonLegendary);
     step.data.insert(kBeforeSetsColor, mods.setsColor);
     step.data.insert(kBeforeColors, mods.colors);
+    step.data.insert(kBeforeNoManaCost, mods.noManaCost);
     step.data.insert(kBeforeAddColors, mods.addColors);
     step.data.insert(kBeforeRemoveCardTypes, mods.removeCardTypes);
     step.data.insert(kBeforeRemoveSubTypes, mods.removeSubTypes);
@@ -144,6 +146,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.nonLegendary = step.data.value(kBeforeNonLegendary).toBool();
     mods.setsColor = step.data.value(kBeforeSetsColor).toBool();
     mods.colors = step.data.value(kBeforeColors).toStringList();
+    mods.noManaCost = step.data.value(kBeforeNoManaCost).toBool();
     mods.addColors = step.data.value(kBeforeAddColors).toStringList();
     mods.removeCardTypes = step.data.value(kBeforeRemoveCardTypes).toBool();
     mods.removeSubTypes = step.data.value(kBeforeRemoveSubTypes).toBool();
@@ -246,6 +249,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.nonLegendary = spec.nonLegendary;
     mods.setsColor = spec.setsColor;
     mods.colors = spec.setColors;
+    mods.noManaCost = spec.setsNoManaCost;
     mods.addColors = spec.addColors;
     mods.removeCardTypes = spec.removeCardTypes;
     mods.removeSubTypes = spec.removeSubTypes;
@@ -270,6 +274,12 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
     if (mods.setsColor) {
         facts.colorsKnown = true;
         facts.colors = mods.colors;
+    }
+    if (mods.noManaCost) {
+        facts.cmcKnown = true;
+        facts.cmc = 0;
+        facts.manaCostKnown = true;
+        facts.manaCost.clear();
     }
     // AddColors$ is "in addition to its other colors": the copied colours stay.
     for (const QString &color : mods.addColors) {
@@ -2502,6 +2512,10 @@ public:
         card->setEtbReplacementApplied(false); // an enters-as-a-copy taken back is a by-hand case again
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
+        if (step.data.contains(QStringLiteral("beforePt"))) { // a form that wrote the permanent's P/T
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrPT,
+                                 step.data.value(QStringLiteral("beforePt")).toString());
+        }
     }
 };
 

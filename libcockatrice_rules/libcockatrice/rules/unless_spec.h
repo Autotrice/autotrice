@@ -36,6 +36,9 @@ struct UnlessSpec
     };
 
     bool present = false; ///< the link has UnlessCost$
+    /// t8-796a: the cost (or a part amount) names an SVar that reads `Count$ChosenNumber`, a number an earlier
+    /// ChooseNumber link of the same resolve picks. The amount is known only when the plan reaches the link.
+    bool readsChosenNumber = false;
     Cost cost;            ///< the mana cost offered (a literal cost; empty when variable)
     /// UNLESS-VARIABLE-MANA: `UnlessCost$ X` / `Y` with an SVar CountExpr reads. The generic mana amount is worked out
     /// from amountText when the unless is planned; cost stays empty.

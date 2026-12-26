@@ -16,6 +16,7 @@
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -643,9 +644,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 // F2-5: a card two replacement lines move differently (madness against exile, exile against hand):
                 // its owner picks the result now, before anything changes (the card is hidden: only the owner asks).
                 for (Server_Card *c : chosen) {
-                    effectsupport::MoveVerdict verdict =
-                        effectsupport::moveVerdict(library, arm.players, c, p, p, QStringLiteral("Hand"),
-                                                   QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+                    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                        library, arm.players, c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                        effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
                     if (verdict.choices.isEmpty()) {
                         if (verdict.blocker) {
                             return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
@@ -681,6 +682,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     DiscardRedirect redirect;
                     redirect.zone = verdict.zone;
                     redirect.madness = verdict.madness;
+                    redirect.reveal = verdict.reveal;
                     step.discardRedirects.insert(c->getId(), redirect);
                 }
                 steps.append(step);
@@ -817,9 +819,9 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
-                                           QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;
@@ -841,11 +843,20 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
     moveCards(ges, p, hand, toGrave, grave, 0);
     QStringList topNames; // the discarded cards now on top of the library, in discard order (for undo)
     for (Server_Card *c : onTop) {
+        const bool revealed = step.discardRedirects.value(c->getId()).reveal; // before the move renumbers it
         moveCards(ges, p, hand, {c}, deckZone, 0);
         if (!deckZone->getCards().isEmpty()) {
             // Still discarded (CR 701.9c): the discard triggers see it.
             topNames.append(deckZone->getCards().first()->getName());
             game->noteDiscard(deckZone->getCards().first(), p->getPlayerId(), step.causeControllerId);
+            if (revealed) {
+                Event_RevealCards reveal;
+                reveal.set_zone_name(ZoneNames::DECK);
+                reveal.set_number_of_cards(1);
+                reveal.add_card_id(0);
+                deckZone->getCards().first()->getInfo(reveal.add_cards());
+                ges.enqueueGameEvent(reveal, p->getPlayerId());
+            }
         }
     }
     if (!topNames.isEmpty()) {

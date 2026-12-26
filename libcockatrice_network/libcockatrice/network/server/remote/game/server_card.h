@@ -280,6 +280,7 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
+        bool noManaCost = false;        ///< "has no mana cost" (Embalm token): mana value 0 (CR 707.9b, 202.3)
         QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
@@ -298,8 +299,8 @@ struct CardRulesState
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
-                   !setsToughness && !nonLegendary && !setsColor && addColors.isEmpty() && !removeCardTypes &&
-                   !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
+                   !setsToughness && !nonLegendary && !setsColor && !noManaCost && addColors.isEmpty() &&
+                   !removeCardTypes && !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
         /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
@@ -365,6 +366,12 @@ struct CardRulesState
     /// U: yes (the Choose undo step restores it).
     std::optional<int> chosenNumber;
     bool chosenNumberSecret = false;
+    /// t8-765: "Odd" or "Even" as chosen for this permanent as it entered (`cmcChosenEvenOdd`). Z: any reset except
+    /// onto the stack; R: chosen (summary); U: yes (the Choose undo step restores it).
+    QString chosenParity;
+    /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
+    /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
+    std::optional<int> pendingEnterDraw;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -2059,6 +2066,22 @@ public:
     void setChosenColor(const QString &value)
     {
         rules.chosenColor = value;
+    }
+    QString getChosenParity() const
+    {
+        return rules.chosenParity;
+    }
+    void setChosenParity(const QString &parity)
+    {
+        rules.chosenParity = parity;
+    }
+    std::optional<int> getPendingEnterDraw() const
+    {
+        return rules.pendingEnterDraw;
+    }
+    void setPendingEnterDraw(std::optional<int> value)
+    {
+        rules.pendingEnterDraw = value;
     }
     std::optional<int> getChosenNumber() const
     {

@@ -790,6 +790,7 @@ void endSpentForgetOnCast(Server_Game *game)
             step.cardId = entry.sourceCardId;
             step.data.insert(QStringLiteral("ended"), true);
             step.data.insert(QStringLiteral("endedIndex"), i);
+            step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
             step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
             game->addToResolve(game->getResolveDepth(), {}, {step});
         }
