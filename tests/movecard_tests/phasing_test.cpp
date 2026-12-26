@@ -1,6 +1,5 @@
 /** @file phasing_test.cpp
- *  @brief PHASING: Phases effect, phased-out permanents ignored by targeting, untap and statics, phase-in at the
- * controller's turn start, undo, the reconnect flag. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief PHASING: Phases effect, phased-out permanents ignored by targeting, untap and statics, phase-in at the controller's turn start, undo, the reconnect flag. Real Forge scripts need FORGE_CARDSFOLDER.
  */
 
 #include "game/effect_handler.h"
@@ -20,20 +19,20 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -123,8 +122,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mist", "Test Veil", "Test Zap", "Test Cloak", "Test Lord", "Slip Out the Back",
-                             "Teferi's Protection"}) {
+    for (const char *name : {"Test Mist", "Test Veil", "Test Zap", "Test Cloak", "Test Lord", "Slip Out the Back", "Teferi's Protection"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -311,8 +309,7 @@ Response::ResponseCode nextTurnOf(Server_Player *player)
     return player->processGameCommand(command, rc, ges);
 }
 
-Response::ResponseCode
-setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
+Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
 {
     Command_SetCardAttr cmd;
     cmd.set_zone(ZoneNames::TABLE);
@@ -350,8 +347,7 @@ TEST_F(PhasingTest, SupportCheckNamesTheRefusedParameters)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Phases | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")),
-              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Phases | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Valid Permanent.YouCtrl")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Enchanted")), QStringList{});
     // #2190: RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
@@ -361,8 +357,7 @@ TEST_F(PhasingTest, SupportCheckNamesTheRefusedParameters)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | WontPhaseInNormal$ True")),
               QStringList{});
     for (const char *param : {"AllValid$ Creature", "PhaseInOrOut$ True"}) {
-        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QString("DB$ Phases | Defined$ Self | ") + param)).isEmpty())
-            << param;
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QString("DB$ Phases | Defined$ Self | ") + param)).isEmpty()) << param;
     }
 }
 
