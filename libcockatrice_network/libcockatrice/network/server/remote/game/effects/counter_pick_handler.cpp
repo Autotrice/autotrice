@@ -721,8 +721,50 @@ public:
         return {};
     }
 
+    /// CULTIST-REMOVE-ALL: every counter off the one chosen opponent (the card target takes the permanent path); the
+    /// total is remembered. With no target chosen nothing happens and 0 is remembered.
+    QString planAllFromOpponent(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (ctx.remembered) {
+            ctx.remembered->produced = true;
+            ctx.remembered->amount = 0;
+        }
+        Server_Player *target = ctx.targets.first().player;
+        const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        if (spec.players == rules::TargetSpec::OpponentsOnly && target == ctx.caster) {
+            return QStringLiteral("this effect targets an opponent, not you");
+        }
+        int total = 0;
+        for (const int id : target->getCounters().keys()) {
+            const Server_Counter *counter = target->getCounters().value(id, nullptr);
+            if (target->isGameCounter(id) && counter && counter->getCount() > 0) {
+                total += counter->getCount();
+            }
+        }
+        if (total > 0) {
+            out.effects.append(
+                std::make_shared<PlayerCounterRemoveEffect>(QList<Server_Player *>{target}, QString(), QList<int>{-1}));
+            if (ctx.remembered) {
+                ctx.remembered->amount = total;
+            }
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (rules::removesAllFromPermanentOrOpponent(link)) {
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
+                if (ctx.remembered) {
+                    ctx.remembered->produced = true;
+                    ctx.remembered->amount = 0; // up to one target, none chosen: nothing removed
+                }
+                return {};
+            }
+            if (ctx.targets.size() == 1 && ctx.targets.first().player && !ctx.targets.first().card) {
+                return planAllFromOpponent(link, ctx, out);
+            }
+        }
         if (rules::removesPlayerCounters(link)) {
             return planPlayerRemoval(link, ctx, out);
         }
@@ -1029,7 +1071,8 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
-        if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") && wanted == QLatin1String("All")) {
+        if (!move && allNum && !upTo && !rememberPut && link.api == QLatin1String("RemoveCounter") &&
+            wanted == QLatin1String("All")) {
             // P1c: every kind, all of each: counted when the step runs, so an earlier link's counters are in it.
             out.effects.append(std::make_shared<CounterPickEffect>(
                 from.controller, from.card, nullptr, nullptr, QMap<QString, int>{}, QMap<QString, int>{}, false, true));
