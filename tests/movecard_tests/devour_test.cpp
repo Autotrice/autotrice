@@ -103,7 +103,8 @@ const char *kScripts[][2] = {
                  "TriggerDescription$ At the beginning of your upkeep, create a token for each +1/+1 counter.\n"
                  "SVar:TrigTok:DB$ Token | TokenScript$ w_1_1_test | TokenAmount$ X\n"
                  "SVar:X:Count$CardCounters.P1P1\n"},
-    {"artifactdevourer", "Name:Test Artifact Devourer\nManaCost:3\nTypes:Creature Construct\nPT:1/1\nK:Devour:1:Artifact\n"},
+    {"artifactdevourer",
+     "Name:Test Artifact Devourer\nManaCost:3\nTypes:Creature Construct\nPT:1/1\nK:Devour:1:Artifact\n"},
     {"xdevourer", "Name:Test X Devourer\nManaCost:3\nTypes:Creature Beast\nPT:1/1\n"
                   "K:Devour:X::, where X is the number of creatures devoured this way\nSVar:X:Count$Devoured Card\n"},
 };
@@ -111,8 +112,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Rock", "Test Protected", "Test Devourer", "Test Devourer",
-                             "Test Artifact Devourer", "Test X Devourer"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Rock", "Test Protected", "Test Devourer",
+                             "Test Devourer", "Test Artifact Devourer", "Test X Devourer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
