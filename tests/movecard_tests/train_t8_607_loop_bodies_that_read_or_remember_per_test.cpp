@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -366,8 +367,9 @@ TEST_F(T8607Test, AnAnthemOnTheBoardRefusesTheFightBecauseTheTokenIsNotItsScript
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
-/// Resolves Predation against one opposing creature with `extra` already on the board; true when it resolved.
-#define REFUSAL_CASE(Name, ownCard, oppCard, resolves)                                                                 \
+/// Resolves Predation against one opposing creature with `ownCard` already on the board. A refused case must record a
+/// gap whose detail contains `reason`, so each case is tied to its own refusal branch.
+#define REFUSAL_CASE(Name, ownCard, oppCard, reason)                                                                   \
     TEST_F(T8607Test, Name)                                                                                            \
     {                                                                                                                  \
         startGame();                                                                                                   \
@@ -378,21 +380,38 @@ TEST_F(T8607Test, AnAnthemOnTheBoardRefusesTheFightBecauseTheTokenIsNotItsScript
         Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);                                      \
         ASSERT_NE(spell, nullptr);                                                                                     \
         GameEventStorage ges;                                                                                          \
-        const bool ok = resolve(players[0], spell, ges) == Response::RespOk;                                           \
-        EXPECT_EQ(ok, resolves);                                                                                       \
-        if (!ok) {                                                                                                     \
-            EXPECT_EQ(beasts(players[0]).size(), 0);                                                                   \
-            EXPECT_EQ(victim->getDamage(), 0);                                                                         \
-            EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);                                       \
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);                                                  \
+        EXPECT_EQ(beasts(players[0]).size(), 0);                                                                       \
+        EXPECT_EQ(victim->getDamage(), 0);                                                                             \
+        EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);                                           \
+        bool found = false;                                                                                            \
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {                                     \
+            found = found || gap.detail.contains(QStringLiteral(reason));                                              \
         }                                                                                                              \
+        EXPECT_TRUE(found) << "no gap mentions: " << reason;                                                           \
     }
 
-REFUSAL_CASE(ControlWithNothingInTheWayTheFightResolves, "", "Test Wall", true)
-REFUSAL_CASE(AKeywordStaticOnTheBoardRefusesTheFight, "Test Flyer Anthem", "Test Wall", false)
-REFUSAL_CASE(AFighterWithProtectionRefusesTheFight, "", "Test Pro Bear", false)
-REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight, "Test Damage Doubler", "Test Wall", false)
-REFUSAL_CASE(APreventionEffectRefusesTheFight, "Test Fog Static", "Test Wall", false)
-REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", false)
+TEST_F(T8607Test, ControlWithNothingInTheWayTheFightResolves)
+{
+    startGame();
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 1);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0) << "undo clears the damage on a creature that survived the fight";
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+REFUSAL_CASE(AKeywordStaticOnTheBoardRefusesTheFight, "Test Flyer Anthem", "Test Wall", "keywords would change")
+REFUSAL_CASE(AFighterWithProtectionRefusesTheFight, "", "Test Pro Bear", "keyword changes its damage")
+REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight, "Test Damage Doubler", "Test Wall", "changes how damage")
+REFUSAL_CASE(APreventionEffectRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage")
+REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
 
 } // namespace
 

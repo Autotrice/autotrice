@@ -309,20 +309,26 @@ public:
         // The token's power and toughness are read from its script; counters on entering or a power/toughness static
         // on the battlefield would change them.
         bool changesPt = ctx.remembered->tokenGroupsWithCounters.contains(group);
+        bool changesKeywords = false;
         for (const Server_Player *player : ctx.players) {
             const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness", "AddKeyword"}) {
+                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
                         changesPt = changesPt || line.has(QString::fromLatin1(key));
                     }
+                    changesKeywords = changesKeywords || line.has(QStringLiteral("AddKeyword"));
                 }
             }
         }
         if (changesPt) {
             return refuse(QStringLiteral("the new token's power or toughness would change on entering; resolve the "
                                          "fight by hand"));
+        }
+        if (changesKeywords) {
+            return refuse(QStringLiteral("a static on the battlefield may give a fighter keywords the fight does not "
+                                         "model, so the keywords would change; resolve the fight by hand"));
         }
         const rules::CardFacts &token = ctx.plannedTokenFacts->last();
         rules::CardFacts facts = serverrules::factsOf(*ctx.library, target.card, target.controller == ctx.caster);
