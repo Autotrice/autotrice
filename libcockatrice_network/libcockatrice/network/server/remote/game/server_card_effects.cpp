@@ -6020,7 +6020,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (link.has(QStringLiteral("ValidTgts"))) {
                 expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
             }
-            if (dice.headsCountOnce && flip > 0) {
+            if ((dice.headsCountOnce || dice.winsOnce) && flip > 0) {
                 // COIN-COUNT-X: one spell target, taken by the first flip; the later flips are the same flip of the
                 // same ability, so they must not each ask for another.
                 for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt", "TgtZone"}) {
@@ -6048,7 +6048,31 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 expandLink(state, branchLink, depth + 1);
             };
-            if (dice.headsCountOnce) {
+            if (dice.winsOnce) {
+                // Flip until a loss, then the win branch runs once with Wins bound to the flips won.
+                ++onceCounts[result];
+                if (result == 2 || flip + 1 == maxFlips) {
+                    const int count = onceCounts.value(1);
+                    if (count > 0) {
+                        const bool hadSaved = expandedSvars.contains(dice.countSVar);
+                        const QString saved = expandedSvars.value(dice.countSVar);
+                        expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
+                                .arg(dice.countSVar)
+                                .arg(count)));
+                        runBranch(1);
+                        if (hadSaved) {
+                            expandedSvars.insert(dice.countSVar, saved);
+                        } else {
+                            expandedSvars.remove(dice.countSVar);
+                        }
+                        if (halted) {
+                            return;
+                        }
+                    }
+                }
+            } else if (dice.headsCountOnce) {
                 // COIN-COUNT-X: every coin is flipped and announced first; on the last flip the Heads branch runs
                 // once with the heads count and the Tails branch once with the tails count (each only above zero),
                 // the name bound for that branch only.
