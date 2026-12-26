@@ -319,6 +319,37 @@ TEST(ChosenCardGatedMoveSupport, GenesisShapeIsSupported)
     EXPECT_TRUE(reasonsOf(kGenesis).isEmpty()) << reasonsOf(kGenesis).join(",").toStdString();
 }
 
+namespace
+{
+std::string variantReasons(const char *from, const char *to)
+{
+    QString script = QString::fromUtf8(kGenesis);
+    EXPECT_TRUE(script.contains(QLatin1String(from)));
+    script.replace(QLatin1String(from), QLatin1String(to));
+    return reasonsOf(script.toUtf8().constData()).join(",").toStdString();
+}
+} // namespace
+
+TEST(ChosenCardGatedMoveSupport, AGuardedMoveStaysManual)
+{
+    // Whiskervale Forerunner's move is also gated on the turn: the server cannot judge that at plan time.
+    EXPECT_FALSE(variantReasons("Defined$ ChosenCard | ConditionDefined$ Remembered | ConditionPresent$ Card.Land",
+                                "Defined$ ChosenCard | ConditionPlayerTurn$ True | ConditionDefined$ Remembered | "
+                                "ConditionPresent$ Card.Land")
+                     .empty());
+}
+
+TEST(ChosenCardGatedMoveSupport, AGateBeyondTheZoneStaysManual)
+{
+    // Break Out's hand gate also names a card type: not only the chosen card's zone.
+    EXPECT_FALSE(variantReasons("Card.ChosenCard+inZoneBattlefield", "Card.Creature+ChosenCard+inZoneBattlefield")
+                     .empty());
+    EXPECT_FALSE(variantReasons("ConditionDefined$ Remembered | ConditionPresent$ Card.ChosenCard+inZoneBattlefield",
+                                "ConditionPlayerTurn$ True | ConditionDefined$ Remembered | "
+                                "ConditionPresent$ Card.ChosenCard+inZoneBattlefield")
+                     .empty());
+}
+
 #define SETUP_GENESIS(top)                                                                                             \
     startGame();                                                                                                       \
     Server_Player *p = players[0];                                                                                     \

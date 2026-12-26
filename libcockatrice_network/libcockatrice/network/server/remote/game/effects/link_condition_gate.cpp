@@ -324,7 +324,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                           api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
                           api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing"));
         // T8-816: a gate on the chosen card reads the recorded moves of it, not the board they have not reached.
-        if (!(rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i)))) {
+        const bool lookOrChoice = links.at(i).api == QLatin1String("ChooseCard") ||
+                                  links.at(i).api == QLatin1String("PeekAndReveal");
+        if (!((rules::readsChosenMoves(link) && rules::leavesChosenCardZone(links.at(i))) ||
+              (rules::readsChosenCard(link) && lookOrChoice))) {
             writes.add(links.at(i));
         }
     }
