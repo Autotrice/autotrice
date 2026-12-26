@@ -22,6 +22,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -273,8 +274,7 @@ public:
         prompt.min = 0;
         prompt.text = QStringLiteral("Proliferate: choose any number of permanents and players with counters");
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : serverrules::permanentsOf(p)) {
                 if (!cardHasCounters(card)) {
                     continue;
                 }

@@ -1306,6 +1306,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         continue;
                     }
                     for (const Server_Card *candidate : candidateTable->getCards()) {
+                        if (!serverrules::exists(candidate)) {
+                            continue;
+                        }
                         if (candidate->getTapped() || candidate->getFaceDown() ||
                             combatKeywordsOf(library, candidate)
                                 .contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
@@ -1809,7 +1812,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         if (candidateId == activePlayer || !candidateTable) {
                             continue;
                         }
-                        for (const Server_Card *candidate : candidateTable->getCards()) {
+                        for (const Server_Card *candidate : serverrules::permanentsOf(candidatePlayer)) {
                             if ((candidate->getTapped() &&
                                  !combatBlocksAsThoughUntapped(game, library, candidate, candidateId)) ||
                                 candidate->getFaceDown() || blocking.contains({candidateId, candidate->getId()}) ||
@@ -1872,11 +1875,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         if (candidatePlayer->getPlayerId() != activePlayer) {
                             continue;
                         }
-                        const Server_CardZone *candidateTable = candidatePlayer->getZones().value(ZoneNames::TABLE);
-                        if (!candidateTable) {
-                            continue;
-                        }
-                        for (const Server_Card *candidate : candidateTable->getCards()) {
+                        for (const Server_Card *candidate : serverrules::permanentsOf(candidatePlayer)) {
                             if (candidate->getTapped() || candidate->getFaceDown() ||
                                 combatKeywordsOf(library, candidate)
                                     .contains(QString::fromLatin1(rules::kPumpCantAttack)) ||

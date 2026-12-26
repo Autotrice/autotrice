@@ -186,6 +186,7 @@ const char *kScripts[][2] = {
     {"recall", "Name:Test Recall\nManaCost:U\nTypes:Instant\n"
                "A:SP$ ChangeZone | ValidTgts$ Creature,Card.inZoneStack | TgtZone$ Stack,Battlefield | "
                "Origin$ Battlefield,Stack | Destination$ Hand\n"},
+    {"spread", "Name:Test Spread\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate\n"},
     {"sword", "Name:Test Sword\nManaCost:1\nTypes:Artifact Equipment\n"},
 };
 
@@ -1767,6 +1768,19 @@ TEST_F(PhasedOutTurnTest, APhasedOutCreatureIsNotCounted)
     EXPECT_EQ(draws(), 1);
     setAttr(bear, AttrPhasedOut, true);
     EXPECT_EQ(draws(), 0);
+}
+
+TEST_F(PhasedOutTurnTest, APhasedOutPermanentIsNotOfferedAsAChoice)
+{
+    Server_Player *mine = active();
+    Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
+    cast(mine, "Test Train");
+    const int counter = bear->counterIdForType(QStringLiteral("P1P1"));
+    ASSERT_EQ(bear->getCounter(counter), 1);
+    setAttr(bear, AttrPhasedOut, true);
+    cast(mine, "Test Spread"); // nothing to proliferate: it resolves without a question
+    EXPECT_EQ(stackSize(mine), 0);
+    EXPECT_EQ(bear->getCounter(counter), 1);
 }
 
 // Teferi's Protection, then "each player sacrifices a creature": only the other player does. Undo gives that creature

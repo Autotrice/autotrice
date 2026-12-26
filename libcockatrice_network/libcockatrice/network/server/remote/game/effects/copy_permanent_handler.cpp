@@ -1041,6 +1041,9 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     const Server_CardZone *table = ctx.caster ? ctx.caster->getZones().value(ZoneNames::TABLE) : nullptr;
     QList<Server_Card *> candidates;
     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        if (!serverrules::exists(card)) {
+            continue;
+        }
         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
         const bool token = !card->getTokenScript().isEmpty() || (facts.tokenKnown && facts.isToken);
         if (!token || (ctx.isLeaving && ctx.isLeaving(card))) {
@@ -1487,8 +1490,7 @@ QString planChoicesCopy(const rules::CopySpec &spec, const EffectPlanContext &ct
 {
     QList<Server_Card *> candidates;
     for (Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
             const rules::Match match = spec.choicesSelector.matches(facts);
             if (match == rules::Match::Unknown) {
@@ -1704,8 +1706,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     // The copied permanent is picked from `Choices$` (never the permanent that becomes the copy).
     QList<Server_Card *> candidates;
     for (Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
             if (card != becomer && spec.choicesSelector.matches(facts) == rules::Match::Yes &&
                 copyBlock(*ctx.library, card).isEmpty()) {
@@ -2488,8 +2489,7 @@ public:
         if (!copied) {
             QList<Server_Card *> candidates;
             for (Server_Player *player : ctx.players) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                for (Server_Card *card : serverrules::permanentsOf(player)) {
                     const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
                     if (spec.choicesSelector.matches(facts) == rules::Match::Yes &&
                         copyBlock(*ctx.library, card).isEmpty()) {

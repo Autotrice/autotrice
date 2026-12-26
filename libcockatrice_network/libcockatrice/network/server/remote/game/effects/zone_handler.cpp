@@ -2140,7 +2140,7 @@ public:
                 }
                 return QString();
             };
-            for (Server_Card *card : table->getCards()) {
+            for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
                 if (taken.contains(card->getId()) || card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
                     continue;
                 }
@@ -3407,8 +3407,7 @@ public:
                 prompt.max = 1;
                 prompt.text = QStringLiteral("Choose a permanent to attach %1 to").arg(nameOf(returning));
                 for (Server_Player *p : ctx.players) {
-                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
                         if (permanent->isOfferedTrigger() || permanent->getFaceDown() || permanent == returning) {
                             continue;
                         }
@@ -4497,6 +4496,7 @@ private:
             } else {
                 cards = zone ? zone->getCards() : QList<Server_Card *>();
             }
+            cards.removeIf([](const Server_Card *card) { return !serverrules::exists(card); });
             if (commandOnly) {
                 // The command zone also holds emblems, the ring and dungeons; only commanders are cards to move.
                 cards.erase(std::remove_if(cards.begin(), cards.end(),
@@ -4506,6 +4506,9 @@ private:
             for (const QString &extraName : std::as_const(extraZones)) {
                 Server_CardZone *extra = p->getZones().value(extraName);
                 for (Server_Card *card : extra ? extra->getCards() : QList<Server_Card *>()) {
+                    if (!serverrules::exists(card)) {
+                        continue;
+                    }
                     const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
                     // A permanent already set to leave this resolve can't be picked a second time.
                     const bool leaving =
@@ -5313,8 +5316,7 @@ private:
             if (who && p != who) {
                 continue;
             }
-            Server_CardZone *zone = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(p)) {
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
