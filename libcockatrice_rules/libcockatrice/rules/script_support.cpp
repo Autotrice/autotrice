@@ -4563,6 +4563,7 @@ struct ChainFlow
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;       ///< ... and the card it returns to hand (Returned)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
+    bool unlessSacrificed = false;     ///< an earlier link's switched `UnlessCost$ Sac<...>` records the card it paid
     bool lkiRecorded = false;          ///< an earlier Destroy records the facts of the cards it remembers (RememberLKI)
     bool tapRecorded = false;          ///< an activated ability whose cost taps cards it records (Tapped)
     bool discardRecorded = false;      ///< an activated ability whose cost records the card it discards (Discarded)
@@ -5328,7 +5329,7 @@ void checkChain(const CardFace &face,
             if (gate.lkiNeedsFacts && !flow.lkiRecorded) {
                 reasons.append(QStringLiteral("defined:RememberedLKI"));
             }
-            if (gate.sacrificed && !flow.sacRecorded) {
+            if (gate.sacrificed && !flow.sacRecorded && !flow.unlessSacrificed) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
             }
             if (gate.returned && !flow.returnRecorded) {
@@ -6401,7 +6402,7 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }
         // COST-PAID-LKI: Sacrificed needs the card a cost paid or an earlier RememberSacrificed$ link.
-        if (defined.usesSacrificed() && !flow.sacRecorded && !flow.rememberedSacrificed) {
+        if (defined.usesSacrificed() && !flow.sacRecorded && !flow.rememberedSacrificed && !flow.unlessSacrificed) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, defined.form));
         }
     }
@@ -6550,6 +6551,16 @@ void checkChain(const CardFace &face,
         // cards, plus the ones the plan keeps in game/effect_handler.h).
         if (plansImprintedCards(ability)) {
             flow.imprintedPlanned = true;
+        }
+    }
+    // T8-935: a switched `UnlessCost$ Sac<..>` is the only way its effect happens, and the card the payer sacrifices is
+    // the resolve's `Sacrificed` card for the links after it (the server records it when the payment is planned, and
+    // an empty record when the payer declines).
+    if (ability.has(QStringLiteral("UnlessCost"))) {
+        const UnlessSpec paying = UnlessSpec::parse(ability, &face.svars);
+        if (paying.isSupported() && paying.switched && paying.payer == UnlessSpec::Payer::You && paying.hasPart &&
+            paying.extraParts.isEmpty() && paying.part.kind == QLatin1String("Sac") && paying.xText.isEmpty()) {
+            flow.unlessSacrificed = true;
         }
     }
     if (ability.api == QLatin1String("ChangeZone") &&
