@@ -258,7 +258,8 @@ protected:
         return {};
     }
 
-    /// Plays a legendary creature so the Rock's trigger is on the stack, resolves it and returns the prompt ID (0: none).
+    /// Plays a legendary creature so the Rock's trigger is on the stack, resolves it and returns the prompt ID (0:
+    /// none).
     Server_Card *triggerStack(Server_Player *player)
     {
         for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
@@ -321,7 +322,8 @@ protected:
 TEST_F(T8959IrencragTest, ParseAcceptsTheEquippedPumpWithRemoveAllAbilities)
 {
     const QMap<QString, QString> svars = {
-        {"EquipPump", "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddToughness$ 3"},
+        {"EquipPump",
+         "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddToughness$ 3"},
         {"LivePump", "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ X"},
         {"GatedPump", "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | CheckSVar$ X"},
         {"OtherPump", "Mode$ Continuous | AffectedDefined$ Targeted | Affected$ Creature | AddPower$ 3"}};
@@ -356,7 +358,8 @@ TEST_F(T8959IrencragTest, CoverageNoLongerReportsStaticGrantsForTheCard)
     bool trigger = false;
     for (const rules::AbilitySupport &ability : support.abilities) {
         trigger = trigger || ability.source.startsWith(QLatin1String("T:"));
-        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": "
+                                       << ability.reasons.join(",").toStdString();
     }
     EXPECT_TRUE(trigger);
 }

@@ -309,7 +309,8 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
 /// permanent itself keywords (`Affected$ Card.Self | AddKeyword$ ...`). For the animation's duration that is what
 /// `Keywords$` does, so the keywords join spec.keywords and the buff the server already applies. Any other static
 /// (P/T, types, other affected permanents, conditions) stays manual as `grants:staticAbilities`.
-/// 959: an Equipment-style bonus granted by an Animate: the equipped creature gets a plain +N/+M (no gate, no live count).
+/// 959: an Equipment-style bonus granted by an Animate: the equipped creature gets a plain +N/+M (no gate, no live
+/// count).
 bool isEquippedPump(const ScriptAbility &line)
 {
     if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous") ||
@@ -515,9 +516,9 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 continue;
             }
         }
-        // 959: `Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ N | AddToughness$ N` is the
-        // holder's own static aimed at the creature it is attached to (The Irencrag). The server reads it from the buff
-        // as a P/T static of the holder (layer 7c), so it ends with the buff. Only literal numbers are read.
+        // 959: `Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ N | AddToughness$ N` is
+        // the holder's own static aimed at the creature it is attached to (The Irencrag). The server reads it from the
+        // buff as a P/T static of the holder (layer 7c), so it ends with the buff. Only literal numbers are read.
         if (isEquippedPump(line)) {
             if (!spec.statics.contains(name)) {
                 spec.statics.append(name);

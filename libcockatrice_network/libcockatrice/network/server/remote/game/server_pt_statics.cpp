@@ -408,13 +408,19 @@ void recomputePtStatics(Server_Game *game,
                     if (!holderCard || !serverrules::exists(holderCard) || holderCard->getFaceDown()) {
                         continue;
                     }
-                    const GrantedSurvival survival =
-                        grantedSurvives(abilityLossOf(game, library, holderCard), buff.timestamp, buff.removeAllAbilities);
+                    const GrantedSurvival survival = grantedSurvives(abilityLossOf(game, library, holderCard),
+                                                                     buff.timestamp, buff.removeAllAbilities);
                     if (survival == GrantedSurvival::Lost) {
                         continue;
                     }
-                    holders.append({player, holderCard, &buffFace, {line}, nullptr,
-                                    survival != GrantedSurvival::Survives, buff.timestamp, std::nullopt});
+                    holders.append({player,
+                                    holderCard,
+                                    &buffFace,
+                                    {line},
+                                    nullptr,
+                                    survival != GrantedSurvival::Survives,
+                                    buff.timestamp,
+                                    std::nullopt});
                 }
             }
         }
