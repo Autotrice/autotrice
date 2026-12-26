@@ -5,12 +5,12 @@
  */
 
 #include <gtest/gtest.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/turn_history.h>
-#include <memory>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/turn_history.h>
+#include <memory>
 
 using namespace rules;
 
@@ -32,14 +32,17 @@ QStringList allReasons(const QString &text)
 } // namespace
 
 const char *const kWatcher =
-"Name:Test Watcher\nManaCost:2 W U\nTypes:Creature Human\nPT:3/3\n"
-        "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigChooseOpp | TriggerDescription$ x\n"
-        "SVar:TrigChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Opponent | SubAbility$ DBDelayTrig\n"
-        "SVar:DBDelayTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player.IsTriggerRemembered | RememberObjects$ ChosenPlayer | SubAbility$ DBCleanup | Execute$ TrigBranch | TriggerDescription$ x\n"
-        "SVar:TrigBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBToken | FalseSubAbility$ DBDraw\n"
-        "SVar:DBDraw:DB$ Draw\nSVar:DBToken:DB$ Token | TokenScript$ w_1_1_human_soldier | TokenAmount$ 3\n"
-        "SVar:DBCleanup:DB$ Cleanup | ClearChosenPlayer$ True\n"
-        "SVar:X:PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn\n";
+    "Name:Test Watcher\nManaCost:2 W U\nTypes:Creature Human\nPT:3/3\n"
+    "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigChooseOpp | "
+    "TriggerDescription$ x\n"
+    "SVar:TrigChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Opponent | SubAbility$ DBDelayTrig\n"
+    "SVar:DBDelayTrig:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player.IsTriggerRemembered "
+    "| RememberObjects$ ChosenPlayer | SubAbility$ DBCleanup | Execute$ TrigBranch | TriggerDescription$ x\n"
+    "SVar:TrigBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | TrueSubAbility$ DBToken | "
+    "FalseSubAbility$ DBDraw\n"
+    "SVar:DBDraw:DB$ Draw\nSVar:DBToken:DB$ Token | TokenScript$ w_1_1_human_soldier | TokenAmount$ 3\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearChosenPlayer$ True\n"
+    "SVar:X:PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn\n";
 
 TEST(T8_847Branch, AttackedYouTheirCurrentTurnInADelayedTriggerIsSupported)
 {
@@ -76,12 +79,13 @@ TEST(T8_847Branch, AttackedYouTheirCurrentTurnReadsTheTurnsAttacks)
 // and the intensity count stay refused (no battle attack target, no intensity record, no cross-list selector).
 TEST(T8_847Branch, UnmodelledConditionsStayRefused)
 {
-    for (const char *cond : {"Targeted$Valid Card.attackingBattle", "Count$Intensity",
-                             "SVar$CheckRemem/Plus.CheckImprint"}) {
+    for (const char *cond :
+         {"Targeted$Valid Card.attackingBattle", "Count$Intensity", "SVar$CheckRemem/Plus.CheckImprint"}) {
         const QStringList reasons = allReasons(
-            QString("Name:Test Refused\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
-                    "A:AB$ Branch | Cost$ T | BranchConditionSVar$ X | TrueSubAbility$ DBDraw | FalseSubAbility$ DBDraw\n"
-                    "SVar:DBDraw:DB$ Draw\nSVar:X:%1\n")
+            QString(
+                "Name:Test Refused\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
+                "A:AB$ Branch | Cost$ T | BranchConditionSVar$ X | TrueSubAbility$ DBDraw | FalseSubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw\nSVar:X:%1\n")
                 .arg(cond));
         EXPECT_FALSE(reasons.isEmpty()) << cond;
     }

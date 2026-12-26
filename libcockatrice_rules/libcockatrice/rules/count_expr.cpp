@@ -206,8 +206,8 @@ struct CountExpr::Node
         TriggeredPlayerDomain,       ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
         TriggeredPlayerDamageToOpps, ///< TriggeredPlayer$DamageToOppsThisTurn: damage taken by that player's opponents
         TriggeredPlayerLifeStarted,  ///< TriggeredPlayer$LifeStartedThisTurnWith: that player's life as the turn began
-        TriggeredPlayerAttackedYou, ///< PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1 when
-                                    ///< that player attacked you (not a permanent of yours) this turn, else 0
+        TriggeredPlayerAttackedYou,  ///< PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn: 1
+                                    ///< when that player attacked you (not a permanent of yours) this turn, else 0
         HighestNonTriggered, ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                              ///< any other player controls
         HistoryLandsPlayed,  ///< PlayerCountPropertyYou$LandsPlayed
@@ -7196,8 +7196,7 @@ bool CountExpr::usesTriggeredPlayerNamed() const
     return root && anyNode(*root, [](const Node &node) {
                return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
                       node.kind == Node::TriggeredPlayerDamageToOpps || node.kind == Node::TriggeredPlayerLifeStarted ||
-                      node.kind == Node::TriggeredPlayerAttackedYou ||
-                      node.kind == Node::HighestNonTriggered ||
+                      node.kind == Node::TriggeredPlayerAttackedYou || node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
            });
 }
