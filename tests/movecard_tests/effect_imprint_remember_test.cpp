@@ -700,6 +700,12 @@ TEST_F(EffectImprintRememberTest, MillThenPickAnImprintedLandFromGraveyardOrExil
     EXPECT_EQ(landsInGrave, 1);
     // PutCounter's ConditionDefined$ Remembered saw the picked card.
     EXPECT_EQ(prowler->getCounter(prowler->counterIdForType(QStringLiteral("+1/+1"))), 1);
+    // Undoing the resolve puts the land back, takes the counter away and clears the imprinted cards.
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(prowler->getCounter(prowler->counterIdForType(QStringLiteral("+1/+1"))), 0);
+    EXPECT_TRUE(prowler->getImprintedCards().isEmpty());
 }
 
 } // namespace
