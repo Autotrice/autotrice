@@ -1208,6 +1208,27 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     return reasons;
 }
 
+/// T8-910: an untargeted `Origin$ Graveyard,Exile` move that names no card (no `Defined$`, `ChangeType$`, chooser or
+/// `ChooseFromDefined$`) moves the source card itself. The resolver reads it as `Defined$ Self`.
+bool selfFromGraveyardOrExile(const ScriptAbility &ability)
+{
+    // Only an activated ability: a trigger (Quagnoth's Discarded) has no source permanent to read `Self` from.
+    if (ability.kind != QLatin1String("AB")) {
+        return false;
+    }
+    const QString zones = ability.param(QStringLiteral("Origin")).trimmed();
+    if (zones != QLatin1String("Graveyard,Exile") && zones != QLatin1String("Exile,Graveyard")) {
+        return false;
+    }
+    for (const char *key : {"ValidTgts", "Defined", "ChangeType", "Chooser", "DefinedPlayer", "ChooseFromDefined",
+                            "AtRandom", "ChangeNum"}) {
+        if (ability.has(QLatin1String(key))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `Origin$ Graveyard,Exile`: the graveyard pick among the cards this resolve remembered ("a land card from among the
 /// cards milled this way"), wherever of the two they went. Only an all-`IsRemembered`/`IsImprinted` type: any other
 /// pick across both zones, and a move to exile, stay manual.
@@ -1946,8 +1967,12 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         originParts.append(part.trimmed());
     }
+    // T8-910: the source card itself, listed over the graveyard and exile (Quagnoth, Mister Immortal).
+    const bool selfInGraveOrExile = kind == DefinedSpec::Self && originParts.size() == 2 &&
+                                    originParts.contains(QStringLiteral("Graveyard")) &&
+                                    originParts.contains(QStringLiteral("Exile"));
     const bool namedCard = kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
-                           kind == DefinedSpec::ChosenCard ||
+                           kind == DefinedSpec::ChosenCard || selfInGraveOrExile ||
                            (kind == DefinedSpec::Remembered && definedSpec.selector.source.isEmpty() &&
                             definedSpec.selectorErrors.isEmpty());
     static const QSet<QString> namedOriginZones = {"Graveyard", "Exile", "Hand"};
@@ -2437,6 +2462,13 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
         stackDefinedForm(ability.param(QStringLiteral("Defined")).trimmed())) {
         return checkChangeZoneFromStack(ability, playerChosen);
+    }
+    // T8-910: `Origin$ Graveyard,Exile` with no ValidTgts$, Defined$, ChangeType$ or chooser is the card itself
+    // returning from wherever it is (Quagnoth, Mister Immortal): read as `Defined$ Self`.
+    if (selfFromGraveyardOrExile(ability)) {
+        ScriptAbility self = ability;
+        self.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
+        return checkChangeZoneDefined(self, playerChosen, svars);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
