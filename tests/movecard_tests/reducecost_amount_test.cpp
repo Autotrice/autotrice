@@ -41,8 +41,8 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
@@ -851,8 +851,8 @@ TEST(ReduceCostAmountParse, IsCastFaceDownIsRefusedOutsidePricing)
     EXPECT_FALSE(flash.isSupported());
 
     const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(
-        rules::ScriptAbility::parse(QStringLiteral(
-            "Mode$ AlternativeCost | ValidSA$ Spell.isCastFaceDown | EffectZone$ All | Cost$ 1")),
+        rules::ScriptAbility::parse(
+            QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.isCastFaceDown | EffectZone$ All | Cost$ 1")),
         {});
     EXPECT_FALSE(alt.reasons.isEmpty());
 }
