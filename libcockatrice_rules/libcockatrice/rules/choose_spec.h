@@ -324,6 +324,10 @@ struct EtbChooseSpec
     ChooseNumberSpec number;
     /// `DB$ ChooseEvenOdd | Defined$ You`: the controller picks odd or even as the permanent enters and it keeps it.
     bool evenOddChoice = false;
+    /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
+    /// controller may pay and, when @ref payLifeMax names one, that amount.
+    bool payLife = false;
+    QString payLifeMax;
     /// `K:ETBReplacement:Copy|Other:<SVar>` whose SVar is a mandatory `DB$ ChangeZone` of one card from your graveyard
     /// into exile that the permanent remembers (Living Lore); @ref link is that ability and its `ChangeType$` picks
     /// the cards on offer. Only the fully readable shape is present: any other stays an unread keyword.

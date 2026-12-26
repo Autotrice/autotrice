@@ -968,12 +968,26 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
     // T5B: an `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
+        const bool payLife = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::PayLife;
+        if (!payLife && spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
             continue;
         }
         if (out.present) {
             out.unsupported.append(QStringLiteral("etbchoose:several"));
             return out;
+        }
+        if (payLife) {
+            out.present = true;
+            out.svar = spec.enterPrompt.svar;
+            out.link = ScriptAbility::parse(face.svars.value(out.svar));
+            out.numberChoice = true;
+            out.payLife = true;
+            out.payLifeMax = spec.enterPrompt.payLifeMax;
+            out.number.min = 0;
+            out.number.max = ChooseNumberSpec::kMaxFree; // the server lowers it to what may be paid
+            out.number.unbounded = true;
+            out.unsupported.append(spec.enterPrompt.reasons);
+            continue;
         }
         out.present = true;
         out.svar = spec.enterPrompt.svar;
