@@ -33,7 +33,10 @@
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -120,6 +123,10 @@ const char *kScripts[][2] = {
                    "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | Static$ True\n"
                    "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
                    "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"sun", "Name:Test Sun\nManaCost:6\nTypes:Artifact\n"
+            "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+            "Player$ You | Execute$ TrigMana | Static$ True\n"
+            "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"},
     {"subenh", "Name:Test SubEnh\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Artifact | Activator$ You | Execute$ M | Static$ True\n"
                "SVar:M:DB$ Mana | Produced$ Any | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1\n"},
@@ -141,8 +148,9 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain",
-                             "Barbflare Gremlin", "Test CmdGremlin", "Test BadGremlin", "Test YouGremlin"}) {
+    for (const char *name :
+         {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain", "Barbflare Gremlin",
+          "Test CmdGremlin", "Test BadGremlin", "Test YouGremlin", "Test Sun"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -476,6 +484,92 @@ TEST_F(TapsManaBonusTest, RiderThatCannotRunIsReportedToThePlayers)
     } else {
         EXPECT_TRUE(reported);
     }
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedValidSaReadsAsAManaBonus)
+{
+    const rules::CardScript sun = rules::CardScript::parse(QString::fromLatin1(kScripts[9][1]));
+    ASSERT_FALSE(sun.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(sun.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
+    EXPECT_TRUE(bonuses[0].producedChosen);
+    EXPECT_TRUE(bonuses[0].activatorYou);
+    const rules::FaceSupport support = rules::checkSupport(sun.faces[0]);
+    EXPECT_TRUE(support.vetoReasons.isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedNonManaAbilityTwinStaysRefused)
+{
+    const rules::CardScript twin = rules::CardScript::parse(
+        QStringLiteral("Name:Test Twin\nManaCost:6\nTypes:Artifact\n"
+                       "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | "
+                       "Produced$ ChosenColor | Player$ You | Execute$ TrigMana | Static$ True | Secondary$ True\n"
+                       "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(twin.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(twin.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_FALSE(bonuses[0].unsupported.isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedNonStaticNonManaTriggerIsNotABonus)
+{
+    // Caged Sun's second trigger: a real trigger for non-mana abilities, it must not veto taps.
+    const rules::CardScript sun = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Sun2\nManaCost:6\nTypes:Artifact\n"
+        "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Execute$ TrigMana | Static$ True\n"
+        "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Execute$ TrigMana | Secondary$ True\n"
+        "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(sun.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(sun.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
+    EXPECT_TRUE(bonuses[0].manaAdded);
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedWithoutValidSaStaysRefused)
+{
+    const rules::CardScript bare = rules::CardScript::parse(
+        QStringLiteral("Name:Test Bare\nManaCost:6\nTypes:Artifact\n"
+                       "T:Mode$ ManaAdded | ValidSource$ Land | Produced$ ChosenColor | Player$ You | "
+                       "Execute$ TrigMana | Static$ True\n"
+                       "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(bare.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(bare.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_FALSE(bonuses[0].unsupported.isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedBonusMatchesChosenColourOfYourLand)
+{
+    startGame();
+    Server_Card *sun = put(players[0], "Test Sun");
+    ASSERT_NE(sun, nullptr);
+    sun->setChosenColor(QStringLiteral("Red"));
+    Server_Card *land = put(players[0], "Test Mountain");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 2) << "a land tapped for the chosen colour adds one extra";
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedBonusSkipsOtherColourAndOpponentLand)
+{
+    startGame();
+    Server_Card *sun = put(players[0], "Test Sun");
+    ASSERT_NE(sun, nullptr);
+    sun->setChosenColor(QStringLiteral("Green"));
+    Server_Card *land = put(players[0], "Test Mountain");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1) << "another colour adds nothing";
+    sun->setChosenColor(QStringLiteral("Red"));
+    Server_Card *theirs = put(players[1], "Test Mountain");
+    GameEventStorage other;
+    ASSERT_EQ(tap(players[1], theirs, other).code, Response::RespOk);
+    EXPECT_EQ(pool(players[1], "r"), 1) << "Player$ You: the opponent's land adds nothing";
+    EXPECT_EQ(pool(players[0], "r"), 1);
 }
 
 } // namespace

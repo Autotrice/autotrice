@@ -322,14 +322,16 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
-/// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.
+/// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors. @p sourceZoneChanges is the
+/// source's zone-change count as an ability token recorded it (LKI, CR 113.7a); -1 reads the source's count now.
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,
                          bool isSource = false,
                          bool sourceAttachedTo = false,
                          const Server_Card *source = nullptr,
-                         bool needKeywords = true);
+                         bool needKeywords = true,
+                         int sourceZoneChanges = -1);
 
 /// The names of the non-token permanents in the game other than @p excluded (the `NonToken` name set of a
 /// `sharesNameWith NonToken` check, minus the card being judged). Names come from the same readers as factsOf, so a
