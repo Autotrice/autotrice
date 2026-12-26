@@ -161,6 +161,8 @@ public:
     }
     /// BANDING: sets each attack's band id (0 = none) in attack order.
     void setBands(const QList<int> &bandOf);
+    /// BANDING: clears the band id of an attack left alone in its band.
+    void dropLoneBands();
     bool isActive() const
     {
         return !attacks.isEmpty() || attackersConfirmed_ || blockersConfirmed_;

@@ -97,6 +97,11 @@ const char *kScripts[][2] = {
     {"banded2", "Name:Test Banded Two\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\n"},
     {"knight", "Name:Test Knight\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Bands with other:Knight:knights\n"},
     {"knight2", "Name:Test Knight Two\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\n"},
+    {"captain",
+     "Name:Test Captain\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Bands with other:Creature.Legendary:legendary "
+     "creatures\n"},
+    {"legend", "Name:Test Legend\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
+    {"legend2", "Name:Test Legend Two\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
     {"spider", "Name:Test Spider\nManaCost:2 G\nTypes:Creature Spider\nPT:1/3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -104,8 +109,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Banded", "Test Banded Two", "Test Knight", "Test Knight Two", "Test Spider"}) {
+    for (const char *name : {"Test Bear", "Test Banded", "Test Banded Two", "Test Knight", "Test Knight Two",
+                             "Test Captain", "Test Legend", "Test Legend Two", "Test Spider"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -343,6 +348,62 @@ TEST_F(BandingP1Test, BlockingOneMemberBlocksTheWholeBand)
     ASSERT_NE(other, nullptr);
     EXPECT_TRUE(other->blocked);
     EXPECT_EQ(other->blockers.size(), 1);
+}
+
+TEST_F(BandingP1Test, BandsWithOtherReadsAForgeSelectorAndTakesEveryPartner)
+{
+    startGame();
+    Server_Card *captain = put(players[0], "Test Captain");
+    Server_Card *legend = put(players[0], "Test Legend");
+    Server_Card *legend2 = put(players[0], "Test Legend Two");
+    Server_Card *bear = put(players[0], "Test Bear");
+    game->setActivePhase(5);
+    declare(players[0], captain);
+    declare(players[0], bear);
+    declare(players[0], legend);
+    declare(players[0], legend2);
+    EXPECT_NE(bandOf(game, captain), 0);
+    EXPECT_EQ(bandOf(game, captain), bandOf(game, legend));
+    EXPECT_EQ(bandOf(game, captain), bandOf(game, legend2));
+    EXPECT_EQ(bandOf(game, bear), 0);
+}
+
+TEST_F(BandingP1Test, TakingBackABlockLeavesTheWholeBand)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Banded");
+    Server_Card *b = put(players[0], "Test Banded Two");
+    Server_Card *spider = put(players[1], "Test Spider");
+    game->setActivePhase(5);
+    declare(players[0], a);
+    declare(players[0], b);
+    CombatState &combat = game->getCombat();
+    ASSERT_TRUE(combat.setBlocker(0, a->getId(), 1, spider->getId(), false));
+    ASSERT_TRUE(combat.findAttack(0, b->getId())->blocked);
+    ASSERT_TRUE(combat.removeBlock(0, a->getId(), 1, spider->getId()));
+    EXPECT_FALSE(combat.findAttack(0, a->getId())->blocked);
+    EXPECT_FALSE(combat.findAttack(0, b->getId())->blocked);
+    EXPECT_TRUE(combat.findAttack(0, b->getId())->blockers.isEmpty());
+}
+
+TEST_F(BandingP1Test, ASurvivorOfAnEmptiedBandKeepsNoBandId)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Banded");
+    Server_Card *b = put(players[0], "Test Banded Two");
+    Server_Card *c = put(players[0], "Test Captain");
+    Server_Card *legend = put(players[0], "Test Legend");
+    game->setActivePhase(5);
+    declare(players[0], a);
+    declare(players[0], b);
+    declare(players[0], c);
+    declare(players[0], legend);
+    ASSERT_NE(bandOf(game, legend), 0);
+    // The captain's band (with the legend) is dissolved when the captain leaves combat.
+    game->getCombat().removeCard(0, c->getId());
+    EXPECT_EQ(bandOf(game, legend), 0);
+    EXPECT_EQ(bandOf(game, a), bandOf(game, b));
+    EXPECT_NE(bandOf(game, a), 0);
 }
 
 } // namespace

@@ -319,6 +319,22 @@ void CombatState::setAttack(const CombatAttack &attack)
     attacks.append(attack);
 }
 
+/// A band needs two members: a survivor whose bandmates are gone is no longer banded.
+void CombatState::dropLoneBands()
+{
+    QMap<int, int> sizes;
+    for (const CombatAttack &attack : attacks) {
+        if (attack.bandId != 0) {
+            ++sizes[attack.bandId];
+        }
+    }
+    for (CombatAttack &attack : attacks) {
+        if (attack.bandId != 0 && sizes.value(attack.bandId) < 2) {
+            attack.bandId = 0;
+        }
+    }
+}
+
 void CombatState::setBands(const QList<int> &bandOf)
 {
     for (int i = 0; i < attacks.size() && i < bandOf.size(); ++i) {
@@ -352,6 +368,17 @@ bool CombatState::removeBlock(int attackerPlayerId, int attackerCardId, int bloc
             attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
             attack.blocked = !attack.blockers.isEmpty();
             forgetEffectOffers({attackerPlayerId, attackerCardId}, {blockerPlayerId, blockerCardId}, !attack.blocked);
+            // BANDING (CR 702.22h): the blocker blocks the whole band, so taking the block back leaves every member.
+            if (attack.bandId != 0) {
+                const int band = attack.bandId;
+                for (CombatAttack &mate : attacks) {
+                    if (mate.bandId == band && mate.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
+                        mate.blocked = !mate.blockers.isEmpty();
+                        forgetEffectOffers({mate.attackerPlayerId, mate.attackerCardId},
+                                           {blockerPlayerId, blockerCardId}, !mate.blocked);
+                    }
+                }
+            }
             return true;
         }
     }
@@ -411,6 +438,7 @@ bool CombatState::removeAttack(int attackerPlayerId, int attackerCardId)
             attacks.removeAt(i);
             tappedByDeclare_.remove({attackerPlayerId, attackerCardId});
             effectBlockedOffered_.remove({attackerPlayerId, attackerCardId});
+            dropLoneBands();
             return true;
         }
     }
@@ -464,6 +492,7 @@ bool CombatState::removePlayer(int playerId)
             changed = true;
         }
     }
+    dropLoneBands();
     blockConfirmedBy_.remove(playerId);
     for (const auto &entry : QSet<QPair<int, int>>(tappedByDeclare_)) {
         if (entry.first == playerId) {
@@ -911,34 +940,60 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
             ++nextBand;
         }
     }
-    // `Bands with other:<Quality>:<text>`.
+    // `Bands with other:<Selector>:<text>`: the creature bands with every other attacker the selector matches (a Forge
+    // selector such as `Creature.Legendary`, or a bare type such as `Knight`).
     for (int i = 0; i < n; ++i) {
-        if (!eligible[i] || bandOf[i] != 0) {
+        if (!eligible[i]) {
             continue;
         }
         QString quality;
         for (const QString &kw : keywords[i]) {
             if (kw.startsWith(QLatin1String("Bands with other:"))) {
-                quality = kw.split(':').value(1);
+                quality = kw.section(QLatin1Char(':'), 1, 1).trimmed();
             }
         }
         if (quality.isEmpty()) {
             continue;
         }
+        const rules::ValidSelector selector = rules::keywordQualitySelector(quality);
+        if (!selector.isSupported()) {
+            continue;
+        }
+        QList<int> partners;
         for (int j = 0; j < n; ++j) {
             if (j == i || !eligible[j] || !sameGroup(i, j)) {
                 continue;
             }
-            QStringList types;
             const Server_Card *other = bandCard(game, attacks[j].attackerPlayerId, attacks[j].attackerCardId);
-            if (!other || !typesOf(library, other, types) || !types.contains(quality)) {
-                continue;
+            if (other && selector.matches(serverrules::factsOf(library, other, false)) == rules::Match::Yes) {
+                partners.append(j);
             }
-            if (bandOf[j] == 0) {
-                bandOf[j] = nextBand++;
+        }
+        if (partners.isEmpty()) {
+            continue;
+        }
+        int target = bandOf[i];
+        for (const int j : partners) {
+            if (target == 0) {
+                target = bandOf[j];
             }
-            bandOf[i] = bandOf[j];
-            break;
+        }
+        if (target == 0) {
+            target = nextBand++;
+        }
+        QSet<int> merged{bandOf[i]};
+        for (const int j : partners) {
+            merged.insert(bandOf[j]);
+        }
+        merged.remove(0);
+        for (int k = 0; k < n; ++k) {
+            if (merged.contains(bandOf[k])) {
+                bandOf[k] = target;
+            }
+        }
+        bandOf[i] = target;
+        for (const int j : partners) {
+            bandOf[j] = target;
         }
     }
     state.setBands(bandOf);
