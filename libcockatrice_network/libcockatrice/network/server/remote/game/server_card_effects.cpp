@@ -6673,6 +6673,34 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
                 bool amountsKnown = true;
+                // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
+                // PayEnergy is judged, though the counters are only put on once the chain has been planned.
+                int plannedEnergy = state.plannedEnergyBase;
+                if (payer == caster) {
+                    for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
+                        if (earlier.api != QLatin1String("PutCounter") ||
+                            rules::playerCounterName(earlier.param(QStringLiteral("CounterType"))) !=
+                                QLatin1String("energy") ||
+                            earlier.has(QStringLiteral("ValidTgts")) ||
+                            earlier.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+                            std::any_of(earlier.params.cbegin(), earlier.params.cend(), [](const auto &pair) {
+                                return pair.first.startsWith(QLatin1String("Condition"));
+                            })) {
+                            continue; // a gated link may not run: counting it could offer a payment the plan refuses
+                        }
+                        int amount = 0;
+                        if (!effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext, &amount,
+                                                     QStringLiteral("1"))) {
+                            continue;
+                        }
+                        if (earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
+                            plannedEnergy -= amount;
+                        } else {
+                            plannedEnergy += effectsupport::replacedPlayerCounterCount(
+                                library, players, caster, QStringLiteral("energy"), amount, caster);
+                        }
+                    }
+                }
                 const auto isFreeX = [&](const rules::CostPart &each) {
                     return rules::UnlessSpec::isVariableAmount(each) && each.amountText == unless.xText;
                 };
@@ -6728,7 +6756,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     for (const rules::CostPart &each : unless.allParts()) {
                         if (isFreeX(each)) {
                             capacity = qMin(capacity, unlessPartCapacity(each, library, payer, caster, sourcePermanent,
-                                                                         offerEvent));
+                                                                         offerEvent, plannedEnergy));
                         }
                     }
                     if (unless.manaX) {
@@ -6767,7 +6795,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         capacity = qMin(capacity, low);
                     }
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                    bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
+                    bool othersPayable =
+                        unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy);
                     if (unless.hasMana) {
                         othersPayable =
                             othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
@@ -6852,7 +6881,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                         !unlessPricesOwnMana(unless))) {
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     owedFree = true;
-                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent) ||
+                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
+                                              plannedEnergy) ||
                            (unless.hasPart && unless.hasMana &&
                             unlessManaShort(owedCost,
                                             unlessPoolLeft.contains(payer->getPlayerId())
@@ -10032,6 +10062,20 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return planned;
     };
+    handlerContext.plannedPlayerCounters = [&steps, &hiddenFrom, &hiddenTo](const Server_Player *player,
+                                                                            const QString &kind) {
+        int total = 0;
+        for (int i = 0; i < int(steps.size()); ++i) {
+            const Step &s = steps.at(i);
+            if (i >= hiddenFrom && i < hiddenTo) {
+                continue;
+            }
+            if (s.kind == Step::Handler && s.effect) {
+                total += s.effect->plannedPlayerCounter(player, kind);
+            }
+        }
+        return total;
+    };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     // EXCESS-DAMAGE: SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
     QMap<QString, QString> liveSvars = face.svars;
@@ -10723,6 +10767,7 @@ QString runResolveSegment(SegmentContext &seg,
             linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
+            lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
             lateState.expansionRemembered = remembered;
             lateState.unlessPoolLeft = seg.unlessPoolLeft;
             lateState.unlessQuestions = seg.unlessQuestions;
