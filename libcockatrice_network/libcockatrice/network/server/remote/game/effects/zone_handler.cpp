@@ -5861,7 +5861,11 @@ private:
                     return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
                 }
             }
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            // t8-934: a face-down card in exile (Ugin, the Ineffable's Dig) is no copy: it turns face up as it leaves.
+            const bool faceDownOutsideExile =
+                card->getFaceDown() &&
+                !(card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::EXILE));
+            if (card->getDestroyOnZoneChange() || faceDownOutsideExile) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             // On the battlefield the owner is found from the card; in any other zone the zone's player owns it.
@@ -6082,7 +6086,8 @@ private:
         if (destination == QLatin1String(ZoneNames::EXILE) || destination.isEmpty()) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+        // t8-934: a face-down card in exile (Ugin, the Ineffable) is no copy: it turns face up as it leaves.
+        if (card->getDestroyOnZoneChange()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (const Server_Card *replacer =
