@@ -369,9 +369,10 @@ public:
                            QString _destination,
                            bool _faceDown,
                            RememberedCards *_remembered = nullptr,
-                           Server_Card *_planned = nullptr)
+                           Server_Card *_planned = nullptr,
+                           bool _fromBottom = false)
         : player(_player), destination(std::move(_destination)), faceDown(_faceDown), remembered(_remembered),
-          planned(_planned)
+          planned(_planned), fromBottom(_fromBottom)
     {
     }
 
@@ -382,9 +383,10 @@ public:
         if (!to || !deck || deck->getCards().isEmpty()) {
             return; // "the top card of your library" as the line resolves: an earlier link may have taken it
         }
-        Server_Card *card = deck->getCards().first();
+        // T8-811: `Defined$ BottomOfLibrary` takes the last card; the undo puts it back at that index.
+        const int pos = fromBottom ? int(deck->getCards().size()) - 1 : 0;
+        Server_Card *card = deck->getCards().at(pos);
         const int oldId = card->getId();
-        const int pos = 0;
         const bool bottom = destination == QLatin1String(ZoneNames::DECK);
         CardToMove move;
         move.set_card_id(pos); // a library is addressed by position
@@ -423,6 +425,7 @@ private:
     bool faceDown;
     RememberedCards *remembered; ///< Q6b: where a moved top card is remembered, or null
     Server_Card *planned;        ///< Q6b: the top card the planning pass remembered, or null
+    bool fromBottom;             ///< T8-811: the card is the bottom of the library, not the top
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -1255,7 +1258,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     using Zone = rules::ZoneMoveSpec::Zone;
     // ZO1: `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
     // remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's cards).
-    const bool top = spec.defined == QLatin1String("TopOfLibrary");
+    const bool fromBottom = spec.defined == QLatin1String("BottomOfLibrary");
+    const bool top = spec.defined == QLatin1String("TopOfLibrary") || fromBottom;
     // T8-778: `Defined$ Imprinted` (a pick's unchosen rest), and cards going to the library's bottom in random order.
     const bool imprinted = spec.defined == QLatin1String("Imprinted");
     const bool randomBottom = rules::isRandomLibraryBottom(link);
@@ -1268,7 +1272,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         const bool plain =
             spec.destination == Zone::Hand || spec.destination == Zone::Graveyard || spec.destination == Zone::Exile;
         if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
-            (spec.exileFaceDown && spec.destination != Zone::Exile)) {
+            (spec.exileFaceDown && spec.destination != Zone::Exile) ||
+            (fromBottom && (!plain || spec.hasLibraryPosition || spec.exileFaceDown))) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                               QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
             return manual;
@@ -1427,8 +1432,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                 ctx.remembered->produced = true;
                 planned = moving.first();
             }
-            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(
-                searcher, destination, spec.exileFaceDown, spec.rememberChanged ? ctx.remembered : nullptr, planned));
+            out.effects.append(std::make_shared<NamedLibraryMoveEffect>(searcher, destination, spec.exileFaceDown,
+                                                                        spec.rememberChanged ? ctx.remembered : nullptr,
+                                                                        planned, fromBottom));
         }
         return {};
     }

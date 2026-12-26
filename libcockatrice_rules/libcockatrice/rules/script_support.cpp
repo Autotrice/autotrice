@@ -84,7 +84,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
                                            bool loneParentTarget,
-                                           const QString &numberChooser = {});
+                                           const QString &numberChooser = {},
+                                           bool lateStore = false);
 
 namespace
 {
@@ -4808,10 +4809,26 @@ static bool runsStraight(const CardFace &face, const ScriptAbility &ability)
 {
     ScriptAbility link = ability;
     for (int depth = 0; depth < 16; ++depth) {
-        if (!link.isValid() || !plainBeforePause(link.api)) {
+        if (!link.isValid()) {
             return false;
         }
         const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        // T8-817: the resolver's pausableChain lets a link that isn't plain stand when only Cleanup links follow it (a
+        // Dig's Effect that stamps the count of the cards it exiled, then the Cleanup).
+        if (!plainBeforePause(link.api)) {
+            int cleanups = 0;
+            for (QString key = sub; !key.isEmpty();) {
+                if (++cleanups > 16) {
+                    return false; // a Cleanup chain that loops back on itself
+                }
+                const ScriptAbility after = ScriptAbility::parse(face.svars.value(key));
+                if (!after.isValid() || after.api != QLatin1String("Cleanup")) {
+                    return false;
+                }
+                key = after.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            return true;
+        }
         if (sub.isEmpty()) {
             return true;
         }
@@ -6581,11 +6598,29 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("WitherDamage") && rules::isWitherDamageStatic(ability)) {
+        return; // the server reads it with the source's keywords (serverrules::witherDamageActive)
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
     }
     statics::checkContinuous(face, ability, reasons);
+}
+
+bool witherDamageLineOk(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("WitherDamage")) {
+        return false;
+    }
+    static const QSet<QString> allowed = {"Mode", "Description", "Secondary"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key) && !isIgnoredParam(key)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card
@@ -7102,6 +7137,11 @@ void checkTrigger(const CardFace &face,
 
 } // namespace
 
+bool isWitherDamageStatic(const ScriptAbility &ability)
+{
+    return witherDamageLineOk(ability);
+}
+
 bool linkPlansRememberedCards(const ScriptAbility &ability)
 {
     return plansRememberedCards(ability);
@@ -7306,7 +7346,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            const TriggerScope &triggerScope,
                                            bool hasTarget,
                                            bool loneParentTarget,
-                                           const QString &numberChooser)
+                                           const QString &numberChooser,
+                                           bool lateStore)
 {
     // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
     const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
@@ -7412,7 +7453,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             const bool late = !numberChooser.isEmpty() && numberChooser == unless.payerText && !conditioned &&
                               // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
                               // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
-                              withUnless.api != QLatin1String("StoreSVar") &&
+                              // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
+                              // after the loop, in the same plan, so its store may carry the late unless.
+                              (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
                               (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
                               unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
                               !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
@@ -8031,10 +8074,12 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
         // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
         ScriptAbility plain = ability;
-        plain.params.removeIf(
-            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("__UnlessLate"); });
+        const bool lateStore = ability.has(QStringLiteral("__UnlessLateEach"));
+        plain.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("__UnlessLate") || p.first == QLatin1String("__UnlessLateEach");
+        });
         return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(plain, svars).payerText);
+                                       UnlessSpec::parse(plain, svars).payerText, lateStore);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);

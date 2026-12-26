@@ -56,6 +56,9 @@ struct CombatAttack
     bool blocked = false;
     /// Put onto the battlefield attacking (rule 508.4): never declared as an attacker, so no attack triggers.
     bool enteredAttacking = false;
+    /// BANDING (CR 702.22): attackers sharing a non-zero band id attack as one band, formed when attackers are
+    /// declared. 0 = not in a band. Blocking one member blocks the whole band.
+    int bandId = 0;
 };
 
 /// Something combat can't check, named after the card it concerns (shown to the players, never enforced).
@@ -156,6 +159,10 @@ public:
             effectBlockedOffered_.remove(attacker);
         }
     }
+    /// BANDING: sets each attack's band id (0 = none) in attack order.
+    void setBands(const QList<int> &bandOf);
+    /// BANDING: clears the band id of an attack left alone in its band.
+    void dropLoneBands();
     bool isActive() const
     {
         return !attacks.isEmpty() || attackersConfirmed_ || blockersConfirmed_;
@@ -314,7 +321,7 @@ struct EffectsBeforeDeaths
     QList<EndOfTurnBuff> buffs;
     QList<EffectStatic> effects;
     int effectsNextMoment = 0; ///< Server_Game::effectsNextMoment then
-    int recordId = -1; ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
+    int recordId = -1;         ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
 };
 
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
@@ -351,7 +358,7 @@ struct CombatAdvance
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
     CombatState combatWithDied; ///< `combat` with the creatures that died as the combat ended (set by noteDeaths)
     QList<Flag> attackingDied;  ///< those of them that died as the combat ended: their flag comes back with the card
-    QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
+    QList<KeptPt> keptPt;       ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
     QList<EndOfTurnBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason

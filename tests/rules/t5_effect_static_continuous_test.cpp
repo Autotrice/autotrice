@@ -243,5 +243,6 @@ TEST(T5EffectStaticContinuous, ContinuousWithNoServerConsumerStaysManual)
     const EffectStaticSpec spec =
         parseOne(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | GainControl$ You"));
     EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:mode.Continuous"))) << joined(spec).toStdString();
+    // Only the monarch-gated Effect form is run (#3763); every other GainControl line names itself.
+    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:gain-control"))) << joined(spec).toStdString();
 }

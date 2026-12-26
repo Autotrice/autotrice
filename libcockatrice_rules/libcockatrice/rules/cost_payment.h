@@ -149,7 +149,8 @@ PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
                         const QList<CostModifier> &modifiers = {},
-                        const ManaConversion &conversion = {});
+                        const ManaConversion &conversion = {},
+                        bool allowRollDice = false);
 
 /**
  * Checks a payment the caster picked. Empty when @p chosen comes from @p pool and pays @p effectiveCost
@@ -159,7 +160,8 @@ PaymentPlan planPayment(const Cost &cost,
 QString checkPayment(const Cost &effectiveCost,
                      const ManaPool &pool,
                      const PaymentChoice &chosen,
-                     const ManaConversion &conversion = {});
+                     const ManaConversion &conversion = {},
+                     bool allowRollDice = false);
 
 /// `BeholdExile<N/valid>` (CR 701.4): choose N matching permanents you control or cards in your hand and exile them.
 struct BeholdExileCost

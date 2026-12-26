@@ -84,7 +84,6 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                           "Protection:Creature.NotedType",
                           "Protection from cardColors",
                           "Protection from colorsYouCtrl",
-                          "Protection from NotCommanderColorID",
                           "Protection:Player.Opponent:opponents",
                           "Protection:Card.IsRingbearer:Ring-bearers",
                           "Landwalk:Land.nonBasic:Nonbasic land",

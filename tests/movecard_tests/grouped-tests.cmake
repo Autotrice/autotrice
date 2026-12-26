@@ -170,6 +170,7 @@ set(MOVECARD_GROUPED_TESTS
     duration_host_leaves_test
     t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
+    t8_dice_cost_roll_x_p2_test
     duration_order_test
     durations_pump_test
     earthbend_permanent_creature_test

@@ -369,7 +369,7 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(owner->moveCard(ges, zone(owner, ZoneNames::TABLE), {&move}, zone(owner, ZoneNames::GRAVE), 0, 0),
                   Response::RespOk);
-        game->pruneEffectStatics();
+        game->pruneEffectStatics(ges);
     }
 };
 
