@@ -585,6 +585,27 @@ bool typesOf(const rules::CardScriptLibrary &library, const Server_Card *card, Q
     return false;
 }
 
+/// KW-COMBAT-DIVISION: the printed sentences (Butcher Orgg, Cunning Giant).
+const QString kDivideAnyKeyword = QStringLiteral("You may assign CARDNAME's combat damage divided as you choose among "
+                                                 "defending player and/or any number of creatures they control.");
+const QString kUnblockedToCreatureKeyword = QStringLiteral("If CARDNAME is unblocked, you may have it assign its "
+                                                           "combat damage to a creature defending player controls.");
+
+/// The creatures @p player controls, in battlefield order; false when a permanent's types can't be read.
+bool creaturesOf(const rules::CardScriptLibrary &library, Server_Player *player, QList<const Server_Card *> &out)
+{
+    for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
+        QStringList types;
+        if (!typesOf(library, permanent, types)) {
+            return false;
+        }
+        if (types.contains(QStringLiteral("Creature"))) {
+            out.append(permanent);
+        }
+    }
+    return true;
+}
+
 bool hasKeyword(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &keyword)
 {
     return combatKeywordsOf(library, card).contains(keyword);
@@ -2615,10 +2636,54 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // AssignCombatDamageAsUnblocked: a supported mandatory static sends all of the attacker's combat damage to the
         // defender (while blockers still deal their combat damage to the attacker). An `Optional$ True` one applies
         // when its controller chose it (askUnblocked).
+        // KW-COMBAT-DIVISION: the controller's own division among the defending player and creatures replaces the
+        // default; the blockers still deal their damage to the attacker (above).
+        const QList<int> kwAmounts = keywordDivision.value({pid, cid});
+        const QList<QPair<int, int>> kwTargets = keywordDivisionTargets.value({pid, cid});
+        const bool kwDivided = power > 0 && !kwAmounts.isEmpty() && attack.defenderCardId == -1;
         const bool asUnblocked =
             attack.blocked && power > 0 &&
-            (combatAssignsAsUnblocked(game, library, card, pid) || unblockedChosen.contains(QPair<int, int>(pid, cid)));
-        if (attack.blocked && !asUnblocked) {
+            (combatAssignsAsUnblocked(game, library, card, pid) ||
+             unblockedChosen.contains(QPair<int, int>(pid, cid)) || kwDivided ||
+             // Blockers all gone: a "divided as you choose" attacker may still hit the player.
+             (blockers.isEmpty() && attack.defenderCardId == -1 && keywords.contains(kDivideAnyKeyword)));
+        if (kwDivided) {
+            int total = 0;
+            for (int n : kwAmounts) {
+                total += n;
+            }
+            bool fits = kwAmounts.size() == kwTargets.size() + 1 && total == power;
+            for (int i = 0; fits && i < kwTargets.size(); ++i) {
+                fits = tableCard(game, kwTargets[i].first, kwTargets[i].second) != nullptr;
+            }
+            if (!fits) {
+                refuse(QStringLiteral("the chosen division for %1 no longer fits; send the damage by hand")
+                           .arg(nameOf(card)),
+                       pid, cid);
+                continue;
+            }
+            bool damageOk = true;
+            for (int i = 0; i < kwTargets.size(); ++i) {
+                if (kwAmounts[i + 1] > 0) {
+                    damageOk &= creatureDamageOk(pid, card, keywords, kwTargets[i].first,
+                                                 tableCard(game, kwTargets[i].first, kwTargets[i].second));
+                }
+            }
+            if (!damageOk) {
+                continue;
+            }
+            for (int i = 0; i < kwTargets.size(); ++i) {
+                if (kwAmounts[i + 1] > 0) {
+                    describeCreatureDamage(pid, card, kwTargets[i].first,
+                                           tableCard(game, kwTargets[i].first, kwTargets[i].second), kwAmounts[i + 1],
+                                           deathtouch, lifelink, asCounters);
+                }
+            }
+            toDefender = kwAmounts[0];
+            if (toDefender <= 0) {
+                continue;
+            }
+        } else if (attack.blocked && !asUnblocked) {
             toDefender = 0;
             if (blockers.isEmpty()) {
                 if (!trample) {
@@ -3185,6 +3250,140 @@ QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, Prompt
     return {};
 }
 
+QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
+{
+    keywordDivision.clear();
+    keywordDivisionTargets.clear();
+    if (cmd.assignments_size() > 0) {
+        return {}; // the dealer sent the numbers
+    }
+    const CombatState &state = game->getCombat();
+    const StepInfo info = stepOf(game, library);
+    for (const CombatAttack &attack : state.getAttacks()) {
+        const int pid = attack.attackerPlayerId;
+        const Server_Card *card = tableCard(game, pid, attack.attackerCardId);
+        if (!card) {
+            continue;
+        }
+        const QStringList keywords = combatKeywordsOf(library, card);
+        const bool any = keywords.contains(kDivideAnyKeyword);
+        const bool toCreature = !any && !attack.blocked && keywords.contains(kUnblockedToCreatureKeyword);
+        int power = 0;
+        if ((!any && !toCreature) || attack.defenderCardId != -1 ||
+            !dealsInStep(keywords, info.step, state.getDamageStep(), state.getDealtFirstStrike(),
+                         {pid, attack.attackerCardId}) ||
+            !combatDamageOf(game, library, card, pid, power) || power <= 0) {
+            continue;
+        }
+        Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
+        QList<const Server_Card *> creatures;
+        if (!defender || !creaturesOf(library, defender, creatures)) {
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                              QStringLiteral("division keyword with unreadable defender creatures"),
+                              QStringLiteral("combat"));
+            return QStringLiteral("%1 may divide its damage, but the defender's creatures can't be read; send the "
+                                  "damage by hand")
+                .arg(nameOf(card));
+        }
+        if (creatures.isEmpty()) {
+            continue; // only the player can take it: nothing to choose
+        }
+        // Every way to assign: index 0 is the defending player, then the creatures. A free division lists each split
+        // (the player's share first); the unblocked-to-creature sentence is the player as usual or all to one creature.
+        QList<QList<int>> divisions;
+        const int recipients = int(creatures.size()) + 1;
+        if (toCreature) {
+            // The usual (all to the player) first, then all to one creature.
+            for (int i = 0; i < recipients; ++i) {
+                QList<int> split(recipients, 0);
+                split[i] = power;
+                divisions.append(split);
+            }
+        } else {
+            QList<int> current;
+            const int limit = 200;
+            std::function<void(int, int)> go = [&](int index, int left) {
+                if (divisions.size() > limit) {
+                    return;
+                }
+                if (index + 1 == recipients) {
+                    QList<int> done = current;
+                    done.append(left);
+                    divisions.append(done);
+                    return;
+                }
+                for (int amount = 0; amount <= left; ++amount) {
+                    current.append(amount);
+                    go(index + 1, left - amount);
+                    current.removeLast();
+                }
+            };
+            go(0, power);
+            if (divisions.size() > limit) {
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                  QStringLiteral("division keyword with too many splits"), QStringLiteral("combat"));
+                return QStringLiteral("%1's damage has too many ways to divide; send the damage by hand")
+                    .arg(nameOf(card));
+            }
+        }
+        const QString prefix = QStringLiteral("kd:%1:%2:").arg(pid).arg(card->getId());
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = pid;
+        spec.min = 1;
+        spec.max = 1;
+        spec.text =
+            toCreature
+                ? QStringLiteral("Assign %1's %2 combat damage to a creature instead?").arg(nameOf(card)).arg(power)
+                : QStringLiteral("Divide %1's %2 combat damage among the defending player and their "
+                                 "creatures")
+                      .arg(nameOf(card))
+                      .arg(power);
+        for (const QList<int> &amounts : divisions) {
+            QStringList parts;
+            QStringList numbers;
+            for (int i = 0; i < amounts.size(); ++i) {
+                numbers.append(QString::number(amounts[i]));
+                if (amounts[i] > 0) {
+                    parts.append(QStringLiteral("%1 to %2")
+                                     .arg(amounts[i])
+                                     .arg(i == 0 ? QStringLiteral("the defending player") : nameOf(creatures[i - 1])));
+                }
+            }
+            PromptOption option;
+            option.key = prefix + numbers.join(QLatin1Char(','));
+            option.label = parts.join(QStringLiteral(", "));
+            option.playerId = pid;
+            option.zoneName = ZoneNames::TABLE;
+            option.cardId = card->getId();
+            spec.options.append(option);
+        }
+        QStringList keys;
+        if (!cursor.ask(spec, keys)) {
+            return cursor.needed.valid ? QString() : cursor.refusal;
+        }
+        const QString key = keys.value(0);
+        QList<int> amounts;
+        int total = 0;
+        if (key.startsWith(prefix)) {
+            for (const QString &text : key.mid(prefix.size()).split(QLatin1Char(','))) {
+                amounts.append(text.toInt());
+                total += amounts.last();
+            }
+        }
+        if (amounts.size() != recipients || total != power || amounts.contains(-1)) {
+            return QStringLiteral("that division is not one of the choices");
+        }
+        QList<QPair<int, int>> targets;
+        for (const Server_Card *creature : creatures) {
+            targets.append({attack.defenderPlayerId, creature->getId()});
+        }
+        keywordDivision.insert({pid, card->getId()}, amounts);
+        keywordDivisionTargets.insert({pid, card->getId()}, targets);
+    }
+    return {};
+}
+
 QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
 {
     divisionChosen.clear();
@@ -3198,6 +3397,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         const int pid = attack.attackerPlayerId;
         Server_Card *card = tableCard(game, pid, attack.attackerCardId);
         const bool banded = card && attack.blocked && attack.blockers.size() >= 2 &&
+                            !combatKeywordsOf(library, card).contains(kDivideAnyKeyword) &&
                             groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers));
         if (banded) {
             // BANDING (CR 702.22j): the attacker is blocked by a creature with banding, so the defending player
@@ -3209,6 +3409,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
             continue;
         }
         if (!card || !attack.blocked || attack.blockers.size() < 2 ||
+            combatKeywordsOf(library, card).contains(kDivideAnyKeyword) ||
             !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(), state.getDealtFirstStrike(),
                          {pid, attack.attackerCardId})) {
             continue;
@@ -3487,7 +3688,11 @@ QString CombatResolver::deal(Server_Player *dealer,
         problem = askDivision(cmd, cursor); // the attacking player divides a multi-blocker attacker's damage
     }
     if (problem.isEmpty() && !cursor.needed.valid) {
-        if (!unblockedChosen.isEmpty() || !divisionChosen.isEmpty() || !blockerDivisionChosen.isEmpty()) {
+        problem = askKeywordDivision(cmd, cursor);
+    }
+    if (problem.isEmpty() && !cursor.needed.valid) {
+        if (!unblockedChosen.isEmpty() || !divisionChosen.isEmpty() || !blockerDivisionChosen.isEmpty() ||
+            !keywordDivision.isEmpty()) {
             plan.Clear();
             this->plan(cmd, plan);
             problem = refusalOf(plan);
@@ -4542,8 +4747,11 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
                 reason = resolver.askDivision(*cmd, cursor);
             }
             if (reason.isEmpty() && !cursor.needed.valid) {
+                reason = resolver.askKeywordDivision(*cmd, cursor);
+            }
+            if (reason.isEmpty() && !cursor.needed.valid) {
                 if (!resolver.unblockedChosen.isEmpty() || !resolver.divisionChosen.isEmpty() ||
-                    !resolver.blockerDivisionChosen.isEmpty()) {
+                    !resolver.blockerDivisionChosen.isEmpty() || !resolver.keywordDivision.isEmpty()) {
                     plan.Clear();
                     resolver.plan(*cmd, plan);
                     reason = refusalOf(plan);

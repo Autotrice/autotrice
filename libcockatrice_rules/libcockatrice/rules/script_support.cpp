@@ -5028,6 +5028,11 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
         ability.param(QStringLiteral("RememberClasher")).trimmed() == QLatin1String("True")) {
         base.remembersPlayers = true;
     }
+    // FOREACH-OPPONENT: a FlipCoin with ForEachPlayer$ Opponent leaves the opponents who lost their flip remembered for
+    // its Lose branch (dice_handler / server_card_effects).
+    if (ability.api == QLatin1String("FlipCoin") && ability.has(QStringLiteral("ForEachPlayer"))) {
+        base.remembersPlayers = true;
+    }
     // BID-LIFE: the high bidder is the remembered player of the BidSubAbility$ chain (bid_life_expand.h).
     if (ability.api == QLatin1String("BidLife")) {
         base.remembersPlayers = true;
@@ -6473,7 +6478,8 @@ void checkChain(const CardFace &face,
     // Remembered-without-producer check sits here instead.
     if (ability.api == QLatin1String("DealDamage") &&
         DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Remembered &&
-        !flow.remembers && !readsStoredMemory(face)) {
+        !flow.remembers && !flow.remembersPlayers && !readsStoredMemory(face)) {
+        // FOREACH-OPPONENT: the opponents a FlipCoin ForEachPlayer$ remembered are the damaged players.
         reasons.append(QStringLiteral("defined:DealDamage.Remembered-without-producer"));
     }
     // S4c2: `DiscardValid$ Card.IsRemembered` picks among the cards an earlier link remembered.
@@ -8755,9 +8761,9 @@ static bool costBearingPumpKeyword(const QString &keyword)
                Cost::parse(parts[1]).isSupported();
     }
     if (family == QLatin1String("Rebound") || family == QLatin1String("Paradigm") ||
-        family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
-        family == QLatin1String("Jump-start") || family == QLatin1String("Storm") ||
-        family == QLatin1String("Gravestorm")) {
+        family == QLatin1String("Cipher") || family == QLatin1String("Decayed") ||
+        family == QLatin1String("Flash") || family == QLatin1String("Jump-start") ||
+        family == QLatin1String("Storm") || family == QLatin1String("Gravestorm")) {
         return noParam; // these have no parameter of their own
     }
     if (family == QLatin1String("Vanishing")) {
@@ -8851,7 +8857,8 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          "Prevent all combat damage that would be dealt to and dealt by CARDNAME.",
                                          // PUMP-SIMPLE-KW: plain keywords with no server reader of their own; the
                                          // pumped card shows them and the trigger each stands for stays with the
-                                         // players, exactly as when printed.
+                                         // players, exactly as when printed. A granted Double team only shows:
+                                         // the trigger is expanded from the printed K: line alone.
                                          "Double team", "Battle cry", "Melee", "Exalted", "Flanking", "Prowess",
                                          // The attack check reads Defender from the effective keyword list
                                          // (server_combat.cpp).
@@ -9260,6 +9267,11 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
     if (text == QLatin1String("You may choose not to untap CARDNAME during your untap step.")) {
         return true;
     }
+    // Ogre Enforcer: the lethal-damage pass destroys it only when one source marked lethal damage (applyLethal).
+    if (text == QLatin1String("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single "
+                              "source is marked on it.")) {
+        return true;
+    }
     return false;
 }
 
@@ -9656,6 +9668,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
             // `S:` and `T:` checks judge.
             entry.recognised = true;
+        } else if (line.trimmed() ==
+                       QLatin1String("You may assign CARDNAME's combat damage divided as you choose among defending "
+                                     "player and/or any number of creatures they control.") ||
+                   line.trimmed() == QLatin1String("If CARDNAME is unblocked, you may have it assign its combat damage "
+                                                   "to a creature defending player controls.")) {
+            // KW-COMBAT-DIVISION: the combat damage step asks the attacker's controller how it divides (the keyword
+            // text is read from the card's keywords there).
+            entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Prowess")) {
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
@@ -9784,6 +9804,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Paradigm")) {
                 entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
             }
+        } else if (entry.family == QLatin1String("Cipher")) {
+            // KW-CIPHER: CardScript::parse expands the bare keyword on an instant or sorcery into the post-resolution
+            // encode trigger and the combat-damage trigger the exiled card runs. Any other shape stays manual.
+            entry.recognised = true;
+            const bool spell =
+                face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+            if (line.trimmed() != QLatin1String("Cipher") || !spell) {
+                entry.reasons.append(QStringLiteral("keyword:Cipher.shape"));
+            }
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
@@ -9896,6 +9925,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
+        } else if (entry.family == QLatin1String("Specialize")) {
+            // KW-SPECIALIZE: CardScript::parse writes `Specialize:<cost>` as a SetState ability (judged by the `A:`
+            // checks) when the card has a specialized face for each colour. Anything else stays manual.
+            entry.recognised = true;
+            bool expanded = false;
+            for (const ScriptAbility &ability : face.abilities) {
+                expanded = expanded || (ability.api == QLatin1String("SetState") &&
+                                        ability.param(QStringLiteral("Mode")) == QLatin1String("Specialize"));
+            }
+            if (!expanded) {
+                entry.reasons.append(QStringLiteral("keyword:Specialize.shape"));
+            }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;
@@ -9925,6 +9966,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(
                     QStringLiteral("keyword:%1.%2")
                         .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
+            }
+        } else if (entry.family == QLatin1String("Double team")) {
+            // KW-DOUBLE-TEAM: CardScript::parse expands the plain keyword into an Attacks trigger conjuring a
+            // duplicate, which the `T:` and effect checks judge. Any parameter is another shape (manual).
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Double team")) {
+                entry.reasons.append(QStringLiteral("keyword:Double team.shape"));
             }
         } else if (entry.family == QLatin1String("Myriad")) {
             // KW-MYRIAD: CardScript::parse expands the plain keyword into an Attacks trigger running RepeatEach

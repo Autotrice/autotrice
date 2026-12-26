@@ -62,6 +62,8 @@ QList<KeywordAutomation> buildTable()
     add(R"(Protection from white)", K::Read);
     add(R"(Mutate)", K::Read);
     add(R"(Entwine)", K::Read);
+    add(R"(CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it.)",
+        K::Read);
     add(R"(Plot)", K::Read);
     add(R"(MayEffectFromOpeningHand)", K::Manual, R"(reveal or put it into play before turn one and apply the effect)");
     add(R"(Disturb)", K::Read);
@@ -100,21 +102,21 @@ QList<KeywordAutomation> buildTable()
     add(R"(Retrace)", K::Read);
     add(R"(Living Weapon)", K::Read);
     add(R"(Job select)", K::Read);
-    add(R"(Specialize)", K::Manual, R"(pay, discard and change to the chosen face)");
+    add(R"(Specialize)", K::Read);
     add(R"(Protection from blue)", K::Read);
-    add(R"(Fuse)", K::Manual, R"(cast both halves together, pay both, resolve both)");
+    add(R"(Fuse)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
     add(R"(Squad)", K::Read);
     add(R"(Fading)", K::Read);
-    add(R"(Double team)", K::Manual, R"(conjure the duplicate on attack and remove the keyword)");
+    add(R"(Double team)", K::Read);
     add(R"(Assist)", K::Read);
     add(R"(Umbra armor)", K::Read);
     add(R"(Sunburst)", K::Read);
     add(R"(Rampage)", K::Read);
     add(R"(Hideaway)", K::Read);
     add(R"(Embalm)", K::Read);
-    add(R"(Cipher)", K::Manual, R"(encode it on a creature, copy and cast it on combat damage)");
+    add(R"(Cipher)", K::Read);
     add(R"(Casualty)", K::Manual, R"(pay the extra cost and copy the spell)");
     add(R"(Unleash)", K::Read);
     add(R"(Transmute)", K::Read);
@@ -195,6 +197,10 @@ QList<KeywordAutomation> buildTable()
     add(R"(CARDNAME can't block unless at least two other creatures block.)", K::Read);
     add(R"(CARDNAME can't block unless a creature with greater power also blocks.)", K::Read);
     add(R"(CARDNAME can't block alone.)", K::Read);
+    add(R"(You may assign CARDNAME's combat damage divided as you choose among defending player and/or any number of creatures they control.)",
+        K::Read);
+    add(R"(If CARDNAME is unblocked, you may have it assign its combat damage to a creature defending player controls.)",
+        K::Read);
     add(R"(CARDNAME can't attack unless at least two other creatures attack.)", K::Read);
     add(R"(CARDNAME can't attack unless a creature with greater power also attacks.)", K::Read);
     add(R"(CARDNAME can't attack unless a black or green creature also attacks.)", K::Read);
@@ -299,7 +305,8 @@ QString knownProblemSentence(const KnownProblem &problem)
     return QStringLiteral("Known problem, see issue #%1: %2.").arg(problem.issue).arg(problem.action);
 }
 
-QList<KeywordGap> knownProblemGaps(const CardFace &face, const FaceSupport &support, const QList<KnownProblem> &problems)
+QList<KeywordGap>
+knownProblemGaps(const CardFace &face, const FaceSupport &support, const QList<KnownProblem> &problems)
 {
     QList<KeywordGap> gaps;
     QSet<QString> seen;

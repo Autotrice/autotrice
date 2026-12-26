@@ -2527,7 +2527,7 @@ public:
         const QString destination = zoneNameFor(spec.destination);
         if (spec.haunting) {
             // KW-HAUNT: the targets are the haunt hosts; the card Defined$ names is the one exiled.
-            return planHaunting(spec, ctx, origin, destination, out);
+            return planHaunting(link, spec, ctx, origin, destination, out);
         }
         // Q2c: `ExileFaceDown$ True` is read by the hand pick (planChosen), the library search (planLibrarySearch)
         // and the named top card (planLibraryRemembered); any other move stays manual rather than exiling face up.
@@ -5628,13 +5628,15 @@ private:
     /// KW-HAUNT: `Haunting$ True` on a targeted ChangeZone moves the card `Defined$` names (the haunted card's last
     /// known object, in a graveyard) to exile and links it to the creatures this link targets. The targets are the
     /// haunt hosts only: they are never moved.
-    static QString planHaunting(const rules::ZoneMoveSpec &spec,
+    static QString planHaunting(const rules::ScriptAbility &link,
+                                const rules::ZoneMoveSpec &spec,
                                 const EffectPlanContext &ctx,
                                 const QString &origin,
                                 const QString &destination,
                                 EffectPlan &out)
     {
-        if (!ctx.targeted) {
+        const bool untargeted = !ctx.targeted && !link.has(QStringLiteral("ValidTgts"));
+        if (!ctx.targeted && !untargeted) {
             return QStringLiteral("this Haunting move needs a target creature; resolve it by hand");
         }
         if (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::EXILE)) {
@@ -5649,6 +5651,54 @@ private:
             return {};
         }
         QList<Server_Card *> hosts;
+        if (untargeted) {
+            // CR 702.99a: encoding is untargeted; the "may" is the Optional$ question, then the controller picks a
+            // creature.
+            if (!ctx.caster || !ctx.library || !ctx.ask) {
+                return QStringLiteral("can't choose a creature to encode on; resolve it by hand");
+            }
+            const rules::ValidSelector hostSelector = rules::ValidSelector::parse(QStringLiteral("Creature.YouCtrl"));
+            QMap<QString, Server_Card *> byKey;
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = 1; // the "may" is the generic Optional$ question asked before the plan
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Choose a creature you control to encode the card on");
+            Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (permanent->isOfferedTrigger() || permanent->getFaceDown()) {
+                    continue;
+                }
+                const rules::Match m = hostSelector.matches(serverrules::factsOf(*ctx.library, permanent, true));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand")
+                        .arg(nameOf(permanent));
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                PromptOption option;
+                option.key = QStringLiteral("c%1").arg(permanent->getId());
+                option.label = nameOf(permanent);
+                option.playerId = ctx.caster->getPlayerId();
+                option.zoneName = ZoneNames::TABLE;
+                option.cardId = permanent->getId();
+                prompt.options.append(option);
+                byKey.insert(option.key, permanent);
+            }
+            if (prompt.options.isEmpty()) {
+                return {}; // no creature to encode on: the card stays in the graveyard
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question
+            }
+            if (keys.size() != 1 || !byKey.contains(keys.first())) {
+                return QStringLiteral("pick a creature to encode the card on");
+            }
+            hosts.append(byKey.value(keys.first()));
+        }
         for (const EffectTarget &each : ctx.targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");

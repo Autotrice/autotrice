@@ -843,6 +843,9 @@ CardScript CardScript::parse(const QString &text)
         // `SPECIALIZE:<COLOR>` separates the base card from its specialized versions (Alchemy).
         if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
             script.faces.append(CardFace{});
+            if (line.startsWith(QLatin1String("SPECIALIZE:"))) {
+                script.faces.last().specializeColor = line.mid(11).trimmed().toUpper();
+            }
             continue;
         }
         CardFace &face = script.faces.last();
@@ -1680,6 +1683,37 @@ CardScript CardScript::parse(const QString &text)
                                    "CounterNum$ %2 | PrecostDesc$ Reinforce")
                         .arg(cost, xAmount ? QStringLiteral("ReinforceX") : amount)));
             }
+        }
+    }
+    // KW-SPECIALIZE (Alchemy): `Specialize:<cost>` is a sorcery-speed ability of the base face: pay the cost, discard a
+    // card of a specialized face's colour and become the face of the discarded card's colour. Written as the SetState
+    // it stands for; the face is chosen where it resolves. The cost can only say "a coloured card", which is exact
+    // when the card has a face for each of the five colours; any other set of faces stays manual.
+    if (script.faces.size() > 1 && !script.faces[0].keywords.isEmpty()) {
+        QSet<QString> colors;
+        for (const CardFace &specialized : std::as_const(script.faces)) {
+            if (!specialized.specializeColor.isEmpty()) {
+                colors.insert(specialized.specializeColor);
+            }
+        }
+        CardFace &base = script.faces[0];
+        const bool allFive = colors == QSet<QString>{"WHITE", "BLUE", "BLACK", "RED", "GREEN"};
+        for (const QString &keyword : std::as_const(base.keywords)) {
+            const QStringList parts = keyword.split(QLatin1Char(':'));
+            if (parts.value(0) != QLatin1String("Specialize") || parts.size() != 2 || !allFive) {
+                continue;
+            }
+            const QString cost = parts[1].trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            base.abilities.append(ScriptAbility::parse(
+                QStringLiteral(
+                    "AB$ SetState | Cost$ %1 Discard<1/Card.nonColorless;Plains;Island;Swamp;Mountain;"
+                    "Forest> | Defined$ Self | Mode$ Specialize | SorcerySpeed$ True | PrecostDesc$ Specialize")
+                    .arg(cost)));
+            break;
         }
     }
     // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
@@ -2724,6 +2758,37 @@ CardScript CardScript::parse(const QString &text)
                     .arg(svar)));
         }
     }
+    // KW-CIPHER (CR 702.99): a bare `K:Cipher` on an instant or sorcery. After the spell resolves into the graveyard
+    // its controller may exile it encoded on a creature they control (the Haunt link: the exiled card is linked to the
+    // creature). While the card sits in exile, whenever the encoded creature deals combat damage to a player, its
+    // controller may cast a copy of the card without paying its mana cost. The encode is untargeted and optional (no
+    // ValidTgts$: the controller picks a creature at resolution, or declines); the cast offer goes to the encoded
+    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen.
+    for (CardFace &face : script.faces) {
+        const bool spell =
+            face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+        if (!spell || !face.keywords.contains(QLatin1String("Cipher")) ||
+            face.svars.contains(QStringLiteral("CipherExile"))) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("CipherExile"),
+                          QStringLiteral("DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | "
+                                         "Destination$ Exile | Haunting$ True | Optional$ True"));
+        face.svars.insert(QStringLiteral("CipherCast"),
+                          QStringLiteral("DB$ Play | Defined$ Self | CopyCard$ True | WithoutManaCost$ True | "
+                                         "Optional$ True"));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ "
+            "Graveyard | "
+            "Execute$ CipherExile | TriggerDescription$ Cipher (Then you may exile this spell card encoded on a "
+            "creature you control.)")));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ DamageDone | ValidSource$ Creature.HauntedBy | ValidTarget$ Player | CombatDamage$ True | "
+            "TriggerZones$ Exile | OptionalDecider$ TriggeredSourceController | Execute$ CipherCast | "
+            "TriggerDescription$ Whenever the encoded creature deals "
+            "combat damage to a player, its controller may cast a copy of the encoded card without paying its mana "
+            "cost.")));
+    }
     // KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
     // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
     // blocker, so each blocking creature is pumped on its own.
@@ -2975,6 +3040,32 @@ CardScript CardScript::parse(const QString &text)
             if (!extraText.isEmpty()) {
                 face.svars.insert(prefix + QStringLiteral("X") + suffix, extraText);
             }
+        }
+    }
+    // KW-DOUBLE-TEAM (CR 702.153): each face with a plain `K:Double team` line gets the trigger Forge builds for it:
+    // when it attacks and is not a token, conjure a duplicate of it into its controller's hand, then both cards
+    // perpetually lose the keyword. The keyword line stays, so the face still lists it; the Animate takes it away. A
+    // second line is the same keyword (it would only duplicate the trigger), so only the first is expanded.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (keyword.trimmed() != QLatin1String("Double team")) {
+                continue;
+            }
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self+!token+withDouble team | "
+                               "TriggerZones$ Battlefield | Execute$ DoubleTeamTrig | TriggerDescription$ Double "
+                               "team (When this creature attacks, if it's not a token, conjure a duplicate of it "
+                               "into your hand. Then both cards perpetually lose double team.)")));
+            face.svars.insert(QStringLiteral("DoubleTeamTrig"),
+                              QStringLiteral("DB$ MakeCard | DefinedName$ Self | Zone$ Hand | RememberMade$ True | "
+                                             "Conjure$ True | SubAbility$ DoubleTeamBook"));
+            face.svars.insert(QStringLiteral("DoubleTeamBook"),
+                              QStringLiteral("DB$ Bookkeeping | RememberObjects$ Self | SubAbility$ DoubleTeamLose"));
+            face.svars.insert(QStringLiteral("DoubleTeamLose"),
+                              QStringLiteral("DB$ Animate | Duration$ Perpetual | Defined$ Remembered | "
+                                             "RemoveKeywords$ Double team | SubAbility$ DoubleTeamClean"));
+            face.svars.insert(QStringLiteral("DoubleTeamClean"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+            break;
         }
     }
     // KW-MYRIAD (CR 702.116): each plain `K:Myriad` line is "whenever this creature attacks, for each opponent other

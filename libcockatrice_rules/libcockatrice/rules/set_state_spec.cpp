@@ -65,6 +65,8 @@ QString SetStateSpec::modeName(Mode mode)
             return QStringLiteral("TurnFaceUp");
         case TurnFaceDown:
             return QStringLiteral("TurnFaceDown");
+        case Specialize:
+            return QStringLiteral("Specialize");
         case Unspecialize:
             return QStringLiteral("Unspecialize");
         case Meld:
@@ -98,6 +100,8 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         out.mode = TurnFaceUp;
     } else if (out.modeText == QLatin1String("TurnFaceDown")) {
         out.mode = TurnFaceDown;
+    } else if (out.modeText == QLatin1String("Specialize")) {
+        out.mode = Specialize;
     } else if (out.modeText == QLatin1String("Unspecialize")) {
         out.mode = Unspecialize;
     } else {

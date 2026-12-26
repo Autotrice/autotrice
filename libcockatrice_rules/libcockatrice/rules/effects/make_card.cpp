@@ -102,10 +102,15 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     const bool namedByMemory = !ability.has(QStringLiteral("Name")) &&
                                ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered") &&
                                ability.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True");
-    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice && !namedByMemory) {
+    // `DefinedName$ Self`: a duplicate of the source permanent (Double team); the server names it from the permanent
+    // that runs the effect and refuses at resolve when there is none.
+    const bool namedBySelf = !ability.has(QStringLiteral("Name")) && svars && makeCardDuplicatesSelf(ability, *svars) &&
+                             ability.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Self");
+    if (ability.has(QStringLiteral("DefinedName")) && !namedByTrigger && !namedByChoice && !namedByMemory &&
+        !namedBySelf) {
         reasons.append(QStringLiteral("param:MakeCard.DefinedName"));
     }
-    if (!namedByTrigger && !namedByChoice && !namedByMemory &&
+    if (!namedByTrigger && !namedByChoice && !namedByMemory && !namedBySelf &&
         (name.isEmpty() || (name == QLatin1String("ChosenName") && !namedByLink))) {
         reasons.append(QStringLiteral("makecard:name"));
     }
@@ -287,6 +292,38 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
         }
     }
     return true;
+}
+
+bool makeCardDuplicatesSelf(const ScriptAbility &make, const QMap<QString, QString> &svars)
+{
+    if (!make.isValid() || make.api != QLatin1String("MakeCard") ||
+        make.param(QStringLiteral("DefinedName")).trimmed() != QLatin1String("Self") ||
+        make.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True") ||
+        make.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True") ||
+        makeCardZone(make.param(QStringLiteral("Zone")).trimmed()) != QLatin1String("hand") ||
+        (make.has(QStringLiteral("Amount")) && make.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) ||
+        make.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
+        make.has(QStringLiteral("ValidTgts")) || make.has(QStringLiteral("Name"))) {
+        return false;
+    }
+    // Self is remembered, both cards lose the keyword, then the memory is cleared: nothing else reads the made card.
+    const ScriptAbility note = linkAfter(make, svars);
+    if (!note.isValid() || note.api != QLatin1String("Bookkeeping") ||
+        !onlyKeys(note, {"RememberObjects", "SubAbility"}) ||
+        note.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    const ScriptAbility lose = linkAfter(note, svars);
+    if (!lose.isValid() || lose.api != QLatin1String("Animate") ||
+        !onlyKeys(lose, {"Duration", "Defined", "RemoveKeywords", "SubAbility"}) ||
+        lose.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Perpetual") ||
+        lose.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
+        return false;
+    }
+    const ScriptAbility tail = linkAfter(lose, svars);
+    return tail.isValid() && tail.api == QLatin1String("Cleanup") && !tail.has(QStringLiteral("SubAbility")) &&
+           onlyKeys(tail, {"ClearRemembered"}) &&
+           tail.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
 }
 
 bool changeCombatantsAfterMadeCard(const ScriptAbility &ability, const QMap<QString, QString> &svars)
