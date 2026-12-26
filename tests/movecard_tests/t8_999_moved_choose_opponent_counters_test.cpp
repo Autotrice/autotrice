@@ -251,7 +251,7 @@ protected:
     }
 
     /// Plays the Canker from P0's hand; the controller answers the question with opponent number @p pick (1 to 3).
-    Server_Card *enterCanker(int pick)
+    Server_Card *enterCanker(int pick, bool opponentTriesFirst = false)
     {
         Server_Card *inHand = put(players[0], QStringLiteral("Test Canker"), ZoneNames::HAND);
         if (!inHand) {
@@ -271,6 +271,17 @@ protected:
         EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
         EXPECT_NE(pendingId(), 0u) << "the opponent is asked for as it enters";
         if (pendingId() != 0) {
+            if (opponentTriesFirst) {
+                // The pick is the controller's: an opponent answering the prompt is refused and it stays pending.
+                const unsigned id = pendingId();
+                Command_PromptResponse wrong;
+                wrong.set_prompt_id(id);
+                wrong.add_option(0);
+                GameEventStorage wrongEvents;
+                ResponseContainer wrongRc(0);
+                EXPECT_NE(players[1]->cmdPromptResponse(wrong, wrongRc, wrongEvents), Response::RespOk);
+                EXPECT_EQ(pendingId(), id) << "still waiting for the controller";
+            }
             Command_PromptResponse answer;
             answer.set_prompt_id(pendingId());
             answer.add_option(pick - 1);
@@ -326,6 +337,17 @@ TEST_F(CankerTest, ChoosingTheOpponentWithFiveCreaturesGivesFiveAndTheCreatureSu
     EXPECT_EQ(minusCounters(canker), 5);
     // 6/6 with five -1/-1 counters is a 1/1: it survives state-based actions.
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(canker->getId()), canker) << "a 1/1 stays";
+    EXPECT_EQ(canker->getPT(), "1/1");
+}
+
+TEST_F(CankerTest, OnlyTheControllerMayAnswerTheOpponentQuestion)
+{
+    startGame();
+    giveCreatures(0, 2, 5);
+    Server_Card *canker = enterCanker(2, true);
+    ASSERT_NE(canker, nullptr);
+    EXPECT_EQ(canker->getChosenPlayerId(), players[2]->getPlayerId());
+    EXPECT_EQ(minusCounters(canker), 2);
 }
 
 TEST_F(CankerTest, ChoosingTheOpponentWithNoCreaturesGivesNone)
