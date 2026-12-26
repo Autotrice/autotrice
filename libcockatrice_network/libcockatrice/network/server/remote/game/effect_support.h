@@ -459,6 +459,16 @@ int replacedEventBonus(const rules::CardScriptLibrary &library,
                        rules::ReplacementSpec::Kind kind,
                        const Server_Card **unknownReplacer);
 
+/// How many times @p player's proliferate, or an explore by a creature @p player controls, happens: the product of the
+/// `repeatTimes` of the face-up battlefield `RepeatEventLine`s @p player holds for @p eventBit (1 with none). A line of
+/// that event the server can't apply, or any Effect's, names @p unknownReplacer and the result is 1: the caller
+/// refuses.
+int replacedEventTimes(const rules::CardScriptLibrary &library,
+                       const QList<Server_Player *> &players,
+                       const Server_Player *player,
+                       int eventBit,
+                       const Server_Card **unknownReplacer);
+
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {
