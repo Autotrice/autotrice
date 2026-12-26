@@ -2070,6 +2070,11 @@ Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_Abstrac
 int Server_Game::setPendingTurnControl(int playerId, int controllerId, bool combatOnly)
 {
     QMutexLocker locker(&gameMutex);
+    // CR 722.1a: a combat-only control does not replace a whole-turn one waiting for the same player.
+    const auto waiting = rules->pendingTurnControls.constFind(playerId);
+    if (combatOnly && waiting != rules->pendingTurnControls.constEnd() && !waiting->combatOnly) {
+        return waiting->serial;
+    }
     const int serial = rules->nextTurnControlSerial++;
     rules->pendingTurnControls.insert(playerId, {controllerId, serial, combatOnly});
     return serial;
@@ -6578,8 +6583,13 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
     if (gameStarted && !turnChange && newPhase != previousPhase) {
         const int beginCombat = combat::FIRST_PHASE - 1;
         const bool inCombat = newPhase >= beginCombat && newPhase <= combat::LAST_PHASE;
-        const bool combatControlEnds = rules->turnControlCombatOnly && rules->turnControlledId >= 0 && !inCombat;
-        const bool combatControlStarts = newPhase == beginCombat && rules->turnControlledId < 0 &&
+        const bool wasInCombat = previousPhase >= beginCombat && previousPhase <= combat::LAST_PHASE;
+        // A combat phase begins when combat is entered from outside it (Beginning of Combat may have been skipped) or
+        // when an extra combat phase follows the end of combat.
+        const bool newCombat = inCombat && (!wasInCombat || newPhase <= previousPhase);
+        const bool combatControlEnds =
+            rules->turnControlCombatOnly && rules->turnControlledId >= 0 && (!inCombat || newCombat);
+        const bool combatControlStarts = newCombat && (rules->turnControlledId < 0 || combatControlEnds) &&
                                          rules->pendingTurnControls.value(activePlayer).combatOnly;
         if (combatControlEnds || combatControlStarts) {
             GameEventStorage controlGes;
@@ -6591,7 +6601,8 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
                 rules->turnControlledId = -1;
                 rules->turnControllerId = -1;
                 rules->turnControlCombatOnly = false;
-            } else {
+            }
+            if (combatControlStarts) {
                 const RulesState::TurnControl control = rules->pendingTurnControls.take(activePlayer);
                 if (control.controllerId >= 0 && control.controllerId != activePlayer) {
                     rules->turnControlledId = activePlayer;

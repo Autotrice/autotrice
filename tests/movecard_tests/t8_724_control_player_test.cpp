@@ -38,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_propose_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -77,6 +78,7 @@ QString deckText()
 {
     DeckList deck;
     deck.addCard("Worst Fears", "main");
+    deck.addCard("Secret of Bloodbending", "main");
     deck.addCard("Mindslaver", "main");
     deck.addCard("Sorin Markov", "main");
     for (int i = 0; i < 40; ++i) {
@@ -205,6 +207,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("w/worst_fears.txt", realScript("w/worst_fears.txt"));
+        server.library.addScript("s/secret_of_bloodbending.txt", realScript("s/secret_of_bloodbending.txt"));
         server.library.addScript("m/mindslaver.txt", realScript("m/mindslaver.txt"));
         server.library.addScript("s/sorin_markov.txt", realScript("s/sorin_markov.txt"));
         server.library.addScript("f/forest.txt", "Name:Forest\nTypes:Basic Land Forest\n");
@@ -328,11 +331,17 @@ protected:
     /// Alice casts Worst Fears at bob and resolves it.
     void castWorstFears()
     {
+        castSpellAtBob("Worst Fears", -1);
+    }
+
+    /// Alice casts @p name at bob and resolves it; @p optionalPaid (0/1) is her answer to an additional cost.
+    void castSpellAtBob(const char *name, int optionalPaid)
+    {
         Server_Card *spell = nullptr;
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(players[0], from)->getCards();
             for (int i = 0; i < cards.size() && !spell; ++i) {
-                if (cards[i]->getName() == "Worst Fears") {
+                if (cards[i]->getName() == name) {
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                     GameEventStorage ges;
@@ -354,6 +363,17 @@ protected:
         GameCommand resolve;
         resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
         ASSERT_EQ(command(alice, resolve), Response::RespOk);
+        if (optionalPaid >= 0) {
+            // "Was the additional cost paid?": option 0 is paid, 1 is not.
+            const PendingResolve *prompt = game->getPendingResolve();
+            ASSERT_NE(prompt, nullptr);
+            Command_PromptResponse answer;
+            answer.set_prompt_id(prompt->promptId);
+            answer.add_option(optionalPaid > 0 ? 0 : 1);
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+        }
         ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
     }
 
@@ -1026,6 +1046,69 @@ TEST_F(ControlPlayerTest, CombatOnlyControlWaitsForTheTargetsOwnCombat)
     // A turn passed on inside the combat phase ends the control with it.
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
     EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+}
+
+TEST_F(ControlPlayerTest, CombatOnlyControlStartsWhenBeginCombatIsSkipped)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    game->setActivePhase(5); // straight into the declare attackers step
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    game->setActivePhase(9);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+}
+
+TEST_F(ControlPlayerTest, CombatOnlyControlEndsBeforeAnExtraCombatPhase)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    game->setActivePhase(4);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    // An extra combat phase straight after the end of combat is not covered by that control.
+    game->setActivePhase(8);
+    game->setActivePhase(4);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+}
+
+TEST_F(ControlPlayerTest, CombatOnlyControlDoesNotReplaceAWholeTurnControl)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    game->setPendingTurnControl(bobSeat, aliceSeat, false);
+    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    EXPECT_FALSE(game->pendingTurnControlCombatOnly(bobSeat));
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    EXPECT_FALSE(game->turnControlIsCombatOnly(bobSeat));
+}
+
+TEST_F(ControlPlayerTest, SecretOfBloodbendingPaidControlsTheWholeTurn)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    const ControlPlayerSwitchedOn switchedOn;
+    castSpellAtBob("Secret of Bloodbending", 1);
+    EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
+    EXPECT_FALSE(game->pendingTurnControlCombatOnly(bobSeat));
+}
+
+TEST_F(ControlPlayerTest, SecretOfBloodbendingUnpaidControlsOnlyTheCombat)
+{
+    startGame();
+    const int aliceSeat = players[0]->getPlayerId();
+    const int bobSeat = players[1]->getPlayerId();
+    const ControlPlayerSwitchedOn switchedOn;
+    castSpellAtBob("Secret of Bloodbending", 0);
+    EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
+    EXPECT_TRUE(game->pendingTurnControlCombatOnly(bobSeat));
 }
 
 } // namespace
