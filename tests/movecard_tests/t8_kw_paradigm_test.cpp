@@ -392,6 +392,19 @@ TEST_F(ParadigmTest, DecliningKeepsTheMarkerForTheNextTurn)
     EXPECT_NE(paradigmOffer(players[0]), nullptr) << "offered again on the next turn";
 }
 
+TEST_F(ParadigmTest, ASpellExiledByAReplaceGraveyardCastStillArmsTheTrigger)
+{
+    startGame();
+    Server_Card *spell = castFromHand();
+    ASSERT_NE(spell, nullptr);
+    spell->setExileInsteadOfGrave(true); // the Flashback / ReplaceGraveyard$ Exile exile
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(find(players[0], ZoneNames::GRAVE, "Test Paradigm"), nullptr);
+    EXPECT_NE(find(players[0], ZoneNames::EXILE, "Test Paradigm"), nullptr);
+    EXPECT_EQ(armedFor(players[0]), 1) << "CR 702.192a: the trigger arms however the spell was cast";
+}
+
 TEST_F(ParadigmTest, ASecondSpellOfTheSameNameIsExiledWithoutAnotherMarker)
 {
     startGame();

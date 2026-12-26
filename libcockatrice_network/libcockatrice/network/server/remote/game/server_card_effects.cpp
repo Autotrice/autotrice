@@ -16833,7 +16833,8 @@ QString runResolveSegment(SegmentContext &seg,
     // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
     // KW-PARADIGM (CR 702.192a): any resolving Paradigm spell (a cast copy too, whoever owns the card) arms the
     // caster's rest-of-game trigger for its name, unless the caster already has it; a real card is also exiled.
-    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile &&
+    // A Flashback/Harmonize/Jump-start or ReplaceGraveyard$ Exile cast still arms it (that exile is already done).
+    const bool paradigmArm = !pausing && !card->isOfferedTrigger() && !spellPlaced &&
                              !adventureExile && !omenToLibrary && !fizzled && !card->getFaceDown() &&
                              face.keywords.contains(QStringLiteral("Paradigm"));
     if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !omenToLibrary &&
@@ -18398,7 +18399,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             }
         }
         // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
-        paradigmArm = st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !spell->getFaceDown() &&
+        paradigmArm = st && !fizzled && !adventureExile && !omenToLibrary && !spell->getFaceDown() &&
                       st->face.keywords.contains(QStringLiteral("Paradigm"));
         if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&
             !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
