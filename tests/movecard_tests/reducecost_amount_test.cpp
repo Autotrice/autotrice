@@ -849,12 +849,21 @@ TEST(ReduceCostAmountParse, IsCastFaceDownIsRefusedOutsidePricing)
     const rules::CastRestrictionStatic flash = rules::CastRestrictionStatic::parse(rules::ScriptAbility::parse(
         QStringLiteral("Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell.isCastFaceDown | Caster$ You")));
     EXPECT_FALSE(flash.isSupported());
+    EXPECT_TRUE(flash.reasons.contains(QStringLiteral("valid_sa:Spell.isCastFaceDown")))
+        << flash.reasons.join(",").toStdString();
+    // A negated term is refused under the word as written.
+    const rules::SpellAbilitySelector negated =
+        rules::SpellAbilitySelector::parse(QStringLiteral("Spell.!isCastFaceDown"));
+    EXPECT_FALSE(negated.isSupported());
+    EXPECT_TRUE(negated.unsupported.contains(QStringLiteral("!isCastFaceDown")))
+        << negated.unsupported.join(",").toStdString();
 
     const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(
         rules::ScriptAbility::parse(
             QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.isCastFaceDown | EffectZone$ All | Cost$ 1")),
         {});
-    EXPECT_FALSE(alt.reasons.isEmpty());
+    EXPECT_TRUE(alt.reasons.contains(QStringLiteral("validSA:Spell.isCastFaceDown")))
+        << alt.reasons.join(",").toStdString();
 }
 
 } // namespace

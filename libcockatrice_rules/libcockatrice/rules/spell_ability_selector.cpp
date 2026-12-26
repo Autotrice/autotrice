@@ -78,7 +78,7 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text, bool allow
                 if (word == QLatin1String("isCastFaceDown") && !allowFaceDownCast) {
                     // Only the pricing seam (server_mana.cpp) records the face-down fact; any other consumer
                     // would read it as unknown, so the word stays a reason there.
-                    out.unsupported.append(word);
+                    out.unsupported.append(p);
                 } else if (isCastModeProp(word)) {
                     term.castModes.append({word, !negated});
                 } else if (p.startsWith(QLatin1String("IsTargeting "))) {
