@@ -1164,7 +1164,9 @@ bool parseNamedProp(const QString &prop, QString &name)
     if (!first.isUpper() && !first.isDigit() && first != QLatin1Char('"') && first != QLatin1Char('\'')) {
         return false;
     }
+    // Forge writes `;` for the comma in a name (`namedEzio; Blade of Vengeance`) where it is not a `\,` escape.
     name = prop.mid(prefix.size()).trimmed().replace(kEscapedComma, QLatin1Char(','));
+    name.replace(QLatin1Char(';'), QLatin1Char(','));
     return true;
 }
 

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
 
@@ -39,4 +40,15 @@ TEST(T8800ChangeZoneChooser, TargetedSearchOfSeveralZonesIntoOtherZonesStaysManu
 {
     EXPECT_FALSE(supported("ValidTgts$ Player | Origin$ Library | OriginAlternative$ Graveyard | "
                            "Destination$ Battlefield | ChangeType$ Card.namedFoo | ChangeNum$ 1 | Chooser$ Targeted"));
+}
+
+// Forge writes `;` for the comma in a card name (`Card.namedEzio; Blade of Vengeance`): it names the card with a comma.
+TEST(T8800ChangeZoneChooser, SemicolonInANamedSelectorStandsForTheNamesComma)
+{
+    const ValidSelector selector = ValidSelector::parse(QStringLiteral("Card.namedEzio; Blade of Vengeance"));
+    ASSERT_TRUE(selector.isSupported());
+    CardFacts facts;
+    facts.nameKnown = true;
+    facts.name = QStringLiteral("Ezio, Blade of Vengeance");
+    EXPECT_EQ(selector.matches(facts), Match::Yes);
 }

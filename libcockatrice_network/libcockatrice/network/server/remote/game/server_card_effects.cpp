@@ -6384,7 +6384,16 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     int earlyMin = 1;
                     int earlyMax = 1;
                     targetRange(prev, earlyMin, earlyMax);
-                    const QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                    QList<Server_Arrow *> earlyArrows = arrowsFrom(caster, card);
+                    if (targetSearchDecides) {
+                        // A Charm with both modes also has the other mode's arrow: only the player one is this link's.
+                        earlyArrows.erase(std::remove_if(earlyArrows.begin(), earlyArrows.end(),
+                                                         [](const Server_Arrow *arrow) {
+                                                             return !dynamic_cast<const Server_Player *>(
+                                                                 arrow->getTargetItem());
+                                                         }),
+                                          earlyArrows.end());
+                    }
                     if (earlyArrows.isEmpty() && (card->isOfferedTrigger() || charmModeChosen)) {
                         // An offered trigger or chosen Charm mode has its targets picked at resolve, after this
                         // prompt is built, so nobody can be named to decide yet (and "up to one" must not be read

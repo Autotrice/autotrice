@@ -101,6 +101,12 @@ const char *kScripts[][2] = {
      "Name:Test Ambush\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | "
      "OriginAlternative$ Graveyard | Destination$ Hand | ChangeType$ Creature | Optional$ True | "
      "ChangeNum$ 1 | Hidden$ True | Chooser$ Targeted\n"},
+    {"duo",
+     "Name:Test Duo\nManaCost:2 U B\nTypes:Sorcery\nA:SP$ Charm | MinCharmNum$ 1 | CharmNum$ 2 | Choices$ "
+     "DBBounce,DBSearch\nSVar:DBBounce:DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ "
+     "Hand\nSVar:DBSearch:DB$ ChangeZone | ValidTgts$ Player | Origin$ Library | OriginAlternative$ Graveyard | "
+     "Destination$ Hand | ChangeType$ Creature | Optional$ True | ChangeNum$ 1 | Hidden$ True | Chooser$ "
+     "Targeted\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -111,6 +117,7 @@ std::string makeDeck(int, bool)
     deck.addCard("Test Finale", "main");
     deck.addCard("Test Arcavios", "main");
     deck.addCard("Test Ambush", "main");
+    deck.addCard("Test Duo", "main");
     deck.addCard("Test Zap", "side");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
@@ -445,6 +452,25 @@ TEST_F(OriginAlternativeTest, TargetedPlayerSearchesOwnLibraryAndGraveyard)
     GameEventStorage done;
     ASSERT_EQ(answer(players[1], pendingId(), {unsigned(option)}, done), Response::RespOk);
     EXPECT_TRUE(players[1]->getZones().value(ZoneNames::HAND)->getCards().contains(dead));
+}
+
+// t8-800 review: a two-mode Charm (Auditore Ambush) has an arrow at a creature and one at the player; the player
+// arrow alone names who decides and searches.
+TEST_F(OriginAlternativeTest, TwoModeCharmWithCreatureAndPlayerArrows)
+{
+    startGame();
+    Server_Card *dead = bury(players[1], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(dead, nullptr);
+    Server_Card *bear = bury(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = cast(players[0], "Test Duo");
+    spell->setCastModes({QStringLiteral("DBBounce"), QStringLiteral("DBSearch")});
+    pointAt(players[0], spell, players[0], bear);
+    pointAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ask;
+    ASSERT_EQ(resolve(players[0], spell, ask), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u) << "the server resolves the card instead of refusing it";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the target decides Optional$";
 }
 
 } // namespace
