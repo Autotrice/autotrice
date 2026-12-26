@@ -365,13 +365,13 @@ TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ManifestDefinedPlayerTargete
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:Manifest.DefinedPlayer")))
         << reasons.join(QLatin1Char(',')).toStdString();
 
-    // The hand variant names the cards to manifest: the server has no hand picker, so it stays manual.
+    // The hand variant: each targeted player picks from their own hand, read since #4063.
     const rules::CardScript fromHand = rules::CardScript::parse(
         "Name:Test Manifest Hand\nManaCost:5\nTypes:Sorcery\n"
         "A:SP$ Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | Amount$ 2 | Choices$ "
         "Card.TargetedPlayerOwn | ChoiceZone$ Hand | DefinedPlayer$ Targeted\n");
     const QStringList handReasons = rules::checkSupport(fromHand.faces.first()).abilities.first().reasons;
-    EXPECT_TRUE(handReasons.contains(QStringLiteral("param:Manifest.Choices")))
+    EXPECT_FALSE(handReasons.contains(QStringLiteral("param:Manifest.Choices")))
         << handReasons.join(QLatin1Char(',')).toStdString();
 }
 

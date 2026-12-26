@@ -49,11 +49,16 @@ TEST(T8105, CantSacrificeOfOtherCardsStaysManual)
                                        "SVar:SCantSac:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl\n")));
 }
 
-TEST(T8105, ConditionedAndLandPlayGrantsStayManual)
+TEST(T8105, OnlyTheYourTurnConditionIsRead)
 {
-    // Restless Spire: "during your turn" would apply on the opponent's turn too if read as a plain buff.
-    EXPECT_TRUE(grantRefused(
+    // Restless Spire: "during your turn" is read since #4055, as a keyword that counts on its controller's turn only.
+    EXPECT_FALSE(grantRefused(
         reasonsOf("AB$ Animate | Cost$ U R | Defined$ Self | Power$ 2 | Toughness$ 1 | staticAbilities$ STFirstStrike",
                   "SVar:STFirstStrike:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ "
                   "PlayerTurn\n")));
+    // Any other condition would apply all the time if read as a plain buff.
+    EXPECT_TRUE(grantRefused(
+        reasonsOf("AB$ Animate | Cost$ U R | Defined$ Self | Power$ 2 | Toughness$ 1 | staticAbilities$ STFirstStrike",
+                  "SVar:STFirstStrike:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ First Strike | Condition$ "
+                  "NotPlayerTurn\n")));
 }

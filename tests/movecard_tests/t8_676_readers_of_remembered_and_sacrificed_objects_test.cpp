@@ -301,7 +301,7 @@ INSTANTIATE_TEST_SUITE_P(T8676,
                                            SliceCard{"s/sword_of_the_ages.txt", ""},
                                            SliceCard{"t/the_gitrog_ravenous_ride.txt", ""},
                                            SliceCard{"v/vitu_ghazi_inspector.txt", "count:CastSA"},
-                                           SliceCard{"v/vraska_golgari_queen.txt", "defined:Sacrificed"}));
+                                           SliceCard{"v/vraska_golgari_queen.txt", ""}));
 
 /// Casts @p spellName aimed at a permanent called @p victim of seat @p owner and resolves it for seat 0.
 class RememberedLkiTest : public ReadersTest
