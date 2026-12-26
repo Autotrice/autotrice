@@ -7096,7 +7096,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // M374: each scrying player's own "may" is asked by the Scry handler.
             rules::scryAsksEachPlayer(link) ||
             // An Optional$ TgtChoose Discard's "may" is each discarding player's own up-to-N pick (the Discard arm).
-            rules::optionalDiscardPick(link);
+            rules::optionalDiscardPick(link) ||
+            // An Optional$ Mode$ Hand Discard of a player group: each player's own yes/no (the Discard arm).
+            rules::optionalHandDiscardEach(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
         if (linkCheck.isEmpty() &&

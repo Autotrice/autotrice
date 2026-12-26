@@ -4400,7 +4400,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     // Discard arm reads (optionalDiscardPick); any other mode would send the "may" to the caster, so it stays manual.
     if (api == QLatin1String("Discard") &&
         ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability)) {
+        !ability.has(QStringLiteral("AnyNumber")) && !optionalDiscardPick(ability) &&
+        !optionalHandDiscardEach(ability)) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
