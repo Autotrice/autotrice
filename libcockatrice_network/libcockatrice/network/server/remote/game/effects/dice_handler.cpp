@@ -21,7 +21,9 @@
 #include "../server_trigger_offers.h"
 #include "server_response_containers.h"
 
+#include <QHash>
 #include <QRegularExpression>
+#include <QSet>
 #include <QVariantList>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -148,23 +150,38 @@ private:
     void payAdjustments(GameEventStorage &ges, QList<ResolveUndoStep> &undo)
     {
         Server_Game *game = roller->getGame();
+        // Several counters off one holder are one undo step (a second step would find the first one's result stale).
+        QHash<QString, int> removals;
+        for (const QString &entry : std::as_const(adjusts)) {
+            if (entry.contains(QStringLiteral(":C:"))) {
+                removals[entry.section(':', 0, 1)] += 1;
+            }
+        }
+        QSet<QString> removed;
         for (const QString &entry : std::as_const(adjusts)) {
             const QStringList parts = entry.split(':');
-            Server_AbstractPlayer *owner = game && parts.size() == 4 ? game->getPlayer(parts.at(0).toInt()) : nullptr;
+            if (parts.size() != 4) {
+                continue;
+            }
+            Server_AbstractPlayer *owner = game ? game->getPlayer(parts.at(0).toInt()) : nullptr;
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             Server_Card *holder = table ? table->getCard(parts.at(1).toInt(), nullptr) : nullptr;
-            if (!holder) {
+            if (!holder && parts.at(2) == QLatin1String("C")) {
                 continue;
             }
             if (parts.at(2) == QLatin1String("C")) {
+                const QString key = entry.section(':', 0, 1);
+                const bool first = !removed.contains(key);
+                removed.insert(key);
                 const QString type = QStringLiteral("P1P1");
                 const int counterId = holder->counterIdForType(type);
                 const int before = holder->getCounter(counterId);
                 ResolveUndoStep step;
                 step.kind = ResolveUndoStep::CardCounter;
-                if (before > 0 &&
+                if (first && before > 0 &&
                     mutators::setCardCounter(ges, owner->getPlayerId(), table, holder, counterId,
-                                             Server_Card::normalizeCounterType(type), before - 1, &step)) {
+                                             Server_Card::normalizeCounterType(type),
+                                             qMax(0, before - removals.value(key)), &step)) {
                     step.playerId = owner->getPlayerId();
                     undo.append(step);
                 }
@@ -173,7 +190,7 @@ private:
                 mutators::changeLife(roller, ges, -1, &step);
                 undo.append(step);
             }
-            if (parts.at(3) == QLatin1String("1")) {
+            if (holder && parts.at(3) == QLatin1String("1")) {
                 const int epoch = game->getTurnEpoch();
                 holder->addActivation(rules::rollAdjustActivationKey(), epoch, 1);
                 ResolveUndoStep step;

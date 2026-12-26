@@ -4453,6 +4453,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &unlessRememberDamaged = state.unlessRememberDamaged;
     int &rollsPlanned = state.rollsPlanned;
     QHash<const Server_Card *, QPair<int, int>> &plannedBasePt = state.plannedBasePt;
+    QHash<const Server_Card *, QPair<int, int>> &plannedAdjust = state.plannedAdjust;
+    QHash<int, int> &plannedLifePaid = state.plannedLifePaid;
     int &offersPlanned = state.offersPlanned;
     int &randomCharmsPlanned = state.randomCharmsPlanned;
     QMap<QString, QString> &expandedSvars = state.expandedSvars;
@@ -6076,10 +6078,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             rolled.params.append({rules::rolledDiceParam(), diceText.join(',')});
             rolled.params.append({rules::rolledKeptParam(), diceText.join(',')});
             rolled.params.append({rules::rolledRerollParam(), rerolled.join(',')});
-            rolled.params.append({rules::rolledHostParam(),
-                                  QStringLiteral("%1:%2")
-                                      .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
-                                      .arg(sourcePermanent->getId())});
+            rolled.params.append(
+                {rules::rolledHostParam(), QStringLiteral("%1:%2")
+                                               .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                               .arg(sourcePermanent->getId())});
             chain.append(rolled);
             return;
         }
@@ -6231,63 +6233,62 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                       .arg(power ? QLatin1Char('P') : QLatin1Char('T'))
                                       .arg(rolled));
             }
-            // Each adjuster may pay its cost to move the single die's result by 1, before anything reads it. The
-            // cost is paid when the roll is announced (the handler), so what earlier rolls of this pass already
-            // planned to spend is kept in plannedBasePt (first: counters spent, second: 1 once a life payment or
-            // the turn's one use is planned).
+            // Each adjuster may pay its cost to move the single die's result by 1 (any number of times unless it
+            // is limited to once a turn), before anything reads it. The cost is paid when the roll is announced
+            // (the handler), so what earlier rolls of this pass already planned to spend is kept in state.
             QStringList adjustSets;
             for (const auto &[holder, adjust] : std::as_const(adjusters)) {
-                if (kept.size() != 1 || rolledDice.size() != 1) {
-                    break;
-                }
-                QPair<int, int> spent = plannedBasePt.value(holder, QPair<int, int>(0, 0));
                 const bool counter = adjust.cost == rules::RollAdjustStatic::RemoveCounter;
-                if (counter ? holder->getCounter(holder->counterIdForType(QStringLiteral("P1P1"))) - spent.first < 1
-                            : caster->getLifeTotal() - spent.first < 1) {
-                    continue;
-                }
-                if (adjust.oncePerTurn &&
-                    (spent.second > 0 ||
-                     holder->getActivationCount(rules::rollAdjustActivationKey(), game->getTurnEpoch()) > 0)) {
-                    continue;
-                }
-                const int die = kept.first();
-                PromptSpec spec;
-                spec.kind = PromptSpec::PickMode;
-                spec.text =
-                    counter ? QStringLiteral("Remove a +1/+1 counter from %1 to change the result?").arg(nameOf(holder))
+                while (kept.size() == 1 && rolledDice.size() == 1) {
+                    QPair<int, int> spent = plannedAdjust.value(holder, QPair<int, int>(0, 0));
+                    if (counter ? holder->getCounter(holder->counterIdForType(QStringLiteral("P1P1"))) - spent.first < 1
+                                : (!serverrules::canPayLife(caster) || !serverrules::canLoseLife(caster) ||
+                                   caster->getLifeTotal() - plannedLifePaid.value(caster->getPlayerId()) < 1)) {
+                        break;
+                    }
+                    if (adjust.oncePerTurn &&
+                        (spent.second > 0 ||
+                         holder->getActivationCount(rules::rollAdjustActivationKey(), game->getTurnEpoch()) > 0)) {
+                        break;
+                    }
+                    const int die = kept.first();
+                    PromptSpec spec;
+                    spec.kind = PromptSpec::PickMode;
+                    spec.text =
+                        counter
+                            ? QStringLiteral("Remove a +1/+1 counter from %1 to change the result?").arg(nameOf(holder))
                             : QStringLiteral("Pay 1 life (%1) to change the result?").arg(nameOf(holder));
-                spec.options.append({QStringLiteral("keep"), QStringLiteral("Keep the %1").arg(die)});
-                if (die < dice.sides) {
+                    spec.options.append({QStringLiteral("keep"), QStringLiteral("Keep the %1").arg(die)});
+                    // CR 706.2: the result may leave the die's own range.
                     spec.options.append({QStringLiteral("up"), QStringLiteral("Make it %1").arg(die + 1)});
-                }
-                if (die > 1) {
                     spec.options.append({QStringLiteral("down"), QStringLiteral("Make it %1").arg(die - 1)});
+                    spec.min = 1;
+                    spec.max = 1;
+                    if (!ask(spec, keys)) {
+                        return;
+                    }
+                    const QString choice = keys.first();
+                    if (choice == QLatin1String("keep")) {
+                        break;
+                    }
+                    const int moved = choice == QLatin1String("up") ? die + 1 : die - 1;
+                    kept[0] = moved;
+                    rolledDice[0] = moved;
+                    diceValues[0] = QString::number(moved);
+                    spent.first += 1;
+                    if (adjust.oncePerTurn) {
+                        spent.second = 1;
+                    }
+                    plannedAdjust.insert(holder, spent);
+                    if (!counter) {
+                        plannedLifePaid[caster->getPlayerId()] += 1;
+                    }
+                    adjustSets.append(QStringLiteral("%1:%2:%3:%4")
+                                          .arg(caster->getPlayerId())
+                                          .arg(holder->getId())
+                                          .arg(counter ? QLatin1Char('C') : QLatin1Char('L'))
+                                          .arg(adjust.oncePerTurn ? 1 : 0));
                 }
-                if (spec.options.size() < 2) {
-                    continue;
-                }
-                spec.min = 1;
-                spec.max = 1;
-                if (!ask(spec, keys)) {
-                    return;
-                }
-                const QString choice = keys.first();
-                if (choice == QLatin1String("keep")) {
-                    continue;
-                }
-                const int moved = choice == QLatin1String("up") ? die + 1 : die - 1;
-                kept[0] = moved;
-                rolledDice[0] = moved;
-                diceValues[0] = QString::number(moved);
-                spent.first += 1;
-                spent.second = 1;
-                plannedBasePt.insert(holder, spent);
-                adjustSets.append(QStringLiteral("%1:%2:%3:%4")
-                                      .arg(caster->getPlayerId())
-                                      .arg(holder->getId())
-                                      .arg(counter ? QLatin1Char('C') : QLatin1Char('L'))
-                                      .arg(adjust.oncePerTurn ? 1 : 0));
             }
             for (const int one : std::as_const(kept)) {
                 result += one;
@@ -6372,10 +6373,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               "resolve it by hand"));
                     return;
                 }
-                rolled.params.append({rules::rolledHostParam(),
-                                      QStringLiteral("%1:%2")
-                                          .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
-                                          .arg(sourcePermanent->getId())});
+                rolled.params.append(
+                    {rules::rolledHostParam(), QStringLiteral("%1:%2")
+                                                   .arg(sourcePermanent->getZone()->getPlayer()->getPlayerId())
+                                                   .arg(sourcePermanent->getId())});
             }
             if (!dice.isCoin) {
                 rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});

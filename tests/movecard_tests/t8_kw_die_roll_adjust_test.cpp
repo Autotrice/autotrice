@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_mutators.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -103,6 +104,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"xeno", kXeno},
     {"night", kNight},
+    {"lock", "Name:Test Lock\nManaCost:8\nTypes:Artifact\nS:Mode$ CantLoseLife | ValidPlayer$ You\n"},
     {"plain", "Name:Test Plain Roll\nManaCost:R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Sides$ 6 | ResultSVar$ R | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | LifeAmount$ R\n"},
@@ -114,8 +116,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Xeno", "Test Night", "Test Plain Roll", "Test Plain Roll", "Test Plain Roll",
-                             "Test Plain Roll", "Test Two"}) {
+    for (const char *name : {"Test Xeno", "Test Night", "Test Night", "Test Plain Roll", "Test Plain Roll",
+                             "Test Plain Roll", "Test Plain Roll", "Test Two", "Test Lock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -317,7 +319,9 @@ TEST_F(DieRollAdjustTest, RemovingACounterRaisesTheResultAndUndoPutsItBack)
     GameEventStorage ges;
     ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    answerPrompt(1, ges); // 3 + 1
+    answerPrompt(1, ges);                          // 3 + 1
+    ASSERT_NE(game->getPendingResolve(), nullptr); // a second counter may adjust again
+    answerPrompt(0, ges);
     EXPECT_EQ(rollsIn(ges), QStringList{"6:4"});
     EXPECT_EQ(players[0]->getLifeTotal(), 44);
     EXPECT_EQ(counters(card), 1);
@@ -334,6 +338,7 @@ TEST_F(DieRollAdjustTest, TheResultMayBeLowered)
     ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     answerPrompt(2, ges); // 3 - 1
+    answerPrompt(0, ges);
     EXPECT_EQ(players[0]->getLifeTotal(), 42);
     EXPECT_EQ(counters(card), 1);
 }
@@ -393,4 +398,76 @@ TEST_F(DieRollAdjustTest, ARollOfSeveralDiceStaysRefused)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[0]->getLifeTotal(), 40); // nothing resolved
     EXPECT_EQ(counters(card), 2);
+}
+
+TEST_F(DieRollAdjustTest, AMaximumResultMayGoAboveTheSides)
+{
+    startGame();
+    xeno();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {6}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // 6 + 1 = 7 (CR 706.2)
+    answerPrompt(0, ges);
+    EXPECT_EQ(players[0]->getLifeTotal(), 47);
+}
+
+TEST_F(DieRollAdjustTest, AMinimumResultMayGoBelowOne)
+{
+    startGame();
+    xeno();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {1}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(2, ges); // 1 - 1 = 0
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DieRollAdjustTest, SeveralCountersMayAdjustTheSameRollAndUndoRestoresThem)
+{
+    startGame();
+    Server_Card *card = xeno();
+    card->setCounter(card->counterIdForType(QStringLiteral("P1P1")), 3); // a 0/0 would die at none
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // 4
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // 5
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(0, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 45);
+    EXPECT_EQ(counters(card), 1);
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(counters(card), 3);
+}
+
+TEST_F(DieRollAdjustTest, TwoLifePaymentsAtOneLifeOfferOnlyTheFirst)
+{
+    startGame();
+    put(players[0], "Test Night");
+    put(players[0], "Test Night");
+    GameEventStorage setup;
+    mutators::changeLife(players[0], setup, -39, nullptr);
+    ASSERT_EQ(players[0]->getLifeTotal(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(1, ges); // one life paid; the second adjuster can't pay the same life again
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(DieRollAdjustTest, ALifeLossLockMeansNoLifeCanBePaid)
+{
+    startGame();
+    put(players[0], "Test Night");
+    put(players[0], "Test Lock");
+    GameEventStorage setup;
+    game->recomputeStatics(setup);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Plain Roll", {3}, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
 }
