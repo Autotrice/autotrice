@@ -1933,12 +1933,19 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken",  "EffectOnly", "ReplaceWith",
                                            "Description", "Secondary",   "ValidPlayer", "Optional",   "IsPresent",
-                                           "Layer",       "CheckSVar",   "SVarCompare"};
+                                           "Layer",       "CheckSVar",   "SVarCompare", "PlayerTurn"};
     // t8-438a: an Effect's line (Crafty Cutpurse) lives in the Command zone; only a controller change is read there.
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     const bool commandZone = zones == QLatin1String("Command");
     if (!onlyKeys(r, lineKeys) || (zones != QLatin1String("Battlefield") && !commandZone)) {
         return false;
+    }
+    if (r.has(QStringLiteral("PlayerTurn"))) {
+        // "during your turn": the holder's controller is the active player.
+        if (r.param(QStringLiteral("PlayerTurn")).trimmed() != QLatin1String("True") || commandZone) {
+            return false;
+        }
+        out.playerTurn = true;
     }
     if (r.has(QStringLiteral("Optional"))) {
         if (r.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {

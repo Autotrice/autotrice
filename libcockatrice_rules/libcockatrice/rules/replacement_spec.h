@@ -517,6 +517,8 @@ struct ReplacementSpec
         /// t8-438c `ValidChoices$ Creature.Other` (Esix): copyOfAttached, but the player picks the permanent to copy
         /// from those @ref copyPick matches (the holder itself is "Other").
         bool copyPicked = false;
+        /// `PlayerTurn$ True` (Esix): only during the turn of the holder's controller.
+        bool playerTurn = false;
         ValidSelector copyPick;
         /// `CheckSVar$ X | SVarCompare$ EQ0` with X "tokens you created this turn": only the first creation each turn.
         bool oncePerTurn = false;

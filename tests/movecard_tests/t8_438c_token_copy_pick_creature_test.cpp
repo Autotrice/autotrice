@@ -100,7 +100,7 @@ const char *kScripts[][2] = {
                "TokenAmount$ 2\n"},
     {"esix", "Name:Test Esix\nManaCost:3 U\nTypes:Creature Bird\nPT:1/1\n"
              "R:Event$ CreateToken | ActiveZones$ Battlefield | CheckSVar$ X | SVarCompare$ EQ0 | ValidPlayer$ You | "
-             "Optional$ True | Layer$ Copy | ReplaceWith$ DBCopy | Description$ Copy.\n"
+             "PlayerTurn$ True | Optional$ True | Layer$ Copy | ReplaceWith$ DBCopy | Description$ Copy.\n"
              "SVar:DBCopy:DB$ ReplaceToken | Type$ ReplaceToken | ValidChoices$ Creature.Other | TokenScript$ Chosen\n"
              "SVar:X:Count$ThisTurnEntered_Battlefield_Card.tokenCreated+YouOwn\n"},
     {"wolf", "Name:Test Wolf\nManaCost:2 G\nTypes:Creature Wolf\nPT:3/3\n"},
@@ -302,12 +302,13 @@ TEST(T8438cTokenCopyPickParse, EsixsPickParsesAndOtherGatesStayManual)
         return ReplacementSpec::parse(
             face, rules::ScriptAbility::parse(
                       "Event$ CreateToken | ActiveZones$ Battlefield | CheckSVar$ X | SVarCompare$ " + compare +
-                      " | ValidPlayer$ You | Optional$ True | Layer$ Copy | ReplaceWith$ R"));
+                      " | ValidPlayer$ You | PlayerTurn$ True | Optional$ True | Layer$ Copy | ReplaceWith$ R"));
     };
     const ReplacementSpec esix = parse("Creature.Other");
     EXPECT_EQ(esix.kind, ReplacementSpec::TokenAmountLine);
     EXPECT_TRUE(esix.tokenAmount.copyPicked);
     EXPECT_EQ(parse("Card.EquippedBy").tokenAmount.copyPicked, false);
+    EXPECT_TRUE(esix.tokenAmount.playerTurn);
     EXPECT_EQ(parse("Creature.Other", "EQ1").kind, ReplacementSpec::Unsupported);
 }
 
@@ -379,6 +380,36 @@ TEST_F(T8438cTokenCopyOfEquippedTest, NoOtherCreatureAsksNothing)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(promptOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(tokenCount(players[0]), 2);
+}
+
+/// PlayerTurn$ True: Esix does nothing on an opponent's turn.
+TEST_F(T8438cTokenCopyOfEquippedTest, OpponentsTurnAsksNothing)
+{
+    startGame();
+    put(players[0], "Test Esix");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Wolf");
+    game->setActivePlayer(players[1]->getPlayerId());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(promptOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(tokenCount(players[0]), 2);
+}
+
+/// A face-down permanent is a 2/2 creature (CR 708.2): it counts as a candidate.
+TEST_F(T8438cTokenCopyOfEquippedTest, FaceDownCreatureIsACandidate)
+{
+    startGame();
+    put(players[0], "Test Esix");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Wolf")->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(answer(players[0], promptOf(ges), 0, asked), Response::RespOk);
+    const Event_PromptRequest pick = promptOf(asked);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(pick.prompt().options_size(), 2);
 }
 
 } // namespace

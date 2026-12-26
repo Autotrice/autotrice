@@ -461,7 +461,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
-                    (spec.tokenAmount.holderSolved && !holder->isSolved())) {
+                    (spec.tokenAmount.holderSolved && !holder->isSolved()) ||
+                    (spec.tokenAmount.playerTurn && p->getGame()->getActivePlayer() != p->getPlayerId())) {
                     continue;
                 }
                 const auto &gated = spec.tokenAmount;
@@ -614,7 +615,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (card->getFaceDown() || card->isOfferedTrigger()) {
+                    if (card->isOfferedTrigger()) {
                         continue;
                     }
                     const rules::Match m = lines[i].spec.tokenAmount.copyPick.matches(
