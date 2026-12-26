@@ -1735,6 +1735,10 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                               QStringLiteral("Discard names no player the server can find; resolve it by hand"));
             }
             for (Server_Player *who : named) {
+                // A `Mode$ CantDiscard` static names this player against the body's controller: nothing is discarded.
+                if (!serverrules::canDiscard(who, controller)) {
+                    continue;
+                }
                 const Server_CardZone *hand = who->getZones().value(ZoneNames::HAND);
                 const QList<Server_Card *> candidates = hand ? hand->getCards() : QList<Server_Card *>();
                 // Cards a planned draw puts in the hand are not discardable yet: the body runs instead of the draw.
