@@ -92,9 +92,10 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"paradise", "Name:Test Paradise\nManaCost:no cost\nTypes:Land\n"
-                 "A:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ DBReturn | SpellDescription$ Add {G}.\n"
+                 "A:AB$ Mana | Cost$ T | Produced$ Any | SpellDescription$ Add one mana of any color. | SubAbility$ "
+                 "DBReturn\n"
                  "SVar:DBReturn:DB$ Pump | Defined$ Self | KW$ HIDDEN During your next untap step, as you untap your "
-                 "permanents, return CARDNAME to its owner's hand.\n"},
+                 "permanents, return CARDNAME to its owner's hand. | Duration$ Permanent\n"},
     {"errant", "Name:Test Errant\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 3 | AddHiddenKeyword$ "
                "CARDNAME can only attack alone. | Description$ x\n"},
@@ -350,6 +351,34 @@ TEST_F(ReturnAtUntapTest, TappedLandReturnsToHandAtItsControllersNextUntapStep)
         inHand = inHand || c->getName() == "Test Paradise";
     }
     EXPECT_TRUE(inHand);
+}
+
+TEST_F(ReturnAtUntapTest, ALandAnotherPlayerOwnsReturnsToThatPlayersHand)
+{
+    startGame();
+    toTurnOf(1);
+    Server_Card *land = put(players[1], "Test Paradise");
+    ASSERT_NE(land, nullptr);
+    land->setAnnotation(QStringLiteral("Owner: A"));
+    ASSERT_EQ(tap(players[1], land), Response::RespOk);
+    ASSERT_TRUE(land->getReturnAtUntap());
+    const int id = land->getId();
+    const auto inHand = [&](Server_Player *player) {
+        int n = 0;
+        for (const Server_Card *c : zone(player, ZoneNames::HAND)->getCards()) {
+            n += c->getName() == "Test Paradise" ? 1 : 0;
+        }
+        return n;
+    };
+    game->nextTurn();
+    toTurnOf(0);
+    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(id), land) << "the owner's untap step does not fire it";
+    const int ownersBefore = inHand(players[0]);
+    const int controllersBefore = inHand(players[1]);
+    toTurnOf(1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(id), nullptr) << "left the battlefield";
+    EXPECT_EQ(inHand(players[0]), ownersBefore + 1);
+    EXPECT_EQ(inHand(players[1]), controllersBefore);
 }
 
 TEST_F(ReturnAtUntapTest, MarkIsGoneAfterTheLandLeftAndCameBack)

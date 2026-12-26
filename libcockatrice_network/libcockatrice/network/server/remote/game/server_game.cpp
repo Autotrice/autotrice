@@ -6191,9 +6191,9 @@ void Server_Game::holdUntapRestricted()
         for (Server_Card *card : marked) {
             card->setReturnAtUntap(false);
             Server_Player *owner = effectsupport::cardOwner(this, card, active);
-            Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
-            if (hand) {
-                effectsupport::moveCards(ges, active, activeTable, {card}, hand, 0);
+            if (owner) {
+                // The owner may be another player: this move is allowed to reach their hand.
+                effectsupport::leaveBattlefield(ges, active, owner, {card}, QString(ZoneNames::HAND), 0);
             }
         }
     }
