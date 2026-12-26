@@ -1382,8 +1382,11 @@ public:
             }
         }
         // `Targeted & TargetedOwner` read by a name-sharing cast bar (Reflector Mage): the target moves (a token ceases
-        // to exist) before the effect runs, so only its last-known name is kept, read now while it is still in place,
-        // beside the owner remembered above. No card is held.
+        // to exist) when the chain applies, so only its last-known name is kept. plan() runs for every link before any
+        // step applies (server_card_effects.cpp builds `steps` first), so the card is still in place and the pointer
+        // valid here; the name is copied and no card pointer is held. `entry.remembers` stays true on purpose: the
+        // cast-restriction reader (server_cast_restrictions.cpp) only reads rememberedNames when it is set, and the
+        // empty card list means no live card is ever read.
         if (spec.remembersTargetedNames) {
             if (!ctx.library || cards.isEmpty()) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
