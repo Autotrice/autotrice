@@ -1904,7 +1904,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
                        key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {
                 // t8-978: the caster joins the pass's remembered players; the pass forgets them at its end.
-            } else if (passRemembersPlayers && value.contains(QLatin1String("Remembered"))) {
+            } else if (passRemembersPlayers && (value.contains(QLatin1String("Remembered")) ||
+                                                svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                 // t8-978: Remembered names {pass player, caster} here; only the Token owner / Draw target read it
                 // that way, so any other read of it stays manual.
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);

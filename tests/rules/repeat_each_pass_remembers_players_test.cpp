@@ -45,3 +45,28 @@ TEST(RepeatEachPassRemembersPlayers, ANonNotedPassThatRemembersTheCasterStaysRef
         planFor(kPlainHead, kNote, "DB$ Token | TokenOwner$ Remembered | TokenScript$ c_a_treasure_sac").isSupported());
     EXPECT_FALSE(planFor(kPlainHead, kNote, "DB$ Draw | Defined$ Remembered").isSupported());
 }
+
+TEST(RepeatEachPassRemembersPlayers, AnSVarAmountReadingRememberedStaysRefused)
+{
+    const QMap<QString, QString> svars{{"DBNote", kNote},
+                                       {"DBBody", "DB$ Draw | Defined$ Remembered | NumCards$ X"},
+                                       {"X", "Count$Valid Creature.RememberedPlayerCtrl"}};
+    EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars).isSupported());
+}
+
+TEST(RepeatEachPassRemembersPlayers, CoverageNoLongerListsMasterOfCeremonies)
+{
+    const QMap<QString, QString> svars{
+        {"DBMoney", "DB$ RepeatEach | RepeatPlayers$ Player.NotedForMoney | RepeatSubAbility$ DBMoneyNote | "
+                    "SubAbility$ DBSecrets | ClearRememberedBeforeLoop$ True"},
+        {"DBMoneyNote", "DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBTreasure"},
+        {"DBTreasure", "DB$ Token | TokenOwner$ Remembered | TokenScript$ c_a_treasure_sac"},
+        {"DBSecrets", "DB$ RepeatEach | RepeatPlayers$ Player.NotedForSecrets | RepeatSubAbility$ DBSecretsNote | "
+                      "ClearRememberedBeforeLoop$ True"},
+        {"DBSecretsNote", "DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw"},
+        {"DBDraw", "DB$ Draw | Defined$ Remembered"}};
+    for (const QString &head : {svars.value("DBMoney"), svars.value("DBSecrets")}) {
+        const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(head), svars);
+        EXPECT_TRUE(plan.isSupported());
+    }
+}
