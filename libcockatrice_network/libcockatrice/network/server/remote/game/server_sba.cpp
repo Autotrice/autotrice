@@ -110,9 +110,9 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     // GRAVE-HOST: an Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still there.
     const Server_Card *graveHost = nullptr;
     if (!host && card->getEnchantedGraveCardId() >= 0) {
-        if (Server_Player *owner = game ? qobject_cast<Server_Player *>(
-                                              game->getPlayers().value(card->getEnchantedGraveOwnerId()))
-                                        : nullptr) {
+        if (Server_Player *owner =
+                game ? qobject_cast<Server_Player *>(game->getPlayers().value(card->getEnchantedGraveOwnerId()))
+                     : nullptr) {
             if (Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE)) {
                 graveHost = grave->getCard(card->getEnchantedGraveCardId());
             }
@@ -170,7 +170,7 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     }
     return (host || graveHost)
                ? QStringLiteral("is attached to %1, which it can't enchant").arg((host ? host : graveHost)->getName())
-                : QStringLiteral("is attached to a player it can't enchant");
+               : QStringLiteral("is attached to a player it can't enchant");
 }
 
 /// A bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f); a Bestow card that was
