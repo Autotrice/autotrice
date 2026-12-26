@@ -148,16 +148,23 @@ const char *kScripts[][2] = {
      "LibraryPosition$ -1 | RandomOrder$ True | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n"
      "SVar:X:Remembered$Valid Card.cmcLEY\nSVar:Y:Count$Valid Land.YouCtrl\n"},
+    {"dig_keep",
+     "Name:Dig Keep\nManaCost:2 G\nTypes:Sorcery\n"
+     "A:SP$ DigUntil | Valid$ Creature | FoundDestination$ Library | FoundLibraryPosition$ 0 | "
+     "RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
     {"island", "Name:Test Island\nManaCost:no cost\nTypes:Basic Land Island\n"},
     {"small_bear", "Name:Small Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big_bear", "Name:Big Bear\nManaCost:5 G\nTypes:Creature Bear\nPT:6/6\n"},
 };
 
-std::string makeDeck(const char *creature)
+std::string makeDeck(const char *creature, const char *extra = nullptr)
 {
     DeckList deck;
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Dig Test", "main");
+        if (extra) {
+            deck.addCard(extra, "main");
+        }
         deck.addCard("Test Island", "main");
         deck.addCard(creature, "main");
     }
@@ -199,6 +206,7 @@ protected:
     }
 
     const char *creature = "Small Bear";
+    const char *extraCard = nullptr;
 
     void startGame()
     {
@@ -229,7 +237,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(creature));
+            cmd.set_deck(makeDeck(creature, extraCard));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -312,6 +320,16 @@ int count(Server_Player *player, const char *zone, const QString &name)
     return n;
 }
 
+class DigKeepTest : public DigBranchServerTest
+{
+protected:
+    void SetUp() override
+    {
+        extraCard = "Dig Keep";
+        DigBranchServerTest::SetUp();
+    }
+};
+
 class BigBearTest : public DigBranchServerTest
 {
 protected:
@@ -373,6 +391,23 @@ TEST_F(BigBearTest, ACardAboveTheLandCountGoesToHandAndNotBackUnderTheLibrary)
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(players[0], undo), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Big Bear"), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
+}
+
+// The found card stays in the library, so undo must look it up by id and not treat the id as a library position.
+TEST_F(DigKeepTest, UndoOfADigThatLeavesTheFoundCardInTheLibraryWorks)
+{
+    Server_Card *spell = put(players[0], "Dig Keep", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    Response::ResponseCode code;
+    resolveDig(players[0], spell, ges, code);
+    ASSERT_EQ(code, Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_EQ(send(players[0], undo), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
 }
 
