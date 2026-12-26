@@ -102,6 +102,7 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"convoker", "Name:Test Convoker\nManaCost:2 W\nTypes:Instant\nK:Convoke\nA:SP$ Draw | NumCards$ 1\n"},
+    {"seer", "Name:Test Seer\nManaCost:2 C\nTypes:Instant\nK:Convoke\nA:SP$ Draw | NumCards$ 1\n"},
     {"plain", "Name:Test Plain\nManaCost:2 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"knight", "Name:Test Knight\nManaCost:W\nTypes:Creature Human Knight\nPT:1/1\n"},
@@ -116,7 +117,7 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Convoker", "Test Plain", "Test Bear", "Test Knight", "Test Gold", "Test Golem", "Test Rock", "Aerial Boost"}) {
+    for (const char *name : {"Test Convoker", "Test Seer", "Test Plain", "Test Bear", "Test Knight", "Test Gold", "Test Golem", "Test Rock", "Aerial Boost"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -426,6 +427,37 @@ TEST_F(ConvokeTest, AColouredPipNeedsACreatureOfThatColour)
     paid = pay(p, spell, ges, Pay{.convoke = {gold->getId(), bear1->getId(), golem->getId()}, .convokeChoice = {"W", "", ""}});
     EXPECT_TRUE(paid.response.paid());
     EXPECT_TRUE(gold->getTapped());
+}
+
+TEST_F(ConvokeTest, ACreatureCannotPayAColourlessPip)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Seer", ZoneNames::STACK);
+    Server_Card *golem1 = put(p, "Test Golem");
+    Server_Card *golem2 = put(p, "Test Golem");
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_TRUE(spell && golem1 && golem2 && bear);
+    GameEventStorage ges;
+    // {2}{C}: three creatures can pay only the {2}; the {C} stays unpaid and nothing is tapped.
+    Paid paid = pay(p, spell, ges, Pay{.convoke = {golem1->getId(), golem2->getId(), bear->getId()}});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_FALSE(golem1->getTapped());
+    EXPECT_FALSE(golem2->getTapped());
+    EXPECT_FALSE(bear->getTapped());
+    // Colourless mana from the pool pays the {C}; the creatures pay the {2}.
+    setPool(p, "x", 1);
+    paid = pay(p, spell, ges, Pay{.hasPayment = true, .c = 3, .convoke = {golem1->getId(), golem2->getId()}});
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(golem1->getTapped());
+    EXPECT_TRUE(golem2->getTapped());
+    EXPECT_EQ(pool(p, "x"), 0);
+    // Undo untaps both creatures and gives the pool back what it held.
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_FALSE(golem1->getTapped());
+    EXPECT_FALSE(golem2->getTapped());
+    EXPECT_EQ(pool(p, "x"), 1);
 }
 
 TEST_F(ConvokeTest, TheServerPicksTheCostsColourForAMulticolourCreature)

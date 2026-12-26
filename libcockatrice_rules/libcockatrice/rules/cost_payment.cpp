@@ -200,7 +200,8 @@ Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &use
     ManaPool here;
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
         here.at(i) = qBound(0, literal.at(i), spend.at(i));
-        const int own = qMin(here.at(i), alt.fixed.at(i));
+        // A creature is colourless, not colourless mana: it can't pay a {C} shard, only generic (CR 107.4c, 702.51a).
+        const int own = i == ManaPool::indexOf(QLatin1Char('C')) ? 0 : qMin(here.at(i), alt.fixed.at(i));
         alt.fixed.at(i) -= own;
         spend.at(i) -= here.at(i);
         used.at(i) = own;
@@ -392,7 +393,8 @@ void ManaConversion::merge(const ManaConversion &other)
 bool ManaConversion::isIdentity() const
 {
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
-        if ((also[i] & ~(1 << i)) != 0 || only[i] != 0) {
+        // A convoked creature (`literal`) is not mana of its type, so it needs the conversion path to be priced.
+        if ((also[i] & ~(1 << i)) != 0 || only[i] != 0 || literal.at(i) != 0) {
             return false;
         }
     }
