@@ -325,7 +325,8 @@ protected:
         return -1;
     }
 
-    /// Undoes without the end of a command, which sends the notices off; returns those.
+    /// Undoes without the end of a command, which sends the notices off; returns the ones @p player gets. The others
+    /// get a copy of their own when a name is hidden from them.
     static QList<Event_GameLogNotice>
     undoNotices(Server_Player *player, Response::ResponseCode &response, int toId = -1)
     {
@@ -339,7 +340,8 @@ protected:
         QList<Event_GameLogNotice> notices;
         for (const GameEventStorageItem *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                item->getRecipients().testFlag(GameEventStorageItem::SendToPrivate)) {
                 notices.append(event.GetExtension(Event_GameLogNotice::ext));
             }
         }
@@ -856,15 +858,17 @@ TEST_F(UndoPaidSpellTest, ARewindRefusedOverLostManaStillGoesOneUndoAtATime)
     EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().isEmpty());
 }
 
-/// A refused undo made a sacrificed token again and took it away once more. What an older entry says of that token, and
-/// what the game noted of its return, is as before, so the entry finds the token once it is really back.
-TEST_F(UndoPaidSpellTest, ARefusedUndoKeepsWhatOlderEntriesSayOfASacrificedToken)
+/// A refused rewind made a sacrificed token again and took it away once more. What an older entry says of that token,
+/// and what the game noted of its return, is as before, so the entry finds the token once it is really back.
+TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedToken)
 {
     startGame();
     Server_Player *p = active();
     Server_Card *reducer = put(p, "Test Reducer");
     Server_Card *leader = put(p, "Test Leader");
+    Server_Card *grove = put(p, "Test Grove");
     Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
     GameCommand command;
     auto *made = command.MutableExtension(Command_CreateToken::ext);
     made->set_zone(ZoneNames::TABLE);
@@ -908,22 +912,31 @@ TEST_F(UndoPaidSpellTest, ARefusedUndoKeepsWhatOlderEntriesSayOfASacrificedToken
     ASSERT_TRUE(isIn(p, ZoneNames::GRAVE, leader));
     ASSERT_TRUE(game->getEffectStatics().isEmpty());
 
+    // Mana made after the payment, so the rewind takes the sacrifice back before it finds that the cast can't be
+    // undone.
     ASSERT_EQ(cast(p, sprout), Response::RespOk);
-    ASSERT_EQ(pay(p, sprout, {gem}), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(pay(p, sprout, {grove}), Response::RespOk);
+    ASSERT_EQ(tap(p, gem), Response::RespOk);
     ASSERT_EQ(gemOnTable(), nullptr);
-    Server_Card *drawn = put(p, "Test Growth", ZoneNames::HAND); // no entry knows of it, so the undo is refused
+    Server_Card *drawn = put(p, "Test Growth", ZoneNames::HAND); // outside any command: the entry doesn't know of it
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    undoentries::clearKeyframes(game);
     const QStringList now = dump();
     const auto returns = game->returnedAs.size();
-    ASSERT_NE(undo(p), Response::RespOk);
+    ASSERT_NE(undo(p, target), Response::RespOk);
     expectSame(now);
     EXPECT_EQ(game->returnedAs.size(), returns);
 
+    ASSERT_EQ(undo(p), Response::RespOk) << "the second cast";
     CardToMove move;
     move.set_card_id(drawn->getId());
     GameEventStorage ges;
     ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::HAND), {&move}, zone(p, ZoneNames::DECK), 0, 0), Response::RespOk);
-    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
     ASSERT_NE(gemOnTable(), nullptr);
+    ASSERT_EQ(undo(p), Response::RespOk) << "the first cast";
+    EXPECT_FALSE(grove->getTapped());
     ASSERT_EQ(undo(p), Response::RespOk) << "the spell that killed the Leader";
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     const QList<RememberedObject> &imprinted = game->getEffectStatics().first().imprinted;
