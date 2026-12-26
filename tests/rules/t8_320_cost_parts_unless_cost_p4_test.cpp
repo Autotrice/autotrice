@@ -61,10 +61,14 @@ TEST(T8320CostPartsUnlessCostP4, VariableXAnyPlayer)
 
 TEST(T8320CostPartsUnlessCostP4, StillManualForms)
 {
-    // Waterbend needs a payment that taps artifacts and creatures for mana; Draw<N/Player.targetedBy> beside other
-    // parts needs the targeted player's library checked. Neither is paid by the server yet.
+    // Draw<N/Player.targetedBy> beside other parts needs the targeted player's library checked; it is not paid by the
+    // server yet. t8-1037: a literal generic Waterbend<N> the caster pays is now supported (taps pay {1} each).
+    const UnlessSpec waterbend =
+        specOf(QStringLiteral("Waterbend<2>"), QStringLiteral("You"), QStringLiteral("DB$ Discard"));
+    EXPECT_TRUE(waterbend.isSupported()) << waterbend.unsupported.join(",").toStdString();
+    EXPECT_EQ(waterbend.waterbend, 2);
     EXPECT_FALSE(
-        specOf(QStringLiteral("Waterbend<2>"), QStringLiteral("You"), QStringLiteral("DB$ Discard")).isSupported());
+        specOf(QStringLiteral("Waterbend<X>"), QStringLiteral("You"), QStringLiteral("DB$ Discard")).isSupported());
     EXPECT_FALSE(specOf(QStringLiteral("Sac<3/Creature> PayLife<3> Draw<3/Player.targetedBy>"), QStringLiteral("You"),
                         QStringLiteral("DB$ Sacrifice"))
                      .isSupported());

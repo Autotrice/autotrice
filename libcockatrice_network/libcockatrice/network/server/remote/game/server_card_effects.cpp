@@ -7826,6 +7826,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
+                int waterbendTaps = 0; // t8-1037: permanents the payer taps toward a Waterbend cost
                 bool amountsKnown = true;
                 // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
                 // PayEnergy is judged, though the counters are only put on once the chain has been planned.
@@ -7901,6 +7902,70 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     } else {
                         unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
                     }
+                }
+                // t8-1037: `Waterbend<N>`: each untapped artifact or creature the payer controls pays {1} of the cost,
+                // the rest is paid from the pool. The payer says pay, then how many to tap (when that is a choice);
+                // a Tap link picks them and the owed mana is lowered by that many.
+                if (amountsKnown && unless.waterbend > 0) {
+                    if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+                        unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+                    }
+                    const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                    const rules::ValidSelector tappable =
+                        rules::ValidSelector::parse(QStringLiteral("Artifact,Creature"));
+                    int available = 0;
+                    for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+                        if (!each->getTapped() &&
+                            tappable.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                            ++available;
+                        }
+                    }
+                    const int most = qMin(unless.waterbend, available);
+                    int least = -1;
+                    for (int taps = 0; taps <= most && least < 0; ++taps) {
+                        if (taps == unless.waterbend ||
+                            !unlessManaShort(rules::Cost::parse(QString::number(unless.waterbend - taps)), pool,
+                                             unlessConv(payer, library))) {
+                            least = taps;
+                        }
+                    }
+                    if (least < 0) {
+                        keys = QStringList{QStringLiteral("decline")}; // too few payers and too little mana: not asked
+                    } else {
+                        PromptSpec whole;
+                        whole.kind = PromptSpec::UnlessPay;
+                        whole.responderId = payer->getPlayerId();
+                        const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
+                        whole.text = QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
+                        whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
+                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        if (!ask(whole, keys)) {
+                            return;
+                        }
+                        waterbendTaps = least;
+                        if (keys.first() == QLatin1String("pay") && least < most) {
+                            PromptSpec number;
+                            number.kind = PromptSpec::PickAmounts;
+                            number.responderId = payer->getPlayerId();
+                            number.min = least;
+                            number.max = most;
+                            number.text = QStringLiteral("Choose how many artifacts and creatures to tap to pay %1 "
+                                                         "(the rest is paid with mana) for %2")
+                                              .arg(raw, nameOf(card));
+                            PromptOption option;
+                            option.key = QStringLiteral("x");
+                            option.label = QStringLiteral("Permanents");
+                            option.max = most;
+                            option.suggested = least;
+                            number.options.append(option);
+                            QStringList amounts;
+                            if (!ask(number, amounts)) {
+                                return;
+                            }
+                            waterbendTaps = qBound(least, amounts.isEmpty() ? least : amounts.first().toInt(), most);
+                        }
+                    }
+                    askedBefore = true;
                 }
                 if (amountsKnown && !unless.xText.isEmpty()) {
                     if (!unlessPoolLeft.contains(payer->getPlayerId())) {
@@ -8011,6 +8076,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 costText, owedFree, perCounterTimes, &owedUnpayable)) {
                     amountsKnown = false;
                 }
+                if (unless.waterbend > 0 && askedBefore && amountsKnown) {
+                    const int rest = unless.waterbend - waterbendTaps;
+                    owedCost = rest > 0 ? rules::Cost::parse(QString::number(rest)) : rules::Cost();
+                    owedFree = rest <= 0;
+                    costText = QStringLiteral("Waterbend<%1>").arg(unless.waterbend);
+                }
                 if (!amountsKnown) {
                     halted = true;
                     const QString reason = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
@@ -8059,6 +8130,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                 }
                 if (paid) {
+                    if (paid && waterbendTaps > 0) {
+                        // t8-1037: the permanents tapped to waterbend are picked and tapped through the Tap link, so
+                        // undo untaps them with the rest of the resolve.
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ Tap | Defined$ You | CardChoices$ Artifact.YouCtrl,Creature.YouCtrl | "
+                                           "AnyNumber$ True | ChoiceAmount$ %1 | ChoiceExactly$ True | "
+                                           "ChoicePrompt$ Tap %1 permanent(s) to waterbend")
+                                .arg(waterbendTaps)));
+                    }
                     paidBy = payer->getPlayerId();
                     break;
                 }
