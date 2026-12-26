@@ -261,13 +261,18 @@ namespace
 /// remembered cards or its target: only counts of the table and of this turn's events.
 bool gateReadsTableOnly(const ScriptAbility &ability,
                         const StaticCondition &condition,
-                        const QMap<QString, QString> &svars)
+                        const QMap<QString, QString> &svars,
+                        bool allowEffectSource = false)
 {
     if (!condition.isSupported() || condition.presentSelfOnly || !condition.unmeasurable(svars).isEmpty()) {
         return false;
     }
     static const QRegularExpression needsMore(
         QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|CardCounters|EffectSource|\\bCount\\$Card"));
+    // CantPhaseIn/Out: canPhase runs with the effect's source card, so `EffectSource` can be read there.
+    static const QRegularExpression needsMoreWithSource(
+        QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|CardCounters|\\bCount\\$Card"));
+    const QRegularExpression &refused = allowEffectSource ? needsMoreWithSource : needsMore;
     static const QSet<QString> keys = {"CheckSVar",         "SVarCompare", "CheckSecondSVar",
                                        "SecondSVarCompare", "IsPresent",   "PresentCompare"};
     for (const auto &[key, value] : ability.params) {
@@ -276,7 +281,7 @@ bool gateReadsTableOnly(const ScriptAbility &ability,
         }
         QString text = value.trimmed();
         for (int hop = 0; hop < 4; ++hop) {
-            if (text.contains(needsMore)) {
+            if (text.contains(refused)) {
                 return false;
             }
             // `GE3`, `GEY`, `X`: follow the SVar the value names, with or without a comparison before it.
@@ -2867,7 +2872,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 unread = legend.reasons;
                 condition = legend.condition;
             }
-            if (unread.isEmpty() && (!condition.conditional || gateReadsTableOnly(ability, condition, svars))) {
+            if (unread.isEmpty() &&
+                (!condition.conditional ||
+                 gateReadsTableOnly(ability, condition, svars,
+                                    ability.api == QLatin1String("CantPhaseIn") ||
+                                        ability.api == QLatin1String("CantPhaseOut")))) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:mode.") + ability.api);

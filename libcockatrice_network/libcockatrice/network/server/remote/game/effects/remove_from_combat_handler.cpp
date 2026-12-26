@@ -18,6 +18,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -118,6 +119,44 @@ private:
     DefenderRef to;
 };
 
+/// MADE-CARD-ATTACKING: once the MakeCard before it has run, the card it made enters combat attacking @p to
+/// (CR 508.4: never declared, so no attack trigger). The combat as it was is the undo step's snapshot.
+class EnterMadeEffect : public PlannedEffect
+{
+public:
+    EnterMadeEffect(Server_Game *_game, PlannedEffect *_made, Server_Player *_owner, DefenderRef _to)
+        : game(_game), made(_made), owner(_owner), to(_to)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Card *card : made->madeTokens()) {
+            if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                continue;
+            }
+            const auto snapshot = std::make_shared<CombatState>(game->getCombat());
+            if (combat::enterAttacking(game, ges, owner, card, to.playerId, to.cardId).isEmpty()) {
+                continue; // the chosen defender is gone: the card stays out of combat, nothing to undo
+            }
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Handler;
+            undoStep.handler = kFamily;
+            undoStep.playerId = owner->getPlayerId();
+            undoStep.cardId = card->getId();
+            undoStep.combatBefore = snapshot;
+            undoStep.data.insert(kWasAttacking, false);
+            undoSteps.append(undoStep);
+        }
+    }
+
+private:
+    Server_Game *game;
+    PlannedEffect *made; ///< the MakeCard effect planned before this one; it runs first and lists what it made
+    Server_Player *owner;
+    DefenderRef to;
+};
+
 class RemoveEffect : public PlannedEffect
 {
 public:
@@ -170,8 +209,122 @@ public:
         return true;
     }
 
+    /// Every player other than @p controller and every planeswalker of theirs, except what @p attack (the creature's
+    /// current attack, null for a card that is not attacking yet) already attacks. A reason when the board can't be
+    /// read.
+    static QString collectDefenders(const EffectPlanContext &ctx,
+                                    const Server_Player *controller,
+                                    const CombatAttack *attack,
+                                    QList<DefenderRef> &candidates)
+    {
+        for (Server_Player *player : ctx.players) {
+            if (!player || player == controller) {
+                continue;
+            }
+            const DefenderRef whole{player->getPlayerId(), -1};
+            if (!(attack && attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
+                candidates.append(whole);
+            }
+            if (!ctx.library) {
+                return QStringLiteral("no card scripts; change the defender by hand");
+            }
+            for (Server_Card *permanent : serverrules::permanentsOf(player)) {
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
+                if (!facts.typesKnown) {
+                    continue;
+                }
+                if (!facts.types.contains(QStringLiteral("Planeswalker"))) {
+                    continue;
+                }
+                const DefenderRef ref{player->getPlayerId(), permanent->getId()};
+                if (!(attack && attack->defenderPlayerId == ref.playerId && attack->defenderCardId == ref.cardId)) {
+                    candidates.append(ref);
+                }
+            }
+        }
+        return {};
+    }
+
+    /// MADE-CARD-ATTACKING: `ChangeCombatants | Defined$ Remembered | Attacking$ True` right after the MakeCard that
+    /// remembered its card (the rules side only reads that chain). The caster picks the player or planeswalker it
+    /// attacks (no question when there is one choice); the card enters combat once the MakeCard has made it.
+    QString planMade(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        PlannedEffect *made = ctx.remembered ? ctx.remembered->pendingConjure : nullptr;
+        if (!made || !ctx.caster || !ctx.game) {
+            const QString reason = QStringLiteral("the card to put into combat is not known here; do it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("defined:ChangeCombatants.Remembered"), QStringLiteral("resolve"));
+            return reason;
+        }
+        ctx.remembered->pendingConjure = nullptr;
+        QList<DefenderRef> candidates;
+        if (const QString reason = collectDefenders(ctx, ctx.caster, nullptr, candidates); !reason.isEmpty()) {
+            return reason;
+        }
+        if (candidates.isEmpty()) {
+            return {}; // nobody to attack: the card enters the battlefield without attacking
+        }
+        DefenderRef chosen = candidates.first();
+        if (candidates.size() > 1) {
+            bool anyCard = false;
+            bool anyPlayer = false;
+            for (const DefenderRef &c : candidates) {
+                (c.cardId < 0 ? anyPlayer : anyCard) = true;
+            }
+            PromptSpec prompt;
+            prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
+                          : anyCard            ? PromptSpec::PickCards
+                                               : PromptSpec::PickPlayer;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Choose what the new attacker attacks");
+            for (const DefenderRef &c : candidates) {
+                Server_Player *player = findLivePlayer(ctx.game, c.playerId);
+                if (!player) {
+                    continue;
+                }
+                PromptOption o;
+                o.key = keyOf(c);
+                o.playerId = c.playerId;
+                if (c.cardId < 0) {
+                    o.label = QString::fromStdString(player->getUserInfo()->name());
+                } else {
+                    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                    Server_Card *permanent = table ? table->getCard(c.cardId) : nullptr;
+                    o.label = permanent ? nameOf(permanent) : QString();
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = c.cardId;
+                }
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                return {};
+            }
+            bool found = false;
+            for (const DefenderRef &c : candidates) {
+                if (!keys.isEmpty() && keyOf(c) == keys.first()) {
+                    chosen = c;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return QStringLiteral("the chosen defender is not offered; put the card into combat by hand");
+            }
+        }
+        out.effects.append(std::make_shared<EnterMadeEffect>(ctx.game, made, ctx.caster, chosen));
+        return {};
+    }
+
     QString planChange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+            !link.has(QStringLiteral("ValidTgts"))) {
+            return planMade(link, ctx, out);
+        }
         // t8-518: each arrowed attacking creature gets its own question, one after the other. The targets are
         // independent, so a target that can't be reselected (not attacking, no other defender) is skipped, and a
         // declined question only skips that creature.
@@ -218,30 +371,8 @@ public:
                 continue; // not attacking: nothing to reselect
             }
             QList<DefenderRef> candidates;
-            for (Server_Player *player : ctx.players) {
-                if (!player || player == controller) {
-                    continue;
-                }
-                const DefenderRef whole{player->getPlayerId(), -1};
-                if (!(attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
-                    candidates.append(whole);
-                }
-                if (!ctx.library) {
-                    return QStringLiteral("no card scripts; change the defender by hand");
-                }
-                for (Server_Card *permanent : serverrules::permanentsOf(player)) {
-                    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
-                    if (!facts.typesKnown) {
-                        continue;
-                    }
-                    if (!facts.types.contains(QStringLiteral("Planeswalker"))) {
-                        continue;
-                    }
-                    const DefenderRef ref{player->getPlayerId(), permanent->getId()};
-                    if (!(attack->defenderPlayerId == ref.playerId && attack->defenderCardId == ref.cardId)) {
-                        candidates.append(ref);
-                    }
-                }
+            if (const QString reason = collectDefenders(ctx, controller, attack, candidates); !reason.isEmpty()) {
+                return reason;
             }
             if (candidates.isEmpty()) {
                 continue; // nothing else to attack: it keeps its defender

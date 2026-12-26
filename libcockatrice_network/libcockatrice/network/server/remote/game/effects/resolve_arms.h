@@ -71,6 +71,8 @@ struct Step
     int dealtByController = -1;
     /// Umbra: the Aura with Umbra armor attached to `card`, which is destroyed instead of it.
     Server_Card *umbraAura = nullptr;
+    /// Umbra: `umbraAura` is sacrificed instead and `card` gains indestructible until end of turn (no damage heal).
+    bool umbraSacrifice = false;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
     /// Discard: who controls the spell or ability that made them discard (ValidCause$); -1 unknown.

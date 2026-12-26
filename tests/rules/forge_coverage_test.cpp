@@ -562,10 +562,26 @@ TEST(ForgeCoverage, Report)
         for (auto it = keywordTally.cbegin(); it != keywordTally.cend(); ++it) {
             keywordLines[it.key()] = it.value().lines;
         }
+        QSet<QString> parserFamilies;
+        for (auto it = keywordTally.cbegin(); it != keywordTally.cend(); ++it) {
+            if (it.value().parsed != 0 || !it.value().reasons.isEmpty()) {
+                parserFamilies.insert(it.key());
+            }
+        }
+        // Families the engine runs through keywordAutomationTable() but that have no spec parser: show the table
+        // status instead of the parser columns.
+        QSet<QString> tableOnly;
+        const auto tableOnlyRows = rules::tableOnlyRows(keywordLines, parserFamilies);
+        for (const auto &r : tableOnlyRows) {
+            tableOnly.insert(r.family);
+        }
         int others = 0, otherLines = 0;
         for (const auto &[family, lines] : ranked(keywordLines)) {
             const KeywordTally &t = keywordTally[family];
             if (t.parsed == 0 && t.reasons.isEmpty()) {
+                if (tableOnly.contains(family)) {
+                    continue;
+                }
                 ++others;
                 otherLines += lines;
                 continue;
@@ -577,12 +593,19 @@ TEST(ForgeCoverage, Report)
             }
             k << " |\n";
         }
+        k << "\n### Keywords the engine runs without a spec parser\n\n"
+          << "Rows of `keywordAutomationTable()`; the level is that table's status.\n\n"
+          << "| Lines | Level | Keyword | Table row |\n|---:|---|---|---|\n";
+        for (const auto &r : tableOnlyRows) {
+            k << "| " << r.lines << " | " << r.level << " | `" << cell(r.family) << "` | `" << cell(r.tableFamily)
+              << "` |\n";
+        }
         k << "\n" << otherLines << " further `K:` lines (" << others << " keyword names) have no spec parser yet.\n\n";
         k << "### Top 25 keyword names without a spec parser\n\n| Lines | Keyword |\n|---:|---|\n";
         int shown = 0;
         for (const auto &[family, lines] : ranked(keywordLines)) { // K: names only, never R: Event$ names
             const KeywordTally &t = keywordTally[family];
-            if ((t.parsed == 0 && t.reasons.isEmpty()) && shown < 25) {
+            if ((t.parsed == 0 && t.reasons.isEmpty()) && !tableOnly.contains(family) && shown < 25) {
                 k << "| " << lines << " | `" << cell(family) << "` |\n";
                 ++shown;
             }

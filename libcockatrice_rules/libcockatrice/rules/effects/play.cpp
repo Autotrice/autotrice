@@ -267,6 +267,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 case PlayerSpec::Kind::RememberedController:
                     kindOk = remembered; // they read the cards this chain remembered
                     break;
+                case PlayerSpec::Kind::RememberedPlayer:
+                    kindOk =
+                        true; // a RepeatEach pass supplies the player (the loop's own rewrite of RememberedController)
+                    break;
                 default:
                     break;
             }

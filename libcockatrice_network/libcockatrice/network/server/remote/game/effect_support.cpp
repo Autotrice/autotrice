@@ -6736,6 +6736,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             outcome.line = c.line;
             outcome.lineFace = c.face;
             outcome.remembered = c.remembered;
+            outcome.rememberedPlayers = c.rememberedPlayers;
         }
         return outcome;
     };

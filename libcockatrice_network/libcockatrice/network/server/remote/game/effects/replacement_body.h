@@ -106,6 +106,8 @@ struct ReplacementBodyRequest
     bool hasRemembered = false;
     /// t8-597: the Effect that holds the line (-1: a permanent's own). A body ending in the self-exile tail retires it.
     int retireEffectId = -1;
+    /// t8-832: the Effect that holds a Draw line, so a body reading `Imprinted` finds what that Effect imprinted.
+    int heldEffectId = -1;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from

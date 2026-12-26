@@ -880,7 +880,34 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "Foretold",
                                           "ForetoldCost",
                                           "Unimprint"};
-    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // T8-308-S3: a sideboard pick with no Destination$ only reveals and remembers the cards (Extrapolate the
+    // Impossible); the server asks for exactly ChangeNum$ cards with different names and keeps them for the next link.
+    const bool revealPick = fromSideboard && !ability.has(QStringLiteral("Destination"));
+    QSet<QString> readable = allowed;
+    if (revealPick) {
+        readable.insert(QStringLiteral("Exactly"));
+        readable.insert(QStringLiteral("DifferentNames"));
+    }
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, readable), playerChosen);
+    if (revealPick) {
+        bool numeric = false;
+        const int num = ability.param(QStringLiteral("ChangeNum")).trimmed().toInt(&numeric);
+        const bool plain = ability.param(QStringLiteral("Exactly")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("DifferentNames")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("Hidden")).trimmed() == QLatin1String("True") && numeric &&
+                           num >= 2 && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
+        static const QSet<QString> readKeys = {"Origin",     "ChangeNum",      "ChangeType",      "Exactly",
+                                               "Hidden",     "Reveal",         "RememberChanged", "DifferentNames",
+                                               "SubAbility", "ChangeTypeDesc", "SelectPrompt"};
+        bool otherKey = false;
+        for (const auto &param : ability.params) {
+            otherKey = otherKey || (!readKeys.contains(param.first) && !isIgnoredParam(param.first));
+        }
+        if (!plain || otherKey) {
+            reasons.append(QStringLiteral("param:ChangeZone.Exactly"));
+        }
+    }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
@@ -938,7 +965,7 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         destination == QLatin1String("Command") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
         destination != QLatin1String("Exile") && !handToGraveyard && !handToCommand &&
-        !(fromSideboard && destination == QLatin1String("Hand"))) {
+        !(fromSideboard && destination == QLatin1String("Hand")) && !revealPick) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.
@@ -2508,8 +2535,13 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
             const bool eachTargetSearches =
                 (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer")) && who.isEmpty();
-            const bool ownSearch =
-                who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") || eachTargetSearches;
+            // t8-308-s2: `DefinedPlayer$ TriggeredPlayer | Chooser$ TriggeredPlayer`: the trigger's player searches
+            // their own library and the target only gates the search (Oath of Lieges); the server reads the pair in
+            // planLibrarySearch.
+            const bool triggeredSearch =
+                owner == QLatin1String("TriggeredPlayer") && who == QLatin1String("TriggeredPlayer");
+            const bool ownSearch = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                                   eachTargetSearches || triggeredSearch;
             // Q2d: the caster searches the target's library and puts the found card onto their own battlefield under
             // their control (Acquire, Bribery: GainControl$ True).
             const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
@@ -2540,7 +2572,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
                 (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
-                 !(namesTarget && !who.isEmpty())) ||
+                 !(namesTarget && !who.isEmpty()) && !triggeredSearch) ||
                 // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
                 // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
                 (ability.has(QStringLiteral("OriginAlternative")) &&
