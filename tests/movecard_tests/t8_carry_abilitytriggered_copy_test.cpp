@@ -27,10 +27,10 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -152,7 +152,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Spawn", "Test Mimic", "Test Mimic Allies", "Test Watcher", "Test Scout", "Test Quest"}) {
+    for (const char *name :
+         {"Test Spawn", "Test Mimic", "Test Mimic Allies", "Test Watcher", "Test Scout", "Test Quest"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -485,7 +486,8 @@ TEST_F(AbilityTriggeredCopyTest, AnotherPermanentsTriggerOnTheSameEntryDoesNotRa
     ASSERT_EQ(moveCmd(players[1], {spawn}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(offers(players[1]).size(), 2) << "the spawn's own trigger and the watcher's";
     ASSERT_EQ(offers(players[0]).size(), 1);
-    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 1) << "only the entering creature's own trigger raises the event";
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 1)
+        << "only the entering creature's own trigger raises the event";
 }
 
 TEST_F(AbilityTriggeredCopyTest, AttackingCreatureRaisesItAndAConditionedCopyIsOnlyOfferedOnceItHolds)
