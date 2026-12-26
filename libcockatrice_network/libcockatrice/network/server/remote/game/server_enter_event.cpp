@@ -2162,6 +2162,8 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                      [](const TypeSource &a, const TypeSource &b) { return a.timestamp < b.timestamp; });
 
     QList<serverrules::TypeGrantStep> grantSteps;
+    // The grants but this card's own `AddType$ ChosenType` line (see below): what decides whether it keeps its abilities.
+    QList<serverrules::TypeGrantStep> otherSteps;
     const QStringList baseTypes = result.facts.types;
     const bool baseChangeling = result.facts.changeling;
     if (!result.facts.typesKnown) {
@@ -2304,11 +2306,20 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
+            // "As this land enters, choose a basic land type ... this land is the chosen type" (Multiversal Passage):
+            // the land is the chosen type because of the choice its as-enters replacement makes, so that line does not
+            // take the replacement itself away (its mana abilities are read by the mana code, CR 305.7).
+            if (!(ts.isSelf && grant.chosenType)) {
+                otherSteps.append(grantSteps.last());
+            }
             result.facts.types = baseTypes;
             bool loses = false;
             serverrules::applyTypeGrants(result.facts.types, grantSteps, &loses);
             result.facts.changeling = serverrules::changelingAfter(result.facts.types, baseChangeling, grantSteps);
-            result.losesIntrinsic = loses;
+            QStringList othersOnly = baseTypes;
+            bool othersLose = false;
+            serverrules::applyTypeGrants(othersOnly, otherSteps, &othersLose);
+            result.losesIntrinsic = othersLose;
             if (recheckSkippedTypeLines(skippedLines, result.facts.types, result.facts.changeling,
                                         result.typesUncertain, result.intrinsicLossUncertain) &&
                 result.uncertaintyReason.isEmpty()) {
@@ -2942,6 +2953,13 @@ const rules::ReplacementSpec::EnterTapped *selfTapCondition(const rules::Replace
 {
     if (spec.kind == rules::ReplacementSpec::SelfEntersTapped) {
         return &spec.enterTapped;
+    }
+    // "As it enters, choose a type. Then you may pay N life; if you don't, it enters tapped" (Multiversal Passage).
+    if (spec.kind == rules::ReplacementSpec::EnterPromptLine && spec.enterPrompt.tapUnlessPayLife > 0 &&
+        spec.enterPrompt.reasons.isEmpty()) {
+        scratch.mode = rules::ReplacementSpec::EnterTapped::UnlessPayLife;
+        scratch.payLife = spec.enterPrompt.tapUnlessPayLife;
+        return &scratch;
     }
     if (spec.kind == rules::ReplacementSpec::SelfEntersWithCounters && spec.rememberedCounters.tapAfter) {
         scratch.mode = spec.rememberedCounters.tapCheckSvar.isEmpty()

@@ -914,6 +914,26 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         if (next.isEmpty()) {
             return true;
         }
+        // "Then you may pay N life. If you don't, it enters tapped" (Multiversal Passage): the self-Tap follow-up the
+        // enters-tapped path already asks, here after the choice. Any other Tap form (no cost, another cost or payer)
+        // is not read.
+        const ScriptAbility tap = ScriptAbility::parse(face.svars.value(next));
+        if (tap.isValid() && tap.kind == QLatin1String("DB") && tap.api == QLatin1String("Tap")) {
+            static const QSet<QString> tapKeys = {"Defined", "ETB", "UnlessCost", "UnlessPayer"};
+            static const QRegularExpression payLife(QStringLiteral("^PayLife<(\\d+)>$"));
+            const QRegularExpressionMatch m = payLife.match(tap.param(QStringLiteral("UnlessCost")).trimmed());
+            bool ok = false;
+            const int amount = m.hasMatch() ? m.captured(1).toInt(&ok) : 0;
+            if (!onlyKeys(tap, tapKeys) || !ok || amount <= 0 ||
+                tap.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() != QLatin1String("Self") ||
+                tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+                tap.param(QStringLiteral("UnlessPayer"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+                out.reasons.append(QStringLiteral("etbchoose:subability"));
+                return true;
+            }
+            out.tapUnlessPayLife = amount;
+            return true;
+        }
         static const QSet<QString> putKeys = {"Defined", "ETB", "CounterType", "CounterNum"};
         const ScriptAbility put = ScriptAbility::parse(face.svars.value(next));
         const QString amount = face.svars.value(put.param(QStringLiteral("CounterNum")).trimmed()).trimmed();

@@ -966,6 +966,10 @@ struct ReplacementSpec
         /// Choice of a player (`DB$ ChoosePlayer`, Canker Abomination): the controller picks one and the card keeps it;
         /// the same counter fields name what is put on it, read with that player as `ChosenCtrl`.
         bool choosePlayer = false;
+        /// Choice of a type followed by `DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<N> | UnlessPayer$
+        /// You` (Multiversal Passage): the controller may pay this much life once the type is chosen, else the card
+        /// enters tapped. Zero when there is no such follow-up. Read as an UnlessPayLife enters-tapped condition.
+        int tapUnlessPayLife = 0;
     } enterPrompt;
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
