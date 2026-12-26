@@ -468,6 +468,25 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 if ((gated.holderAttached || gated.copyOfAttached) && !holder->getParentCard()) {
                     continue;
                 }
+                if (gated.holderAttached && holder->getParentCard()) {
+                    // "attached to a creature": an Equipment stays attached to a permanent that stopped being one
+                    // (no CR 704.5n unattach here), so the host's current types are read.
+                    const rules::CardFacts host = serverrules::factsOf(library, holder->getParentCard(), p == owner);
+                    if (!host.typesKnown) {
+                        return QStringLiteral(
+                                   "%1 can't tell if it is attached to a creature; create the tokens by hand")
+                            .arg(holder->getName());
+                    }
+                    if (!host.types.contains(QStringLiteral("Creature"))) {
+                        continue;
+                    }
+                }
+                if (gated.oncePerTurn && before > 0) {
+                    // Tokens an earlier link of this resolve makes aren't in the turn history yet.
+                    return QStringLiteral("%1 can't tell if this is the first time tokens are created this turn; "
+                                          "create the tokens by hand")
+                        .arg(holder->getName());
+                }
                 if (gated.oncePerTurn && !firstTokensThisTurn(p, holder, *face)) {
                     if (!gateFailure.isEmpty()) {
                         return gateFailure;
@@ -525,16 +544,28 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
 
     // "You may instead": the creating player answers once per creation event, before the lines are ordered.
     bool copyChosen = false;
+    Server_Card *copiedHost = nullptr;
+    {
+        // CR 616.1: with two copy replacements the player picks which applies; that choice stays manual.
+        const TokenLine *firstCopy = nullptr;
+        for (const TokenLine &line : lines) {
+            if (!line.spec.tokenAmount.copyOfAttached) {
+                continue;
+            }
+            if (firstCopy) {
+                return QStringLiteral("%1 and %2 both copy these tokens; choose which applies and create the "
+                                      "tokens by hand")
+                    .arg(firstCopy->holder->getName(), line.holder->getName());
+            }
+            firstCopy = &line;
+        }
+    }
     for (int i = 0; i < lines.size(); ++i) {
         if (!lines[i].spec.tokenAmount.optional) {
             continue;
         }
         const QString name = lines[i].holder->getName();
         if (lines[i].spec.tokenAmount.copyOfAttached) {
-            if (copyChosen) {
-                lines.removeAt(i--); // one copy replacement per creation: the player picked the first
-                continue;
-            }
             if (!copyOut) {
                 return QStringLiteral("%1 may replace these tokens with copies; create them by hand").arg(name);
             }
@@ -610,11 +641,29 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
         if (copyLine) {
             *copyOut = copyTarget;
+            copiedHost = copyTarget;
             copyChosen = true;
             lines.removeAt(i--);
         }
     }
     if (copyChosen) {
+        // The other lines read the copies' types (CR 616.1: replacements apply to the event as it now stands), not the
+        // planned token scripts: a line the copy would answer differently, or can't be answered for, stays manual.
+        const rules::CardFacts copyFacts = serverrules::factsOf(library, copiedHost, true);
+        for (const TokenLine &line : lines) {
+            rules::CardFacts copy = copyFacts;
+            copy.youControl = line.holderIsOwner;
+            copy.isToken = true;
+            copy.tokenKnown = true;
+            const rules::Match asCopy = line.spec.tokenAmount.validToken.matches(copy);
+            for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
+                if (it.value() > 0 && (asCopy == rules::Match::Unknown || asCopy != matchOf(line, it.key()))) {
+                    return QStringLiteral("%1 and a copy replacement apply to these tokens; choose their order and "
+                                          "create them by hand")
+                        .arg(line.holder->getName());
+                }
+            }
+        }
         // The copies take their own values; a line that adds or swaps token kinds can't be told apart from them.
         for (const TokenLine &line : lines) {
             const auto &changes = line.spec.tokenAmount;

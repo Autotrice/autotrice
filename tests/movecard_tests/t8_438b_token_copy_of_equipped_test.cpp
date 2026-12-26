@@ -410,4 +410,32 @@ TEST_F(T8438bTokenCopyOfEquippedTest, AnOpponentsTokensAreNotCopied)
     EXPECT_EQ(tokenCount(players[1]), 2);
 }
 
+/// A Crown left attached to a noncreature permanent (no unattach SBA) copies nothing and asks nothing.
+TEST_F(T8438bTokenCopyOfEquippedTest, ACrownOnANoncreatureDoesNothing)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Rock");
+    put(players[0], "Test Crown")->setParentCard(rock);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(promptOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(tokenCount(players[0]), 2);
+    EXPECT_EQ(countNamed(players[0], "Test Rock"), 1);
+}
+
+/// Two copy replacements at once are the player's choice (CR 616.1): left manual, nothing silently picked.
+TEST_F(T8438bTokenCopyOfEquippedTest, TwoCopyReplacementsStayManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *rock = put(players[0], "Test Rock");
+    put(players[0], "Test Crown")->setParentCard(bear);
+    put(players[0], "Test Moonlit")->setParentCard(rock);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(promptOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(countNamed(players[0], "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], "Test Rock"), 1);
+}
+
 } // namespace
