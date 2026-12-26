@@ -179,7 +179,7 @@ struct RepeatEachPlan
     bool fromChosen = false;
     /// `RepeatCards$ Card.IsImprinted` after a `DigUntil | ImprintFound`: the cards this resolve imprinted. The
     /// resolver pauses before the marker, so the cards are where they landed, and splices one pass per card there.
-    /// Only the splice reads it; repeat_each.cpp does not set it yet (the parser keeps refusing the form).
+    /// Set by the parser only when rules::imprintedPoolSplicable holds for the links before the marker.
     bool fromImprinted = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;

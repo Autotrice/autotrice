@@ -90,6 +90,7 @@ struct ZoneMoveSpec
     bool foretoldCost = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
+    bool exactly = false; ///< `Exactly$ True`: the pick takes exactly ChangeNum$ cards, or none (a sideboard reveal)
     /// `SameNameAsEach$ ChosenCard | Valid <selector>` (library search): one card per referenced permanent, each with
     /// that permanent's name. Holds the value as written.
     QString sameNameAsEach;

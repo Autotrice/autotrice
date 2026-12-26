@@ -971,28 +971,39 @@ enum class PoolMemory
 {
     None,       ///< judged from the board when the chain is expanded
     Remembered, ///< every alternative asks for a remembered card (`IsRemembered`, `greatestRememberedCMC`)
+    Imprinted,  ///< every alternative asks for an imprinted card (`Card.IsImprinted`): this resolve's dig finds
     Unreadable, ///< asks about the memory in another way: nothing answers it for this loop
 };
 
 PoolMemory poolMemoryOf(const QString &valid)
 {
     static const QSet<QString> member = {"Remembered", "IsRemembered", "greatestRememberedCMC"};
-    static const QSet<QString> other = {"!Remembered",       "!IsRemembered", "!greatestRememberedCMC", "IsImprinted",
-                                        "!IsImprinted",      "ChosenCard",    "ChosenCardStrict",       "!ChosenCard",
-                                        "!ChosenCardStrict", "nonChosenCard"};
+    static const QSet<QString> other = {"!Remembered",  "!IsRemembered",     "!greatestRememberedCMC",
+                                        "!IsImprinted", "ChosenCard",        "ChosenCardStrict",
+                                        "!ChosenCard",  "!ChosenCardStrict", "nonChosenCard"};
     bool everyMember = true;
     bool anyMember = false;
+    bool anyImprinted = false;
+    bool everyImprinted = true;
     for (const QString &alternative : valid.split(QLatin1Char(','))) {
         bool isMember = false;
+        bool isImprinted = false;
         for (const QString &prop : alternative.section(QLatin1Char('.'), 1).split(QLatin1Char('+'))) {
             // Where the card is (`inZoneGraveyard`) is asked before the planned discard moves it.
             if (other.contains(prop.trimmed()) || prop.contains(QLatin1String("inZone"))) {
                 return PoolMemory::Unreadable;
             }
             isMember = isMember || member.contains(prop.trimmed());
+            isImprinted = isImprinted || prop.trimmed() == QLatin1String("IsImprinted");
         }
+        anyImprinted = anyImprinted || isImprinted;
+        everyImprinted = everyImprinted && isImprinted;
         everyMember = everyMember && isMember;
         anyMember = anyMember || isMember;
+    }
+    if (anyImprinted) {
+        // Only a pool that is imprinted cards alone; mixing it with a remembered word stays unreadable.
+        return everyImprinted && !anyMember ? PoolMemory::Imprinted : PoolMemory::Unreadable;
     }
     return !anyMember ? PoolMemory::None : everyMember ? PoolMemory::Remembered : PoolMemory::Unreadable;
 }
@@ -1242,6 +1253,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 plan.deferred = true;
                 plan.fromRemembered = true;
                 plan.cardStats = true;
+            } else if (const QList<ScriptAbility> before = linksBefore(link, svars);
+                       memory == PoolMemory::Imprinted &&
+                       imprintedPoolSplicable(before, int(before.size()), plan.zones)) {
+                // The server pauses before the marker and splices one pass per card the dig imprinted
+                // (imprintedPoolSplicable is the check it shares).
+                plan.deferred = true;
+                plan.fromImprinted = true;
             } else {
                 r << QStringLiteral("param:RepeatEach.RepeatCards:memory");
             }
@@ -1818,6 +1836,18 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             sub.params.append({QString::fromLatin1(kTokensReadAfterLoop), QStringLiteral("True")});
         }
         plan.chain.append(sub);
+    }
+    if (plan.fromImprinted) {
+        // A ChoosePlayer is asked while the chain is expanded, before the passes of a pool read after a pause exist,
+        // so the server can't ask it once per card there yet (Dack Fayden, Helping Hand): the loop stays manual.
+        for (const ScriptAbility &sub : std::as_const(plan.chain)) {
+            if (sub.api == QLatin1String("ChoosePlayer")) {
+                r << QStringLiteral("param:RepeatEach.RepeatCards:imprinted-choose-player");
+                plan.fromImprinted = false;
+                plan.deferred = false;
+                break;
+            }
+        }
     }
     if (overCards && cardPassWritesSet) {
         r << framedCardReads;
