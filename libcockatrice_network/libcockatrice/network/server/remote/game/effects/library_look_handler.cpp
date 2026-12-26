@@ -1479,6 +1479,7 @@ public:
             }
             if (changeLater && imprintRest) {
                 ctx.remembered->imprinted.append(ordered);
+        ctx.remembered->imprintedProduced = true;
             }
             for (const Server_Card *c : changeLater ? decltype(chosen){} : chosen) {
                 if (api == QLatin1String("Scry")) {

@@ -308,7 +308,43 @@ protected:
         toTop(players[0], "Forest");
         toTop(players[0], "Test Bear");
     }
+
+    /// A Twilight that looks at only cards it takes: the empty rest moves nothing, and the whole resolve undoes.
+    void expectNothingLeftToBottom(int x, const QStringList &taken)
+    {
+        startGame();
+        Server_Card *spell = put(players[0], "Test Twilight", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        spell->setXPaid(x);
+        stack(1);
+        const QStringList deck = names(players[0], ZoneNames::DECK);
+        const QStringList hand = names(players[0], ZoneNames::HAND);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_EQ(game->getPendingResolve(), nullptr);
+        QStringList gained = names(players[0], ZoneNames::HAND);
+        for (const QString &name : hand) {
+            gained.removeOne(name);
+        }
+        gained.sort();
+        EXPECT_EQ(gained, taken);
+        EXPECT_EQ(names(players[0], ZoneNames::DECK), deck.mid(taken.size()));
+        GameEventStorage undoEvents;
+        ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+        EXPECT_EQ(names(players[0], ZoneNames::DECK), deck);
+        EXPECT_EQ(names(players[0], ZoneNames::HAND), hand);
+    }
 };
+
+TEST_F(T8778Test, TwilightWithXZeroTakingTheOnlyCardResolvesWithNothingForTheBottomAndUndoes)
+{
+    expectNothingLeftToBottom(0, {"Test Bear"});
+}
+
+TEST_F(T8778Test, TwilightTakingEveryRevealedCardResolvesWithNothingForTheBottomAndUndoes)
+{
+    expectNothingLeftToBottom(1, {"Forest", "Test Bear"});
+}
 
 TEST_F(T8778Test, TwilightWithXFivePutsTheChosenCardsOntoTheBattlefieldAndTheRestOnTheBottomAndUndoes)
 {

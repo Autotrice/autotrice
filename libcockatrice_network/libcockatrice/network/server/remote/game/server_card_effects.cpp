@@ -10566,6 +10566,7 @@ QString runResolveSegment(SegmentContext &seg,
                 ++supportedEffects;
             }
             remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
+            remembered.imprintedProduced = false;
         }
     };
     const auto flushArmCleanups = [&]() {
@@ -16150,6 +16151,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.cleared = remembered.cleared;
         resume->remembered.revealed = remembered.revealed;
         resume->remembered.chosenProduced = remembered.chosenProduced;
+        resume->remembered.imprintedProduced = remembered.imprintedProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
@@ -16371,6 +16373,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.cleared = st.remembered.cleared;
     seg.remembered.revealed = st.remembered.revealed;
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
+    seg.remembered.imprintedProduced = st.remembered.imprintedProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
