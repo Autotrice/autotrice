@@ -2391,6 +2391,24 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     noteTriggerEvent(event);
 }
 
+void Server_Game::forgetActivation(const QObject *token)
+{
+    if (!token) {
+        return;
+    }
+    const quintptr id = reinterpret_cast<quintptr>(token);
+    const auto history = getTurnHistory();
+    if (!history) {
+        return;
+    }
+    for (int i = history->activations.size() - 1; i >= 0; --i) {
+        if (history->activations.at(i).token == id) {
+            editTurnHistory().activations.removeAt(i);
+            return;
+        }
+    }
+}
+
 rules::TurnHistory &Server_Game::editTurnHistory()
 {
     if (rules->turnHistory.use_count() > 1) {
@@ -2597,6 +2615,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             activation.fromZone = event.originZone;
             activation.kinds = event.activationKinds;
             activation.facts = event.facts;
+            activation.token = reinterpret_cast<quintptr>(event.abilityToken.data());
             editTurnHistory().addActivation(activation);
             break;
         }
@@ -8990,7 +9009,7 @@ int Server_Game::getCommandResolveDepth() const
     return rules->resolveDepth > rules->commandResolveDepth ? rules->resolveDepth : 0;
 }
 
-void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
+bool Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
 {
     // Record number N is the (resolveDepth - N)th record back from the newest; Snapshot entries between don't count.
     int index = int(rules->resolveHistory.size()) - 1;
@@ -9006,7 +9025,9 @@ void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers,
     if (number > 0 && index >= 0 && index < rules->resolveHistory.size()) {
         rules->resolveHistory[index].offeredTokens.append(offers);
         rules->resolveHistory[index].steps.append(steps);
+        return true;
     }
+    return false;
 }
 
 bool Server_Game::hasResolveHistory() const

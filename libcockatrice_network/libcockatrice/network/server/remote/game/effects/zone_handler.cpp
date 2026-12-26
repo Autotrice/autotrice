@@ -2670,9 +2670,15 @@ public:
                              origin == QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        // ORIGIN-ALT: only the caster's own library search reads the extra zones.
+        // ORIGIN-ALT: only the caster's own library search reads the extra zones. t8-800: or a targeted player's own
+        // search into their hand (`ValidTgts$ Player | Chooser$ Targeted`, Auditore Ambush).
+        const bool targetedOwnSearch =
+            ctx.targeted && playerPick && targetedSearch &&
+            (spec.chooser == QLatin1String("Targeted") || spec.chooser == QLatin1String("TargetedPlayer")) &&
+            destination == QLatin1String(ZoneNames::HAND);
         if (!spec.originAlternatives.isEmpty() &&
-            (ctx.targeted || !spec.defined.isEmpty() || origin != QLatin1String(ZoneNames::DECK) ||
+            ((ctx.targeted && !targetedOwnSearch) || !spec.defined.isEmpty() ||
+             origin != QLatin1String(ZoneNames::DECK) ||
              (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::TABLE)) ||
              link.has(QStringLiteral("DefinedPlayer")) ||
              link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("False"))) {

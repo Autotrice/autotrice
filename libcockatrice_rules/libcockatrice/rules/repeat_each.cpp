@@ -779,6 +779,10 @@ QString pickBlockedBy(const QList<ScriptAbility> &chain, int index)
         if (LinkGate::parse(other).present || other.has(QStringLiteral("ConditionCheckSVar"))) {
             continue;
         }
+        if (!discard && linkfacts::selectorSkipsBasicLands(pick.param(QStringLiteral("SacValid")),
+                                                           linkfacts::basicLandsMoved(other))) {
+            continue; // T8-816: it returns basic lands this pick can't choose (the server checks the cards moved)
+        }
         const EffectCheck *registered = EffectRegistry::instance().find(other.api);
         const bool changes = discard
                                  ? other.api == QLatin1String("ChangeZone") || other.api == QLatin1String("Discard") ||
@@ -1964,7 +1968,9 @@ bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) cons
     for (const Amount &amount : amounts) {
         linkfacts::Writes mine;
         for (const ScriptAbility &link : earlier) {
-            if (!leavesGraveyardAlone(amount, link)) {
+            if (!leavesGraveyardAlone(amount, link) &&
+                !(amount.count &&
+                  linkfacts::selectorSkipsBasicLands(countedSelector(amount), linkfacts::basicLandsMoved(link)))) {
                 mine.add(link);
             }
         }

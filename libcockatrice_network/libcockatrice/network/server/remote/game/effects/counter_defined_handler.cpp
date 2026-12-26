@@ -404,6 +404,10 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
+        // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group arm reads it.
+        if (link.has(QStringLiteral("CounterTypePerDefined"))) {
+            return false;
+        }
         return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) ||
                link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||

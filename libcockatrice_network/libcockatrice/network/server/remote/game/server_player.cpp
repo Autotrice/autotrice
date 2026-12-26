@@ -840,6 +840,7 @@ void Server_Player::clearZones()
     Server_AbstractPlayer::clearZones();
     commanders.clear();
     manaHistory.clear();
+    refusedManaUndo.reset();
     restrictedLots.clear();
     commanderTaxCounters.clear();
     commanderDamageCounters.clear();
@@ -4604,11 +4605,14 @@ Server_Player::cmdUndoMana(const Command_UndoMana & /*cmd*/, ResponseContainer &
     if (!reason.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::UNDO_MANA_FAILED);
         event.set_reason(reason.toStdString());
+        refusedManaUndo =
+            std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
         // A permanent tapped for the mana may be face down.
         game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
         return Response::RespContextError;
     }
     manaHistory.removeLast();
+    refusedManaUndo.reset();
     event.set_notice_type(Event_GameLogNotice::MANA_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
@@ -5267,6 +5271,9 @@ void Server_Player::recordManaAction(const ManaRecord &record)
 bool Server_Player::canUndoManaSince(int serial)
 {
     if (manaHistory.isEmpty() || manaHistory.last().serial <= serial) {
+        return false;
+    }
+    if (refusedManaUndo && refusedManaUndo->sameAs(gamestate::GameStateSnapshot::capture(game))) {
         return false;
     }
     GameEventStorage unused;
