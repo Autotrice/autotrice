@@ -62,9 +62,19 @@ const QString kStadium = QStringLiteral(
     "SVar:X:Count$CardCounters.POINT\n");
 } // namespace
 
-TEST(T8_1007BranchPauseAfterCounter, StrixhavenStadiumNoLongerReportsBranchAfterPutCounter)
+TEST(T8_1007BranchPauseAfterCounter, ABranchWhoseArmDoesNotAskNoLongerReportsBranchAfterPutCounter)
 {
-    EXPECT_FALSE(reasonsOf(kStadium).contains(QStringLiteral("branch:after-putcounter")))
+    QString quiet = kStadium;
+    quiet.replace(QStringLiteral("DB$ LosesGame | Defined$ TriggeredTarget"),
+                  QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 5"));
+    EXPECT_FALSE(reasonsOf(quiet).contains(QStringLiteral("branch:after-putcounter")))
+        << reasonsOf(quiet).join(' ').toStdString();
+}
+
+TEST(T8_1007BranchPauseAfterCounter, StrixhavenStadiumLosesGameArmStaysManualForItsConcedePrompt)
+{
+    // The LosesGame arm plans the concede question, so it is not prompt-free (as WinsGame, which pauses for it).
+    EXPECT_TRUE(reasonsOf(kStadium).contains(QStringLiteral("branch:after-putcounter")))
         << reasonsOf(kStadium).join(' ').toStdString();
 }
 

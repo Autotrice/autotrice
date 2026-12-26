@@ -1,5 +1,6 @@
-// t8-385 Condition gates: branches (part 2). A LosesGame Branch arm offers a concede prompt while planning, so it is
-// not prompt-free; t8-1007 pauses before such an arm (Strixhaven Stadium no longer reports branch:after-putcounter).
+// t8-385 Condition gates: branches (part 2). A LosesGame / WinsGame Branch arm offers a concede prompt while planning,
+// so it is not prompt-free: t8-1007 (branchPausable) leaves such a Branch manual (Strixhaven Stadium keeps reporting
+// branch:after-putcounter).
 // Lorehold Excavation (a Branch on a milled land) is clean. Nine-Fingers Keene stays manual too.
 
 #include <QMap>
@@ -52,13 +53,14 @@ TEST(T8_385ConditionGatesBranchesP2, StrixhavenStadiumBranchAfterPutCounter)
     const QString text = stadiumWithArm(
         "DB$ RemoveCounter | Defined$ Self | CounterType$ POINT | CounterNum$ All | SubAbility$ DBLoses\n"
         "SVar:DBLoses:DB$ LosesGame | Defined$ TriggeredTarget");
-    EXPECT_FALSE(hasBranchAfter(reasonsOf(text))) << reasonsOf(text).join(' ').toStdString();
+    // The LosesGame link offers the concede question, so the Branch is not planned after a pause: it stays manual.
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(text)));
 }
 
-TEST(T8_385ConditionGatesBranchesP2, LosesGameArmIsPlannedAfterThePause)
+TEST(T8_385ConditionGatesBranchesP2, LosesGameArmStaysManualItOffersAConcedePrompt)
 {
-    const QString text = stadiumWithArm("DB$ LosesGame | Defined$ You");
-    EXPECT_FALSE(hasBranchAfter(reasonsOf(text))) << reasonsOf(text).join(' ').toStdString();
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(stadiumWithArm("DB$ LosesGame | Defined$ You"))));
+    EXPECT_TRUE(hasBranchAfter(reasonsOf(stadiumWithArm("DB$ WinsGame | Defined$ You"))));
 }
 
 TEST(T8_385ConditionGatesBranchesP2, AnArmThatAsksStaysManual)
