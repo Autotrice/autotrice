@@ -107,6 +107,10 @@ const char *kScripts[][2] = {
               "SVar:DBChangeAll:DB$ ChangeZoneAll | Origin$ Graveyard,Battlefield | Destination$ Exile | "
               "ChangeType$ Remembered.sameName | SubAbility$ DBCleanup\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"clock", "Name:Test Clock\nManaCost:2 U\nTypes:Sorcery\n"
+              "A:SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
+              "Shuffle$ True | SubAbility$ DBDraw\n"
+              "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 7\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
@@ -116,7 +120,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Keepers", "Test Distort", "Test Legion", "Test Stone"}) {
+    for (const char *name : {"Test Keepers", "Test Distort", "Test Legion", "Test Stone", "Test Clock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -371,6 +375,55 @@ TEST_F(ZoneAllMultiOriginTest, TargetedCardsNameLeavesEveryGraveyardAndTheBattle
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(target->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_EQ(table->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+TEST_F(ZoneAllMultiOriginTest, HandAndGraveyardShuffleIntoLibraryWithoutUseAllOriginZonesIsSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const QString base = "SP$ ChangeZoneAll | ChangeType$ Card.YouOwn | Destination$ Library | ";
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + "Origin$ Graveyard,Hand | Shuffle$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + "Origin$ Hand,Graveyard,Battlefield | Shuffle$ True")),
+              QStringList{});
+    // Still refused: no shuffle, repeated or foreign origin zones.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "Origin$ Graveyard,Hand")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "Origin$ Hand,Hand | Shuffle$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "Origin$ Hand,Exile | Shuffle$ True")).isEmpty());
+}
+
+TEST_F(ZoneAllMultiOriginTest, HandAndGraveyardGoToTheLibraryThenSevenAreDrawnAndOpponentsAreUntouched)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Test Bear", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 4; ++i) {
+        put(players[0], "Test Rock", ZoneNames::GRAVE);
+    }
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    put(players[1], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Clock", ZoneNames::STACK);
+    const int hand = count(players[0], ZoneNames::HAND);
+    const int grave = count(players[0], ZoneNames::GRAVE);
+    const int lib = count(players[0], ZoneNames::DECK);
+    const int oppHand = count(players[1], ZoneNames::HAND);
+    const int oppGrave = count(players[1], ZoneNames::GRAVE);
+    const int oppLib = count(players[1], ZoneNames::DECK);
+    ASSERT_GE(hand, 3);
+    ASSERT_GE(grave, 4);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), 7);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 1); // the resolved spell
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), lib + hand + grave - 7);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), oppHand);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), oppGrave);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), oppLib);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), grave);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), lib);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), oppHand);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), oppGrave);
 }
 
 } // namespace
