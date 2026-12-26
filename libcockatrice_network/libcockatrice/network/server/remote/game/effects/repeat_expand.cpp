@@ -217,7 +217,7 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
             ok = evalAmount(QStringLiteral("Count$Valid ") + present, ctx, &left);
         }
         if (ok && !cmp.operandSVar.isEmpty()) {
-            ok = evalAmount(cmp.operandSVar, ctx, &right);
+            ok = evalAmount(cmp.operandSVar, local, &right);
         }
         if (!ok) {
             *why = QStringLiteral("repeat:check:unreadable");

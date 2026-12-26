@@ -122,6 +122,12 @@ const char *kScripts[][2] = {
              "RepeatCompare$ EQ1\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBDig\n"
              "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Graveyard | "
              "RememberChanged$ True | Reveal$ True\nSVar:Z:Count$Valid Creature.YouCtrl\n"},
+    // single check whose RepeatCompare$ operand reads Remembered: it must see the same view as the left side
+    {"operand", "Name:Test Operand\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBClean | "
+                "RepeatDefined$ Remembered | RepeatPresent$ Land | RepeatCompare$ GEX\n"
+                "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBDig\n"
+                "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Graveyard | "
+                "RememberChanged$ True | Reveal$ True\nSVar:X:Remembered$Valid Creature\n"},
     {"stored",
      "Name:Test Stored\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBStore | RepeatCheckSVar$ Z | "
      "RepeatSVarCompare$ LT2\nSVar:DBStore:DB$ StoreSVar | SVar$ Z | Type$ CountSVar | Expression$ Z/Plus.1 | "
@@ -132,7 +138,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Crusher", "Test Capped", "Test Hidden", "Test Live", "Test Live Cap", "Test Stored",
-                             "Test Both", "Test Land A", "Test Land B", "Test Land C"}) {
+                             "Test Both", "Test Operand", "Test Land A", "Test Land B", "Test Land C"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -418,6 +424,19 @@ TEST_F(RepeatUntilTest, BothChecksStopWhenTheSVarCheckFails)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 2) << "no creature: one milled and the spell";
+}
+
+TEST_F(RepeatUntilTest, ACompareOperandReadingRememberedSeesTheCheckedView)
+{
+    startGame();
+    Server_Player *p = players[0];
+    stackLibrary(p, {"Test Land A", "Test Land B", "Test Bear"});
+    Server_Card *spell = put(p, "Test Operand", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 4)
+        << "the operand counts the same lands the check does: the bear ends it";
 }
 
 TEST_F(RepeatUntilTest, MaxRepeatCapsALiveCheck)
