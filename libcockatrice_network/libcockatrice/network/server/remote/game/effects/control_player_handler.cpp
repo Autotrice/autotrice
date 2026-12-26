@@ -4,6 +4,7 @@
 // (Server_Game::setPendingTurnControl); Server_Game::setActivePlayer starts and ends the control. Undo puts back
 // whatever was waiting before, and is refused once the controlled turn has started or a later effect replaced it.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_game.h"
 #include "../server_player.h"
@@ -56,11 +57,39 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (!ctx.targeted || !ctx.targetPlayer || !ctx.caster) {
+        if (!ctx.caster) {
             return QStringLiteral("%1 needs a player target").arg(link.api);
         }
-        out.effects.append(std::make_shared<ControlPlayerEffect>(ctx.game, ctx.targetPlayer->getPlayerId(),
-                                                                 ctx.caster->getPlayerId()));
+        // T8-724b: the controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
+        // caster when absent). Both are read now, so a later link's `ParentTarget` / `Player.Chosen` is this one's.
+        QList<Server_Player *> subjects;
+        if (link.has(QStringLiteral("Defined"))) {
+            if (const QString reason = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        } else if (ctx.targeted && ctx.targetPlayer) {
+            subjects.append(ctx.targetPlayer);
+        }
+        if (subjects.size() != 1) {
+            return QStringLiteral("%1 needs one player to control").arg(link.api);
+        }
+        Server_Player *controller = ctx.caster;
+        if (link.has(QStringLiteral("Controller"))) {
+            QList<Server_Player *> controllers;
+            if (const QString reason = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Controller")).trimmed()), ctx, controllers);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (controllers.size() != 1) {
+                return QStringLiteral("%1 needs one controlling player").arg(link.api);
+            }
+            controller = controllers.first();
+        }
+        out.effects.append(std::make_shared<ControlPlayerEffect>(ctx.game, subjects.first()->getPlayerId(),
+                                                                 controller->getPlayerId()));
         return {};
     }
 

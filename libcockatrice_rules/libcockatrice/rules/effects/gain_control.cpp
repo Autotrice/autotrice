@@ -108,12 +108,8 @@ QStringList checkControlPlayer(const ScriptAbility &ability, bool)
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.reasons;
-    if (!spec.defined.isEmpty()) {
-        reasons.append(QStringLiteral("defined:") + spec.defined);
-    }
-    if (ability.has(QStringLiteral("Controller"))) {
-        reasons.append(QStringLiteral("newController:") + spec.newController);
-    }
+    // T8-724b: `Defined$ Targeted|Player.Chosen|You` and `Controller$ Player.Chosen|ParentTarget|You` are read by the
+    // resolve side (control_player_handler.cpp); ControlSpec::parse already lists any other word.
     reasons.append(QStringLiteral("controlPlayer:no-client"));
     reasons.removeDuplicates();
     return reasons;

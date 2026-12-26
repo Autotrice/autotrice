@@ -69,7 +69,7 @@ TEST(T5ApiTurnStructure, ControlPlayerAndControlSpellAreRead)
     // T8-724: the server runs the targeted form, and only the missing client keeps it manual. A chosen controller or a
     // Defined$ player has a reason of its own.
     EXPECT_EQ(reasonsFor("ControlPlayer | ValidTgts$ Player"), QStringList{"controlPlayer:no-client"});
-    EXPECT_GT(reasonsFor("ControlPlayer | ValidTgts$ Player | Controller$ ChosenPlayer").size(), 1);
+    EXPECT_GT(reasonsFor("ControlPlayer | ValidTgts$ Player | Controller$ Opponent").size(), 1);
     EXPECT_GT(reasonsFor("ControlPlayer | Defined$ Player.IsRemembered").size(), 1);
     // T8-494 reads ControlSpell: the spell's controller is the player whose stack zone holds it.
     EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
