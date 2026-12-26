@@ -99,8 +99,8 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Two passes: each gains 1 and loses 3 unless a card is exiled from the graveyard (it is empty, so the payer can't pay),
-    // and the WhenNotPaid sub is the one that counts the loop down.
+    // Two passes: each gains 1 and loses 3 unless a card is exiled from the graveyard (it is empty, so the payer can't
+    // pay), and the WhenNotPaid sub is the one that counts the loop down.
     {"unlesser", "Name:Test Unlesser\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBPass | "
                  "RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\nSVar:Left:Number$2\n"
                  "SVar:DBPass:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBLose\n"
@@ -129,7 +129,8 @@ const char *kScripts[][2] = {
               "SVar:DBDec:DB$ StoreSVar | SVar$ Left | Type$ CountSVar | Expression$ Left/Minus.1 | "
               "SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | UnlessCost$ 3 | "
               "UnlessPayer$ You\n"},
-    // Crooked Scales' shape: heads ends the loop with a gain; tails destroys the imprinted card unless {3} is paid, and not paying ends it.
+    // Crooked Scales' shape: heads ends the loop with a gain; tails destroys the imprinted card unless {3} is paid, and
+    // not paying ends it.
     {"flipper", "Name:Test Flipper\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | RepeatSubAbility$ DBFlip | "
                 "RepeatCheckSVar$ Left | RepeatSVarCompare$ GE1\nSVar:Left:Number$1\n"
                 "SVar:DBFlip:DB$ FlipCoin | WinSubAbility$ DBWin | LoseSubAbility$ DBLose\n"
@@ -151,8 +152,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Unlesser", "Test Optionist", "Test Decliner", "Test Frug", "Test Scales0", "Test Payer", "Test Flipper"}) {
+    for (const char *name : {"Test Unlesser", "Test Optionist", "Test Decliner", "Test Frug", "Test Scales0",
+                             "Test Payer", "Test Flipper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {

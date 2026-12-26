@@ -5341,9 +5341,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         }
         // t8-818c: a pass whose only links were declined (Optional$ True) leaves nothing in the chain, but the marker
         // must still stand so the later passes are asked.
-        const bool askingPass = branchAsks || std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
-            return one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
-        });
+        const bool askingPass =
+            branchAsks || std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
+                return one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
+            });
         if (lazy && !halted && (chain.size() > passStart || askingPass)) {
             // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
             // pick, confirm, branch or gate rewrote it).
