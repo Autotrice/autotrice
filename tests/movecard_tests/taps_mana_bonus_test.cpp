@@ -148,8 +148,9 @@ QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogN
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain",
-                             "Barbflare Gremlin", "Test CmdGremlin", "Test BadGremlin", "Test YouGremlin", "Test Sun"}) {
+    for (const char *name :
+         {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain", "Barbflare Gremlin",
+          "Test CmdGremlin", "Test BadGremlin", "Test YouGremlin", "Test Sun"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {

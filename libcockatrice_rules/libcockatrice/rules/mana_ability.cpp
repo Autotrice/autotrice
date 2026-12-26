@@ -1633,8 +1633,7 @@ std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &
         const QString defined = effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
         // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
         if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
-            !(defined == QLatin1String("You") &&
-              (bonus.activatorYou || everyAlternativeYouCtrl(validText)))) {
+            !(defined == QLatin1String("You") && (bonus.activatorYou || everyAlternativeYouCtrl(validText)))) {
             bonus.unsupported << QStringLiteral("defined:") + defined;
         }
         bonus.reflectProduced = true;
