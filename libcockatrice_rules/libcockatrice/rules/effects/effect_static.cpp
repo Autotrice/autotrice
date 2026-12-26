@@ -3124,6 +3124,26 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
+        // CONTROL-VOTE: `ControlVote$ True` + `Affected$ You` ("you choose how each player votes this turn", Illusion
+        // of Choice). The vote expansion (effects/vote_expand.h) hands every voter's prompt to the controller of such
+        // an effect. Anything else on the line stays manual.
+        if (ability.has(QStringLiteral("ControlVote"))) {
+            const bool shape = ability.api == QLatin1String("Continuous") &&
+                               ability.param(QStringLiteral("ControlVote")).trimmed() == QLatin1String("True") &&
+                               ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+                               std::all_of(ability.params.cbegin(), ability.params.cend(), [](const auto &param) {
+                                   const QString &key = param.first;
+                                   return key == QLatin1String("Mode") || key == QLatin1String("Affected") ||
+                                          key == QLatin1String("ControlVote") || key == QLatin1String("Description") ||
+                                          isIgnoredParam(key);
+                               });
+            if (shape) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:control-vote"));
+                anyReason = true;
+            }
+        }
         // A Continuous line with only descriptive keys asks for nothing: there is no effect to run.
         if (!usable && !anyReason && ability.api == QLatin1String("Continuous")) {
             usable = std::all_of(ability.params.cbegin(), ability.params.cend(), [](const auto &param) {
