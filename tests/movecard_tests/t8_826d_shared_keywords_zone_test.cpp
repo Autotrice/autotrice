@@ -304,7 +304,8 @@ protected:
     {
         QStringList keywords;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.targetCardId == card->getId() && buff.targetPlayerId == card->getZone()->getPlayer()->getPlayerId()) {
+            if (buff.targetCardId == card->getId() &&
+                buff.targetPlayerId == card->getZone()->getPlayer()->getPlayerId()) {
                 keywords << buff.addKeywords;
             }
         }
@@ -332,8 +333,8 @@ TEST_F(T8826dTest, SharedKeywordsZoneSupportOnlyForOneNamedCard)
     EXPECT_FALSE(reasonsOfLine("DB$ Pump | KW$ Flying | SharedKeywordsZone$ Library | SharedRestrictions$ "
                                "Creature.YouCtrl | Duration$ Perpetual")
                      .isEmpty());
-    EXPECT_FALSE(reasonsOfLine("DB$ Pump | KW$ Flying | SharedKeywordsZone$ Library | SharedRestrictions$ Card")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOfLine("DB$ Pump | KW$ Flying | SharedKeywordsZone$ Library | SharedRestrictions$ Card").isEmpty());
 }
 
 TEST_F(T8826dTest, PutCounterSharedKeywordsStayManual)
