@@ -10114,6 +10114,13 @@ void Server_Game::notePlayerDamage(int playerId, int amount, bool combat)
     }
 }
 
+void Server_Game::notePlayerDamagePrevented(int playerId, int amount)
+{
+    if (amount > 0 && playerId >= 0) {
+        notePlayerEvent(rules::TriggerSpec::Event::DamagePrevented, playerId, amount);
+    }
+}
+
 void Server_Game::noteCountersAdded(const rules::TurnCounters &counters)
 {
     editTurnHistory().addCounters(counters);
