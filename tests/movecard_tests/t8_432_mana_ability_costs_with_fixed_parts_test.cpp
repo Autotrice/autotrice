@@ -116,8 +116,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two", "Test Fodder Four", "Test Amulet"}) {
+    for (const char *name : {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two",
+                             "Test Fodder Four", "Test Amulet"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -559,10 +559,25 @@ TEST_F(NotedManaTest, AFlickeredAmuletForgetsTheNote)
     CardToMove move;
     move.set_card_id(amulet->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND),
-                                   0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
     Server_Card *again = put(players[0], "Test Amulet");
     ASSERT_NE(again, nullptr);
     EXPECT_TRUE(again->getNotedMana().isEmpty());
+}
+
+// ---- T8-1000: `TriggersWhenSpent$` on a Mana ability is refused, not run without its trigger ----
+
+TEST(SpentTriggerRefusal, ATriggersWhenSpentManaLineIsRefusedHonestly)
+{
+    const char *gilanra =
+        ("Name:Gilanra\nTypes:Legendary Creature Elf Druid\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+         "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | Execute$ "
+         "TrigDraw\nSVar:TrigDraw:DB$ Draw\n");
+    EXPECT_TRUE(supportReasons(gilanra).contains(QStringLiteral("param:Mana.TriggersWhenSpent")))
+        << supportReasons(gilanra).join(", ").toStdString();
+    const char *plain = ("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G\n");
+    EXPECT_FALSE(supportReasons(plain).contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(supportReasons(plain).isEmpty());
 }

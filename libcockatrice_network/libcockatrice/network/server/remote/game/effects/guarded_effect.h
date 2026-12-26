@@ -241,6 +241,10 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
                         const QMap<QString, QString> *svars = nullptr,
                         bool memoryReadable = false)
 {
+    // A second gate on the arm can't be measured again when the step runs (no half-measured AND).
+    if (rules::BranchPlan::hasArmGate(link)) {
+        return false;
+    }
     if (link.api == QLatin1String("Cleanup")) {
         // ClearImprinted$ emits a step, which the arm's deferred clear would run whatever the gate says.
         return link.param(QStringLiteral("ClearImprinted")).trimmed() != QLatin1String("True");
@@ -871,9 +875,10 @@ knownToFail(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> 
 inline rules::ScriptAbility neverHappening(const rules::ScriptAbility &link)
 {
     static const QSet<QString> replaced = {"ConditionCheckSVar", "ConditionSVarCompare", "OrOtherConditionSVarCompare"};
-    rules::ScriptAbility out = link;
+    const rules::ScriptAbility base = rules::BranchPlan::withoutArmGate(link);
+    rules::ScriptAbility out = base;
     out.params.clear();
-    for (const auto &pair : link.params) {
+    for (const auto &pair : base.params) {
         if (!replaced.contains(pair.first)) {
             out.params.append(pair);
         }
