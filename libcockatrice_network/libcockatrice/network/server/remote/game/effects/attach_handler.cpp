@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -219,6 +220,24 @@ public:
         sourceMayMove = true;
     }
 
+    /// t8-411: effects that run only once the attach really happened (an `Event$ Attached` replacement's choice, CR
+    /// 701.3b: attaching to what it is already attached to does nothing, so nothing is chosen either).
+    void setFollowUps(QList<std::shared_ptr<PlannedEffect>> effects)
+    {
+        followUps = std::move(effects);
+    }
+
+    [[nodiscard]] Server_Card *attacher() const
+    {
+        return source;
+    }
+
+    /// CR 701.3b: attaching to what it is already attached to does nothing.
+    [[nodiscard]] bool alreadyAttached() const
+    {
+        return source->getParentCard() == host;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         if (sourceMayMove) {
@@ -280,6 +299,9 @@ public:
         notice.set_value(host->getId());
         notice.set_reason(nameOf(host).toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
+        for (const std::shared_ptr<PlannedEffect> &followUp : followUps) {
+            followUp->execute(ges, undoSteps);
+        }
     }
 
 private:
@@ -288,7 +310,39 @@ private:
     Server_Card *host;
     Server_Player *hostController;
     bool sourceMayMove = false;
+    QList<std::shared_ptr<PlannedEffect>> followUps;
 };
+
+/// t8-411: appends @p equip to @p out. When its permanent has an `Event$ Attached` ChooseColor replacement (Sanctuary
+/// Blade), the choice is planned now (the player is asked) and rides on the equip, so it happens whatever attaches the
+/// permanent (its Equip or another card's `Attach`) and only when the attach really takes place. Returns the refusal.
+QString appendEquip(const EffectPlanContext &ctx, EffectPlan &out, const std::shared_ptr<EquipEffect> &equip)
+{
+    out.effects.append(equip);
+    if (equip->alreadyAttached()) {
+        return {}; // nothing is attached, so nothing is chosen
+    }
+    const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, equip->attacher()) : nullptr;
+    const QString svar = face ? rules::ReplacementSpec::attachedChooseColorSvar(*face) : QString();
+    if (svar.isEmpty()) {
+        return {};
+    }
+    const rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(choice.api);
+    if (!handler) {
+        return QStringLiteral("the color choice of %1 can't be planned; attach it by hand")
+            .arg(nameOf(equip->attacher()));
+    }
+    EffectPlanContext choiceCtx = ctx;
+    choiceCtx.sourcePermanent = equip->attacher();
+    choiceCtx.svars = &face->svars;
+    EffectPlan choicePlan;
+    if (const QString reason = handler->plan(choice, choiceCtx, choicePlan); !reason.isEmpty()) {
+        return reason;
+    }
+    equip->setFollowUps(choicePlan.effects);
+    return {};
+}
 
 /// KW-RECONFIGURE: an activated `AB$ Unattach | Defined$ Self`: the source permanent comes off its host. Undo puts it
 /// back on that host and is refused once either card has left the battlefield or the source was moved on.
@@ -1039,7 +1093,11 @@ public:
             return QStringLiteral("the chosen permanent is no longer there; attach it by hand");
         }
         for (const EffectTarget &object : movers.value(chosenKey)) {
-            out.effects.append(std::make_shared<EquipEffect>(object.controller, object.card, host, side));
+            if (const QString reason =
+                    appendEquip(ctx, out, std::make_shared<EquipEffect>(object.controller, object.card, host, side));
+                !reason.isEmpty()) {
+                return reason;
+            }
             if (remembersAttached(link, ctx)) {
                 rememberAttached(ctx, object.card);
             }
@@ -1248,7 +1306,11 @@ public:
             return QStringLiteral("the chosen permanent is no longer there; attach it by hand");
         }
         if (pickAttacher) {
-            out.effects.append(std::make_shared<EquipEffect>(chosen.controller, chosen.card, fixed, fixedController));
+            if (const QString reason = appendEquip(
+                    ctx, out, std::make_shared<EquipEffect>(chosen.controller, chosen.card, fixed, fixedController));
+                !reason.isEmpty()) {
+                return reason;
+            }
             if (remembersAttached(link, ctx) && chosen.card->getParentCard() != fixed) {
                 rememberAttached(ctx, chosen.card);
             }
@@ -1257,7 +1319,9 @@ public:
             if (link.param(QStringLiteral("Object")).trimmed() == QLatin1String("ParentTarget")) {
                 attach->followSource();
             }
-            out.effects.append(attach);
+            if (const QString reason = appendEquip(ctx, out, attach); !reason.isEmpty()) {
+                return reason;
+            }
             if (remembersAttached(link, ctx) && fixed->getParentCard() != chosen.card &&
                 !(ctx.isLeaving && ctx.isLeaving(fixed))) {
                 rememberAttached(ctx, fixed);
@@ -1415,7 +1479,11 @@ public:
             if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, card, host); !rule.isEmpty()) {
                 return rule;
             }
-            out.effects.append(std::make_shared<EquipEffect>(object.controller, card, host, hostController));
+            if (const QString reason =
+                    appendEquip(ctx, out, std::make_shared<EquipEffect>(object.controller, card, host, hostController));
+                !reason.isEmpty()) {
+                return reason;
+            }
             // Only a real attach is remembered: an already-attached or leaving card is a no-op.
             if (remembersAttached(link, ctx) && card->getParentCard() != host &&
                 !(ctx.isLeaving && (ctx.isLeaving(card) || ctx.isLeaving(host)))) {
@@ -1463,7 +1531,11 @@ public:
                 !rule.isEmpty()) {
                 return rule;
             }
-            out.effects.append(std::make_shared<EquipEffect>(ctx.caster, source, ctx.targetCard, ctx.targetController));
+            if (const QString reason = appendEquip(
+                    ctx, out, std::make_shared<EquipEffect>(ctx.caster, source, ctx.targetCard, ctx.targetController));
+                !reason.isEmpty()) {
+                return reason;
+            }
             Q_UNUSED(link);
             return {};
         }

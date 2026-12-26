@@ -451,6 +451,7 @@ set(MOVECARD_GROUPED_TESTS
     assimilate_test
     at_random_owner_test
     attach_defined_host_test
+    attached_choose_color_test
     attacks_player_test
     bargainkw_test
     awakenkw_test

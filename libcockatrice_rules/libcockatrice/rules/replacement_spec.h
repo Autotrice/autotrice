@@ -75,9 +75,9 @@ struct ReplacementSpec
         /// the question in both flip paths and applies the answer; see @ref TurnFaceUpPrompt.
         TurnFaceUpPromptLine,
         /// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ ChooseColor | Defined$ You>` on an
-        /// Equipment (Sanctuary Blade: "as this becomes attached to a creature, choose a color"). The equip ability
-        /// carries the choice as its `SubAbility$` (AttachSpec::activatedAbility), so the colour is stored on the
-        /// Equipment as the equip resolves. Read only when Equip is the face's one way to attach.
+        /// Equipment (Sanctuary Blade: "as this becomes attached to a creature, choose a color"). The attach handler
+        /// plans the choice with every attach of the Equipment (its Equip or another card's `Attach`) and makes it only
+        /// once the attach really happens (CR 701.3b). Read only when Equip is the face's one way to attach.
         AttachedChooseColorLine,
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
         /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
@@ -854,7 +854,7 @@ struct ReplacementSpec
             PayLife, ///< "as this enters, pay any amount of life" (@ref svar; @ref payLifeMax is its XMax$)
         };
         Kind kind = Kind::None;
-        QString svar;        ///< the ReplaceWith$ name
+        QString svar; ///< the ReplaceWith$ name
         /// Choice: an uncalled coin flip picks the form instead of a player; @ref choices is {heads, tails}.
         QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
         bool coinFlip = false;

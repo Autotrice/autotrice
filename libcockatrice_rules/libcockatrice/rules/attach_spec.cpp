@@ -3,7 +3,6 @@
 #include "attach_spec.h"
 
 #include "craft_spec.h"
-#include "replacement_spec.h"
 
 namespace rules
 {
@@ -247,7 +246,7 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
     return true;
 }
 
-ScriptAbility AttachSpec::equipAsAbility(const Equip &equip, const QString &subAbility)
+ScriptAbility AttachSpec::equipAsAbility(const Equip &equip)
 {
     QString line = QStringLiteral("AB$ Attach | Cost$ %1 | ValidTgts$ %2 | SorcerySpeed$ True")
                        .arg(equip.costText, equip.valid.isEmpty()
@@ -255,9 +254,6 @@ ScriptAbility AttachSpec::equipAsAbility(const Equip &equip, const QString &subA
                                                 : equip.valid);
     if (equip.activationLimit > 0) {
         line += QStringLiteral(" | ActivationLimit$ %1").arg(equip.activationLimit);
-    }
-    if (!subAbility.isEmpty()) {
-        line += QStringLiteral(" | SubAbility$ ") + subAbility;
     }
     return ScriptAbility::parse(line);
 }
@@ -278,8 +274,7 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             continue;
         }
         if (n-- == 0) {
-            // t8-411: "as this becomes attached, choose a color" rides on the equip ability as its follow-up link.
-            out = equipAsAbility(e, e.fortify ? QString() : ReplacementSpec::attachedChooseColorSvar(face));
+            out = equipAsAbility(e);
             if (equip) {
                 *equip = e;
             }

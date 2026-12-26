@@ -36,12 +36,13 @@ TEST(T8_411AttachReplacements, AttachedChooseColorIsRead)
     EXPECT_EQ(ReplacementSpec::attachedChooseColorSvar(face), "ChooseColor");
 }
 
-TEST(T8_411AttachReplacements, EquipAbilityCarriesTheChoice)
+TEST(T8_411AttachReplacements, EquipAbilityDoesNotCarryTheChoice)
 {
+    // The attach handler hooks the attach itself; the equip ability stays a plain Attach.
     const CardFace face = parseFace(QString::fromLatin1(kBlade));
     ScriptAbility equip;
     ASSERT_TRUE(AttachSpec::activatedAbility(face, int(face.abilities.size()), equip));
-    EXPECT_EQ(equip.param(QStringLiteral("SubAbility")), "ChooseColor");
+    EXPECT_FALSE(equip.has(QStringLiteral("SubAbility")));
     EXPECT_EQ(equip.api, "Attach");
 }
 
