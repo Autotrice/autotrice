@@ -850,10 +850,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             } else if (const auto departed =
                            chosen ? std::optional<Server_Card::DepartedView>() : departedMemoryOf(ctx)) {
                 cards = departed->imprinted; // F3-6: what it had imprinted as it left the battlefield
-            } else if (!chosen && ctx.remembered && ctx.spell && !ctx.spell->isOfferedTrigger() &&
-                       ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
-                // t8-988: a spell on the stack is a new object (CR 400.7) and has imprinted nothing before this
-                // resolve: the set is known and empty (Tainted Pact's first pass remembers no earlier card).
             } else {
                 return QStringLiteral("this effect reads the %1 card of a permanent that is not on the battlefield; "
                                       "resolve it by hand")

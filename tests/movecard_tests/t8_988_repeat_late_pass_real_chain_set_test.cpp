@@ -331,118 +331,23 @@ protected:
 
 #define PENDING_TEXT() (game->getPendingResolve() ? game->getPendingResolve()->spec.text : QString())
 
-TEST_F(TaintedPactFixture, A_FirstCardTaken)
-{
-    startGame();
-    Server_Player *p = players[0];
-    stackLibrary(p, {"Test Elk", "Test Wolf"});
-    const qsizetype handBefore = zone(p, ZoneNames::HAND)->getCards().size();
-    const qsizetype deckBefore = zone(p, ZoneNames::DECK)->getCards().size();
-    Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    EXPECT_TRUE(PENDING_TEXT().contains(QStringLiteral("Test Elk"))) << PENDING_TEXT().toStdString();
-    ANSWER(p, 0);
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards().size(), handBefore + 1);
-    EXPECT_TRUE(names(zone(p, ZoneNames::HAND)).contains(QStringLiteral("Test Elk")));
-    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
-    EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards().size(), deckBefore - 1);
-    EXPECT_EQ(names(zone(p, ZoneNames::DECK)).value(0), QStringLiteral("Test Wolf"));
-}
-
-TEST_F(TaintedPactFixture, B_DeclineThenTakeADifferentCard)
+/// t8-988: the planned Repeat can't read Tainted Pact's stop (the imprinted card's name against the remembered set,
+/// and the card taken to hand) before the pass has run, so the resolve is refused and nothing moves.
+TEST_F(TaintedPactFixture, RefusedResolveChangesNothing)
 {
     startGame();
     Server_Player *p = players[0];
     stackLibrary(p, {"Test Elk", "Test Wolf", "Test Owl"});
-    const qsizetype handBefore = zone(p, ZoneNames::HAND)->getCards().size();
     Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    ANSWER(p, 1); // leave the Elk in exile
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(PENDING_TEXT().contains(QStringLiteral("Test Wolf"))) << PENDING_TEXT().toStdString();
-    ANSWER(p, 0); // take the Wolf
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards().size(), handBefore + 1);
-    EXPECT_TRUE(names(zone(p, ZoneNames::HAND)).contains(QStringLiteral("Test Wolf")));
-    EXPECT_EQ(names(zone(p, ZoneNames::EXILE)), QStringList{QStringLiteral("Test Elk")});
-    EXPECT_EQ(names(zone(p, ZoneNames::DECK)).value(0), QStringLiteral("Test Owl"));
-}
-
-TEST_F(TaintedPactFixture, C_SameNameIsNotOfferedAndStops)
-{
-    startGame();
-    Server_Player *p = players[0];
-    stackLibrary(p, {"Test Elk", "Test Elk", "Test Wolf"});
-    const qsizetype handBefore = zone(p, ZoneNames::HAND)->getCards().size();
-    Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    ANSWER(p, 1); // leave the first Elk
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << PENDING_TEXT().toStdString();
-    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards().size(), handBefore);
-    EXPECT_EQ(names(zone(p, ZoneNames::EXILE)), (QStringList{QStringLiteral("Test Elk"), QStringLiteral("Test Elk")}));
-    EXPECT_EQ(names(zone(p, ZoneNames::DECK)).value(0), QStringLiteral("Test Wolf"));
-}
-
-TEST_F(TaintedPactFixture, D_EmptyLibraryStops)
-{
-    startGame();
-    Server_Player *p = players[0];
-    Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    stackLibrary(p, {"Test Elk"});
-    thinLibrary(p, 1);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    ANSWER(p, 1); // decline the last card
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << PENDING_TEXT().toStdString();
-    EXPECT_TRUE(zone(p, ZoneNames::DECK)->getCards().isEmpty());
-    EXPECT_EQ(names(zone(p, ZoneNames::EXILE)), QStringList{QStringLiteral("Test Elk")});
-}
-
-TEST_F(TaintedPactFixture, E_UndoRestoresLibraryAndZones)
-{
-    startGame();
-    Server_Player *p = players[0];
-    stackLibrary(p, {"Test Elk", "Test Wolf", "Test Owl"});
     const QStringList deckBefore = names(zone(p, ZoneNames::DECK));
     const QStringList handBefore = names(zone(p, ZoneNames::HAND));
-    Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
+    const QStringList exileBefore = names(zone(p, ZoneNames::EXILE));
     GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    ANSWER(p, 1);
-    ANSWER(p, 0);
-    ASSERT_EQ(game->getPendingResolve(), nullptr);
-    GameEventStorage undoEvents;
-    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_NE(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(zone(p, ZoneNames::DECK)), deckBefore);
     EXPECT_EQ(names(zone(p, ZoneNames::HAND)), handBefore);
-    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
-    EXPECT_TRUE(names(zone(p, ZoneNames::STACK)).contains(QStringLiteral("Tainted Pact")));
-}
-
-TEST_F(TaintedPactFixture, F_CasterIsAskedAfterTheCardIsShown)
-{
-    startGame();
-    Server_Player *p = players[0];
-    stackLibrary(p, {"Test Elk", "Test Wolf"});
-    Server_Card *spell = put(p, "Tainted Pact", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    const PendingResolve *pending = game->getPendingResolve();
-    ASSERT_NE(pending, nullptr);
-    EXPECT_TRUE(pending->spec.responderId == -1 || pending->spec.responderId == p->getPlayerId()); // -1: the caster
-    // the Elk is already in exile when its question is asked
-    EXPECT_EQ(names(zone(p, ZoneNames::EXILE)), QStringList{QStringLiteral("Test Elk")});
-    EXPECT_EQ(names(zone(p, ZoneNames::DECK)).value(0), QStringLiteral("Test Wolf"));
-    ANSWER(p, 0);
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(zone(p, ZoneNames::EXILE)), exileBefore);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
