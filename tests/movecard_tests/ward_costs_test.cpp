@@ -58,6 +58,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Grouped test: the shared movecard_rng.cpp defines `RNG_Abstract *rng = nullptr;` (a second definition won't link).
+
 namespace
 {
 
