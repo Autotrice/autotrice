@@ -162,6 +162,8 @@ struct EndOfTurnBuff
     QString revertCost;
     /// M5c: an Animate's `Keywords$ Enchant:<selector>`: the enchant restriction the animated Aura attaches by.
     QStringList enchantKeywords;
+    /// An Animate's `RemoveKeywords$ Enchant:<selector>`: printed enchant restrictions the animated Aura loses.
+    QStringList removeEnchantKeywords;
     /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`duration` ends with that player's turn).
@@ -357,7 +359,8 @@ struct EndOfTurnBuff
                removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
                removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
                allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
-               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
+               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords &&
+               removeEnchantKeywords == o.removeEnchantKeywords && changesColors == o.changesColors &&
                overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
                whileFaceDown == o.whileFaceDown &&
                // A spell's buff is kept or not as the card moves: the undo step must still name it.
