@@ -19,6 +19,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 #include <deque>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -351,4 +352,19 @@ TEST_F(TaintedPactFixture, FirstCardTakenEndsTheLoop)
     EXPECT_TRUE(names(zone(p, ZoneNames::HAND)).contains(QStringLiteral("Test Elk")));
     EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
     EXPECT_EQ(names(zone(p, ZoneNames::DECK)).value(0), QStringLiteral("Test Wolf"));
+}
+
+/// The same pass with its Bookkeeping link gone: the CheckName gate reads a remembered set that no link of the pass
+/// (or of the resolve) makes, so it comes from outside the pass and the card stays manual.
+TEST(T81039TaintedPactSupport, GateOnOutsideMemoryStaysManual)
+{
+    QString text = QString::fromLatin1(kTaintedPact);
+    text.replace(QStringLiteral("SVar:DBRepeat:DB$ Bookkeeping | RememberObjects$ Imprinted | SubAbility$ DBForget"),
+                 QStringLiteral("SVar:DBRepeat:DB$ Cleanup | ClearImprinted$ True | SubAbility$ DBExile"));
+    ASSERT_NE(text, QString::fromLatin1(kTaintedPact));
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_FALSE(reasons.isEmpty());
+    EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(),
+                            [](const QString &r) { return r.startsWith(QLatin1String("condition:")); }))
+        << reasons.join(',').toStdString();
 }

@@ -5490,12 +5490,17 @@ void checkChain(const CardFace &face,
         // An Optional link the handler does not ask after the gate would prompt before the look ran, so it is not one.
         const bool onlyLooksEarlier = !flow.writesBesideChosenMove.any && !flow.chosenMoved &&
                                       (!ability.has(QStringLiteral("Optional")) || optionalAskedByHandler);
+        // t8-1039: the resolver pauses before a move it asks about once the card is shown (asksExiledCardMove), or
+        // refuses where it can't pause; the earlier links of the chain (the pass's Bookkeeping, Cleanup and Dig) have
+        // run when its gate is read, so the gate reads what they left (CR 608.2c). A Remembered read still needs a
+        // producer in the chain.
+        const bool pausedBefore = asksExiledCardMove(ability);
         const bool rememberedReadable =
             (flow.remembers || storedMemory) &&
             (rememberedOnlyBySize
                  ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
                  : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
-                       (reread || onlyLooksEarlier));
+                       (reread || onlyLooksEarlier || pausedBefore));
         if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
@@ -5512,7 +5517,7 @@ void checkChain(const CardFace &face,
         }
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {
-                return onlyLooksEarlier || text.isEmpty() || isInteger(text) ||
+                return onlyLooksEarlier || pausedBefore || text.isEmpty() || isInteger(text) ||
                        text.startsWith(QLatin1String("Number$")) ||
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
