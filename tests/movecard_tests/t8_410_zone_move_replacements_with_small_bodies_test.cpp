@@ -8,8 +8,8 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
-#include "game/server_player.h"
 #include "game/server_play_permissions.h"
+#include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -106,9 +106,8 @@ const char *kScripts[][2] = {
      "A:SP$ Draw | Defined$ You | NumCards$ 1 | SpellDescription$ Draw a card.\n"
      "S:Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | EffectZone$ Graveyard | MayPlay$ True\n"},
     // An instant with neither a permission nor a replacement line of its own: only an Effect can let it be cast.
-    {"bare",
-     "Name:Test Bare Spell\nManaCost:2 R\nTypes:Instant\n"
-     "A:SP$ Draw | Defined$ You | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"bare", "Name:Test Bare Spell\nManaCost:2 R\nTypes:Instant\n"
+             "A:SP$ Draw | Defined$ You | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
     // Bösium Strip shape: an Effect holds the may-play permission and the replacement line.
     {"stripper",
      "Name:Test Stripper\nManaCost:3\nTypes:Artifact\n"
@@ -156,8 +155,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    const char *names[] = {"Test Bear",    "Test Castwise", "Test Plain Spell", "Test Stripper",
-                           "Test Moxlike", "Forest",        "Test Lichlike", "Test Rest", "Test Bare Spell", "Test Cosmic", "Test Wrath"};
+    const char *names[] = {"Test Bear",       "Test Castwise", "Test Plain Spell", "Test Stripper",
+                           "Test Moxlike",    "Forest",        "Test Lichlike",    "Test Rest",
+                           "Test Bare Spell", "Test Cosmic",   "Test Wrath"};
     for (int i = 0; i < 36; ++i) {
         deck.addCard(names[i % 11], "main");
     }
@@ -568,11 +568,12 @@ rules::ReplacementSpec parseMovedLine(const QString &line, const QMap<QString, Q
 TEST(T8410ParseTest, ExileWithDelayedReturnIsAMoveBody)
 {
     const rules::ReplacementSpec s = parseMovedLine(
-        "Event$ Moved | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ Exile",
+        "Event$ Moved | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ "
+        "Exile",
         {{"Exile", "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile | SubAbility$ DBDelay"},
          {"DBDelay", "DB$ DelayedTrigger | RememberObjects$ ReplacedCard | Mode$ Phase | Phase$ End of Turn | "
                      "Execute$ TrigReturn | TriggerDescription$ Return it."},
          {"TrigReturn", "DB$ ChangeZone | Defined$ Remembered | Destination$ Battlefield"}});
-    EXPECT_EQ(s.kind, rules::ReplacementSpec::MoveBodyLine) << s.label.toStdString() << " "
-                                                           << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.kind, rules::ReplacementSpec::MoveBodyLine)
+        << s.label.toStdString() << " " << s.moveBody.reasons.join(",").toStdString();
 }
