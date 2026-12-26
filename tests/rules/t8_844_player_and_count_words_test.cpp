@@ -100,7 +100,8 @@ TEST(PlayerAndCountWords844, PayLifeInsteadKeepsItsHostZoneAndGateChecks)
 
 TEST(PlayerAndCountWords844, MindlockOrbPlayersCantSearchLibrariesIsAutomated)
 {
-    EXPECT_EQ(reasonsOf("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x\n"), "");
+    EXPECT_EQ(reasonsOf("S:Mode$ Continuous | Affected$ Player | AddKeyword$ CantSearchLibrary | Description$ x\n"),
+              "");
 }
 
 TEST(PlayerAndCountWords844, TargetPlayerLosesAllRadCountersIsAutomated)
@@ -111,7 +112,6 @@ TEST(PlayerAndCountWords844, TargetPlayerLosesAllRadCountersIsAutomated)
                         "SpellDescription$ x\n"),
               "");
 }
-
 
 TEST(PlayerAndCountWords844, EachDamageToAPlayerOrPlaneswalkerIsAutomated)
 {
