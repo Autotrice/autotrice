@@ -423,7 +423,8 @@ inline bool lateOptionalArmForm(const ScriptAbility &link)
 /// ahead of it, @p later the links after it along its SubAbility$. Every earlier link that writes is a plain
 /// PutCounter / RemoveCounter, the condition reads no chain state, and the arms and the links after them run straight
 /// through (only the last may be a link the resolver can't pause before), so the resolver pauses before the first arm
-/// link and plans each arm link's own gate on the live board (CR 608.2c) instead of building a BranchGate.
+/// link and plans each arm link's own gate on the live board (CR 608.2c) instead of building a BranchGate. An arm link
+/// may carry a plain Optional$ (lateOptionalArmForm, t8-1008): it is asked in the resumed segment, after the gates pass.
 inline bool branchPausable(const ScriptAbility &branch,
                            const QList<ScriptAbility> &earlier,
                            const QMap<QString, QString> &svars,

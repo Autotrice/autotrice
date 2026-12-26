@@ -45,7 +45,9 @@ QMap<QString, QString> branchSvars(const QString &count)
 QMap<QString, QString> unguardableBranchSvars(const QString &count)
 {
     QMap<QString, QString> svars = branchSvars(count);
-    svars.insert(QStringLiteral("TrueArm"), QStringLiteral("DB$ GainLife | Optional$ True | LifeAmount$ 1"));
+    // t8-1008: a plain Optional$ on a paused arm is asked late, so the arm also targets, which keeps it unguardable.
+    svars.insert(QStringLiteral("TrueArm"),
+                 QStringLiteral("DB$ GainLife | Optional$ True | ValidTgts$ Player | LifeAmount$ 1"));
     return svars;
 }
 
