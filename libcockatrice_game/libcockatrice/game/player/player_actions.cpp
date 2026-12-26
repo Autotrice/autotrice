@@ -1775,11 +1775,13 @@ void PlayerActions::actUnlockDoorPaid(QList<CardState *> selectedCards)
 
 bool PlayerActions::isRoomWithLockedDoor(const CardState *card)
 {
-    if (!card || card->getFaceDown() || !card->getCard()) {
+    if (!card || !card->getCard() || !card->getZone() || !card->getZone()->getPlayer()) {
         return false;
     }
-    return card->getCardInfo().getCardType().contains(QStringLiteral("Room")) &&
-           !unlock_door::lockedDoor(card->getName(), card->getUnlockedDoors()).isEmpty();
+    // The server refuses an unlock out of sorcery timing (main phase, empty stack, your turn); the menu leaves that
+    // check to it and only checks what the client can see.
+    return unlock_door::canOffer(card->getCardInfo().getCardType(), card->getName(), card->getUnlockedDoors(),
+                                 card->getFaceDown(), card->getZone()->getPlayer()->isControllable());
 }
 
 void PlayerActions::actHide(QList<CardState *> selectedCards)

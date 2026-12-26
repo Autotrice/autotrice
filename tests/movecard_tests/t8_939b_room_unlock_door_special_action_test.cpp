@@ -232,6 +232,16 @@ protected:
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
+    Response::ResponseCode sendUnlock(Server_Card *room, const QString &door)
+    {
+        GameCommand command;
+        *command.MutableExtension(Command_ActivateAbility::ext) = unlock_door::makeCommand(room->getId(), door);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
     static Server_CardZone *zone(Server_Player *player, const char *name)
     {
         return player->getZones().value(name, nullptr);
@@ -294,24 +304,80 @@ TEST(UnlockDoorCommandTest, TheLockedDoorIsTheHalfThatIsNotUnlocked)
     EXPECT_EQ(unlock_door::lockedDoor(QStringLiteral("Test Bear"), {}), QString()) << "not a two-door card";
 }
 
-TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheDoorAndPaysForIt)
+TEST(UnlockDoorCommandTest, AFaceEventTracksTheDoorAndAnUndoneUnlockForgetsIt)
+{
+    const QStringList lobby{QStringLiteral("Test Lobby")};
+    const QStringList both{QStringLiteral("Test Lobby"), QStringLiteral("Test Cellar")};
+    EXPECT_EQ(unlock_door::afterFaceEvent({}, QStringLiteral("Test Lobby")), lobby);
+    EXPECT_EQ(unlock_door::afterFaceEvent(lobby, QStringLiteral("Test Cellar")), both);
+    // The server's undo of a paid unlock sends the face the Room showed before, which both doors already list: the
+    // later door is locked again, so the entry that pays for it must come back.
+    EXPECT_EQ(unlock_door::afterFaceEvent(both, QStringLiteral("Test Lobby")), lobby);
+    EXPECT_EQ(unlock_door::afterFaceEvent(both, QString()), QStringList());
+    EXPECT_EQ(unlock_door::afterFaceEvent(lobby, QStringLiteral("Test Lobby")), lobby);
+}
+
+TEST(UnlockDoorCommandTest, TheEntryIsOfferedOnlyForAFaceUpRoomYouControlWithALockedDoor)
+{
+    const QString name = QStringLiteral("Test Lobby // Test Cellar");
+    const QString room = QStringLiteral("Enchantment Room");
+    EXPECT_TRUE(unlock_door::canOffer(room, name, {}, false, true));
+    EXPECT_FALSE(unlock_door::canOffer(room, name, {}, true, true)) << "face down";
+    EXPECT_FALSE(unlock_door::canOffer(room, name, {}, false, false)) << "not yours";
+    EXPECT_FALSE(unlock_door::canOffer(QStringLiteral("Creature"), name, {}, false, true)) << "not a Room";
+    EXPECT_FALSE(
+        unlock_door::canOffer(room, name, {QStringLiteral("Test Lobby"), QStringLiteral("Test Cellar")}, false, true))
+        << "fully unlocked";
+}
+
+TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheFirstDoorAndUndoLocksItAgain)
 {
     startGame();
-    Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
-    ASSERT_NE(room, nullptr);
-    room->setUnlockedDoors({"Test Lobby"});
-    room->setActiveFace("Test Lobby");
+    Server_Card *lobby = place(players[0], "Test Lobby", ZoneNames::TABLE);
+    ASSERT_NE(lobby, nullptr);
+    game->setActivePhase(3);
+    poolCounter(players[0], "w")->setCount(1);
+    poolCounter(players[0], "x")->setCount(1);
+    ASSERT_EQ(sendUnlock(lobby, QStringLiteral("Test Lobby")), Response::RespOk);
+    EXPECT_EQ(lobby->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(poolCounter(players[0], "w")->getCount(), 0);
+    EXPECT_EQ(poolCounter(players[0], "x")->getCount(), 0);
+
+    // The door's trigger now waits on the stack, so a second paid unlock is out of timing until it resolves.
+    poolCounter(players[0], "b")->setCount(1);
+    poolCounter(players[0], "x")->setCount(2);
+    EXPECT_FALSE(game->getStackOrder().isEmpty());
+    EXPECT_NE(sendUnlock(lobby, QStringLiteral("Test Cellar")), Response::RespOk);
+    EXPECT_EQ(lobby->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(poolCounter(players[0], "b")->getCount(), 1) << "a refused unlock costs nothing";
+
+    poolCounter(players[0], "b")->setCount(0);
+    poolCounter(players[0], "x")->setCount(0);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoMana::ext);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->processGameCommand(undo, rc, undoGes), Response::RespOk);
+    undoGes.sendToGame(game);
+    EXPECT_TRUE(lobby->getUnlockedDoors().isEmpty());
+    EXPECT_EQ(poolCounter(players[0], "w")->getCount(), 1);
+    EXPECT_EQ(poolCounter(players[0], "x")->getCount(), 1);
+}
+
+TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheSecondDoorAndUndoLocksItAgain)
+{
+    startGame();
+    Server_Card *lobby = place(players[0], "Test Lobby", ZoneNames::TABLE);
+    ASSERT_NE(lobby, nullptr);
+    lobby->setUnlockedDoors({"Test Lobby"});
+    lobby->setActiveFace("Test Lobby");
     game->setActivePhase(3);
     poolCounter(players[0], "b")->setCount(1);
     poolCounter(players[0], "x")->setCount(2);
-    const QString door = unlock_door::lockedDoor(QStringLiteral("Test Lobby // Test Cellar"), room->getUnlockedDoors());
+    const QString door =
+        unlock_door::lockedDoor(QStringLiteral("Test Lobby // Test Cellar"), lobby->getUnlockedDoors());
     ASSERT_EQ(door, QStringLiteral("Test Cellar"));
-    GameCommand command;
-    *command.MutableExtension(Command_ActivateAbility::ext) = unlock_door::makeCommand(room->getId(), door);
-    GameEventStorage ges;
-    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
-    ges.sendToGame(game);
-    EXPECT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    ASSERT_EQ(sendUnlock(lobby, door), Response::RespOk);
+    EXPECT_EQ(lobby->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
     EXPECT_EQ(poolCounter(players[0], "b")->getCount(), 0);
     EXPECT_EQ(poolCounter(players[0], "x")->getCount(), 0);
 
@@ -320,7 +386,26 @@ TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheDoorAndPaysForIt)
     GameEventStorage undoGes;
     ASSERT_EQ(players[0]->processGameCommand(undo, rc, undoGes), Response::RespOk);
     undoGes.sendToGame(game);
-    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(lobby->getUnlockedDoors(), QStringList{"Test Lobby"});
     EXPECT_EQ(poolCounter(players[0], "b")->getCount(), 1);
     EXPECT_EQ(poolCounter(players[0], "x")->getCount(), 2);
+}
+
+TEST_F(UnlockMenuTest, ThePaidUnlockIsASorceryTimingSpecialAction)
+{
+    startGame();
+    Server_Card *lobby = place(players[0], "Test Lobby", ZoneNames::TABLE);
+    ASSERT_NE(lobby, nullptr);
+    game->setActivePhase(4); // combat: not a main phase
+    poolCounter(players[0], "w")->setCount(1);
+    poolCounter(players[0], "x")->setCount(1);
+    EXPECT_NE(sendUnlock(lobby, QStringLiteral("Test Lobby")), Response::RespOk);
+    game->setActivePhase(3);
+    game->setActivePlayer(players[1]->getPlayerId()); // an opponent's turn
+    poolCounter(players[0], "w")->setCount(1);
+    poolCounter(players[0], "x")->setCount(1);
+    EXPECT_NE(sendUnlock(lobby, QStringLiteral("Test Lobby")), Response::RespOk);
+    EXPECT_TRUE(lobby->getUnlockedDoors().isEmpty());
+    EXPECT_EQ(poolCounter(players[0], "w")->getCount(), 1) << "a refused unlock costs nothing";
+    EXPECT_EQ(poolCounter(players[0], "x")->getCount(), 1);
 }
