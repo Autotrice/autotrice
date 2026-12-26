@@ -232,10 +232,10 @@ inline bool same(const OfferedMember &a, const OfferedMember &b)
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
 {
     return same(a.addTypes, b.addTypes) && same(a.addKeywords, b.addKeywords) && same(a.setsColor, b.setsColor) &&
-           same(a.colors, b.colors) && same(a.addColors, b.addColors) && same(a.removeCardTypes, b.removeCardTypes) &&
-           same(a.removeSubTypes, b.removeSubTypes) && same(a.setsCreatureTypes, b.setsCreatureTypes) &&
-           same(a.creatureTypes, b.creatureTypes) && same(a.setsPower, b.setsPower) &&
-           same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
+           same(a.colors, b.colors) && same(a.noManaCost, b.noManaCost) && same(a.addColors, b.addColors) &&
+           same(a.removeCardTypes, b.removeCardTypes) && same(a.removeSubTypes, b.removeSubTypes) &&
+           same(a.setsCreatureTypes, b.setsCreatureTypes) && same(a.creatureTypes, b.creatureTypes) &&
+           same(a.setsPower, b.setsPower) && same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
            same(a.nonLegendary, b.nonLegendary) && same(a.power, b.power) && same(a.toughness, b.toughness) &&
            same(a.grantedAbility, b.grantedAbility);
 }
