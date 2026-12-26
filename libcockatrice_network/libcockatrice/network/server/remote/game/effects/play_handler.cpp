@@ -548,6 +548,22 @@ public:
             if (!self && ctx.spell && ctx.spell->isOfferedTrigger()) {
                 self = ctx.spell->getOfferedTriggerSource();
             }
+            if (!self && playSelf && copyCard && !payCost && ctx.spell && ctx.spell->isOfferedTrigger() &&
+                ctx.library && ctx.library->find(ctx.spell->getName())) {
+                // KW-PARADIGM: the trigger belongs to the player and the name, not to a card (CR 702.192a), so it
+                // offers a free copy of the named spell with no card to cast it from.
+                if (ctx.tokensPlanned) {
+                    if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                        return QStringLiteral("this action would create more than %1 copies, which exceeds the "
+                                              "%1-token cap and must be resolved manually")
+                            .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+                    }
+                    ++*ctx.tokensPlanned;
+                }
+                out.effects.append(
+                    std::make_shared<PlayCopyEffect>(player, ctx.spell->getName(), ctx.spell->getProviderId()));
+                return {};
+            }
             if (!self) {
                 return QStringLiteral("the card to cast is no longer there; resolve it by hand");
             }
@@ -942,7 +958,8 @@ public:
                                       : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional || hasCmcLimit ? 0 : amount;
-            spec.max = hasCmcLimit ? qMin(amount, int(candidates.size())) : (castAll ? int(candidates.size()) : shownMax);
+            spec.max =
+                hasCmcLimit ? qMin(amount, int(candidates.size())) : (castAll ? int(candidates.size()) : shownMax);
             pickedWithMinZero = spec.min == 0;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;

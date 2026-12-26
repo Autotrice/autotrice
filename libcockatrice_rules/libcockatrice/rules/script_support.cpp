@@ -9798,8 +9798,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
             }
         } else if (entry.family == QLatin1String("Paradigm")) {
-            // KW-PARADIGM: CardScript::parse expands the bare keyword into a first-main-phase trigger in exile; the
-            // server exiles the resolving spell with a PARADIGM counter. Any parameter is another shape.
+            // KW-PARADIGM: CardScript::parse expands the bare keyword into the ParadigmTrigger / ParadigmCast SVars;
+            // the server exiles the resolving spell and arms a per-player, per-name effect that runs them each first
+            // main phase. Any parameter is another shape.
             entry.recognised = true;
             if (line.trimmed() != QLatin1String("Paradigm")) {
                 entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));

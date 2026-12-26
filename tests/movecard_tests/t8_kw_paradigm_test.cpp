@@ -242,16 +242,6 @@ protected:
         ASSERT_EQ(send(players[0], phase), Response::RespOk);
     }
 
-    static Server_Card *offerOf(Server_Player *player, const Server_Card *source)
-    {
-        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
-            if (card->isOfferedTrigger() && card->getOfferedTriggerSource() == source) {
-                return card;
-            }
-        }
-        return nullptr;
-    }
-
     static Server_Card *find(Server_Player *player, const char *zoneName, const QString &name)
     {
         for (Server_Card *card : zone(player, zoneName)->getCards()) {
@@ -262,10 +252,37 @@ protected:
         return nullptr;
     }
 
-    static int paradigmOf(const Server_Card *card)
+    /// The rest-of-game Paradigm triggers @p player has armed (one per name).
+    int armedFor(const Server_Player *player) const
     {
-        const int id = card ? card->counterIdForType(QStringLiteral("PARADIGM")) : -1;
-        return id >= 0 ? card->getCounter(id) : 0;
+        int count = 0;
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.controllerId == player->getPlayerId() && entry.sourceName == QLatin1String("Test Paradigm") &&
+                entry.triggers == QStringList{QStringLiteral("ParadigmTrigger")}) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    /// The Paradigm trigger offer waiting on @p player's stack, or nullptr.
+    static Server_Card *paradigmOffer(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && card->getName() == QLatin1String("Test Paradigm")) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    void moveToGrave(Server_Player *player, Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::EXILE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
     }
 
     void confirm(Server_Player *player, int option)
@@ -304,7 +321,8 @@ TEST_F(ParadigmTest, AResolvedSpellIsExiledWithAMarkerInsteadOfTheGraveyard)
     EXPECT_EQ(find(players[0], ZoneNames::GRAVE, "Test Paradigm"), nullptr);
     Server_Card *exiled = find(players[0], ZoneNames::EXILE, "Test Paradigm");
     ASSERT_NE(exiled, nullptr);
-    EXPECT_EQ(paradigmOf(exiled), 1);
+    EXPECT_EQ(armedFor(players[0]), 1);
+    EXPECT_EQ(armedFor(players[1]), 0);
 }
 
 TEST_F(ParadigmTest, UndoPutsTheSpellBackOnTheStack)
@@ -318,6 +336,7 @@ TEST_F(ParadigmTest, UndoPutsTheSpellBackOnTheStack)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Test Paradigm"), nullptr);
     EXPECT_NE(find(players[0], ZoneNames::STACK, "Test Paradigm"), nullptr);
+    EXPECT_EQ(armedFor(players[0]), 0) << "undo takes the trigger back";
 }
 
 TEST_F(ParadigmTest, EachFirstMainPhaseOffersAFreeCopyAndTheCardStaysInExile)
@@ -333,7 +352,7 @@ TEST_F(ParadigmTest, EachFirstMainPhaseOffersAFreeCopyAndTheCardStaysInExile)
     for (int turn = 0; turn < 2; ++turn) {
         const int life = players[0]->getCounters().value(0)->getCount();
         toNextMainOfPlayerZero();
-        Server_Card *offer = offerOf(players[0], exiled);
+        Server_Card *offer = paradigmOffer(players[0]);
         ASSERT_NE(offer, nullptr) << "turn " << turn << ": the first-main trigger is offered from exile";
         GameEventStorage offerGes;
         ASSERT_EQ(resolve(players[0], offer, offerGes), Response::RespOk);
@@ -361,16 +380,16 @@ TEST_F(ParadigmTest, DecliningKeepsTheMarkerForTheNextTurn)
     ASSERT_NE(exiled, nullptr);
 
     toNextMainOfPlayerZero();
-    Server_Card *offer = offerOf(players[0], exiled);
+    Server_Card *offer = paradigmOffer(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage offerGes;
     ASSERT_EQ(resolve(players[0], offer, offerGes), Response::RespOk);
     confirm(players[0], 1);
     EXPECT_EQ(find(players[0], ZoneNames::STACK, "Test Paradigm"), nullptr);
-    EXPECT_EQ(paradigmOf(exiled), 1);
+    EXPECT_EQ(armedFor(players[0]), 1);
 
     toNextMainOfPlayerZero();
-    EXPECT_NE(offerOf(players[0], exiled), nullptr) << "offered again on the next turn";
+    EXPECT_NE(paradigmOffer(players[0]), nullptr) << "offered again on the next turn";
 }
 
 TEST_F(ParadigmTest, ASecondSpellOfTheSameNameIsExiledWithoutAnotherMarker)
@@ -385,18 +404,59 @@ TEST_F(ParadigmTest, ASecondSpellOfTheSameNameIsExiledWithoutAnotherMarker)
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk);
     int exiledCount = 0;
-    int marked = 0;
     for (const Server_Card *card : zone(players[0], ZoneNames::EXILE)->getCards()) {
-        if (card->getName() == QLatin1String("Test Paradigm")) {
-            ++exiledCount;
-            marked += paradigmOf(card);
-        }
+        exiledCount += card->getName() == QLatin1String("Test Paradigm") ? 1 : 0;
     }
     EXPECT_EQ(exiledCount, 2);
-    EXPECT_EQ(marked, 1) << "only the first spell of that name offers a copy";
+    EXPECT_EQ(armedFor(players[0]), 1) << "only the first spell of that name arms a copy";
 }
 
-TEST_F(ParadigmTest, AnotherPlayersSpellIsNotExiledWithAMarker)
+TEST_F(ParadigmTest, TheTriggerSurvivesTheMarkedCardLeavingExileAndASecondCopyDoesNotReArmIt)
+{
+    startGame();
+    Server_Card *first = castFromHand();
+    ASSERT_NE(first, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk);
+    Server_Card *exiled = find(players[0], ZoneNames::EXILE, "Test Paradigm");
+    ASSERT_NE(exiled, nullptr);
+    moveToGrave(players[0], exiled);
+    EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Test Paradigm"), nullptr);
+    EXPECT_EQ(armedFor(players[0]), 1);
+
+    Server_Card *second = castFromHand();
+    ASSERT_NE(second, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk);
+    EXPECT_EQ(armedFor(players[0]), 1) << "the name is already armed, so the second spell adds nothing";
+
+    toNextMainOfPlayerZero();
+    Server_Card *offer = paradigmOffer(players[0]);
+    ASSERT_NE(offer, nullptr) << "offered with no card of that name left to mark";
+    GameEventStorage offerGes;
+    ASSERT_EQ(resolve(players[0], offer, offerGes), Response::RespOk);
+    confirm(players[0], 0);
+    EXPECT_NE(find(players[0], ZoneNames::STACK, "Test Paradigm"), nullptr);
+}
+
+TEST_F(ParadigmTest, ACopyResolvingFirstArmsTheTriggerAndIsNotExiled)
+{
+    startGame();
+    GameCommand main;
+    main.MutableExtension(Command_SetActivePhase::ext)->set_phase(3);
+    ASSERT_EQ(send(players[0], main), Response::RespOk);
+    GameEventStorage tokenGes;
+    Server_Card *copy = players[0]->createTokenCard(zone(players[0], ZoneNames::STACK), {"Test Paradigm", QString()}, 0,
+                                                    0, QStringLiteral("Copy of Test Paradigm"), true, tokenGes);
+    ASSERT_NE(copy, nullptr);
+    copy->setCopyOf(QStringLiteral("Test Paradigm"));
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], copy, ges), Response::RespOk);
+    EXPECT_EQ(armedFor(players[0]), 1);
+    EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Test Paradigm"), nullptr) << "a copy ceases to exist";
+}
+
+TEST_F(ParadigmTest, AnotherPlayersSpellIsExiledAndArmsTheTriggerForItsCaster)
 {
     startGame();
     GameCommand main;
@@ -409,11 +469,9 @@ TEST_F(ParadigmTest, AnotherPlayersSpellIsNotExiledWithAMarker)
     onStack->setAnnotation(QStringLiteral("Owner: %1").arg(QString::fromStdString(players[1]->getUserInfo()->name())));
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], onStack, ges), Response::RespOk);
-    for (Server_Player *player : players) {
-        for (const Server_Card *card : zone(player, ZoneNames::EXILE)->getCards()) {
-            EXPECT_EQ(paradigmOf(card), 0) << "the owner is not offered a copy the caster resolved";
-        }
-    }
+    EXPECT_NE(find(players[1], ZoneNames::EXILE, "Test Paradigm"), nullptr) << "exiled into its owner's exile";
+    EXPECT_EQ(armedFor(players[0]), 1) << "the caster is offered the copy each first main phase";
+    EXPECT_EQ(armedFor(players[1]), 0);
 }
 
 TEST_F(ParadigmTest, AutomationOffMovesNothingByRule)

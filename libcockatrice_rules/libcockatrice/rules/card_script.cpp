@@ -3189,19 +3189,18 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("ReboundPlay"),
                           QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True"));
     }
-    // KW-PARADIGM: a bare `K:Paradigm`. The server exiles the resolving spell with a PARADIGM marker (same
-    // path as Rebound, from any zone; a copy is a token and stays out). The card then has a trigger in exile at the
-    // beginning of each of its controller's first main phases offering a free cast of a copy. The marker stays.
+    // KW-PARADIGM (CR 702.192a): a bare `K:Paradigm`. The server exiles the resolving spell and, the first time its
+    // controller resolves a spell of that name, makes a permanent effect for the rest of the game (controller + name,
+    // not tied to any card). The effect's trigger SVar below runs at the beginning of each of that player's first main
+    // phases and offers a free cast of a copy. The face has no card-bound trigger: the effect carries it.
     for (CardFace &face : script.faces) {
         if (!face.keywords.contains(QLatin1String("Paradigm")) || face.svars.contains(QStringLiteral("ParadigmCast"))) {
             continue;
         }
-        face.triggers.append(ScriptAbility::parse(QStringLiteral(
-            "Mode$ Phase | Phase$ Main1 | ValidPlayer$ You | TriggerZones$ Exile | "
-            "CheckSVar$ ParadigmTime | SVarCompare$ GE1 | Execute$ ParadigmCast | "
-            "TriggerDescription$ Paradigm (At the beginning of each of your first main phases, you may cast a copy of "
-            "this spell from exile without paying its mana cost.)")));
-        face.svars.insert(QStringLiteral("ParadigmTime"), QStringLiteral("Count$CardCounters.PARADIGM"));
+        face.svars.insert(QStringLiteral("ParadigmTrigger"),
+                          QStringLiteral("Mode$ Phase | Phase$ Main1 | ValidPlayer$ You | Execute$ ParadigmCast | "
+                                         "TriggerDescription$ Paradigm (At the beginning of each of your first main "
+                                         "phases, you may cast a copy of this spell without paying its mana cost.)"));
         face.svars.insert(QStringLiteral("ParadigmCast"),
                           QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | CopyCard$ True | "
                                          "Optional$ True"));
