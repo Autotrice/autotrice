@@ -183,11 +183,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Mana",  "Test Sac",    "Test Disc",     "Test Life",   "Test Exile",  "Test Sub",
-          "Test Ret",   "Test Both",   "Test Selfsac",  "Test Energy", "Test Free",   "Test Draw",
-          "Test Mand",  "Test Nick",   "Test Xenergy",  "Test Xlife",  "Test Xdisc",  "Test Xmana",
-          "Test Xmand", "Test Clife",  "Test Csac",     "Test Mdisc",  "Test Mtwo",   "Test Saga",
-          "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",  "Test Xrmana", "Test Times",  "Test Evx"}) {
+         {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile",  "Test Sub",      "Test Ret",
+          "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",   "Test Mand",     "Test Nick",
+          "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand",  "Test Clife",    "Test Csac",
+          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",
+          "Test Xrmana",  "Test Times",   "Test Evx"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
