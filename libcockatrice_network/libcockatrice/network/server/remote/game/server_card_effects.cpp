@@ -15887,15 +15887,50 @@ QString runResolveSegment(SegmentContext &seg,
                 // control.
                 bool askingToken = false;
                 Server_Player *movedTo = nullptr;
-                if (const QString reason =
-                        effectsupport::applyTokenReplacements(library, handlerContext.players, plannedOwner,
-                                                              perOwnerPlan, handlerContext.ask, &askingToken, &movedTo);
+                Server_Card *copiedPermanent = nullptr;
+                if (const QString reason = effectsupport::applyTokenReplacements(
+                        library, handlerContext.players, plannedOwner, perOwnerPlan, handlerContext.ask, &askingToken,
+                        &movedTo, &copiedPermanent);
                     !reason.isEmpty()) {
                     return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
                 }
                 // t8-438a (Crafty Cutpurse): the tokens are created under another player's control instead.
                 Server_Player *tokenOwner = movedTo ? movedTo : plannedOwner;
                 runningTotal = perOwnerPlan.total;
+                if (copiedPermanent) {
+                    // t8-438b (Mirrormind Crown, Moonlit Meditation): the player chose to create copies of the
+                    // permanent the replacement's holder is attached to, as many as the tokens would have been.
+                    int copies = 0;
+                    for (const auto &made : perOwnerPlan.tokens) {
+                        copies += made.second;
+                    }
+                    if (perOwnerPlan.tapped || perOwnerPlan.attacking != rules::TokenEffect::Attacking::None ||
+                        perOwnerPlan.atEot != rules::TokenEffect::EndStep::None || perOwnerPlan.rememberTokens ||
+                        perOwnerPlan.addTriggersFromExiled || perOwnerPlan.rememberExiled || imprintTokens ||
+                        rememberSource || !perOwnerPlan.pt.isEmpty() || !perOwnerPlan.counterType.isEmpty() ||
+                        !perOwnerPlan.pumpKeywords.isEmpty() || perOwnerPlan.blockingTriggeredAttacker ||
+                        !chosenTokenType.isEmpty() || !chosenTokenColor.isEmpty()) {
+                        return QStringLiteral("%1 would copy tokens that enter with special instructions; create them "
+                                              "by hand")
+                            .arg(copiedPermanent->getName());
+                    }
+                    if (copies <= 0) {
+                        continue;
+                    }
+                    QString copyReason;
+                    const std::shared_ptr<PlannedEffect> copyEffect = effecthandlers::makeCopyTokensOfPermanent(
+                        library, tokenOwner, copiedPermanent, copies, &copyReason);
+                    if (!copyEffect) {
+                        return copyReason;
+                    }
+                    for (int n = 0; n < copies; ++n) {
+                        plannedTokenFacts.append(serverrules::factsOf(library, copiedPermanent, tokenOwner == caster));
+                    }
+                    Step copyStep{Step::Handler, {}, 0};
+                    copyStep.effect = copyEffect;
+                    steps.append(copyStep);
+                    continue;
+                }
                 for (const auto &made : perOwnerPlan.tokens) {
                     for (int n = 0; n < made.second; ++n) {
                         plannedTokenFacts.append(effectsupport::plannedTokenFacts(

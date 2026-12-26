@@ -41,13 +41,17 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
 /// (every caller that can't create the tokens under someone else) is refused. A "you may" line (`Optional$`) that
 /// applies is put to @p owner through @p ask; without @p ask it refuses. @p pending is set when the question is still
 /// open: the caller stops there.
+/// t8-438b: a "you may instead create copies of the permanent this is attached to" line (Mirrormind Crown, Moonlit
+/// Meditation) that the player accepts stores the permanent to copy in @p copyOut: every token of @p plan (its counts
+/// after the other lines) is then a copy of it. A caller that passes none can't make copies and is refused.
 QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const QList<Server_Player *> &players,
                                const Server_Player *owner,
                                TokenPlan &plan,
                                const TokenAsk &ask = {},
                                bool *pending = nullptr,
-                               Server_Player **controllerOut = nullptr);
+                               Server_Player **controllerOut = nullptr,
+                               Server_Card **copyOut = nullptr);
 
 } // namespace effectsupport
 
