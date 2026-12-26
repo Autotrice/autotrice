@@ -321,6 +321,15 @@ TEST(T8792ContinuousGatesSupport, TheRealScriptsAreSupported)
     }
 }
 
+TEST(T8792ContinuousGatesSupport, AGatedGraveyardHiddenKeywordStaysRefused)
+{
+    // The hidden keyword is read into the card facts without the gate, so the gate is not accepted with it.
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Ember\nTypes:Creature\nPT:1/1\nS:Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard "
+        "| EffectZone$ Graveyard | AddHiddenKeyword$ CARDNAME count as Flame Burst. | Condition$ PlayerTurn\n"));
+    EXPECT_TRUE(rules::checkSupport(script.faces.first()).vetoed);
+}
+
 TEST_F(T8792ContinuousGatesTest, DeliriumShrinksAnOpponentsMaximumHandSize)
 {
     startGame();

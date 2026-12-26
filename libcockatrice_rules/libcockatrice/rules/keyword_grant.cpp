@@ -717,13 +717,16 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
         // GRAVE-HIDDEN-KW: a graveyard static may add a hidden keyword (`Pardic Firecat`), read into the card facts.
         allowed.insert(QStringLiteral("AddHiddenKeyword"));
     }
+    // A gate is read where the grant is collected. A graveyard grant's hidden keyword goes into the card facts
+    // without that read, so a gated line that adds one stays refused.
+    const bool gated = result.stack || (result.graveyard && !ability.has(QStringLiteral("AddHiddenKeyword")));
     for (const auto &param : ability.params) {
         // Secondary$ True only hides this line's text on a two-line card: it is not a rule.
         if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !((result.stack || result.graveyard) && StaticCondition::isGateKey(param.first, ability))) {
+            !(gated && StaticCondition::isGateKey(param.first, ability))) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
