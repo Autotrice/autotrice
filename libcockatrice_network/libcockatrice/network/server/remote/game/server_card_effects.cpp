@@ -10108,6 +10108,7 @@ QString runResolveSegment(SegmentContext &seg,
     QHash<const Server_Card *, QString> leavingTo; // and where the first planned move sends it
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
+    QMap<Server_Card *, int> plannedMaxSingle; // the most one damage hit (one source) puts on a creature in this plan
     QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       // F2-7: +1/+1 counters lost to prevented damage in this plan
@@ -10611,6 +10612,7 @@ QString runResolveSegment(SegmentContext &seg,
                     damageController.insert(permanent, battlefield);
                 }
                 plannedDamage[permanent] += amount;
+                plannedMaxSingle[permanent] = qMax(plannedMaxSingle.value(permanent), amount);
                 damageDealtByLink += amount;
                 if (!damagedByLink.contains(permanent)) {
                     damagedByLink.append(permanent);
@@ -10719,7 +10721,8 @@ QString runResolveSegment(SegmentContext &seg,
         return applyPlayerDamage({redirect.player}, amount);
     };
     // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
-    const auto markPlannedDamage = [&plannedDamage, &damageOrder, &damageController](Server_Card *c, int amount) {
+    const auto markPlannedDamage = [&plannedDamage, &plannedMaxSingle, &damageOrder, &damageController](Server_Card *c,
+                                                                                                        int amount) {
         if (!plannedDamage.contains(c)) {
             if (auto *battlefield = qobject_cast<Server_Player *>(c->getZone() ? c->getZone()->getPlayer() : nullptr)) {
                 damageOrder.append(c);
@@ -10727,6 +10730,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         plannedDamage[c] += amount;
+        plannedMaxSingle[c] = qMax(plannedMaxSingle.value(c), amount);
     };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         if (amount > 0 && bodyFirst) {
@@ -11134,6 +11138,7 @@ QString runResolveSegment(SegmentContext &seg,
         QSet<const Server_Card *> leaving;
         QSet<const Server_Card *> exiledFromGrave;
         QMap<Server_Card *, int> plannedDamage;
+        QMap<Server_Card *, int> plannedMaxSingle;
         QHash<const Server_Player *, int> milledSoFar;
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
         QSet<const Server_Card *> plannedDiscarded;
@@ -11153,6 +11158,7 @@ QString runResolveSegment(SegmentContext &seg,
         leaving = armSnapshot->leaving;
         exiledFromGrave = armSnapshot->exiledFromGrave;
         plannedDamage = armSnapshot->plannedDamage;
+        plannedMaxSingle = armSnapshot->plannedMaxSingle;
         milledSoFar = armSnapshot->milledSoFar;
         plannedDrawn = armSnapshot->plannedDrawn;
         plannedDiscarded = armSnapshot->plannedDiscarded;
@@ -12220,6 +12226,7 @@ QString runResolveSegment(SegmentContext &seg,
                     armSnapshot = ArmSnapshot{leaving,
                                               exiledFromGrave,
                                               plannedDamage,
+                                              plannedMaxSingle,
                                               milledSoFar,
                                               plannedDrawn,
                                               plannedDiscarded,
@@ -16478,6 +16485,16 @@ QString runResolveSegment(SegmentContext &seg,
             const int total = creature->getDamage() + plannedDamage.value(creature);
             if (!toughnessOf(library, creature, toughness)) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
+            } else if (total > 0 && total >= toughness - plannedCounterLoss.value(creature) &&
+                       combatKeywordsOf(library, creature)
+                           .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage "
+                                                    "dealt by a single source is marked on it.")) &&
+                       plannedMaxSingle.value(creature) < toughness - plannedCounterLoss.value(creature)) {
+                // Ogre Enforcer: only one source's damage counts. Damage marked before this plan has no recorded
+                // source, so that case is left to the players with a notice.
+                if (creature->getDamage() > 0) {
+                    flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
+                }
             } else if (total > 0 && total >= toughness - plannedCounterLoss.value(creature)) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 lethalAt.insert(creature, toughness - plannedCounterLoss.value(creature));
@@ -20346,10 +20363,12 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
 {
     // One entry per creature, in the order they were first damaged.
     QList<Damaged> merged;
+    QMap<const Server_Card *, int> largestSingle; // the most one damage entry (one source) marked on each creature
     for (const Damaged &d : damaged) {
         if (!d.card || !d.controller) {
             continue;
         }
+        largestSingle[d.card] = qMax(largestSingle.value(d.card), d.dealt);
         bool found = false;
         for (Damaged &m : merged) {
             if (m.card == d.card) {
@@ -20386,7 +20405,21 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
-        const bool lethal = m.deathtouch || (known && m.card->getDamage() >= toughness);
+        bool lethal = m.deathtouch || (known && m.card->getDamage() >= toughness);
+        if (lethal && !m.deathtouch &&
+            combatKeywordsOf(library, m.card)
+                .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                         "single source is marked on it."))) {
+            // Ogre Enforcer: only one source's damage counts. Damage marked before this action has no recorded
+            // source, so that case is left to the players with a notice.
+            if (largestSingle.value(m.card) < toughness) {
+                if (m.card->getDamage() > m.dealt) {
+                    flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
+                    continue;
+                }
+                lethal = false;
+            }
+        }
         if (!lethal) {
             if (!known && m.dealt > 0) {
                 flags.append({m.card, QStringLiteral("its toughness is not known")});
