@@ -184,6 +184,8 @@ struct GainedAbilities
     /// `GainsAbilitiesLimitPerTurn$ N`: each gained ability may be activated N times per turn (0: no limit given).
     /// The activate path counts it per receiving permanent and grant, like `ActivationLimit$` on the gained line.
     int limitPerTurn = 0;
+    /// `ManaConversion$ <words>` on the line: how mana may be spent to pay the gained abilities (empty: none).
+    QString manaConversion;
     QStringList zones; ///< Battlefield, Graveyard, Exile, Library (the top card only)
     /// `TopCardOfLibraryIs$ <selector>`: the gate on the top card of the source controller's library, read from
     /// the live top card like KeywordGrant's. hasTopCard is false when the line has no such gate.

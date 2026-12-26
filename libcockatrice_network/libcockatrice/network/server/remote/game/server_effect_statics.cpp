@@ -169,7 +169,8 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            int effectId,
                            const Server_Card *subject,
                            const QString &originZone,
-                           const QString &destinationZone)
+                           const QString &destinationZone,
+                           int eventZoneChanges)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.id != effectId || (!entry.remembers && !entry.imprints)) {
@@ -190,7 +191,13 @@ void markTriggerRemembered(rules::CardFacts &facts,
             return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
                 return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
                        inZone(object) &&
-                       (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1);
+                       (object.zoneChanges < 0 ||
+                        // The leaving event names the count the card had as it left: that is the object it
+                        // remembered (or the one after, when it was recorded where it arrived). A source that left
+                        // and came back within one resolve is two changes on by the time the trigger is offered.
+                        (eventZoneChanges >= 0
+                             ? (object.zoneChanges == eventZoneChanges || object.zoneChanges == eventZoneChanges + 1)
+                             : subject->getZoneChanges() - object.zoneChanges <= 1));
             });
         };
         if (entry.remembers) {
@@ -834,6 +841,20 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
         }
     }
     return false;
+}
+
+ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = QStringLiteral("EffectStatic");
+    step.playerId = entry.controllerId;
+    step.cardId = entry.sourceCardId;
+    step.data.insert(QStringLiteral("ended"), true);
+    step.data.insert(QStringLiteral("endedIndex"), index);
+    step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
+    step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+    return step;
 }
 
 } // namespace serverrules

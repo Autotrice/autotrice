@@ -640,14 +640,37 @@ QString firebendingAmount(const QString &line, const QMap<QString, QString> &sva
 
 QString graveyardTokenCopyAbility(const QString &family, const QString &cost)
 {
-    if (family != QLatin1String("Embalm") || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+    const bool embalm = family == QLatin1String("Embalm");
+    if ((!embalm && family != QLatin1String("Eternalize")) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
         cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
         return {};
     }
+    // CR 702.128a Embalm: white Zombie copy; CR 702.129a Eternalize: black 4/4 Zombie copy. Both have no mana cost.
     return QStringLiteral("AB$ CopyPermanent | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
-                          "SorcerySpeed$ True | Defined$ Exiled | SetColor$ White | AddTypes$ Zombie | "
-                          "SetManaCost$ None | PrecostDesc$ %2")
-        .arg(cost, family);
+                          "SorcerySpeed$ True | Defined$ Exiled | SetColor$ %3 | AddTypes$ Zombie | "
+                          "SetManaCost$ None%4 | PrecostDesc$ %2")
+        .arg(cost, family, embalm ? QStringLiteral("White") : QStringLiteral("Black"),
+             embalm ? QString() : QStringLiteral(" | SetPower$ 4 | SetToughness$ 4"));
+}
+
+QString graveyardKeywordAbility(const QString &family, const QString &cost, QMap<QString, QString> *svars)
+{
+    if (family == QLatin1String("Embalm")) {
+        return graveyardTokenCopyAbility(family, cost);
+    }
+    if (family != QLatin1String("Encore") || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+        cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<'))) {
+        return {};
+    }
+    if (svars) {
+        svars->insert(QStringLiteral("DBEncoreCopy"),
+                      QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
+                                     "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
+    }
+    return QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
+                          "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
+                          "PrecostDesc$ Encore")
+        .arg(cost);
 }
 
 namespace
@@ -1573,7 +1596,7 @@ CardScript CardScript::parse(const QString &text)
     // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
     // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
     // cost-paid record. Embalm (CR 702.128a) is written through graveyardTokenCopyAbility, which t8-553a2 (Eternalize)
-    // and t8-553b (granted Embalm) reuse. Eternalize stays manual here.
+    // and t8-553b (granted Embalm) reuse; Eternalize (CR 702.129a) goes through the same helper.
     for (CardFace &face : script.faces) {
         if (face.pt.section(QLatin1Char('/'), 0, 0).contains(QLatin1Char('*'))) {
             continue; // CR 604.3: a `*` power is defined in the graveyard too; the paid record can't read it yet
@@ -1602,7 +1625,8 @@ CardScript CardScript::parse(const QString &text)
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             const int colon = keyword.indexOf(QLatin1Char(':'));
-            if (colon < 0 || keyword.left(colon) != QLatin1String("Embalm")) {
+            if (colon < 0 || (keyword.left(colon) != QLatin1String("Embalm") &&
+                              keyword.left(colon) != QLatin1String("Eternalize"))) {
                 continue;
             }
             const QString line = graveyardTokenCopyAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed());
@@ -1631,14 +1655,15 @@ CardScript CardScript::parse(const QString &text)
             if (face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
                 continue; // a second line would share the first one's SVars; leave it for checkKeywords
             }
-            face.svars.insert(QStringLiteral("DBEncoreCopy"),
-                              QStringLiteral("DB$ CopyPermanent | Defined$ Exiled | PumpKeywords$ Haste | "
-                                             "AtEOT$ Sacrifice | MustAttackPlayer$ Remembered"));
-            face.abilities.append(ScriptAbility::parse(
-                QStringLiteral("AB$ RepeatEach | Cost$ %1 ExileFromGrave<1/CARDNAME> | ActivationZone$ Graveyard | "
-                               "SorcerySpeed$ True | RepeatPlayers$ Opponent | RepeatSubAbility$ DBEncoreCopy | "
-                               "PrecostDesc$ Encore")
-                    .arg(cost)));
+            QMap<QString, QString> encoreSvars;
+            const QString line = graveyardKeywordAbility(QStringLiteral("Encore"), cost, &encoreSvars);
+            if (line.isEmpty()) {
+                continue;
+            }
+            for (auto it = encoreSvars.cbegin(); it != encoreSvars.cend(); ++it) {
+                face.svars.insert(it.key(), it.value());
+            }
+            face.abilities.append(ScriptAbility::parse(line));
             break;
         }
     }

@@ -963,7 +963,9 @@ public:
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) ||
              link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
-             link.has(QStringLiteral("RememberPlayed")) || otherController || (computedAmount && !pickedWithMinZero)) &&
+             link.has(QStringLiteral("RememberPlayed")) ||
+             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary") || otherController ||
+             (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;

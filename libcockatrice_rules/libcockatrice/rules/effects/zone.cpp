@@ -128,6 +128,51 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
 namespace
 {
 
+/// t8-777: the `ReturnValid$` words answerable for a card just returned to the battlefield.
+bool returnValidRead(const QString &text)
+{
+    static const QSet<QString> words = {"IsTriggerRemembered", "YouCtrl", "nonToken"};
+    if (!ValidSelector::parse(text).isSupported()) {
+        return false;
+    }
+    for (const QString &alternative : text.split(QLatin1Char(','))) {
+        for (const QString &word :
+             alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
+            if (!words.contains(word)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// t8-777: `ReturnAbility$` / `ReturnValid$` are read on a targeted battlefield-to-exile move that lasts until the host
+/// leaves (the one shape whose link carries them). The named chain itself is judged with the face (script_support.cpp).
+void checkReturnParams(const ScriptAbility &ability, const QMap<QString, QString> *svars, QStringList &reasons)
+{
+    const QString abilityReason = QStringLiteral("param:ChangeZone.ReturnAbility");
+    const QString validReason = QStringLiteral("param:ChangeZone.ReturnValid");
+    const bool hasAbility = ability.has(QStringLiteral("ReturnAbility"));
+    const bool hasValid = ability.has(QStringLiteral("ReturnValid"));
+    if (!hasAbility && !hasValid) {
+        return;
+    }
+    reasons.removeAll(abilityReason);
+    reasons.removeAll(validReason);
+    const bool linked = ability.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilHostLeavesPlay") &&
+                        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+                        ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+                        ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+                        !ability.has(QStringLiteral("Hidden"));
+    if (hasAbility &&
+        (!linked || !svars || !svars->contains(ability.param(QStringLiteral("ReturnAbility")).trimmed()))) {
+        reasons.append(abilityReason);
+    }
+    if (hasValid && (!hasAbility || !linked || !returnValidRead(ability.param(QStringLiteral("ReturnValid"))))) {
+        reasons.append(validReason);
+    }
+}
+
 /// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` is read for a move into exile whose origin is the
 /// battlefield, or the hand when `ChangeType$` names the cards to pick there. Every origin part counts: the exile
 /// link rides the moved cards whichever pick supplied them (a two-zone `Hand,Battlefield` pick links both), so a
@@ -1892,7 +1937,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Imprinted"));
         static const QSet<QString> fromLibrary = {"Hand", "Graveyard", "Exile", "Battlefield"};
-        if (!fromLibrary.contains(destination)) {
+        if (defined == QLatin1String("Imprinted") && isRandomLibraryBottom(ability)) {
+            // T8-778: the rest of the looked cards go to the bottom (see planLibraryRemembered).
+            reasons.removeAll(QStringLiteral("param:ChangeZone.LibraryPosition"));
+            reasons.removeAll(QStringLiteral("param:ChangeZone.RandomOrder"));
+        } else if (!fromLibrary.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
         const LinkCondition condition = LinkCondition::parse(ability);
@@ -2735,6 +2784,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:ChangeZone.LeaveBattlefield"));
         }
     }
+    checkReturnParams(ability, svars, reasons);
     if (!ability.has(QStringLiteral("Duration"))) {
         return reasons;
     } // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or

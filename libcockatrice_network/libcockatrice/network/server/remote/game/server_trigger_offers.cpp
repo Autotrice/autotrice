@@ -1919,7 +1919,11 @@ void offerTriggers(Server_Game *game,
                     serverrules::markTriggerRemembered(
                         context.facts, game, watcher.effectId, subject,
                         event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone,
-                        event.destinationZone);
+                        event.destinationZone,
+                        (event.kind == rules::TriggerSpec::Event::Dies ||
+                         event.kind == rules::TriggerSpec::Event::ZoneChanged)
+                            ? event.subjectZoneChanges
+                            : -1);
                 }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
                 if (event.kind == rules::TriggerSpec::Event::Attached ||
@@ -2087,6 +2091,15 @@ void offerTriggers(Server_Game *game,
                         if (context.sourceIsSpell) {
                             context.sourceCard = serverrules::factsOf(*library, source, true);
                             context.sourceCardKnown = true;
+                        } else if (source) {
+                            // An ability on the stack: the host card's facts (types, name, control) and the kind.
+                            context.sourceIsActivated = source->isOfferedAbility();
+                            const auto *host = qobject_cast<const Server_Card *>(source->getOfferedTriggerSource());
+                            if (host) {
+                                context.sourceCard = serverrules::factsOf(*library, host, true);
+                                context.sourceCardKnown = true;
+                                context.sourceIsWatcher = watcher.card && watcher.card.data() == host;
+                            }
                         }
                         context.targetIsPlayer = event.playerSubject;
                         context.targetPlayerIsYou =

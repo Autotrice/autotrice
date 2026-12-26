@@ -271,6 +271,9 @@ struct CardFacts
     /// remembered; `blockedRemembered`: it blocked one this combat; `blockedByRemembered`: a remembered card blocked
     /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
     bool blockedThisTurnKnown = false;
+    /// `turnedFaceUpThisTurn`: the card was turned face up this turn, from the turn history's record.
+    bool turnedFaceUpKnown = false;
+    bool turnedFaceUp = false;
     bool blockedThisTurn = false;
     /// BLOCKED-SINCE-UPKEEP: `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
     /// of a player's last upkeep (TurnHistory::blockedSinceUpkeep). Known where the turn history is read.

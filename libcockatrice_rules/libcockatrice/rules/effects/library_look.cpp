@@ -527,7 +527,17 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     ScriptAbility asDig = ability;
     asDig.api = QStringLiteral("Dig");
     asDig.params.clear();
+    // T8-778: `ChangeLater$ True` leaves the picked cards where they are for a later link to move, so it needs them
+    // remembered; `ImprintRest$ True` keeps the others, also unmoved, for the link that places them.
+    const auto isTrue = [&](const char *key) {
+        return ability.param(QLatin1String(key)).trimmed() == QLatin1String("True");
+    };
+    const bool later = isTrue("ChangeLater") && isTrue("RememberChanged") && !ability.has(QStringLiteral("ChosenZone"));
     for (const auto &pair : ability.params) {
+        if (later && (pair.first == QLatin1String("ChangeLater") ||
+                      (pair.first == QLatin1String("ImprintRest") && isTrue("ImprintRest")))) {
+            continue;
+        }
         // T8-293: `ChooseAmount$ 1` is how many of the picked cards go to ChosenZone$; the literal 1 is the one-card
         // form, read only with ChosenZone$ (the resolver ignores ChooseAmount$ and takes up to one per kind otherwise).
         const bool oneChosen = pair.first == QLatin1String("ChooseAmount") &&

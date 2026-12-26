@@ -58,6 +58,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -350,6 +351,15 @@ public:
     {
     }
 
+    /// t8-777: the link also carries the trigger @p _player gets when the card returns (`ReturnAbility$`).
+    void setReturnTrigger(const QString &svar, const QString &valid, const QString &text, int player)
+    {
+        returnSvar = svar;
+        returnValid = valid;
+        returnText = text;
+        returnPlayerId = player;
+    }
+
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_Player *hostController = nullptr;
@@ -389,6 +399,15 @@ public:
             entry.exileOnMoved = true;
             entry.remembers = true;
         }
+        if (!returnSvar.isEmpty()) {
+            entry.returnSvar = returnSvar;
+            entry.returnValid = returnValid;
+            entry.returnText = returnText;
+            entry.returnPlayerId = returnPlayerId;
+            entry.returnName = host->getName();
+            entry.returnProviderId = host->getProviderId();
+            entry.returnFace = host->getActiveFace();
+        }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -402,6 +421,10 @@ private:
     Server_Card *host;
     Server_Card *card;
     bool haunt;
+    QString returnSvar;
+    QString returnValid;
+    QString returnText;
+    int returnPlayerId = -1;
 };
 
 /// R1b: links every card in @p cards (other than the host itself) to the source permanent once they are exiled.
@@ -2222,6 +2245,10 @@ public:
             link.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True")) {
             spec.unsupported.removeAll(QStringLiteral("zone-param:TargetUnique"));
         }
+        // t8-777: `TargetsWithDifferentControllers$` is enforced for every API where the targets are read, too.
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            spec.unsupported.removeAll(QStringLiteral("zone-param:TargetsWithDifferentControllers"));
+        }
         // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.
         if (!spec.libraryPositionExpr.isEmpty()) {
@@ -2324,7 +2351,8 @@ public:
         if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Library) {
             for (const QString &key : {QStringLiteral("NoLooking"), QStringLiteral("NoReveal"),
                                        QStringLiteral("ForgetChanged"), QStringLiteral("ConditionDefined"),
-                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare")}) {
+                                       QStringLiteral("ConditionPresent"), QStringLiteral("ConditionCompare"),
+                                       QStringLiteral("RandomOrder"), QStringLiteral("ShuffleChangedPile")}) {
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
@@ -2876,8 +2904,10 @@ public:
             }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
         }
+        // T8-778: imprinted cards going to the bottom of the library are placed by the same planner.
         if (!ctx.targeted &&
-            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary")) &&
+            (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("TopOfLibrary") ||
+             (spec.defined == QLatin1String("Imprinted") && rules::isRandomLibraryBottom(link))) &&
             origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
@@ -3625,7 +3655,15 @@ public:
         if (untilHost) {
             for (const EffectTarget &each : targets) {
                 if (each.card != untilHost) {
-                    out.effects.append(std::make_shared<ExileLinkEffect>(ctx.game, untilHost, each.card));
+                    auto link = std::make_shared<ExileLinkEffect>(ctx.game, untilHost, each.card);
+                    if (!spec.returnAbility.isEmpty()) {
+                        const QString body = ctx.svars ? ctx.svars->value(spec.returnAbility) : QString();
+                        link->setReturnTrigger(
+                            spec.returnAbility, spec.returnValid,
+                            rules::ScriptAbility::parse(body).param(QStringLiteral("SpellDescription")),
+                            ctx.caster->getPlayerId());
+                    }
+                    out.effects.append(link);
                 }
             }
         }
@@ -6053,6 +6091,66 @@ bool exilelinks::hostStays(const Server_Game *game, const EffectStatic &link)
     return false;
 }
 
+/// t8-777: the `ReturnAbility$` trigger for @p card, just returned: offered to the player who exiled it when the card
+/// matches `ReturnValid$` as they see it. @p record withdraws the offer when the return is undone.
+static void offerReturnTrigger(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const EffectStatic &entry,
+                               Server_Card *card,
+                               GameEventStorage &ges,
+                               ResolveRecord &record)
+{
+    Server_Player *player = nullptr;
+    Server_Player *controller = nullptr;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *seat = qobject_cast<Server_Player *>(each);
+        if (!seat) {
+            continue;
+        }
+        if (seat->getPlayerId() == entry.returnPlayerId && !seat->getConceded()) {
+            player = seat;
+        }
+        const Server_CardZone *table = seat->getZones().value(ZoneNames::TABLE);
+        if (table && table->getCards().contains(card)) {
+            controller = seat;
+        }
+    }
+    Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+    if (!stack || !controller) {
+        return;
+    }
+    if (!entry.returnValid.isEmpty()) {
+        rules::CardFacts facts = serverrules::factsOf(library, card, controller == player);
+        facts.rememberedKnown = true;
+        facts.isRemembered = true;
+        if (rules::ValidSelector::parse(entry.returnValid).matches(facts) != rules::Match::Yes) {
+            return;
+        }
+    }
+    Server_Card *offer = player->createTokenCard(
+        stack, {entry.returnName, entry.returnProviderId}, stack->getCards().size(), 0, entry.returnText, true, ges,
+        false, QString(), QString(),
+        AbilityTokenMark{qobject_cast<Server_Card *>(entry.sourceObject.data()), -1, rules::kImmediateTriggerOffer});
+    if (!offer) {
+        return;
+    }
+    if (!entry.returnFace.isEmpty()) {
+        offer->setActiveFace(entry.returnFace);
+    }
+    offer->setOfferedTriggerSvar(entry.returnSvar);
+    TriggerEventRecord event;
+    event.player = controller->getPlayerId();
+    event.cardController = controller->getPlayerId();
+    event.card = card;
+    event.cardZoneChanges = card->getZoneChanges();
+    event.newCard = card;
+    event.newCardZoneChanges = card->getZoneChanges();
+    event.returnedFromExile = true;
+    offer->setOfferedEvent(event);
+    offer->setRemembered({card}, {}, true);
+    record.offeredTokens.append({player->getPlayerId(), offer->getId()});
+}
+
 void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
 {
     if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
@@ -6106,6 +6204,9 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         effect.execute(ges, record.steps);
         if (!manualReason.isEmpty() && to->getCard(card->getId()) == card) {
             effecthandlers::emitManualEnterNotice(ges, owner->getPlayerId(), card, manualReason);
+        }
+        if (!entry.returnSvar.isEmpty() && library) {
+            offerReturnTrigger(game, *library, entry, card, ges, record);
         }
         if (casterId < 0) {
             casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo

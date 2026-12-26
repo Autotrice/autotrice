@@ -2306,6 +2306,35 @@ QString namedTargetController(Server_Player *caster,
     return {};
 }
 
+/// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$: read from whose zone each
+/// card is in (one target per player is the same check as different controllers). Shared by every path that fixes a
+/// link's targets (arrows, the controller's pick from a prompt, a random pick), so none can take a set the card
+/// forbids. Empty when the set is fine.
+QString controllerSetReason(const rules::ScriptAbility &link, const QList<Target> &targets)
+{
+    const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
+    const bool different =
+        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True") ||
+        link.param(QStringLiteral("TargetsForEachPlayer")).trimmed() == QLatin1String("True");
+    if ((same || different) && targets.size() > 1) {
+        QSet<const Server_Player *> controllers;
+        for (const Target &each : targets) {
+            const Server_Player *who = each.card ? each.controller : each.player;
+            if (!who) {
+                return QStringLiteral("can't tell who controls one of the targets; resolve it by hand");
+            }
+            if (different && controllers.contains(who)) {
+                return QStringLiteral("this spell's targets must have different controllers; change an arrow");
+            }
+            controllers.insert(who);
+        }
+        if (same && controllers.size() > 1) {
+            return QStringLiteral("this spell's targets must share one controller; change an arrow");
+        }
+    }
+    return {};
+}
+
 /// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
 /// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
 /// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
@@ -2365,27 +2394,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$: read from whose zone
-    // each card is in (one target per player is the same check as different controllers).
-    const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
-    const bool different =
-        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("TargetsForEachPlayer")).trimmed() == QLatin1String("True");
-    if ((same || different) && targets.size() > 1) {
-        QSet<const Server_Player *> controllers;
-        for (const Target &each : targets) {
-            const Server_Player *who = each.card ? each.controller : each.player;
-            if (!who) {
-                return QStringLiteral("can't tell who controls one of the targets; resolve it by hand");
-            }
-            if (different && controllers.contains(who)) {
-                return QStringLiteral("this spell's targets must have different controllers; change an arrow");
-            }
-            controllers.insert(who);
-        }
-        if (same && controllers.size() > 1) {
-            return QStringLiteral("this spell's targets must share one controller; change an arrow");
-        }
+    if (const QString reason = controllerSetReason(link, targets); !reason.isEmpty()) {
+        return reason;
     }
     // TargetsWithoutSameCreatureType$ True: the arrows name creatures of pairwise different creature types.
     if (const QString reason = sharedCreatureTypeReason(library, caster, link, targets); !reason.isEmpty()) {
@@ -6275,6 +6285,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
              (link.has(QStringLiteral("ConditionCheckSVar")) ||
               link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
               link.has(QStringLiteral("RememberPlayed")) ||
+              // The top card of the library (Galvanoth) is known only after the reveal, and its ConditionDefined$ gate
+              // is judged then, so the "may" is asked in PlayHandler::plan, not blindly up front.
+              link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary") ||
               // T8-601: an `Amount$ X` ("up to X") Play picks and confirms in PlayHandler::plan, once its cards
               // are known (a dig reveals them first), not in a blind "Do you want to Play?" up front.
               (link.has(QStringLiteral("Amount")) && !link.param(QStringLiteral("Amount")).trimmed().isEmpty() &&
@@ -6660,6 +6673,34 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
                 bool amountsKnown = true;
+                // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
+                // PayEnergy is judged, though the counters are only put on once the chain has been planned.
+                int plannedEnergy = state.plannedEnergyBase;
+                if (payer == caster) {
+                    for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
+                        if (earlier.api != QLatin1String("PutCounter") ||
+                            rules::playerCounterName(earlier.param(QStringLiteral("CounterType"))) !=
+                                QLatin1String("energy") ||
+                            earlier.has(QStringLiteral("ValidTgts")) ||
+                            earlier.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+                            std::any_of(earlier.params.cbegin(), earlier.params.cend(), [](const auto &pair) {
+                                return pair.first.startsWith(QLatin1String("Condition"));
+                            })) {
+                            continue; // a gated link may not run: counting it could offer a payment the plan refuses
+                        }
+                        int amount = 0;
+                        if (!effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext, &amount,
+                                                     QStringLiteral("1"))) {
+                            continue;
+                        }
+                        if (earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
+                            plannedEnergy -= amount;
+                        } else {
+                            plannedEnergy += effectsupport::replacedPlayerCounterCount(
+                                library, players, caster, QStringLiteral("energy"), amount, caster);
+                        }
+                    }
+                }
                 const auto isFreeX = [&](const rules::CostPart &each) {
                     return rules::UnlessSpec::isVariableAmount(each) && each.amountText == unless.xText;
                 };
@@ -6715,7 +6756,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     for (const rules::CostPart &each : unless.allParts()) {
                         if (isFreeX(each)) {
                             capacity = qMin(capacity, unlessPartCapacity(each, library, payer, caster, sourcePermanent,
-                                                                         offerEvent));
+                                                                         offerEvent, plannedEnergy));
                         }
                     }
                     if (unless.manaX) {
@@ -6754,7 +6795,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         capacity = qMin(capacity, low);
                     }
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                    bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
+                    bool othersPayable =
+                        unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent, plannedEnergy);
                     if (unless.hasMana) {
                         othersPayable =
                             othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
@@ -6839,7 +6881,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                         !unlessPricesOwnMana(unless))) {
                     keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     owedFree = true;
-                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent) ||
+                } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
+                                              plannedEnergy) ||
                            (unless.hasPart && unless.hasMana &&
                             unlessManaShort(owedCost,
                                             unlessPoolLeft.contains(payer->getPlayerId())
@@ -7308,6 +7351,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // `TriggerCount$Amount`. It is not a remembering: the chain's Remembered stays whatever it carried.
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
+            }
+            if (card->getOfferedEvent().returnedFromExile) { // t8-777: the returned card is the triggered card
+                triggerScope.hasTriggeredCard = true;
+                triggerScope.hasTriggeredNewCard = true;
             }
             // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
             // (`TriggerRememberAmount`), so it alone marks the chain as remembering a number.
@@ -8215,6 +8262,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             const int count = lo == hi ? hi : lo + int(rng->rand(0, hi - lo));
                             picked = pickRandomTargets(candidates, count);
+                            if (const QString reason = controllerSetReason(link, picked); !reason.isEmpty()) {
+                                return reason;
+                            }
                         } else {
                             PromptSpec spec;
                             spec.kind = PromptSpec::PickCards;
@@ -8252,6 +8302,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 if (keys.contains(key)) {
                                     picked.append(each);
                                 }
+                            }
+                            // The pick is checked as arrows are (a prompt answer is untrusted input).
+                            if (const QString reason = controllerSetReason(link, picked); !reason.isEmpty()) {
+                                return reason;
                             }
                         }
                     } else if (range.min > 0) {
@@ -8487,6 +8541,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                         }
                         found = pickRandomTargets(candidates, int(assigned.at(i).size()));
+                        if (const QString reason = controllerSetReason(rangeLink, found); !reason.isEmpty()) {
+                            return reason;
+                        }
                         if (found.size() < assigned.at(i).size()) {
                             return QStringLiteral("not enough legal targets to pick at random; resolve it by hand");
                         }
@@ -10005,6 +10062,20 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return planned;
     };
+    handlerContext.plannedPlayerCounters = [&steps, &hiddenFrom, &hiddenTo](const Server_Player *player,
+                                                                            const QString &kind) {
+        int total = 0;
+        for (int i = 0; i < int(steps.size()); ++i) {
+            const Step &s = steps.at(i);
+            if (i >= hiddenFrom && i < hiddenTo) {
+                continue;
+            }
+            if (s.kind == Step::Handler && s.effect) {
+                total += s.effect->plannedPlayerCounter(player, kind);
+            }
+        }
+        return total;
+    };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     // EXCESS-DAMAGE: SVars an earlier link or segment stored (ExcessSVar$) stay readable for this segment's links.
     QMap<QString, QString> liveSvars = face.svars;
@@ -10062,10 +10133,19 @@ QString runResolveSegment(SegmentContext &seg,
     const auto &paidSacrificed = card->getPaidSacrificed();
     const auto &paidDiscarded = card->getPaidDiscarded();
     std::optional<serverrules::RefCardsScope> sharesRefs;
+    // t8-763: a trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
+    const bool picksPayment =
+        std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+            return link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("Amount")) &&
+                   defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
+        });
     if (paidSacrificed || paidDiscarded || usesResolveRefs()) {
         sharesRefs.emplace(nullptr, false, nullptr, false, &remembered.cards,
-                           paidSacrificed ? &*paidSacrificed : nullptr, paidDiscarded ? &*paidDiscarded : nullptr,
-                           nullptr);
+                           paidSacrificed ? &*paidSacrificed
+                           : picksPayment ? &remembered.paymentSacrificed
+                                          : nullptr,
+                           paidDiscarded ? &*paidDiscarded : nullptr, nullptr);
     }
     handlerContext.chosenPlayer = chosenPlayer;
     handlerContext.targetedController = targetedController;
@@ -10603,6 +10683,7 @@ QString runResolveSegment(SegmentContext &seg,
                 ++supportedEffects;
             }
             remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
+            remembered.imprintedProduced = false;
         }
     };
     const auto flushArmCleanups = [&]() {
@@ -10687,6 +10768,7 @@ QString runResolveSegment(SegmentContext &seg,
             linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
+            lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
             lateState.expansionRemembered = remembered;
             lateState.unlessPoolLeft = seg.unlessPoolLeft;
             lateState.unlessQuestions = seg.unlessQuestions;
@@ -16187,6 +16269,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.cleared = remembered.cleared;
         resume->remembered.revealed = remembered.revealed;
         resume->remembered.chosenProduced = remembered.chosenProduced;
+        resume->remembered.imprintedProduced = remembered.imprintedProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
@@ -16408,6 +16491,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.cleared = st.remembered.cleared;
     seg.remembered.revealed = st.remembered.revealed;
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
+    seg.remembered.imprintedProduced = st.remembered.imprintedProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;

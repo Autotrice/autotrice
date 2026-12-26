@@ -784,6 +784,34 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return {};
         }
+        case Kind::Convoked: {
+            // The creatures tapped to convoke the spell, recorded as objects on the spell and kept by the permanent it
+            // became. Only the same object is read (CR 400.7): a creature that left since is not touched.
+            Server_Card *spellCard = ctx.spell && ctx.spell->getConvoked() >= 0 ? ctx.spell : ctx.sourcePermanent;
+            if (!spellCard || spellCard->getConvoked() < 0) {
+                return QStringLiteral("what convoked this is not known; resolve it by hand");
+            }
+            for (const RememberedObject &object : spellCard->getConvokedObjects()) {
+                if (Server_Card *card = sameObject(object)) {
+                    // Only creatures convoke: one that has stopped being a creature since is left alone.
+                    if (ctx.library) {
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*ctx.library, card, true, false, false, ctx.sourcePermanent);
+                        if (!facts.typesKnown) {
+                            return QStringLiteral("can't tell whether %1 is still a creature; resolve it by hand")
+                                .arg(nameOf(card));
+                        }
+                        if (!facts.types.contains(QLatin1String("Creature"))) {
+                            continue;
+                        }
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+            }
+            return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.
@@ -800,7 +828,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                         }
                     }
                 }
-            } else if (!chosen && ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+            } else if (!chosen && ctx.remembered &&
+                       (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
                 // Q2b: a spell imprinted the cards earlier in this resolve; there is no permanent to keep them on.
                 cards = ctx.remembered->imprinted;
             } else if (const auto departed =
