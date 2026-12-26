@@ -279,7 +279,6 @@ bool answerPendingIds(const PendingResolve *pending,
     return player->cmdPromptResponse(response, rc, next) == Response::RespOk;
 }
 
-
 class ConniveMultiTest : public ConniveNTest
 {
 protected:
