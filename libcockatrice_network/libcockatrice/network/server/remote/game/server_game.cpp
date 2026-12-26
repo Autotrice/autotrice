@@ -1167,6 +1167,56 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     }
 }
 
+Server_Player *Server_Game::searchControllerOf(const Server_Player *searcher) const
+{
+    if (!searcher || !automateCardEffects || !room || !room->getServer()) {
+        return nullptr;
+    }
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return nullptr;
+    }
+    Server_Game *self = const_cast<Server_Game *>(this);
+    Server_Player *found = nullptr;
+    quint64 latest = 0;
+    for (Server_Player *controller : serverrules::livePlayers(self)) {
+        if (controller == searcher) {
+            continue; // the static affects only the controller's opponents
+        }
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(*library, card);
+            if (!printed) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : printed->statics) {
+                if (ability.api != QLatin1String("Continuous") ||
+                    ability.param(QStringLiteral("ControlOpponentsSearchingLibrary")).trimmed() !=
+                        QLatin1String("You")) {
+                    continue;
+                }
+                const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
+                if ((affected != QLatin1String("Opponent") && affected != QLatin1String("Player.Opponent")) ||
+                    ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
+                        QLatin1String("Battlefield")) {
+                    continue;
+                }
+                if (!found || card->getTimestamp() >= latest) {
+                    found = controller;
+                    latest = card->getTimestamp();
+                }
+            }
+        }
+    }
+    return found;
+}
+
 Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractParticipant *recipient,
                                                                 bool omniscient,
                                                                 bool withUserInfo) const
