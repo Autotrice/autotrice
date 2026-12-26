@@ -2974,7 +2974,27 @@ bool pausableChain(const rules::CardFace &face,
             if (step.has(QStringLiteral("ValidTgts")) && links.at(i++).api != QLatin1String("TargetOnly")) {
                 return false;
             }
-            for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty(); ++i) {
+            // t8-818d: a pass with a coin, die or choice was rewritten by its expansion; what it made must all run
+            // straight through, up to the marker.
+            bool lateExpanded = false;
+            for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+                const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+                lateExpanded = lateExpanded || (inPass.isValid() && (inPass.api == QLatin1String("RollDice") ||
+                                                                     inPass.api == QLatin1String("FlipCoin") ||
+                                                                     inPass.api == QLatin1String("GenericChoice")));
+                key = inPass.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            if (lateExpanded) {
+                for (; i < links.size() && links.at(i).api != QLatin1String("Repeat"); ++i) {
+                    const QString &made = links.at(i).api;
+                    if (!rules::plainInOptionalPass(made) && made != QLatin1String("RollDice") &&
+                        made != QLatin1String("FlipCoin") && made != QLatin1String("GenericChoice")) {
+                        return false;
+                    }
+                }
+            }
+            for (QString key = lateExpanded ? QString() : step.param(QStringLiteral("RepeatSubAbility")).trimmed();
+                 !key.isEmpty(); ++i) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
                     (!rules::plainInOptionalPass(inPass.api) && !rules::asksRememberedExileMove(inPass))) {
@@ -5080,10 +5100,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                        chain.at(passStart + lead + i).params == raw.at(i).params;
             }
             // t8-818a: a pass with a coin, die or choice was rewritten by its expansion; the marker then expands
-            // each later pass the same way instead of splicing the raw SVars. Not for an optional loop (its
-            // later pass is spliced in the resumed segment).
+            // each later pass the same way instead of splicing the raw SVars. An optional loop does it once the
+            // player has said yes (t8-818d), so the next coin is not flipped before the answer.
             bool late = false;
-            if (!same && !rules::isOptionalRepeat(link)) {
+            if (!same) {
                 late = std::any_of(raw.cbegin(), raw.cend(),
                                    [](const rules::ScriptAbility &one) {
                                        return one.api == QLatin1String("RollDice") ||
@@ -11278,6 +11298,7 @@ QString runResolveSegment(SegmentContext &seg,
                 choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
                 spliced = lateState.chain;
                 rules::ScriptAbility again = markerLink;
+                again.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__RepeatAsk"); });
                 for (auto &pair : again.params) {
                     if (pair.first == QLatin1String("__RepeatPass")) {
                         pair.second = QString::number(passes + 1);
