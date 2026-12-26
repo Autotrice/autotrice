@@ -272,7 +272,7 @@ Server_Counter *poolCounter(Server_Player *player, const QString &name)
     }
     return nullptr;
 }
-}
+} // namespace
 
 TEST(UnlockDoorCommandTest, TheCommandCarriesTheTableCardTheDoorAndThePayFlag)
 {

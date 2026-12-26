@@ -1768,8 +1768,8 @@ void PlayerActions::actUnlockDoorPaid(QList<CardState *> selectedCards)
         if (!card || card->getZone()->getName() != ZoneNames::TABLE || !isRoomWithLockedDoor(card)) {
             continue;
         }
-        sendGameCommand(unlock_door::makeCommand(
-            card->getId(), unlock_door::lockedDoor(card->getName(), card->getUnlockedDoors())));
+        sendGameCommand(unlock_door::makeCommand(card->getId(),
+                                                 unlock_door::lockedDoor(card->getName(), card->getUnlockedDoors())));
     }
 }
 
