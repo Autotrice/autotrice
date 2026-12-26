@@ -58,7 +58,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
@@ -431,7 +430,8 @@ TEST_F(DiscardAnyNumberTest, EachPlayerMayDiscardTheirHandOnlyYesAnswersWheel)
     EXPECT_EQ(handSize(players[0]), 2);
     EXPECT_EQ(handSize(players[1]), before[1]);
     EXPECT_EQ(handSize(players[2]), 2);
-    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), graveBefore[0] + before[0] + 1); // the hand and the spell
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()),
+              graveBefore[0] + before[0] + 1); // the hand and the spell
     EXPECT_EQ(int(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveBefore[1]);
     EXPECT_EQ(int(zone(players[2], ZoneNames::GRAVE)->getCards().size()), graveBefore[2] + before[2]);
 

@@ -142,17 +142,17 @@ inline bool optionalDiscardPick(const ScriptAbility &link)
                                  PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported);
 }
 
-/// An `Optional$ True` `Mode$ Hand` Discard of a player group (`Defined$ Player`, `Opponent`, ...): the "may" belongs to
-/// each player in the group, asked one at a time in turn order from the active player (CR 101.4), and a yes discards
+/// An `Optional$ True` `Mode$ Hand` Discard of a player group (`Defined$ Player`, `Opponent`, ...): the "may" belongs
+/// to each player in the group, asked one at a time in turn order from the active player (CR 101.4), and a yes discards
 /// that player's whole hand. The caster's own yes/no is skipped; the Discard arm asks each player. `Defined$ You` keeps
 /// the ordinary caster question.
 inline bool optionalHandDiscardEach(const ScriptAbility &link)
 {
     if (link.api != QLatin1String("Discard") ||
         link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
-        link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("Hand") || link.has(QStringLiteral("AnyNumber")) ||
-        link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("UnlessType")) ||
-        link.has(QStringLiteral("DefinedCards"))) {
+        link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("Hand") ||
+        link.has(QStringLiteral("AnyNumber")) || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessType")) || link.has(QStringLiteral("DefinedCards"))) {
         return false;
     }
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
