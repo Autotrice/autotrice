@@ -31,7 +31,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -116,6 +118,16 @@ const char *kScripts[][2] = {
      "SVar:REMoved:Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard "
      "| ReplaceWith$ MoveExile\n"
      "SVar:MoveExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile\n"},
+    // Cosmic Intervention's body on a permanent's own line: exile it instead of dying, return it at the end step.
+    {"cosmic",
+     "Name:Test Cosmic\nManaCost:3\nTypes:Creature Golem\nPT:1/1\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ "
+     "Graveyard | ReplaceWith$ Exile\n"
+     "SVar:Exile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile | SubAbility$ DBDelay\n"
+     "SVar:DBDelay:DB$ DelayedTrigger | RememberObjects$ ReplacedCard | Mode$ Phase | Phase$ End of Turn | "
+     "Execute$ TrigReturn | TriggerDescription$ Return it.\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRemembered | Destination$ Battlefield\n"},
+    {"wrath", "Name:Test Wrath\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // Rest in Peace shape: anything going to a graveyard is exiled instead.
     {"rest", "Name:Test Rest\nManaCost:1 W\nTypes:Enchantment\nR:Event$ Moved | ActiveZones$ Battlefield | "
@@ -145,9 +157,9 @@ std::string makeDeck()
 {
     DeckList deck;
     const char *names[] = {"Test Bear",    "Test Castwise", "Test Plain Spell", "Test Stripper",
-                           "Test Moxlike", "Forest",        "Test Lichlike", "Test Rest", "Test Bare Spell"};
+                           "Test Moxlike", "Forest",        "Test Lichlike", "Test Rest", "Test Bare Spell", "Test Cosmic", "Test Wrath"};
     for (int i = 0; i < 36; ++i) {
-        deck.addCard(names[i % 9], "main");
+        deck.addCard(names[i % 11], "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -519,3 +531,48 @@ TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, StoredGrantEffectHostCounts
 }
 
 } // namespace
+
+// The destroy handler cannot run a Moved body's follow-up (the delayed return) yet, so a line with one is refused
+// there and left to the player: the permanent stays where it was and nothing is half done.
+TEST_F(T8410ZoneMoveReplacementsWithSmallBodiesTest, DestroyingAPermanentWithAFollowUpBodyIsLeftToThePlayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *golem = put(p, "Test Cosmic", ZoneNames::TABLE);
+    ASSERT_NE(golem, nullptr);
+    Server_Card *wrath = put(p, "Test Wrath", ZoneNames::HAND);
+    ASSERT_NE(wrath, nullptr);
+    EXPECT_EQ(moveCmd(p, wrath, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    GameEventStorage ges;
+    resolve(p, wrath, ges);
+    EXPECT_TRUE(noticeText(ges).contains(QStringLiteral("resolve it by hand"))) << noticeText(ges).toStdString();
+    EXPECT_EQ(find(p, ZoneNames::TABLE, "Test Cosmic"), golem);
+    EXPECT_EQ(find(p, ZoneNames::GRAVE, "Test Cosmic"), nullptr);
+    EXPECT_EQ(find(p, ZoneNames::EXILE, "Test Cosmic"), nullptr);
+}
+
+namespace
+{
+rules::ReplacementSpec parseMovedLine(const QString &line, const QMap<QString, QString> &svars)
+{
+    rules::CardFace f;
+    f.replacements.append(rules::ScriptAbility::parse(line));
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        f.svars.insert(it.key(), it.value());
+    }
+    return rules::ReplacementSpec::parse(f, f.replacements[0]);
+}
+} // namespace
+
+// Cosmic Intervention shape: exile instead of dying, then a delayed trigger returns the card at the next end step.
+TEST(T8410ParseTest, ExileWithDelayedReturnIsAMoveBody)
+{
+    const rules::ReplacementSpec s = parseMovedLine(
+        "Event$ Moved | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ Exile",
+        {{"Exile", "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile | SubAbility$ DBDelay"},
+         {"DBDelay", "DB$ DelayedTrigger | RememberObjects$ ReplacedCard | Mode$ Phase | Phase$ End of Turn | "
+                     "Execute$ TrigReturn | TriggerDescription$ Return it."},
+         {"TrigReturn", "DB$ ChangeZone | Defined$ Remembered | Destination$ Battlefield"}});
+    EXPECT_EQ(s.kind, rules::ReplacementSpec::MoveBodyLine) << s.label.toStdString() << " "
+                                                           << s.moveBody.reasons.join(",").toStdString();
+}
