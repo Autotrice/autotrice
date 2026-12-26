@@ -843,6 +843,9 @@ CardScript CardScript::parse(const QString &text)
         // `SPECIALIZE:<COLOR>` separates the base card from its specialized versions (Alchemy).
         if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
             script.faces.append(CardFace{});
+            if (line.startsWith(QLatin1String("SPECIALIZE:"))) {
+                script.faces.last().specializeColor = line.mid(11).trimmed().toUpper();
+            }
             continue;
         }
         CardFace &face = script.faces.last();
@@ -1680,6 +1683,36 @@ CardScript CardScript::parse(const QString &text)
                                    "CounterNum$ %2 | PrecostDesc$ Reinforce")
                         .arg(cost, xAmount ? QStringLiteral("ReinforceX") : amount)));
             }
+        }
+    }
+    // KW-SPECIALIZE (Alchemy): `Specialize:<cost>` is a sorcery-speed ability of the base face: pay the cost, discard a
+    // card of a specialized face's colour and become the face of the discarded card's colour. Written as the SetState
+    // it stands for; the face is chosen where it resolves. The cost can only say "a coloured card", which is exact
+    // when the card has a face for each of the five colours; any other set of faces stays manual.
+    if (script.faces.size() > 1 && !script.faces[0].keywords.isEmpty()) {
+        QSet<QString> colors;
+        for (const CardFace &specialized : std::as_const(script.faces)) {
+            if (!specialized.specializeColor.isEmpty()) {
+                colors.insert(specialized.specializeColor);
+            }
+        }
+        CardFace &base = script.faces[0];
+        const bool allFive = colors == QSet<QString>{"WHITE", "BLUE", "BLACK", "RED", "GREEN"};
+        for (const QString &keyword : std::as_const(base.keywords)) {
+            const QStringList parts = keyword.split(QLatin1Char(':'));
+            if (parts.value(0) != QLatin1String("Specialize") || parts.size() != 2 || !allFive) {
+                continue;
+            }
+            const QString cost = parts[1].trimmed();
+            if (cost.isEmpty() || cost.contains(QLatin1Char('|')) || cost.contains(QLatin1Char('$')) ||
+                cost.contains(QLatin1Char('<'))) {
+                continue;
+            }
+            base.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ SetState | Cost$ %1 Discard<1/Card.nonColorless> | Defined$ Self | "
+                               "Mode$ Specialize | SorcerySpeed$ True | PrecostDesc$ Specialize")
+                    .arg(cost)));
+            break;
         }
     }
     // KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost

@@ -25,6 +25,7 @@
 #include "../server_rules_support.h"
 
 #include <QRegularExpression>
+#include <array>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -136,8 +137,14 @@ private:
 class SetStateEffect : public PlannedEffect
 {
 public:
-    SetStateEffect(Server_AbstractPlayer *_controller, Server_Card *_card, QStringList _faceNames, bool _flip)
-        : controller(_controller), card(_card), faceNames(std::move(_faceNames)), flip(_flip)
+    /// @p _specializedFace names the face a Specialize turns the permanent to (empty for a transform or flip).
+    SetStateEffect(Server_AbstractPlayer *_controller,
+                   Server_Card *_card,
+                   QStringList _faceNames,
+                   bool _flip,
+                   QString _specializedFace = {})
+        : controller(_controller), card(_card), faceNames(std::move(_faceNames)), flip(_flip),
+          specializedFace(std::move(_specializedFace))
     {
     }
 
@@ -154,7 +161,10 @@ public:
         if (flip && current == 1) {
             return; // a flipped card stays flipped
         }
-        const QString next = faceNames.at(1 - current);
+        if (!specializedFace.isEmpty() && current != 0) {
+            return; // already specialized: the keyword is gone with the base face
+        }
+        const QString next = specializedFace.isEmpty() ? faceNames.at(1 - current) : specializedFace;
         const QString faceBefore = card->getActiveFace();
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -177,6 +187,7 @@ private:
     Server_Card *card;
     QStringList faceNames;
     bool flip;
+    QString specializedFace;
 };
 
 /// Turns a face-up permanent face down (CR 708.2a: a 2/2 creature with no text). Counters, attachments, damage and
@@ -664,7 +675,8 @@ public:
         const bool turnUp = spec.mode == rules::SetStateSpec::TurnFaceUp;
         if (!parsed || !spec.isSupported() ||
             (spec.mode != rules::SetStateSpec::Transform && spec.mode != rules::SetStateSpec::Flip && !turnDown &&
-             !turnUp) ||
+             !turnUp && spec.mode != rules::SetStateSpec::Specialize) ||
+            (spec.mode == rules::SetStateSpec::Specialize && spec.target != rules::SetStateSpec::Self) ||
             (turnDown && spec.target == rules::SetStateSpec::Other)) {
             return QStringLiteral("this change of state is done by hand");
         }
@@ -870,6 +882,9 @@ public:
                                                                     ctx.spell ? nameOf(ctx.spell) : QString()));
                 return {};
             }
+            if (spec.mode == rules::SetStateSpec::Specialize) {
+                return planSpecialize(card, controller, *lookup.script, ctx, planned);
+            }
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
                 if (selectorSet) {
@@ -1014,6 +1029,75 @@ public:
     }
 
 private:
+    /// Specialize: the permanent becomes the specialized face whose colour (or associated basic land type) the card
+    /// discarded to pay for it has. A discard that fits several faces is asked; one that fits none is refused.
+    static QString planSpecialize(Server_Card *card,
+                                  Server_AbstractPlayer *controller,
+                                  const rules::CardScript &script,
+                                  const EffectPlanContext &ctx,
+                                  QList<std::shared_ptr<PlannedEffect>> &planned)
+    {
+        if (script.faces.size() < 2 || !controller) {
+            return QStringLiteral("%1 has no specialized face; do it by hand").arg(nameOf(card));
+        }
+        const QString shown = card->getActiveFace();
+        if (!shown.isEmpty() && shown != script.faces[0].name) {
+            return {}; // already specialized
+        }
+        const auto paid = ctx.spell ? ctx.spell->getPaidDiscarded() : std::nullopt;
+        if (!paid || paid->isEmpty() || !paid->first().colorsKnown) {
+            return QStringLiteral("the discarded card for %1 isn't known; specialize by hand").arg(nameOf(card));
+        }
+        const rules::CardFacts &discarded = paid->first();
+        static const QList<std::array<const char *, 3>> kColors = {{"WHITE", "White", "Plains"},
+                                                                    {"BLUE", "Blue", "Island"},
+                                                                    {"BLACK", "Black", "Swamp"},
+                                                                    {"RED", "Red", "Mountain"},
+                                                                    {"GREEN", "Green", "Forest"}};
+        QStringList faceNames;
+        QList<int> candidates;
+        for (int i = 0; i < script.faces.size(); ++i) {
+            faceNames.append(script.faces[i].name);
+            for (const auto &entry : kColors) {
+                if (i > 0 && script.faces[i].specializeColor == QLatin1String(entry[0]) &&
+                    (discarded.colors.contains(QLatin1String(entry[1])) ||
+                     discarded.types.contains(QLatin1String(entry[2])))) {
+                    candidates.append(i);
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            return QStringLiteral("the discarded card has no colour %1 can specialize to; do it by hand")
+                .arg(nameOf(card));
+        }
+        int chosen = candidates.first();
+        if (candidates.size() > 1) {
+            if (!ctx.caster || !ctx.ask) {
+                return QStringLiteral("can't ask which face %1 specializes to; do it by hand").arg(nameOf(card));
+            }
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.text = QStringLiteral("Specialize %1: choose a colour").arg(nameOf(card));
+            for (int index : std::as_const(candidates)) {
+                PromptOption o;
+                o.key = QString::number(index);
+                o.label = script.faces[index].specializeColor;
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // asked: the resolver plans again with the answer
+            }
+            chosen = keys.value(0).toInt();
+            if (!candidates.contains(chosen)) {
+                return QStringLiteral("that is not a face %1 can specialize to").arg(nameOf(card));
+            }
+        }
+        planned.append(std::make_shared<SetStateEffect>(controller, card, faceNames, false, faceNames.at(chosen)));
+        return {};
+    }
+
     /// The plain `Defined$ Remembered | Mode$ TurnFaceUp` link over cards that will all lie face down in exile. False
     /// leaves every other form to the battlefield reading.
     static bool planExileTurnUp(const rules::ScriptAbility &link,

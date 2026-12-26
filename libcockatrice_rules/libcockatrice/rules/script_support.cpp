@@ -9853,6 +9853,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
+        } else if (entry.family == QLatin1String("Specialize")) {
+            // KW-SPECIALIZE: CardScript::parse writes `Specialize:<cost>` as a SetState ability (judged by the `A:`
+            // checks) when the card has a specialized face for each colour. Anything else stays manual.
+            entry.recognised = true;
+            bool expanded = false;
+            for (const ScriptAbility &ability : face.abilities) {
+                expanded = expanded || (ability.api == QLatin1String("SetState") &&
+                                        ability.param(QStringLiteral("Mode")) == QLatin1String("Specialize"));
+            }
+            if (!expanded) {
+                entry.reasons.append(QStringLiteral("keyword:Specialize.shape"));
+            }
         } else if (entry.family == QLatin1String("Class")) {
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;
