@@ -6286,7 +6286,8 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
 
 bool controllerIsCorrupted(const Server_Player *player)
 {
-    const Server_Counter *poison = player ? player->getCounters().value(player->getPoisonCounterId(), nullptr) : nullptr;
+    const Server_Counter *poison =
+        player ? player->getCounters().value(player->getPoisonCounterId(), nullptr) : nullptr;
     return poison && poison->getCount() >= 3;
 }
 

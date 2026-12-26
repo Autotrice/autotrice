@@ -1923,16 +1923,18 @@ std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
     if (!spell || spell->isOfferedTrigger() || spell->isOfferedAbility() || !spell->isRememberedKnown()) {
         return std::nullopt;
     }
-    const std::optional<QString> set = rules::CountExpr::parseAmount(link.param(key).trimmed(), svars).corruptedPlayerSet();
+    const std::optional<QString> set =
+        rules::CountExpr::parseAmount(link.param(key).trimmed(), svars).corruptedPlayerSet();
     if (set != QLatin1String("Opponents")) {
         return std::nullopt;
     }
     bool snapshotted = false;
     for (const QString &line : svars) {
         const rules::ScriptAbility each = rules::ScriptAbility::parse(line);
-        snapshotted = snapshotted || (each.api == QLatin1String("Bookkeeping") &&
-                                      rules::PlayerSpec::parse(each.param(QStringLiteral("RememberObjects")).trimmed())
-                                              .kind == rules::PlayerSpec::Kind::IsCorrupted);
+        snapshotted =
+            snapshotted || (each.api == QLatin1String("Bookkeeping") &&
+                            rules::PlayerSpec::parse(each.param(QStringLiteral("RememberObjects")).trimmed()).kind ==
+                                rules::PlayerSpec::Kind::IsCorrupted);
     }
     return snapshotted ? std::optional<int>(spell->getRememberedPlayers().size()) : std::nullopt;
 }
@@ -8912,7 +8914,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
-                                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
+                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
                                    "remove arrows")
