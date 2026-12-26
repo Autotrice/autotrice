@@ -5343,9 +5343,22 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         {
             QSet<QString> seen;
             QStringList todo;
+            // t8-818e: every key that names another link: the coin, die, choice and fallback branches too.
+            const auto branchKeys = [](const rules::ScriptAbility &one) {
+                QStringList keys;
+                for (const char *name : {"WinSubAbility", "LoseSubAbility", "SubAbility", "HeadsSubAbility",
+                                         "TailsSubAbility", "FallbackAbility"}) {
+                    keys << one.param(QString::fromLatin1(name));
+                }
+                keys << one.param(QStringLiteral("Choices")).split(QLatin1Char(','));
+                // ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name
+                for (const QString &entry : one.param(QStringLiteral("ResultSubAbilities")).split(QLatin1Char(','))) {
+                    keys << entry.mid(entry.indexOf(QLatin1Char(':')) + 1);
+                }
+                return keys;
+            };
             for (const rules::ScriptAbility &one : raw) {
-                todo << one.param(QStringLiteral("WinSubAbility")) << one.param(QStringLiteral("LoseSubAbility"));
-                todo << one.param(QStringLiteral("SubAbility"));
+                todo << branchKeys(one);
             }
             while (!todo.isEmpty() && !branchAsks) {
                 const QString key = todo.takeLast().trimmed();
@@ -5355,8 +5368,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 seen.insert(key);
                 const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
                 branchAsks = one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
-                todo << one.param(QStringLiteral("WinSubAbility")) << one.param(QStringLiteral("LoseSubAbility"))
-                     << one.param(QStringLiteral("SubAbility"));
+                todo << branchKeys(one);
             }
         }
         // t8-818c: a pass whose only links were declined (Optional$ True) leaves nothing in the chain, but the marker

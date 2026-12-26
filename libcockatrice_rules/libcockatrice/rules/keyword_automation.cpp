@@ -106,6 +106,7 @@ QList<KeywordAutomation> buildTable()
     add(R"(Specialize)", K::Read);
     add(R"(Protection from blue)", K::Read);
     add(R"(Fuse)", K::Read);
+    add(R"(Spend only colored mana on X. No more than one mana of each color may be spent this way.)", K::Read);
     add(R"(Extort)", K::Read);
     add(R"(Teamwork)", K::Read);
     add(R"(As an additional cost to cast creature spells, you may pay any amount of mana. If you do, that creature enters with that many additional +1/+1 counters on it.)", K::Read);
