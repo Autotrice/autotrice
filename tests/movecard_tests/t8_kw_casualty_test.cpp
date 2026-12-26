@@ -468,6 +468,54 @@ TEST(T8KwCasualtyChoice, ParsesTheOptionalSacrificeAndTheCopyTrigger)
     const rules::CardScript bad =
         rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nK:Casualty:two\n"));
     EXPECT_FALSE(rules::ExtraCostChoice::forFace(bad.faces[0]).isSupported());
+    EXPECT_FALSE(bad.faces[0].svars.contains(QStringLiteral("CasualtyCopy"))) << "no copy trigger for a bad shape";
+    const rules::CardScript variable = rules::CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:B\nTypes:Creature\nK:Casualty:X:Sac<1/Creature>\n"));
+    EXPECT_FALSE(variable.faces[0].svars.contains(QStringLiteral("CasualtyCopy")));
+    EXPECT_TRUE(variable.faces[0].triggers.isEmpty());
+}
+
+// Undoing the payment gives the sacrificed creature back and takes the copy with it.
+TEST_F(T8KwCasualtyTest, UndoingThePaymentClearsTheSacrificeRecord)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    const int bearId = bear->getId();
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Casualty Gain", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 1, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    const int index = optionOfCard(bearId);
+    ASSERT_GE(index, 0);
+    ASSERT_EQ(answerOpen(p, {unsigned(index)}), Response::RespOk);
+    ASSERT_EQ(spell->getBargained(), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bearId), nullptr) << "the creature is back";
+    EXPECT_EQ(spell->getBargained(), 0) << "no sacrifice, no copy";
+}
+
+// A refused payment (no creature with enough power) records no sacrifice.
+TEST_F(T8KwCasualtyTest, ARefusedPaymentRecordsNoSacrifice)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Mouse", ZoneNames::TABLE), nullptr);
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Casualty Gain", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 1, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    EXPECT_EQ(spell->getBargained(), 0);
 }
 
 // Paying the sacrifice records it, and the spell is copied (two gains of 3).
@@ -490,7 +538,7 @@ TEST_F(T8KwCasualtyTest, SacrificeAFatEnoughCreatureAndTheSpellIsCopied)
     EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "Don't pay");
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ansGes), Response::RespOk);
-    EXPECT_EQ(spell->getBargained(), 1);
+    EXPECT_EQ(spell->getBargained(), 0) << "nothing is sacrificed yet";
 
     setPool(p, 0, 0, 1, 0, 0);
     GameEventStorage payGes;
@@ -498,11 +546,13 @@ TEST_F(T8KwCasualtyTest, SacrificeAFatEnoughCreatureAndTheSpellIsCopied)
     ASSERT_TRUE(notYet.hasResponse);
     EXPECT_FALSE(notYet.response.paid());
     EXPECT_EQ(optionOfCard(mouseId), -1) << "power 1 is too small to sacrifice";
+    EXPECT_EQ(spell->getBargained(), 0);
     const int index = optionOfCard(bearId);
     ASSERT_GE(index, 0) << "the power-2 creature is offered";
     ASSERT_EQ(answerOpen(p, {unsigned(index)}), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(bearId), nullptr);
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(mouseId), nullptr);
+    EXPECT_EQ(spell->getBargained(), 1) << "the sacrifice is paid";
 
     const QList<Server_Card *> mine = offers(p);
     ASSERT_EQ(mine.size(), 1) << "the casualty copy trigger is offered";

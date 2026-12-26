@@ -2225,7 +2225,11 @@ CardScript CardScript::parse(const QString &text)
             continue;
         }
         const bool casualty = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &line) {
-            return line.trimmed().startsWith(QLatin1String("Casualty:"));
+            // Only `Casualty:N` (a whole number): ExtraCostChoice refuses any other shape, so no copy trigger either.
+            const QStringList fields = line.split(QLatin1Char(':'));
+            bool numeric = false;
+            return fields.size() == 2 && fields.first().trimmed() == QLatin1String("Casualty") &&
+                   fields.at(1).trimmed().toInt(&numeric) > 0 && numeric;
         });
         if (!casualty) {
             continue;
