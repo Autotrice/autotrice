@@ -543,11 +543,12 @@ TEST_F(RemoveCounterRememberTest, CultistWithNoTargetDoesNothingAndGivesNoDiscou
     ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
     Command_PromptResponse none;
     none.set_prompt_id(game->getPendingResolve()->promptId);
-    ASSERT_EQ(send(players[0], [&] {
-                  GameCommand c;
-                  c.MutableExtension(Command_PromptResponse::ext)->CopyFrom(none);
-                  return c;
-              }()),
+    ASSERT_EQ(send(players[0],
+                   [&] {
+                       GameCommand c;
+                       c.MutableExtension(Command_PromptResponse::ext)->CopyFrom(none);
+                       return c;
+                   }()),
               Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(offer(players[0]), nullptr) << "the trigger resolved with no prompt left open";

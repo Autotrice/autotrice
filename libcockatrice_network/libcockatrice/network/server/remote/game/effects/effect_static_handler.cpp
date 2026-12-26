@@ -761,7 +761,8 @@ public:
             !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
                                                                         : ctx.spell->getOfferedEventCard();
-            // The spell may have resolved (or been countered) while its trigger waited: the card still holds its script.
+            // The spell may have resolved (or been countered) while its trigger waited: the card still holds its
+            // script.
             if (cast && !cast->isOfferedTrigger() && cast->getZone()) {
                 source = cast;
             }
