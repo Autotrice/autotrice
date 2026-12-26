@@ -181,6 +181,10 @@ struct EffectReplacementLine
     /// CE5: the same for `IsImprinted` (alone or beside `IsRemembered`): the cards the effect imprints.
     bool sourceImprinted = false;
     bool targetImprinted = false;
+    /// t8-902: a redirect line whose `ValidSource$` was `Card.ChosenCardStrict,Emblem.ChosenCard`: the filter is
+    /// dropped from @ref line and the source is read as the imprinted set (@ref sourceImprinted), which the handler
+    /// fills with the card the link's ChooseSource picked.
+    bool sourceChosen = false;
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
     /// RX1: a `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
     /// Defined$ Self | Origin$ Command | Destination$ Exile`). @ref line is then the line without the tail: a plain
