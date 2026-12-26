@@ -2837,17 +2837,16 @@ bool Server_Player::chorusApplies(const Server_Card *spell) const
     if (!face.types.contains(QLatin1String("Creature"))) {
         return false;
     }
-    for (Server_Player *holder : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (card->getFaceDown() || !serverrules::exists(card)) {
-                continue;
-            }
-            const rules::CardFace *held = serverrules::faceOf(*library, card);
-            for (const QString &line : held ? held->keywords : QStringList()) {
-                if (rules::isChorusKeyword(line)) {
-                    return true;
-                }
+    // Only the caster's own Chorus lets them pay the extra cost (CR 109.5 "you"), never an opponent's.
+    const Server_CardZone *table = getZones().value(ZoneNames::TABLE);
+    for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        if (card->getFaceDown() || !serverrules::exists(card)) {
+            continue;
+        }
+        const rules::CardFace *held = serverrules::faceOf(*library, card);
+        for (const QString &line : held ? held->keywords : QStringList()) {
+            if (rules::isChorusKeyword(line)) {
+                return true;
             }
         }
     }

@@ -506,4 +506,13 @@ TEST_F(TChorusTest, NothingIsAskedForANonCreatureSpellOrWithoutChorus)
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "an artifact spell";
 }
 
+TEST_F(TChorusTest, AnOpponentsChorusDoesNotLetYouPayTheExtraCost)
+{
+    startGame();
+    put(players[1], "Test Chorus");
+    Server_Card *spell = cast(players[0], "Test Bear");
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "only the caster's own Chorus offers the extra cost";
+}
+
 } // namespace
