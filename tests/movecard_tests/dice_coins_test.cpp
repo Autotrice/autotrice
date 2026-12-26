@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -105,6 +106,10 @@ const char *kScripts[][2] = {
                "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ Y | SubAbility$ DBIf\n"
                "SVar:Y:SVar$X/Plus.Result\n"
                "SVar:DBIf:DB$ GainLife | LifeAmount$ 100 | ConditionCheckSVar$ Result | ConditionSVarCompare$ GE6\n"},
+    {"planar",
+     "Name:Test Planar Spell\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ RollPlanarDice | SorcerySpeed$ True | SubAbility$ DBGain | SpellDescription$ Roll the planar die.\n"
+     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
@@ -120,6 +125,7 @@ std::string makeDeck()
     deck.addCard("Test D20 Spell", "main");
     deck.addCard("Test Coin Spell", "main");
     deck.addCard("Test Result Spell", "main");
+    deck.addCard("Test Planar Spell", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -287,6 +293,30 @@ TEST_F(DiceCoinsTest, SupportCheck)
             .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RollDice")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("FlipCoin")), nullptr);
+}
+
+TEST_F(DiceCoinsTest, PlanarDiceIsALoggedNoOpAndTheChainStillRuns)
+{
+    // Fractured Powerstone's shape: no required params, SorcerySpeed$ and Cost$ are fine, nothing else is read.
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ RollPlanarDice | Cost$ T | SorcerySpeed$ True")),
+              QStringList{});
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ RollPlanarDice | Bogus$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RollPlanarDice")), nullptr);
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Planar Spell", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_TRUE(rollsIn(ges).isEmpty());
+    QStringList says;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameSay::ext)) {
+            says.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+        }
+    }
+    EXPECT_TRUE(
+        says.contains(QStringLiteral("Test Planar Spell: the planar die is not used in Commander; nothing happens")))
+        << says.join('|').toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 43); // the SubAbility still ran
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)
