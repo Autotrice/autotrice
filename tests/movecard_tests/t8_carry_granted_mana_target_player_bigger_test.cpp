@@ -123,6 +123,8 @@ std::string makeDeck()
     for (int i = 0; i < 8; ++i) {
         deck.addCard("Test Meadow", "main");
     }
+    deck.addCard("Test Spell", "main");
+    deck.addCard("Test Spell", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -142,6 +144,7 @@ protected:
         rng = &testRng;
         server.library.addScript("bigger", QString::fromLatin1(kBigger));
         server.library.addScript("meadow", "Name:Test Meadow\nTypes:Land\n");
+        server.library.addScript("spell", "Name:Test Spell\nManaCost:2\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -208,6 +211,60 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// A real cast: the named card goes deck -> hand, then Command_MoveCard hand -> stack (sets off cast triggers).
+    Server_Card *cast(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_Card *card = nullptr;
+        for (int i = 0; i < deck->getCards().size() && !card; ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage moveEvents;
+                EXPECT_EQ(player->moveCard(moveEvents, deck, {&move}, hand, 0, 0), Response::RespOk);
+                card = hand->getCards().last();
+            }
+        }
+        if (!card) {
+            ADD_FAILURE() << "no " << name.toStdString();
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        return card;
+    }
+
+    static int offersOn(Server_Player *player)
+    {
+        int n = 0;
+        for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger() ? card->getOfferCount() : 0;
+        }
+        return n;
+    }
+
+    static bool hasCascadeGrant(Server_Game *game, int controllerId)
+    {
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.statics.contains(QStringLiteral("GrantCascade")) && entry.controllerId == controllerId) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static int pool(Server_Player *player, QChar letter)
@@ -279,4 +336,46 @@ TEST_F(BiggerServerTest, TargetPlayerPicksTheColorGetsTheManaAndTheCascade)
                                                 entry.controllerId == players[1]->getPlayerId());
     }
     EXPECT_TRUE(cascadeForTarget);
+
+    // The target player really casts a spell: the granted Cascade is offered, resolves, and the cast forgets the grant.
+    const int ownOffersBefore = offersOn(players[0]);
+    Server_Card *spell = cast(players[1], "Test Spell");
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(offersOn(players[1]), 1) << "the granted Cascade is offered to the caster";
+    EXPECT_EQ(offersOn(players[0]), ownOffersBefore) << "the enchanted permanent's controller is not offered it";
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[1]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard resolveOffer;
+    resolveOffer.set_card_id(offer->getId());
+    GameEventStorage offerEvents;
+    const auto offerCode = players[1]->cmdResolveCard(resolveOffer, rc, offerEvents);
+    ASSERT_EQ(offerCode, Response::RespOk);
+    bool cascaded = false; // the Cascade ran: it exiled from the caster's library
+    for (const auto *item : offerEvents.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        cascaded = cascaded || (event.HasExtension(Event_GameLogNotice::ext) &&
+                                QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                                    .contains(QStringLiteral("exiled")));
+    }
+    EXPECT_TRUE(cascaded);
+    for (const auto *item : offerEvents.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(), Event_GameLogNotice::RESOLVE_REFUSED)
+                << event.GetExtension(Event_GameLogNotice::ext).reason();
+        }
+    }
+    EXPECT_EQ(offersOn(players[1]), 0) << "the offer was consumed";
+
+    // ForgetOnCast: once that spell is cast and gone, the grant is removed and the next spell gets no Cascade.
+    Command_ResolveCard resolveSpell;
+    resolveSpell.set_card_id(spell->getId());
+    GameEventStorage spellEvents;
+    ASSERT_EQ(players[1]->cmdResolveCard(resolveSpell, rc, spellEvents), Response::RespOk);
+    EXPECT_FALSE(hasCascadeGrant(game, players[1]->getPlayerId()));
+    ASSERT_NE(cast(players[1], "Test Spell"), nullptr);
+    EXPECT_EQ(offersOn(players[1]), 0) << "the grant was forgotten on the first cast";
 }
