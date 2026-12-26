@@ -1333,6 +1333,75 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         }
     }
 
+    // COMPANION (CR 702.139a): "{3}: put your companion from outside the game into your hand", a special action its
+    // owner takes at sorcery speed (main phase of their own turn, empty stack), once per game. A card with
+    // `K:Companion` that its owner moves from their sideboard to their hand is that action: the {3} is spent from the
+    // pool when it can be paid one way; otherwise a notice says to pay it by hand. Outside sorcery timing, or when the
+    // action was already used, the move is a manual one and a notice says so (the move is never refused).
+    // Command_UndoMana refunds the {3}, returns the card to the sideboard and gives the action back.
+    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::SIDEBOARD &&
+        targetzone->getName() == ZoneNames::HAND && startzone->getPlayer() == this && targetzone->getPlayer() == this &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards() &&
+        !companionActionUsed) {
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            bool isCompanion = false;
+            if (choice) {
+                for (const QString &keyword : choice.script->faces[choice.face].keywords) {
+                    isCompanion = isCompanion || keyword.trimmed() == QLatin1String("Companion") ||
+                                  keyword.startsWith(QLatin1String("Companion:"));
+                }
+            }
+            if (isCompanion) {
+                Event_GameLogNotice notice;
+                notice.set_card_id(card->getId());
+                notice.set_card_name(card->getName().toStdString());
+                notice.set_zone_name(ZoneNames::HAND);
+                const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+                if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+                    !game->getStackOrder().isEmpty()) {
+                    gaplog::recordGap(game, QStringLiteral("refused:companion-timing"), card->getName(),
+                                      QStringLiteral("companion"), {},
+                                      QStringLiteral("not your main phase with an empty stack"),
+                                      QStringLiteral("activate"));
+                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                    notice.set_reason("companion: only in your main phase with an empty stack; pay {3} by hand");
+                } else {
+                    CostPayRequest request;
+                    request.hasCost = true;
+                    request.purposeKind = rules::SpendPurpose::Other; // a special action (CR 702.139a, 116.2g)
+                    request.cost = rules::Cost::parse(QStringLiteral("3"));
+                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                    if (paid.outcome == CostPayResult::Paid) {
+                        companionActionUsed = true;
+                        ManaRecord record = paid.record;
+                        record.cardId = card->getId();
+                        record.cardName.clear();
+                        record.companionRecorded = true;
+                        recordManaAction(record);
+                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                        notice.set_value(paid.spend.spend.total());
+                        notice.set_reason(
+                            QStringLiteral("companion: %1").arg(paid.spend.spend.toString()).toStdString());
+                    } else {
+                        QStringList why = paid.issues;
+                        if (!paid.reason.isEmpty()) {
+                            why.prepend(paid.reason);
+                        }
+                        gaplog::recordGap(game, QStringLiteral("refused:companion-cost"), card->getName(),
+                                          QStringLiteral("companion"), {}, why.join(QStringLiteral("; ")),
+                                          QStringLiteral("activate"));
+                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                        notice.set_reason(QStringLiteral("companion: pay {3} by hand (%1)")
+                                              .arg(why.join(QStringLiteral("; ")))
+                                              .toStdString());
+                    }
+                }
+                ges.enqueueGameEvent(notice, playerId);
+            }
+        }
+    }
+
     // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
     // their own main phase with an empty stack (a special action at sorcery speed), is plotted (not when the server
     // exiles it to pay a cost or for an effect): the plot cost is
