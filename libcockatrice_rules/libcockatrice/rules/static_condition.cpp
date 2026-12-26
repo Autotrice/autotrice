@@ -602,9 +602,11 @@ NameStatic NameStatic::parse(const ScriptAbility &ability)
     };
     static const QStringList defined = {QStringLiteral("Self"), QStringLiteral("Enchanted"),
                                         QStringLiteral("Equipped")};
-    // `ChosenName` and the like are read from a choice, not written on the line.
+    // `ChosenName` and the like are read from a choice, not written on the line. Every script that renames an
+    // enchanted or equipped permanent also says what it must be (`Affected$`); a line without one stays manual.
     result.supported = !result.name.isEmpty() && !result.name.startsWith(QLatin1String("Chosen")) &&
                        !result.name.contains(QLatin1Char('$')) && defined.contains(result.affectedDefined) &&
+                       (result.affectedDefined == QLatin1String("Self") || result.hasAffected) &&
                        (!result.hasAffected || result.affected.isSupported()) && onBattlefield("AffectedZone") &&
                        onBattlefield("EffectZone") && !ability.has(QStringLiteral("CharacteristicDefining")) &&
                        !StaticCondition::parse(ability).conditional;
