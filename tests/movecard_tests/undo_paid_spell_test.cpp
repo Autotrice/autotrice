@@ -3,10 +3,12 @@
  */
 
 #include "game/game_config.h"
+#include "game/remembered_object.h"
 #include "game/rewind_vote.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
@@ -19,9 +21,11 @@
 
 #include <QList>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -108,6 +112,7 @@ const std::pair<const char *, const char *> kScripts[] = {
     {"gem", "Name:Test Gem\nTypes:Artifact Treasure\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ G\n"},
     {"engine", "Name:Test Engine\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ G | LifeAmount$ 1\n"},
     {"leader", "Name:Test Leader\nManaCost:G\nTypes:Legendary Creature Human\nPT:2/2\n"},
+    {"doom", "Name:Test Doom\nManaCost:G\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck(bool commander)
@@ -116,8 +121,8 @@ std::string makeDeck(bool commander)
     if (commander) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name :
-         {"Test Sprout", "Test Bloom", "Test Growth", "Test Reducer", "Test Gem", "Test Engine", "Test Leader"}) {
+    for (const char *name : {"Test Sprout", "Test Bloom", "Test Growth", "Test Reducer", "Test Gem", "Test Engine",
+                             "Test Leader", "Test Doom"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -318,6 +323,52 @@ protected:
             }
         }
         return -1;
+    }
+
+    /// Undoes without the end of a command, which sends the notices off; returns those.
+    static QList<Event_GameLogNotice>
+    undoNotices(Server_Player *player, Response::ResponseCode &response, int toId = -1)
+    {
+        Command_UndoResolve command;
+        if (toId >= 0) {
+            command.set_to_record_id(toId);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        response = player->cmdUndoResolve(command, rc, ges);
+        QList<Event_GameLogNotice> notices;
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext));
+            }
+        }
+        return notices;
+    }
+
+    static int countOf(const QList<Event_GameLogNotice> &notices, Event_GameLogNotice::NoticeType type)
+    {
+        return int(std::count_if(notices.cbegin(), notices.cend(),
+                                 [type](const Event_GameLogNotice &notice) { return notice.notice_type() == type; }));
+    }
+
+    QList<int> historyIds() const
+    {
+        QList<int> ids;
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            ids.append(game->resolveRecordAt(i).id);
+        }
+        return ids;
+    }
+
+    /// The card leaves the battlefield outside any command, so no entry knows of it.
+    static void bury(Server_Player *player, const Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::TABLE), {&move}, zone(player, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
     }
 
     static bool isIn(Server_Player *player, const char *name, Server_Card *card)
@@ -653,6 +704,231 @@ TEST_F(UndoPaidSpellTest, UndoOfAResolvedSpellAndThenOfItsCastGivesTheManaBack)
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_FALSE(grove->getTapped());
     expectSame(start);
+}
+
+/// Tap, cast, pay, tap, cast, pay: the second land was tapped after the first payment, so it goes back as well.
+TEST_F(UndoPaidSpellTest, ARewindOverTwoSpellsTakesTheManaMadeBetweenThemBack)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *other = put(p, "Test Grove");
+    Server_Card *first = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    const QStringList tapped = dump();
+    ASSERT_EQ(cast(p, first), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(pay(p, first), Response::RespOk);
+    ASSERT_EQ(tap(p, other), Response::RespOk);
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    ASSERT_EQ(pay(p, second), Response::RespOk);
+    undoentries::clearKeyframes(game); // so that the entries go one by one
+
+    ASSERT_EQ(undo(p, target), Response::RespOk);
+    EXPECT_FALSE(other->getTapped());
+    EXPECT_EQ(green(p), 1);
+    expectSame(tapped);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_FALSE(grove->getTapped());
+    EXPECT_NE(undoMana(p), Response::RespOk) << "nothing is left behind";
+}
+
+TEST_F(UndoPaidSpellTest, ARewindOverTwoResolvedSpellsTakesTheManaMadeBetweenThemBack)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *other = put(p, "Test Grove");
+    Server_Card *first = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    const QStringList tapped = dump();
+    ASSERT_EQ(cast(p, first), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(pay(p, first), Response::RespOk);
+    ASSERT_EQ(tap(p, other), Response::RespOk);
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    ASSERT_EQ(pay(p, second), Response::RespOk);
+    ASSERT_EQ(resolve(p, second), Response::RespOk);
+    ASSERT_EQ(resolve(p, first), Response::RespOk);
+
+    ASSERT_EQ(undo(p, target), Response::RespOk);
+    EXPECT_FALSE(other->getTapped());
+    expectSame(tapped);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_NE(undoMana(p), Response::RespOk) << "nothing is left behind";
+}
+
+/// The older of two casts can't be undone: the newer one, its payment and the history are put back.
+TEST_F(UndoPaidSpellTest, ARewindThatIsRefusedHalfwayChangesNothing)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *other = put(p, "Test Grove");
+    Server_Card *first = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(cast(p, first), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(pay(p, first, {grove}), Response::RespOk);
+    put(p, "Test Growth", ZoneNames::HAND); // outside any command, so the entry of the first cast doesn't know of it
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    ASSERT_EQ(pay(p, second, {other}), Response::RespOk);
+    ASSERT_EQ(resolve(p, second), Response::RespOk);
+    const QStringList now = dump();
+    const QList<int> ids = historyIds();
+
+    Response::ResponseCode response = Response::RespOk;
+    const auto notices = undoNotices(p, response, target);
+    EXPECT_NE(response, Response::RespOk);
+    expectSame(now);
+    EXPECT_EQ(historyIds(), ids);
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::UNDO_RESOLVE_FAILED), 1);
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::RESOLVE_UNDONE), 0) << "nobody is told of what was put back";
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::MANA_UNDONE), 0);
+    // The entries that were put back still work.
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, second));
+    EXPECT_FALSE(other->getTapped());
+    EXPECT_TRUE(grove->getTapped());
+}
+
+/// Undo mana can't clear the way either, so a refusal would block both for good: the undo goes on without the mana.
+TEST_F(UndoPaidSpellTest, UndoOfACastGoesOnWithoutTheManaWhenUndoManaIsStuck)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *other = put(p, "Test Grove");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    ASSERT_EQ(pay(p, sprout, {grove}), Response::RespOk);
+    ASSERT_EQ(tap(p, other), Response::RespOk);
+    bury(p, other);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+
+    Response::ResponseCode response = Response::RespContextError;
+    const auto notices = undoNotices(p, response);
+    EXPECT_EQ(response, Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    EXPECT_TRUE(grove->getTapped());
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::RESOLVE_UNDONE), 1);
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::MANA_UNDONE), 0);
+    ASSERT_EQ(countOf(notices, Event_GameLogNotice::UNDO_MANA_FAILED), 1);
+    for (const Event_GameLogNotice &notice : notices) {
+        if (notice.notice_type() == Event_GameLogNotice::UNDO_MANA_FAILED) {
+            EXPECT_NE(notice.reason().find("could not be returned"), std::string::npos) << notice.reason();
+        }
+    }
+}
+
+/// Undo mana still works at first, so the rewind is refused whole; one undo at a time then gets all the way.
+TEST_F(UndoPaidSpellTest, ARewindRefusedOverLostManaStillGoesOneUndoAtATime)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *lost = put(p, "Test Grove");
+    Server_Card *third = put(p, "Test Grove");
+    Server_Card *first = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(cast(p, first), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(pay(p, first, {grove}), Response::RespOk);
+    ASSERT_EQ(tap(p, lost), Response::RespOk);
+    bury(p, lost);
+    ASSERT_EQ(cast(p, second), Response::RespOk);
+    ASSERT_EQ(pay(p, second, {third}), Response::RespOk);
+    undoentries::clearKeyframes(game);
+    const QStringList now = dump();
+    const QList<int> ids = historyIds();
+
+    EXPECT_NE(undo(p, target), Response::RespOk);
+    expectSame(now);
+    EXPECT_EQ(historyIds(), ids);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, second));
+    EXPECT_FALSE(third->getTapped());
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, first));
+    EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().isEmpty());
+}
+
+/// A refused undo made a sacrificed token again and took it away once more. What an older entry says of that token, and
+/// what the game noted of its return, is as before, so the entry finds the token once it is really back.
+TEST_F(UndoPaidSpellTest, ARefusedUndoKeepsWhatOlderEntriesSayOfASacrificedToken)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *reducer = put(p, "Test Reducer");
+    Server_Card *leader = put(p, "Test Leader");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    GameCommand command;
+    auto *made = command.MutableExtension(Command_CreateToken::ext);
+    made->set_zone(ZoneNames::TABLE);
+    made->set_card_name("Test Gem");
+    made->set_destroy_on_zone_change(true);
+    made->set_x(0);
+    made->set_y(0);
+    ASSERT_EQ(run(p, command), Response::RespOk);
+    const auto gemOnTable = [p]() -> Server_Card * {
+        for (Server_Card *card : zone(p, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == QLatin1String("Test Gem")) {
+                return card;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *gem = gemOnTable();
+    ASSERT_NE(gem, nullptr);
+    // An effect that lasts while the Leader is there, and names the token.
+    EffectStatic effect;
+    effect.controllerId = p->getPlayerId();
+    effect.sourcePlayerId = p->getPlayerId();
+    effect.sourceCardId = reducer->getId();
+    effect.sourceCard = reducer;
+    effect.remembers = true;
+    effect.remembered = {recordObject(leader)};
+    effect.imprinted = {recordObject(gem)};
+    effect.exileOnMoved = true;
+    game->addEffectStatic(effect);
+    Server_Card *doom = put(p, "Test Doom", ZoneNames::STACK);
+    GameCommand aim;
+    auto *arrow = aim.MutableExtension(Command_CreateArrow::ext);
+    arrow->set_start_player_id(p->getPlayerId());
+    arrow->set_start_zone(ZoneNames::STACK);
+    arrow->set_start_card_id(doom->getId());
+    arrow->set_target_player_id(p->getPlayerId());
+    arrow->set_target_zone(ZoneNames::TABLE);
+    arrow->set_target_card_id(leader->getId());
+    ASSERT_EQ(run(p, aim), Response::RespOk);
+    ASSERT_EQ(resolve(p, doom), Response::RespOk);
+    ASSERT_TRUE(isIn(p, ZoneNames::GRAVE, leader));
+    ASSERT_TRUE(game->getEffectStatics().isEmpty());
+
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    ASSERT_EQ(pay(p, sprout, {gem}), Response::RespOk);
+    ASSERT_EQ(gemOnTable(), nullptr);
+    Server_Card *drawn = put(p, "Test Growth", ZoneNames::HAND); // no entry knows of it, so the undo is refused
+    const QStringList now = dump();
+    const auto returns = game->returnedAs.size();
+    ASSERT_NE(undo(p), Response::RespOk);
+    expectSame(now);
+    EXPECT_EQ(game->returnedAs.size(), returns);
+
+    CardToMove move;
+    move.set_card_id(drawn->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::HAND), {&move}, zone(p, ZoneNames::DECK), 0, 0), Response::RespOk);
+    ASSERT_EQ(undo(p), Response::RespOk);
+    ASSERT_NE(gemOnTable(), nullptr);
+    ASSERT_EQ(undo(p), Response::RespOk) << "the spell that killed the Leader";
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    const QList<RememberedObject> &imprinted = game->getEffectStatics().first().imprinted;
+    ASSERT_EQ(imprinted.size(), 1);
+    EXPECT_EQ(serverrules::rememberedCard(game, imprinted.first()), gemOnTable());
 }
 
 } // namespace

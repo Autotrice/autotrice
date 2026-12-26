@@ -349,10 +349,18 @@ public:
     [[nodiscard]] bool hasPaymentFor(int spellId) const;
     /// Whether a payment for @p spell itself, as it is on the stack now, is in the mana history.
     [[nodiscard]] bool isPaidFor(const Server_Card *spell) const;
+    /// Why the payment for @p spells can't be taken back yet: another mana action is newer. Empty when none is.
+    [[nodiscard]] QString newerManaThanPaymentsFor(const QList<Server_Card *> &spells) const;
     /// Takes back every payment for @p spells, which are on this player's stack. Only the newest mana action can be
-    /// taken back. Empty on success, else why not: some payments may be taken back already, so the caller has to
-    /// restore the game then.
-    QString takeBackPaymentsFor(const QList<Server_Card *> &spells, GameEventStorage &ges);
+    /// taken back: one that is newer than such a payment goes too with @p newerToo, else it is refused. Empty on
+    /// success, else why not: some mana may be taken back already, so the caller has to restore the game then.
+    QString takeBackPaymentsFor(const QList<Server_Card *> &spells, bool newerToo, GameEventStorage &ges);
+    [[nodiscard]] bool hasManaHistory() const
+    {
+        return !manaHistory.isEmpty();
+    }
+    /// Takes the newest mana action back. Empty on success, else why not.
+    QString undoNewestMana(GameEventStorage &ges);
     int getManaActionsRecorded() const override
     {
         return manaActionsRecorded;

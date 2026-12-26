@@ -584,7 +584,58 @@ QString undoEntry(Server_Game *game, const ResolveRecord &entry)
     return {};
 }
 
-QString undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, GameEventStorage &ges)
+KeptGame::KeptGame(Server_Game *_game)
+    : game(_game),
+      snapshot(std::make_unique<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(_game))),
+      history(_game->keepUndoHistory())
+{
+    game->snapshotRegistry().hold(snapshot.get(), snapshot->referencedCards());
+}
+
+KeptGame::~KeptGame()
+{
+    game->snapshotRegistry().release(snapshot.get());
+}
+
+bool KeptGame::putBack()
+{
+    if (snapshot->restore(game)) {
+        game->putBackUndoHistory(*history);
+        return true;
+    }
+    qWarning() << "KeptGame: the game could not be put back";
+    game->markRewindResync();
+    return false;
+}
+
+bool anyManaHistory(Server_Game *game)
+{
+    const auto players = game->getPlayers();
+    return std::any_of(players.cbegin(), players.cend(), [](Server_AbstractPlayer *participant) {
+        const auto *player = qobject_cast<Server_Player *>(participant);
+        return player && player->hasManaHistory();
+    });
+}
+
+static bool isManaStuck(Server_Player *player)
+{
+    return player->hasManaHistory() && !player->canUndoManaSince(0);
+}
+
+QSet<int> playersWithStuckMana(Server_Game *game)
+{
+    QSet<int> stuck;
+    for (Server_AbstractPlayer *participant : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        if (player && isManaStuck(player)) {
+            stuck.insert(player->getPlayerId());
+        }
+    }
+    return stuck;
+}
+
+QString
+undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo &payments, GameEventStorage &ges)
 {
     QMap<Server_Player *, QList<Server_Card *>> paid;
     if (entry.delta) {
@@ -608,6 +659,7 @@ QString undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, Gam
     if (paid.isEmpty()) {
         return undoEntry(game, entry);
     }
+    payments.seen = true;
     // Named now: an ability is gone after the undo, and a face-down spell shows its face in the hand.
     QMap<int, QString> names;
     for (auto it = paid.constBegin(); it != paid.constEnd(); ++it) {
@@ -617,32 +669,57 @@ QString undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, Gam
     // Whether the entry can be undone shows only once the payment is back: a cost can have moved cards that it names.
     // So the game is kept as it is now, and put back when anything is refused. What the payment's undo would send is
     // dropped either way: after a refusal nothing has changed, and else the players get the whole table again.
-    const auto before = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
-    game->snapshotRegistry().hold(before.get(), before->referencedCards());
+    // Refused only while Undo mana can clear the way, else neither undo would ever work again.
+    const auto stuck = [&payments](Server_Player *holder) {
+        return payments.stuckPlayers ? payments.stuckPlayers->contains(holder->getPlayerId()) : isManaStuck(holder);
+    };
+    QMap<Server_Player *, QString> leftBehind; // whose payments stay, and why
+    for (auto it = paid.constBegin(); it != paid.constEnd() && !payments.rewind; ++it) {
+        const QString newer = it.key()->newerManaThanPaymentsFor(it.value());
+        if (!newer.isEmpty()) {
+            if (!stuck(it.key())) {
+                return newer;
+            }
+            leftBehind.insert(it.key(), newer);
+        }
+    }
+    KeptGame before(game);
     QString reason;
-    {
+    while (true) {
         GameEventStorage dropped;
-        for (auto it = paid.constBegin(); it != paid.constEnd() && reason.isEmpty(); ++it) {
-            reason = it.key()->takeBackPaymentsFor(it.value(), dropped);
+        Server_Player *blocked = nullptr;
+        reason.clear();
+        for (auto it = paid.constBegin(); it != paid.constEnd() && !blocked; ++it) {
+            if (!leftBehind.contains(it.key())) {
+                reason = it.key()->takeBackPaymentsFor(it.value(), payments.rewind, dropped);
+                blocked = reason.isEmpty() ? nullptr : it.key();
+            }
         }
+        if (!blocked) {
+            reason = undoEntry(game, entry);
+        }
+        if (reason.isEmpty()) {
+            break;
+        }
+        if (!before.putBack() || !blocked || !stuck(blocked)) {
+            return reason;
+        }
+        leftBehind.insert(blocked, reason);
     }
-    if (reason.isEmpty()) {
-        reason = undoEntry(game, entry);
-    }
-    if (!reason.isEmpty() && !before->restore(game)) {
-        qWarning() << "undoEntryWithPayments: the game could not be put back after a refused undo";
-        game->markRewindResync();
-    }
-    game->snapshotRegistry().release(before.get());
-    if (reason.isEmpty()) {
-        for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
-            Event_GameLogNotice event;
+    for (auto it = paid.constBegin(); it != paid.constEnd(); ++it) {
+        Event_GameLogNotice event;
+        event.set_card_name(names.value(it.key()->getPlayerId()).toStdString());
+        if (leftBehind.contains(it.key())) {
+            event.set_notice_type(Event_GameLogNotice::UNDO_MANA_FAILED);
+            event.set_reason(
+                QStringLiteral("the mana could not be returned; %1").arg(leftBehind.value(it.key())).toStdString());
+            game->enqueueRefusal(event, it.key()->getPlayerId(), nullptr, ges, Server_Game::RefusalAbout::Resolve);
+        } else {
             event.set_notice_type(Event_GameLogNotice::MANA_UNDONE);
-            event.set_card_name(it.value().toStdString());
-            ges.enqueueGameEvent(event, it.key());
+            ges.enqueueGameEvent(event, it.key()->getPlayerId());
         }
     }
-    return reason;
+    return {};
 }
 
 } // namespace undoentries

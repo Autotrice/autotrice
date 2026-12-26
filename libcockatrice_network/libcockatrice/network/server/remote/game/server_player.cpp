@@ -3669,6 +3669,17 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
     };
 
+    // #3746: a rewind over payments is all or nothing, so the game is kept as it is before the first step.
+    const int eventsBefore = int(ges.getGameEventList().size());
+    std::optional<undoentries::KeptGame> kept;
+    undoentries::PaymentUndo payments;
+    payments.rewind = count > 1;
+    if (payments.rewind && undoentries::anyManaHistory(game)) {
+        payments.stuckPlayers = undoentries::playersWithStuckMana(game);
+        kept.emplace(game);
+    }
+    QList<ResolveRecord> taken;
+
     for (int done = 0; done < count; ++done) {
         const std::shared_ptr<resolvepause::PausedResolve> pausedState =
             paused ? game->getPendingResolve()->paused : nullptr;
@@ -3676,6 +3687,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
         const bool maySeeName = record.casterPlayerId == playerId || isJudge();
         if (undoentries::needsApprovalFrom(record, playerId) && !isJudge() && !approved) {
+            game->releaseTakenRecords(taken);
             fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }
@@ -3683,10 +3695,11 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const QString spellName = record.displayName(maySeeName);
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
-        QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
-                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntryWithPayments(game, record, ges)
-                         : combatDamage                           ? CombatResolver::undo(game, record, ges)
-                                                                  : CardEffectResolver::undo(game, record, ges);
+        QString reason = paused ? resolvepause::undoPausedResolve(game, ges)
+                         : record.kind == ResolveRecord::Snapshot
+                             ? undoentries::undoEntryWithPayments(game, record, payments, ges)
+                         : combatDamage ? CombatResolver::undo(game, record, ges)
+                                        : CardEffectResolver::undo(game, record, ges);
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             reason = CardEffectResolver::undo(game, *member, ges);
@@ -3699,7 +3712,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         if (!reason.isEmpty()) {
             gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
                               QStringLiteral("undo")); // GAP-LOG-3
-            // An undo to a point stops at the blocking record; what was already taken back stays undone.
+            // An undo to a point stops at the blocking record; what was already taken back stays undone, unless
+            // payments are part of it.
+            if (kept && !taken.isEmpty() && payments.seen && kept->putBack()) {
+                taken.clear(); // they are in the history again
+                ges.dropEventsAfter(eventsBefore);
+            }
+            game->releaseTakenRecords(taken);
             event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
             event.set_reason(reason.toStdString());
             enqueueNotice(event, record, maySeeName);
@@ -3712,12 +3731,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
 
         if (!paused) {
-            game->popResolveRecord();
+            taken.append(game->takeResolveRecord());
         }
         event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
                                            : Event_GameLogNotice::RESOLVE_UNDONE);
         enqueueNotice(event, record, maySeeName);
     }
+    game->releaseTakenRecords(taken);
     undoentries::noteRewind(game);
     return Response::RespOk;
 }
@@ -5214,7 +5234,31 @@ bool Server_Player::isPaidFor(const Server_Card *spell) const
                        [spell](const ManaRecord &record) { return isPaymentFor(record, spell); });
 }
 
-QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, GameEventStorage &ges)
+QString Server_Player::undoNewestMana(GameEventStorage &ges)
+{
+    if (manaHistory.isEmpty()) {
+        return QStringLiteral("there is no mana to undo");
+    }
+    const ManaRecord record = manaHistory.last();
+    const QString problem = ManaTapper::undo(game, this, record, ges);
+    if (problem.isEmpty()) {
+        manaHistory.removeLast();
+    }
+    return problem;
+}
+
+QString Server_Player::newerManaThanPaymentsFor(const QList<Server_Card *> &spells) const
+{
+    if (manaHistory.isEmpty() || std::any_of(spells.cbegin(), spells.cend(), [this](const Server_Card *spell) {
+            return isPaymentFor(manaHistory.last(), spell);
+        })) {
+        return {};
+    }
+    return QStringLiteral("mana was made or spent after %1 was paid for; undo that mana first")
+        .arg(spells.size() == 1 && !spells.first()->getFaceDown() ? spells.first()->getName() : QStringLiteral("it"));
+}
+
+QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, bool newerToo, GameEventStorage &ges)
 {
     // Looked up first: the undo of a Crew payment takes the ability off the stack.
     QSet<int> payments;
@@ -5225,18 +5269,13 @@ QString Server_Player::takeBackPaymentsFor(const QList<Server_Card *> &spells, G
         }
     }
     while (!payments.isEmpty()) {
-        const ManaRecord record = manaHistory.last();
-        if (!payments.contains(record.serial)) {
-            return QStringLiteral("mana was made or spent after %1 was paid for; undo that mana first")
-                .arg(spells.size() == 1 && !spells.first()->getFaceDown() ? spells.first()->getName()
-                                                                          : QStringLiteral("it"));
-        }
-        const QString problem = ManaTapper::undo(game, this, record, ges);
+        const int serial = manaHistory.last().serial;
+        const QString problem = newerToo || payments.contains(serial) ? undoNewestMana(ges)
+                                                                      : QStringLiteral("other mana was spent since");
         if (!problem.isEmpty()) {
             return QStringLiteral("its payment can't be taken back: %1").arg(problem);
         }
-        manaHistory.removeLast();
-        payments.remove(record.serial);
+        payments.remove(serial);
     }
     return {};
 }
