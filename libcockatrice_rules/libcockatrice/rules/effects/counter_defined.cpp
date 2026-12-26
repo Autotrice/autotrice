@@ -187,7 +187,9 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         for (const char *other :
              {"ValidTgts", "Choices", "CounterTypes", "EachFromSource", "EachExistingCounter", "UpTo",
               "DividedAsYouChoose", "Adapt", "Monstrosity", "Bolster", "RandomType", "UniqueType",
-              "CounterNumPerDefined", "TypeList", "RememberCards", "RememberPut", "RememberAmount"}) {
+              "CounterNumPerDefined", "TypeList", "RememberCards", "RememberPut", "RememberAmount", "Chooser",
+              "Subtract", "ChoiceOptional", "ChoiceAmount", "MinChoiceAmount", "ChoiceTitle", "TargetMin",
+              "TargetMax", "DividedUpTo", "MaxFromEffect"}) {
             otherForm = otherForm || ability.has(QString::fromLatin1(other));
         }
         if (ability.param(QStringLiteral("CounterTypePerDefined")).trimmed() != QLatin1String("True") || !plainKinds ||

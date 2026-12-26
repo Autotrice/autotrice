@@ -288,6 +288,15 @@ TEST_F(T8826Test, CounterTypePerDefinedSupport)
     // The per-permanent pick needs a list of kinds and a defined set.
     EXPECT_FALSE(reasons("DB$ PutCounter | Defined$ Remembered | CounterType$ Vigilance | CounterTypePerDefined$ True")
                      .isEmpty());
+    // Keys that would change who picks or how many are not read by this form, so they stay refused.
+    for (const char *extra : {"Chooser$ You", "Subtract$ True", "ChoiceOptional$ True", "ChoiceAmount$ 2",
+                              "MinChoiceAmount$ 1", "ChoiceTitle$ Pick", "TargetMin$ 1", "TargetMax$ 2",
+                              "DividedUpTo$ True", "MaxFromEffect$ 3"}) {
+        const QString line = QStringLiteral("DB$ PutCounter | Defined$ Remembered | CounterType$ Vigilance,Reach | "
+                                            "CounterTypePerDefined$ True | ") +
+                             QString::fromLatin1(extra);
+        EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty()) << extra;
+    }
     // Only the tokens an earlier link made are read.
     EXPECT_FALSE(reasons("DB$ PutCounter | Defined$ Targeted | CounterType$ Vigilance,Reach | "
                          "CounterTypePerDefined$ True")
