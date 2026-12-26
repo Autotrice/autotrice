@@ -3036,7 +3036,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                                                   extUntappedUnreadable, factsFn);
     const auto settleSelfExile = [&]() {
         if (extTapped && !extUntapped && plan.finalTapped) {
-            plan.retireEffectIds = selfExileIds;
+            plan.retireEffectIds.append(selfExileIds);
         }
     };
 
@@ -3437,6 +3437,72 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
     return pending;
 }
 
+/// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
+/// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
+/// card of the one event copies and a later entry does not. False when the card must stay manual (a refusal is shown).
+static bool applyEffectEnterCopy(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          Server_Player *controller,
+                          Server_Card *card,
+                          const rules::CardFace *face,
+                          EnterPlan &plan,
+                          GameEventStorage &ges)
+{
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        const QString key = QStringLiteral("effcopy:%1").arg(source.effectId);
+        if (plan.usedLines.contains(key)) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : source.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
+            if (spec.kind != rules::ReplacementSpec::EffectEnterCopyLine) {
+                continue;
+            }
+            const rules::CardFacts facts =
+                serverrules::factsOf(library, card, controller == source.controller, card == source.card);
+            const rules::Match matched = matchQuietly(spec.effectEnterCopy.validCard, facts);
+            if (matched == rules::Match::No) {
+                continue;
+            }
+            const auto refuse = [&](const QString &reason) {
+                emitPreMoveRefusal(game, controller, card,
+                                   {reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")}, ges);
+                plan.usedLines.insert(key);
+                plan.manualFallback = true;
+                plan.copyManualFallback = true;
+                return false;
+            };
+            if (matched != rules::Match::Yes) {
+                return refuse(QStringLiteral("whether it is a creature or planeswalker is not known"));
+            }
+            if (rules::EtbCopySpec::parse(*face).present) {
+                return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
+            }
+            const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
+            if (!copied) {
+                return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
+            }
+            const QString blocked = effecthandlers::copyBlockReason(library, copied);
+            if (!blocked.isEmpty()) {
+                return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
+            }
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enters as a copy");
+            record.casterPlayerId = controller->getPlayerId();
+            effecthandlers::applyCloneCopy(card, controller, copied->getName(), ges, record.steps);
+            game->pushResolveRecord(record);
+            plan.usedLines.insert(key);
+            if (!plan.retireEffectIds.contains(source.effectId)) {
+                plan.retireEffectIds.append(source.effectId);
+            }
+            ++plan.copyCount;
+            break;
+        }
+    }
+    return true;
+}
+
 std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Game *game,
                                                                        const rules::CardScriptLibrary &library,
                                                                        Server_Player *controller,
@@ -3465,6 +3531,12 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const bool etbVetoed = rules::checkSupport(*face).etbVetoed;
     const EnterLookahead lookahead =
         evaluateEnterLookahead(game, library, controller, card, face, nullptr, &plan, enteringWith(game, card));
+
+    // CR 616.1c: an Effect's "the next time a creature or planeswalker enters, it enters as a copy of <the chosen
+    // creature>" (Mystic Reflection) applies to every matching card of this event before the card's own lines.
+    if (!applyEffectEnterCopy(game, library, controller, card, face, plan, ges)) {
+        return std::nullopt;
+    }
 
     // CR 616.1c: enters-as-a-copy precedes other enter replacements so CR 616.1f re-evaluates the copied profile.
     const QString copyKey = QStringLiteral("copy:%1").arg(prof);
@@ -3704,7 +3776,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         entersUntappedByLine(game, library, live, card, controller, enteringSet, extUntappedUnreadable, factsFn);
     const auto settleSelfExile = [&]() {
         if (extTapped && !extUntapped && plan.finalTapped) {
-            plan.retireEffectIds = selfExileIds;
+            plan.retireEffectIds.append(selfExileIds);
         }
     };
 
