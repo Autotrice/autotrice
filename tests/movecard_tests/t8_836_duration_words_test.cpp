@@ -35,6 +35,8 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include "game/effect_duration.h"
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/card_script.h>
@@ -99,6 +101,8 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"dusk", "Name:Test Dusk\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | Defined$ Self | Power$ 2 | "
              "Toughness$ 2 | Types$ Creature | Duration$ UntilTheEndOfYourNextUpkeep\n"},
+    {"mask", "Name:Test Mask\nManaCost:2\nTypes:Artifact\nA:AB$ Animate | Cost$ 0 | ValidTgts$ Creature | "
+             "Keywords$ Flying | Duration$ UntilAnimatedFaceup\n"},
     {"truce", "Name:Test Truce\nManaCost:2\nTypes:Artifact\nA:AB$ Effect | Cost$ 0 | Stackable$ False | "
               "StaticAbilities$ STCantAttack | Duration$ ThisTurnAndNextTurn\n"
               "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature | Description$ Creatures can't attack.\n"},
@@ -110,6 +114,7 @@ std::string makeDeck()
     for (int i = 0; i < 8; ++i) {
         deck.addCard("Test Dusk", "main");
         deck.addCard("Test Truce", "main");
+        deck.addCard("Test Mask", "main");
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
@@ -189,7 +194,7 @@ protected:
         ASSERT_EQ(game->getActivePlayer(), 0);
     }
 
-    static Server_Card *put(Server_Player *player, const QString &name)
+    static Server_Card *put(Server_Player *player, const QString &name, bool faceDown = false)
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         Server_CardZone *to = player->getZones().value(ZoneNames::TABLE);
@@ -198,6 +203,7 @@ protected:
             if (cards[i]->getName() == name) {
                 CardToMove move;
                 move.set_card_id(i);
+                move.set_face_down(faceDown);
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
                 return to->getCards().last();
@@ -208,7 +214,7 @@ protected:
     }
 
     /// Activates @p source's first ability and resolves it.
-    void activate(Server_Card *source)
+    void activate(Server_Card *source, Server_Card *target = nullptr)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());
@@ -217,6 +223,17 @@ protected:
         GameEventStorage activated;
         ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
         Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        if (target) {
+            Command_CreateArrow arrow;
+            arrow.set_start_player_id(0);
+            arrow.set_start_zone(ZoneNames::STACK);
+            arrow.set_start_card_id(ability->getId());
+            arrow.set_target_player_id(0);
+            arrow.set_target_zone(ZoneNames::TABLE);
+            arrow.set_target_card_id(target->getId());
+            GameEventStorage arrowEvents;
+            ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+        }
         Command_ResolveCard resolve;
         resolve.set_card_id(ability->getId());
         GameEventStorage ges;
@@ -321,4 +338,39 @@ TEST_F(DurationWordsTest, TwoTurnEffectUndoesWithItsResolve)
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(DurationWordsTest, AnimateLastsWhileFaceDownAndEndsWhenTurnedUp)
+{
+    startGame();
+    Server_Card *mask = put(players[0], "Test Mask");
+    Server_Card *down = put(players[0], "Test Bear", true);
+    ASSERT_TRUE(down->getFaceDown());
+    activate(mask, down);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    advance(1);
+    EXPECT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn while it stays face down";
+    Command_FlipCard flip;
+    flip.set_zone(ZoneNames::TABLE);
+    flip.set_card_id(down->getId());
+    flip.set_face_down(false);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdFlipCard(flip, rc, ges), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(DurationWordsTest, AnimateFaceDownBuffUndoesAsOneUnitAndSkipsAFaceUpPermanent)
+{
+    startGame();
+    Server_Card *mask = put(players[0], "Test Mask");
+    Server_Card *down = put(players[0], "Test Bear", true);
+    activate(mask, down);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+
+    Server_Card *up = put(players[0], "Test Bear");
+    activate(mask, up);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "already face up: nothing to last";
 }

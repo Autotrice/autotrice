@@ -598,7 +598,7 @@ public:
         buff.untapHeldCounter = spec.untapHeldCounter;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
-        if (spec.duration == rules::AnimateSpec::Permanent) {
+        if (spec.duration == rules::AnimateSpec::Permanent || spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.removeCardTypes = spec.removeCardTypes;
@@ -821,6 +821,15 @@ public:
             }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
+            }
+            if (spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
+                // t8-836: it lasts only while the permanent stays face down (turning it up ends it, as for
+                // `FaceDownSetType$`); one that is already face up has nothing left to last.
+                if (!entry.second || !entry.second->getFaceDown() || !entry.second->getZone() ||
+                    entry.second->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    continue;
+                }
+                one.whileFaceDown = true;
             }
             buffs.append(one);
             const bool permanent = entry.second->getZone()->getName() == QLatin1String(ZoneNames::TABLE);

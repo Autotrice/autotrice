@@ -41,6 +41,7 @@ struct AnimateSpec
         UntilEndOfYourNextTurn, ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
         UntilYourNextUpkeep,    ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
         UntilEndOfYourNextUpkeep, ///< `UntilTheEndOfYourNextUpkeep`: lapses as the controller's next upkeep is over
+        UntilAnimatedFaceup,      ///< `UntilAnimatedFaceup`: lasts while the permanent stays face down
         UntilEndOfCombat        ///< `UntilEndOfCombat`: lapses as the combat phase ends
     };
 
