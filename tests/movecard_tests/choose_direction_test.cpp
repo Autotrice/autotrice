@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The grouped movecard suite defines the global `RNG_Abstract *rng` (movecard_rng.cpp); this file only sets it.
+// The grouped movecard suite defines the global `RNG_Abstract *rng` (movecard_rng.cpp); this file only uses it.
 
 namespace
 {
@@ -614,8 +614,58 @@ TEST_F(ChooseDirectionTest, ABarrierDeclarationAgainstTheWrongOpponentIsReported
     };
     EXPECT_EQ(declare(bear, 1), 1); // not the nearest on the left
     // A fresh attacker for the second check: the first bear is already declared. Counted issues are all attackers'.
-    const int before = declare(second, 3);
-    EXPECT_EQ(before, 1); // only the first bear's report remains; the nearest on the left adds none
+    const int firstOnly = declare(second, 3);
+    EXPECT_EQ(firstOnly, 1); // only the first bear's report remains
+    Server_Card *third = put(players[0], "Test Bear", ZoneNames::TABLE);
+    third->setPT("2/2");
+    EXPECT_EQ(declare(third, 2), 2); // a wrong opponent adds its own report: the delta is one
+}
+
+TEST_F(ChooseDirectionTest, TwoBarriersKeepOnlyTheLastChosenDirection)
+{
+    seats = 4;
+    startGame();
+    auto enterAndChoose = [&](int owner, int key) -> Server_Card * {
+        Server_Card *barrier = enterBattlefield(players[owner], "Test Barrier");
+        EXPECT_NE(barrier, nullptr);
+        Server_Card *offer = nullptr;
+        for (Server_Card *card : players[owner]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                offer = card;
+            }
+        }
+        EXPECT_NE(offer, nullptr);
+        if (!barrier || !offer) {
+            return nullptr;
+        }
+        GameEventStorage trig;
+        EXPECT_EQ(resolve(players[owner], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+        GameEventStorage answered;
+        EXPECT_EQ(choose(players[owner], pendingId(), key, answered), Response::RespOk);
+        return barrier;
+    };
+    Server_Card *first = enterAndChoose(0, 0); // left
+    ASSERT_NE(first, nullptr);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    auto attack = [&](int defender) {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = a->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false);
+    };
+    EXPECT_TRUE(attack(3).isEmpty());
+    EXPECT_EQ(attack(1).size(), 1);
+    Server_Card *second = enterAndChoose(1, 1); // right: the last chosen direction
+    ASSERT_NE(second, nullptr);
+    EXPECT_TRUE(attack(1).isEmpty()) << "the earlier Barrier's left must not stack with the later right";
+    EXPECT_EQ(attack(3).size(), 1);
+    EXPECT_EQ(attack(2).size(), 1);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(first->getChosenParity(), QStringLiteral("Left"));
+    EXPECT_TRUE(second->getChosenParity().isEmpty());
+    EXPECT_TRUE(attack(3).isEmpty());
+    EXPECT_EQ(attack(1).size(), 1);
 }
 
 TEST_F(ChooseDirectionTest, ADirectionNothingReadsStaysManual)

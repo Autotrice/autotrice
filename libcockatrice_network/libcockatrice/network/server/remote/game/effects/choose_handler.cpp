@@ -210,7 +210,8 @@ private:
 class KeepChosenDirectionEffect : public PlannedEffect
 {
 public:
-    KeepChosenDirectionEffect(Server_Card *_card, bool _right) : card(_card), right(_right)
+    KeepChosenDirectionEffect(Server_Card *_card, bool _right, QList<Server_Card *> _others = {})
+        : card(_card), right(_right), others(std::move(_others))
     {
     }
 
@@ -223,6 +224,17 @@ public:
         if (!controller) {
             return;
         }
+        // "The last chosen direction" (NonStackingEffect): a direction another Barrier still holds is dropped, each
+        // cleared one with its own undo step.
+        for (Server_Card *other : others) {
+            if (other == card || !other->getZone() || other->getChosenParity().isEmpty() ||
+                other->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                continue;
+            }
+            if (auto *otherController = qobject_cast<Server_Player *>(other->getZone()->getPlayer())) {
+                effecthandlers::applyChosenParity(other, otherController, QString(), ges, undoSteps);
+            }
+        }
         effecthandlers::applyChosenParity(card, controller, right ? QStringLiteral("Right") : QStringLiteral("Left"),
                                           ges, undoSteps);
     }
@@ -230,6 +242,7 @@ public:
 private:
     Server_Card *card;
     bool right;
+    QList<Server_Card *> others; ///< other permanents whose face keeps a direction (looked up at plan time)
 };
 
 class ChooseEffect : public PlannedEffect
@@ -901,8 +914,21 @@ public:
         if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
             // The check only lets a closing link through when the source keeps the choice for its statics. The link
             // changes state (the stored direction), so it counts as a change and out.counts stays true.
+            QList<Server_Card *> others;
+            if (ctx.library) {
+                for (Server_Player *player : ctx.players) {
+                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+                    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                        const rules::CardFace *otherFace = serverrules::faceOf(*ctx.library, card);
+                        if (card != ctx.sourcePermanent && !card->getChosenParity().isEmpty() && otherFace &&
+                            rules::hasChosenDirectionStatic(*otherFace)) {
+                            others.append(card);
+                        }
+                    }
+                }
+            }
             out.effects.append(
-                std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight));
+                std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight, others));
             return {};
         }
         out.counts = false; // a choice alone changes nothing on the board
