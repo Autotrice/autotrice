@@ -5153,7 +5153,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
 
 void Server_Player::reaskOptionalCost(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
 {
-    if (result.optionalCostGone && !game->getPendingResolve()) {
+    // A second payment of a spell whose sacrifice or tap is already made changes nothing.
+    if (result.optionalCostGone && !game->getPendingResolve() && spell->getBargained() <= 0 &&
+        spell->getTeamwork() <= 0) {
         spell->reopenExtraCostChoice();
         openCastChoice(spell, ges);
     }

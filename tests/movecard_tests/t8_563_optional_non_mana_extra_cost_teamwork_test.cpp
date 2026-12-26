@@ -559,6 +559,29 @@ TEST_F(T8563TeamworkTest, UndoUntapsTheTeamworkCreaturesAsOneUnit)
     EXPECT_TRUE(cub->getCounters().isEmpty());
 }
 
+// Both modes were chosen for a teamwork cost the server never took. "Not paid" doesn't resolve both of them; "paid"
+// (tapped by hand) does.
+TEST_F(T8563TeamworkTest, BothModesNeedTheTeamworkCostAtResolve)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Ogre", ZoneNames::TABLE), nullptr);
+    TEAMWORK_CAST(p, "Test Both Modes", 0, spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answerOpen(p, {0, 1}), Response::RespOk);
+
+    const int life = p->getLifeTotal();
+    expectPaidQuestion(p, spell, "teamwork");
+    answerOpen(p, {1});
+    EXPECT_EQ(p->getLifeTotal(), life);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "left for the players";
+    EXPECT_EQ(spell->getTeamwork(), -1) << "it can be answered again";
+
+    expectPaidQuestion(p, spell, "teamwork");
+    ASSERT_EQ(answerOpen(p, {0}), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life + 8);
+}
+
 // The number of modes follows the answer before anything is tapped. With the creature gone, the cost and the modes are
 // both asked again, so declining leaves one mode.
 TEST_F(T8563TeamworkTest, TheCreatureLeavingAsksTheCostAndTheModesAgain)

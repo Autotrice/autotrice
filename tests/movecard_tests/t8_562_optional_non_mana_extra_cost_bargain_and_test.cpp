@@ -596,6 +596,32 @@ TEST_F(T8562BargainTest, SpendingTheOnlyTreasureForManaAsksTheQuestionAgain)
     EXPECT_EQ(p->getLifeTotal(), life) << "not bargained";
 }
 
+// Paying a second time, with nothing left to sacrifice, is refused and doesn't take the bargain back.
+TEST_F(T8562BargainTest, PayingTwiceKeepsTheBargain)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *trinket = put(p, "Test Trinket", ZoneNames::TABLE);
+    ASSERT_NE(trinket, nullptr);
+    const int trinketId = trinket->getId();
+    GameEventStorage castGes;
+    Server_Card *spell = castFromHand(p, "Test Grim Search", castGes);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ansGes;
+    ASSERT_EQ(answer(p, requestOf(castGes).prompt().prompt_id(), {0}, ansGes), Response::RespOk);
+    setPool(p, 0, 0, 2, 0, 0);
+    GameEventStorage payGes;
+    pay(p, spell, payGes);
+    ASSERT_EQ(answerOpen(p, {unsigned(optionOfCard(trinketId))}), Response::RespOk);
+    ASSERT_EQ(spell->getBargained(), 1);
+
+    GameEventStorage againGes;
+    EXPECT_FALSE(pay(p, spell, againGes).response.paid());
+    EXPECT_EQ(spell->getBargained(), 1);
+    EXPECT_EQ(spell->getExtraCostChoice(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
 // The permanent leaves while the server asks what to sacrifice: the answer is refused, and the question comes back.
 TEST_F(T8562BargainTest, ThePermanentLeavingBeforeThePickIsAnsweredAsksAgain)
 {

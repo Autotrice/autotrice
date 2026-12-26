@@ -5615,6 +5615,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                 }
             }
+            if (card->getTeamwork() == 0 && card->getExtraCostChoice() == 0) {
+                // KW-TEAMWORK: the modes were chosen for a cost that the caster now says wasn't paid. Their number is
+                // judged again; which mode to drop is the players' choice, so too many are not resolved.
+                EffectPlanContext numberContext;
+                numberContext.game = game;
+                numberContext.caster = caster;
+                numberContext.library = &library;
+                numberContext.spell = card;
+                numberContext.svars = &expandedSvars;
+                numberContext.players = players;
+                int allowed = 1;
+                if (!effectsupport::amountOf(link, QStringLiteral("CharmNum"), numberContext, &allowed,
+                                             QStringLiteral("1")) ||
+                    chosen.size() > allowed) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral("more modes were chosen than this spell takes without its "
+                                                     "teamwork cost; resolve it by hand");
+                    return;
+                }
+            }
             if (chosen.isEmpty()) {
                 choiceResolvedToNoOp = true;
             }

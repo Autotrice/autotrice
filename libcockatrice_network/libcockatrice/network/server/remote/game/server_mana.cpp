@@ -7537,6 +7537,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     altChosen << source->getId();
                 } else {
                     QList<Server_Card *> candidates = altPickCards(game, player, *library, pick, spell);
+                    const qsizetype available = candidates.size();
+                    bool neededForMana = false;
                     if (pick.kind == rules::AltCostPick::Tap) {
                         // A permanent this payment taps for mana (or convoke) can't be tapped for the cost as well.
                         QSet<int> tappedForMana(request.convokePicks.cbegin(), request.convokePicks.cend());
@@ -7548,6 +7550,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                             return tappedForMana.contains(card->getId());
                                                         }),
                                          candidates.end());
+                        neededForMana = candidates.size() < available;
                     }
                     if (pick.anyCount) {
                         // KW-TEAMWORK: a creature whose power can't be read is not offered.
@@ -7567,7 +7570,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
-                        result.optionalCostGone = result.optionalCostCharged;
+                        result.optionalCostGone = result.optionalCostCharged && !neededForMana;
                         return refusedPayment(result,
                                               QStringLiteral("%1 isn't there to pay with: pay by hand").arg(pick.raw));
                     }
