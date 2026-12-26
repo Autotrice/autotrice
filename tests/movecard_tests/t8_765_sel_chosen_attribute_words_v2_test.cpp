@@ -111,6 +111,7 @@ const char *kScripts[][2] = {
 
 const char *const kLavabrink = "l/lavabrink_venturer.txt";
 const char *const kHaktos = "h/haktos_the_unscarred.txt";
+const char *const kGollum = "g/gollum_riddle_master.txt";
 
 QString forgeScript(const char *path)
 {
@@ -121,7 +122,7 @@ QString forgeScript(const char *path)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Test Zap One", "Test Zap Two",
+    for (const char *name : {"Lavabrink Venturer", "Haktos the Unscarred", "Gollum, Riddle Master", "Test Zap One", "Test Zap Two",
                              "Test Zap Four", "Test Raise", "Test Bear"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
@@ -165,7 +166,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const char *path : {kLavabrink, kHaktos}) {
+        for (const char *path : {kLavabrink, kHaktos, kGollum}) {
             server.library.addScript(path, forgeScript(path));
         }
         for (int i = 0; i < 2; ++i) {
@@ -438,7 +439,7 @@ TEST(ChosenAttributeScripts, RealForgeScriptsAreFullySupported)
     if (qEnvironmentVariable("FORGE_CARDSFOLDER").isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    for (const char *path : {kLavabrink, kHaktos}) {
+    for (const char *path : {kLavabrink, kHaktos, kGollum}) {
         const rules::CardScript script = rules::CardScript::parse(forgeScript(path));
         ASSERT_FALSE(script.faces.isEmpty()) << path;
         EXPECT_EQ(reasonsOf(script.faces[0]).join(" | ").toStdString(), "") << path;
@@ -533,6 +534,29 @@ TEST_F(ChosenAttributeTest, AVenturerThatChoseNothingHasNoReadableProtection)
     Server_Card *venturer = place(players[0], "Lavabrink Venturer", ZoneNames::TABLE);
     ASSERT_NE(venturer, nullptr);
     EXPECT_FALSE(protectionOf(server, venturer).contains("cmc"));
+}
+
+TEST_F(ChosenAttributeTest, GollumsTriggerReadsTheParityItStored)
+{
+    startGame();
+    Server_Card *gollum = enter("Gollum, Riddle Master");
+    ASSERT_NE(gollum, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(pick("Even"), Response::RespOk);
+    const auto offers = [&]() {
+        int n = 0;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger() ? 1 : 0;
+        }
+        return n;
+    };
+
+    Server_Card *odd = place(players[1], "Test Zap One", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], odd, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(offers(), 0) << "mana value 1 is not the chosen quality";
+    Server_Card *even = place(players[1], "Test Zap Two", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], even, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(offers(), 1);
 }
 
 TEST_F(ChosenAttributeTest, HaktosDrawsItsNumberAndKeepsOnlyThatManaValue)

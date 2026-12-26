@@ -1624,6 +1624,10 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
+                // t8-765: `cmcChosenEvenOdd` reads the parity the watcher stored as it entered; none leaves it unknown.
+                if (watcher.card && !watcher.card->getChosenParity().isEmpty()) {
+                    context.spell.card.chosenEvenOdd = watcher.card->getChosenParity() == QLatin1String("Even");
+                }
                 // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
