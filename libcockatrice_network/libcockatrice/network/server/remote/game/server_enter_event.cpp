@@ -4085,8 +4085,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                             }
                             if (!grantedSpec.rememberedCounters.needsRemembered) {
                                 // A line that cannot apply to this card needs no ability-loss answer.
-                                const rules::CardFacts judged = holderFactsForLookahead(
-                                    lookahead, library, controller, holderPlayer, card, holder);
+                                const rules::CardFacts judged =
+                                    holderFactsForLookahead(lookahead, library, controller, holderPlayer, card, holder);
                                 if (grantedSpec.rememberedCounters.validCard.matches(judged) == rules::Match::No) {
                                     continue;
                                 }
