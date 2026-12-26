@@ -9,20 +9,28 @@
 #include "game/server_abstract_player.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
 #include <gtest/gtest.h>
 #include <iostream>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -88,4 +96,283 @@ TEST(StickerSheetPut, OtherFormsStayManual)
 TEST(StickerSheetPut, TheHandlerIsRegistered)
 {
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker")), nullptr);
+}
+
+namespace
+{
+class FixedRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+class StickerPutTest : public ::testing::Test
+{
+protected:
+    FixedRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+    int ticketId = -1;
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("sheet", SHEET);
+        server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(int tickets)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            DeckList deck;
+            deck.addCard("Test Sheet", "main");
+            for (int n = 0; n < 30; ++n) {
+                deck.addCard("Test Bear", "main");
+            }
+            Command_DeckSelect cmd;
+            cmd.set_deck(deck.writeToString_Native().toStdString());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+
+        Command_CreateCounter counter;
+        counter.set_counter_name("ticket");
+        counter.mutable_counter_color()->set_r(1);
+        counter.mutable_counter_color()->set_g(2);
+        counter.mutable_counter_color()->set_b(3);
+        counter.set_radius(20);
+        counter.set_value(tickets);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateCounter(counter, rc, ges), Response::RespOk);
+        for (auto it = players[0]->getCounters().constBegin(); it != players[0]->getCounters().constEnd(); ++it) {
+            ticketId = it.key();
+        }
+        ASSERT_GE(ticketId, 0);
+    }
+
+    int tickets() const
+    {
+        return players[0]->getCounters().value(ticketId)->getCount();
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Plans the link as a chain would: earlier effects' tickets and chosen stickers are visible to later links.
+    struct Chain
+    {
+        QMap<QString, QString> svars;
+        EffectPlan plan;
+        QStringList lastOffered;
+        QString pick; ///< option key suffix (the sticker SVar) to choose; empty: the first option
+    };
+
+    QString planLink(Chain &chain, Server_Card *target, const QString &params, const QString &pick)
+    {
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
+        EXPECT_NE(handler, nullptr);
+        EffectPlanContext ctx;
+        ctx.game = game;
+        ctx.caster = players[0];
+        ctx.library = &server.library;
+        ctx.sourcePermanent = target;
+        ctx.svars = &chain.svars;
+        ctx.setSVar = [&chain](const QString &name, const QString &value) { chain.svars.insert(name, value); };
+        ctx.plannedPlayerCounters = [&chain](const Server_Player *player, const QString &kind) {
+            int total = 0;
+            for (const auto &effect : chain.plan.effects) {
+                total += effect->plannedPlayerCounter(player, kind);
+            }
+            return total;
+        };
+        ctx.ask = [&chain, &pick](const PromptSpec &spec, QStringList &keys) {
+            chain.lastOffered.clear();
+            for (const PromptOption &option : spec.options) {
+                chain.lastOffered.append(option.key);
+                if (!pick.isEmpty() && option.key.endsWith(QLatin1Char(':') + pick)) {
+                    keys = {option.key};
+                }
+            }
+            if (keys.isEmpty()) {
+                keys = {spec.options.value(0).key};
+            }
+            return true;
+        };
+        chain.lastOffered.clear();
+        return handler->plan(rules::ScriptAbility::parse(QStringLiteral("DB$ PutSticker | ") + params), ctx,
+                             chain.plan);
+    }
+};
+} // namespace
+
+TEST_F(StickerPutTest, ResolveAndUndoFindTheSheetInTheSideboard)
+{
+    startGame(5);
+    Server_Card *sheet = put(players[0], QStringLiteral("Test Sheet"), ZoneNames::SIDEBOARD);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(sheet, nullptr);
+    ASSERT_NE(bear, nullptr);
+    bear->setOwnerPlayerId(players[0]->getPlayerId());
+
+    Chain chain;
+    ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK2")).isEmpty());
+    ASSERT_EQ(chain.plan.effects.size(), 1);
+    QList<ResolveUndoStep> steps;
+    GameEventStorage ges;
+    chain.plan.effects[0]->execute(ges, steps);
+    ASSERT_EQ(steps.size(), 1);
+    EXPECT_EQ(tickets(), 2);
+    EXPECT_EQ(bear->getStickers().size(), 1);
+    EXPECT_TRUE(sheet->getStickers().contains(QStringLiteral("STK2")));
+
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
+    EXPECT_TRUE(handler->checkUndo(game, steps[0]).isEmpty());
+    GameEventStorage undoGes;
+    handler->undo(game, steps[0], undoGes);
+    EXPECT_TRUE(bear->getStickers().isEmpty());
+    EXPECT_FALSE(sheet->getStickers().contains(QStringLiteral("STK2")));
+    EXPECT_EQ(tickets(), 5);
+}
+
+TEST_F(StickerPutTest, ARuleBreakingOwnerIsRefused)
+{
+    startGame(5);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Sheet"), ZoneNames::SIDEBOARD), nullptr);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setOwnerPlayerId(players[1]->getPlayerId()); // stolen: players[0] controls it but does not own it
+
+    Chain chain;
+    EXPECT_FALSE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QString()).isEmpty());
+    EXPECT_TRUE(chain.plan.effects.isEmpty());
+}
+
+TEST_F(StickerPutTest, ChainedLinksDoNotReofferOrOverspend)
+{
+    startGame(4);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Sheet"), ZoneNames::SIDEBOARD), nullptr);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setOwnerPlayerId(players[0]->getPlayerId());
+
+    Chain chain;
+    ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK2")).isEmpty());
+    EXPECT_EQ(chain.lastOffered.size(), 3);
+    // 4 tickets, 3 already planned: the 2-ticket sticker is out of reach and STK2 is spent.
+    ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QString()).isEmpty());
+    ASSERT_EQ(chain.lastOffered.size(), 1);
+    EXPECT_TRUE(chain.lastOffered[0].endsWith(QStringLiteral(":STK1")));
+    // Name sticker planned too: nothing left to offer, so nothing more is planned.
+    const int planned = chain.plan.effects.size();
+    ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QString()).isEmpty());
+    EXPECT_TRUE(chain.lastOffered.isEmpty());
+    EXPECT_EQ(chain.plan.effects.size(), planned);
 }

@@ -11,6 +11,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -24,6 +25,8 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("PutSticker");
+/// Plan-time SVar listing the stickers (`sheetId:svar`) earlier PutSticker links of this resolve already chose.
+const QString kPlannedSvar = QStringLiteral("__PutStickerPlanned");
 
 int ticketCounterId(const Server_Player *player)
 {
@@ -49,6 +52,11 @@ public:
     {
     }
 
+    int plannedPlayerCounter(const Server_Player *player, const QString &kind) const override
+    {
+        return player == payer && kind == QLatin1String("ticket") ? -sticker.tickets : 0;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         int paid = 0;
@@ -64,6 +72,7 @@ public:
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
         step.data.insert(QStringLiteral("payer"), payer->getPlayerId());
+        step.data.insert(QStringLiteral("owner"), target->getOwnerPlayerId());
         step.data.insert(QStringLiteral("target"), target->getId());
         step.data.insert(QStringLiteral("sheet"), sheet->getId());
         step.data.insert(QStringLiteral("label"), sticker.label());
@@ -78,18 +87,6 @@ private:
     Server_Card *sheet;
     rules::StickerSpec sticker;
 };
-
-Server_Card *findCard(Server_Game *game, int id)
-{
-    for (Server_AbstractPlayer *player : game->getPlayers()) {
-        for (Server_CardZone *zone : player->getZones()) {
-            if (Server_Card *card = zone->getCard(id)) {
-                return card;
-            }
-        }
-    }
-    return nullptr;
-}
 
 class PutStickerHandler : public EffectHandler
 {
@@ -113,9 +110,18 @@ public:
         if (!target) {
             return QStringLiteral("the permanent to put the sticker on has left the battlefield");
         }
+        // CR 123.3a / 701.51a: a player puts a sticker only on an object they own.
+        if (target->getOwnerPlayerId() != ctx.caster->getPlayerId()) {
+            return QStringLiteral("you don't own the permanent to put the sticker on; put it on by hand");
+        }
         const QString kind = link.param(QStringLiteral("Kind")).trimmed();
         const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
-        const int tickets = ticketsOf(ctx.caster);
+        // Earlier PutSticker links of this resolve have not run yet: count their tickets and chosen stickers.
+        const int tickets =
+            ticketsOf(ctx.caster) +
+            (ctx.plannedPlayerCounters ? ctx.plannedPlayerCounters(ctx.caster, QStringLiteral("ticket")) : 0);
+        const QStringList alreadyChosen =
+            ctx.svars ? ctx.svars->value(kPlannedSvar).split(QLatin1Char(','), Qt::SkipEmptyParts) : QStringList();
 
         struct Offer
         {
@@ -141,7 +147,8 @@ public:
                 for (const QString &line : face.keywords) {
                     for (const rules::StickerSpec &sticker : rules::parseStickerSheet(line, face.svars)) {
                         if ((!kind.isEmpty() && sticker.kind != kind) || sticker.tickets > tickets ||
-                            sheet->getStickers().contains(sticker.svar)) {
+                            sheet->getStickers().contains(sticker.svar) ||
+                            alreadyChosen.contains(QStringLiteral("%1:%2").arg(sheet->getId()).arg(sticker.svar))) {
                             continue;
                         }
                         PromptOption option;
@@ -170,12 +177,16 @@ public:
             return QStringLiteral("the chosen sticker is no longer available");
         }
         out.effects.append(std::make_shared<PutStickerEffect>(ctx.caster, target, chosen->sheet, chosen->sticker));
+        if (ctx.setSVar) {
+            ctx.setSVar(kPlannedSvar, (alreadyChosen + QStringList{keys.value(0)}).join(QLatin1Char(',')));
+        }
         return {};
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        const Server_Card *target = findCard(game, step.data.value(QStringLiteral("target")).toInt());
+        const Server_Card *target = serverrules::findCardInAnyZone(
+            game, step.data.value(QStringLiteral("owner")).toInt(), step.data.value(QStringLiteral("target")).toInt());
         if (!target || target->getStickers().isEmpty() ||
             target->getStickers().last() != step.data.value(QStringLiteral("label")).toString()) {
             return QStringLiteral("the sticker is no longer the last one on its permanent");
@@ -185,10 +196,12 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        if (Server_Card *target = findCard(game, step.data.value(QStringLiteral("target")).toInt())) {
+        if (Server_Card *target = serverrules::findCardInAnyZone(game, step.data.value(QStringLiteral("owner")).toInt(),
+                                                                 step.data.value(QStringLiteral("target")).toInt())) {
             target->removeLastSticker();
         }
-        if (Server_Card *sheet = findCard(game, step.data.value(QStringLiteral("sheet")).toInt())) {
+        if (Server_Card *sheet = serverrules::findCardInAnyZone(game, step.data.value(QStringLiteral("payer")).toInt(),
+                                                                step.data.value(QStringLiteral("sheet")).toInt())) {
             sheet->removeSticker(step.data.value(QStringLiteral("svar")).toString());
         }
         const int paid = step.data.value(QStringLiteral("paid")).toInt();
