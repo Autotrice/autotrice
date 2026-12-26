@@ -1648,7 +1648,16 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                 : host == QLatin1String("ParentTarget");
         const bool originOk = origin == QLatin1String("Exile") ||
                               (origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("AttachedToPlayer")));
-        if (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield")) {
+        // t8-800: the cards a delayed trigger carries return from a graveyard attached to the caster (`Defined$
+        // Remembered | AttachedToPlayer$ You`, Lynde). The server checks each is an Aura that can enchant a player.
+        bool returnedToYou = one && ability.has(QStringLiteral("AttachedToPlayer")) && host == QLatin1String("You") &&
+                             !transformed && ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                             origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
+        for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle",
+                                "GainControl", "DefinedPlayer", "Chooser", "ValidTgts"}) {
+            returnedToYou = returnedToYou && !ability.has(QLatin1String(key));
+        }
+        if (!returnedToYou && (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield"))) {
             reasons.append(QStringLiteral("param:ChangeZone.AttachedTo"));
         }
     }
