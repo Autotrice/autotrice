@@ -2672,7 +2672,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
 static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LifeGainAmount &out)
 {
     static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer", "ReplaceWith", "AILogic",
-                                           "Description", "Prevent",     "CheckSVar",   "SVarCompare"};
+                                           "Description", "Prevent",     "CheckSVar",   "SVarCompare", "ValidSource"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GainLife") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
@@ -2688,6 +2688,15 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     out.condition = StaticCondition::parseParams(r);
     if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
         return false;
+    }
+    // `ValidSource$ SpellAbility` (Rain of Gore): only a gain a spell or ability causes. The server knows the cause
+    // of a life change (Server_Game::lifeLossCauseController); only the "loses that much life instead" body reads it.
+    if (r.has(QStringLiteral("ValidSource"))) {
+        if (r.param(QStringLiteral("ValidSource")).trimmed() != QLatin1String("SpellAbility") ||
+            r.has(QStringLiteral("Prevent"))) {
+            return false;
+        }
+        out.spellAbilityCause = true;
     }
     if (r.has(QStringLiteral("Prevent"))) {
         // "If a player would gain life, that player gains no life instead": no amount body.
@@ -2713,6 +2722,9 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
         }
         out.loseInstead = true;
         return true;
+    }
+    if (out.spellAbilityCause) {
+        return false;
     }
     // An amount body is only read for the holder's own gain (as before): others' gain lines stay manual.
     if (who != QLatin1String("You")) {
