@@ -1175,7 +1175,8 @@ TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAManaAbilityOffersNothing)
     // so there is no ability whose cost the Palace's mana could be spent on.
     EXPECT_NE(activateCmd(players[0], filter, 0), Response::RespOk);
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
-        EXPECT_FALSE(card->isOfferedAbility()) << "a mana ability left a stack object: " << card->getName().toStdString();
+        EXPECT_FALSE(card->isOfferedAbility())
+            << "a mana ability left a stack object: " << card->getName().toStdString();
     }
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
