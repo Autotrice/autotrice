@@ -831,14 +831,10 @@ void offerTriggers(Server_Game *game,
                                 {quintptr(source), source->getZoneChanges()});
         }
     }
-    const QList<int> &seats = game->getSeatOrder();
-    const int active = seats.indexOf(game->getActivePlayer());
-    auto rankOf = [&](int playerId) -> int {
-        const int seat = seats.indexOf(playerId);
-        if (seat < 0 || active < 0) {
-            return 0;
-        }
-        return int((seat - active + seats.size()) % seats.size());
+    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    auto rankOf = [&seats](int playerId) -> int {
+        const qsizetype at = seats.indexOf(playerId);
+        return at < 0 ? 0 : int(at);
     };
 
     QHash<QString, Prepared> prepared;

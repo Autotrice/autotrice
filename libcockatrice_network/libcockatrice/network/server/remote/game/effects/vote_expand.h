@@ -55,29 +55,21 @@ namespace voteexpand
 /// turn order (701.38a), which is seat order, backwards while turn order is reversed (as Server_Game::nextTurn walks).
 inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Server_Player *> &players)
 {
-    QList<Server_Player *> seated;
-    if (const Server_Game *game = caster->getGame()) {
-        QList<int> seats = game->getSeatOrder();
-        if (game->isTurnOrderReversed()) {
-            std::reverse(seats.begin(), seats.end());
-        }
-        for (int id : seats) {
+    QList<Server_Player *> voters;
+    if (Server_Game *game = caster ? caster->getGame() : nullptr) {
+        for (int id : game->seatsFrom(caster->getPlayerId(), game->turnOrderStep())) {
             for (Server_Player *p : players) {
-                if (p->getPlayerId() == id) {
-                    seated.append(p);
+                if (p && p->getPlayerId() == id) {
+                    voters.append(p);
+                    break;
                 }
             }
         }
     }
     for (Server_Player *p : players) {
-        if (!seated.contains(p)) {
-            seated.append(p);
+        if (p && !voters.contains(p)) {
+            voters.append(p);
         }
-    }
-    QList<Server_Player *> voters;
-    const int start = qMax(0, int(seated.indexOf(caster)));
-    for (int i = 0; i < seated.size(); ++i) {
-        voters.append(seated.at((start + i) % seated.size()));
     }
     return voters;
 }
