@@ -5978,6 +5978,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     rules::LateUnless judgedLate = rules::LateUnless::No;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
+         rules::UnlessSpec::parse(link, &linkSvars).readsEarlierMemory ||
          std::any_of(chain.cbegin(), chain.cend(),
                      [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
         // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads the SVar
@@ -8602,16 +8603,18 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
         std::optional<resolvesegment::LateLink::Why> toRunLate;
-        const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                                unless.payer != rules::UnlessSpec::Payer::Targeted &&
-                                (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
+        const bool lateUnless =
+            run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+            (unless.payer != rules::UnlessSpec::Payer::Targeted || unless.readsEarlierMemory) &&
+            (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) &&
+            state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
             // when it reaches this link. The link stays whole, recorded as late; the plan asks the payer then.
             toRunLate = unlessPerPass ? resolvesegment::LateLink::Why::UnlessPerPass
                                       : resolvesegment::LateLink::Why::UnlessReadsPick;
         } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                   unless.payer != rules::UnlessSpec::Payer::Targeted) {
+                   (unless.payer != rules::UnlessSpec::Payer::Targeted || state.lateTargetedPayer)) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
             // happens only if they do). A payer who has left the game never pays.
             toRun = rules::UnlessSpec::stripped(link);
@@ -8619,6 +8622,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (unless.payer == rules::UnlessSpec::Payer::Triggering) {
                 singlePayer =
                     card->getOfferedEventPlayer() >= 0 ? findLivePlayer(game, card->getOfferedEventPlayer()) : nullptr;
+            } else if (unless.payer == rules::UnlessSpec::Payer::Targeted) {
+                singlePayer = state.lateTargetedPayer;
             }
             QList<Server_Player *> payers;
             if (unless.payer == rules::UnlessSpec::Payer::Any || unless.payer == rules::UnlessSpec::Payer::Defined) {
@@ -8698,6 +8703,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
                 unlessContext.players = players;
                 unlessContext.plannedAscend = spellAscends;
+                if (unless.payer == rules::UnlessSpec::Payer::Targeted) {
+                    unlessContext.targetCard = state.lateTargetedTargetCard;
+                    unlessContext.targetController = state.lateTargetedTargetController;
+                    unlessContext.targetPlayer = state.lateTargetedTargetPlayer;
+                }
                 rules::Cost owedCost;
                 QString costText;
                 bool owedFree = false;
@@ -11511,6 +11521,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
             continue;
         }
+        if (unless.readsEarlierMemory) {
+            continue; // planned late as a marker, once the earlier links have produced the remembered value
+        }
         supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
         QList<Target> found = linkTargets.value(index);
         if (found.isEmpty() && !withUnless.has(QStringLiteral("ValidTgts"))) {
@@ -12944,6 +12957,26 @@ QString runResolveSegment(SegmentContext &seg,
                 seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
+            if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer ==
+                rules::UnlessSpec::Payer::Targeted) {
+                QList<Target> found = linkTargets.value(linkIndex);
+                if (found.isEmpty() && !lateLink.has(QStringLiteral("ValidTgts"))) {
+                    found = latestTargets;
+                }
+                if (found.size() == 1) {
+                    const Target &paidFor = found.first();
+                    lateState.lateTargetedPayer =
+                        paidFor.card ? paidFor.controller : (paidFor.player ? paidFor.player : paidFor.controller);
+                    if (!lateState.lateTargetedPayer) {
+                        return QStringLiteral("can't tell who may pay for this effect; resolve it by hand");
+                    }
+                    lateState.lateTargetedTargetCard = paidFor.card;
+                    lateState.lateTargetedTargetController = paidFor.controller;
+                    lateState.lateTargetedTargetPlayer = paidFor.player;
+                } else if (found.size() > 1) {
+                    return QStringLiteral("each target's controller may pay for this effect; resolve it by hand");
+                }
+            }
             linkexpand::expandLink(lateState, lateLink, 0);
             linkexpand::commitLate(seg, lateState);
             if (lateState.halted) {

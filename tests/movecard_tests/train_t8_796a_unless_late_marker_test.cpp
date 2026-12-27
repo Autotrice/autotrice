@@ -11,6 +11,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -20,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -131,6 +133,22 @@ const char *kScripts[][2] = {
                "UnlessSwitched$ True\n"
                "SVar:X:Count$ChosenNumber\n"},
     {"heal", "Name:Test Heal Three\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    // Scent of Brine's shape: reveal any number of blue cards, then owe {1} for each remembered card.
+    {"blue", "Name:Test Blue\nManaCost:U\nTypes:Instant\n"},
+    {"scent", "Name:Test Scent\nManaCost:1 U\nTypes:Sorcery\n"
+              "A:SP$ Reveal | Defined$ You | RevealValid$ Card.Blue | AnyNumber$ True | RememberRevealed$ True | "
+              "SubAbility$ DBThen\n"
+              "SVar:DBThen:DB$ GainLife | LifeAmount$ 1 | UnlessCost$ ScentX | UnlessPayer$ You | "
+              "UnlessSwitched$ True\n"
+              "SVar:ScentX:Remembered$Amount\n"},
+    // Scent of Brine verbatim shape: Counter's default payer is the targeted spell's controller.
+    {"scenttarget", "Name:Test Scent Target\nManaCost:1 U\nTypes:Instant\n"
+                    "A:SP$ Reveal | Defined$ You | RevealValid$ Card.Blue | AnyNumber$ True | RememberRevealed$ True | "
+                    "SubAbility$ DBCounter\n"
+                    "SVar:DBCounter:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ ScentX | "
+                    "SubAbility$ DBCleanup\n"
+                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                    "SVar:ScentX:Remembered$Amount\n"},
     // Well of Lost Dreams (the real script): the bound is the life the trigger event gained.
     {"well", kWell},
 };
@@ -153,8 +171,12 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Study", "Test Plunge", "Test Heal Three", "Well of Lost Dreams"}) {
+    for (const char *name : {"Test Study", "Test Plunge", "Test Heal Three", "Well of Lost Dreams", "Test Scent",
+                             "Test Scent Target"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Blue", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -281,6 +303,21 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    Response::ResponseCode stackArrow(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return from->processGameCommand(command, rc, ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -300,6 +337,19 @@ protected:
         cmd.add_option(option);
         ResponseContainer rc(0);
         return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    void giveMana(Server_Player *player, QChar type, int amount)
+    {
+        const int id = ManaTapper::counterIdFor(player, type);
+        ASSERT_GE(id, 0);
+        ASSERT_TRUE(player->getCounters().value(id)->setCount(amount));
+    }
+
+    int manaOf(Server_Player *player, QChar type) const
+    {
+        const int id = ManaTapper::counterIdFor(player, type);
+        return id < 0 ? 0 : player->getCounters().value(id)->getCount();
     }
 
     /// Puts @p count bears in the first player's hand (the opening hand isn't drawn here).
@@ -500,6 +550,65 @@ TEST_F(T8796aGame, ChoosingZeroOwesNothingAndAsksNothing)
     ASSERT_EQ(answer(0, picked), Response::RespOk) << noticeText(picked).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), hand);
+}
+
+// Scent of Brine's shape (#2882): the cost SVar is Remembered$Amount from the Reveal link before it.
+TEST_F(T8796aGame, ARememberedAmountCostIsAskedForTheCardsRevealed)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Scent", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    put(players[0], "Test Blue", ZoneNames::HAND);
+    put(players[0], "Test Blue", ZoneNames::HAND);
+    put(players[0], "Test Bear", ZoneNames::HAND); // not blue: not offered
+    giveMana(players[0], 'G', 2);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "Reveal asks how many blue cards to reveal";
+    Command_PromptResponse reveal;
+    reveal.set_prompt_id(pendingId());
+    reveal.add_option(0);
+    reveal.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage afterReveal;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reveal, rc, afterReveal), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the unless payment is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage afterPay;
+    ASSERT_EQ(answer(0, afterPay), Response::RespOk); // pay {2}
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(manaOf(players[0], 'G'), 0) << "two revealed cards owe {{2}}";
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1) << "switched: paying lets the effect happen";
+}
+
+TEST_F(T8796aGame, AScentOfBrineCounterOwesForTheRevealedCards)
+{
+    startGame();
+    Server_Card *scent = put(players[0], "Test Scent Target", ZoneNames::STACK);
+    Server_Card *target = put(players[0], "Test Study", ZoneNames::STACK);
+    ASSERT_TRUE(scent && target);
+    ASSERT_EQ(stackArrow(players[0], scent, players[0], target), Response::RespOk);
+    put(players[0], "Test Blue", ZoneNames::HAND);
+    put(players[0], "Test Blue", ZoneNames::HAND);
+    giveMana(players[0], 'G', 2);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], scent, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "Reveal asks how many blue cards to reveal";
+    Command_PromptResponse reveal;
+    reveal.set_prompt_id(pendingId());
+    reveal.add_option(0);
+    reveal.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage afterReveal;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reveal, rc, afterReveal), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the unless payment is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage afterPay;
+    ASSERT_EQ(answer(0, afterPay), Response::RespOk); // pay {2}
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(manaOf(players[0], 'G'), 0);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(target)) << "paying leaves the spell";
 }
 
 TEST_F(T8796aGame, PayingLifeForTheChosenAmount)
