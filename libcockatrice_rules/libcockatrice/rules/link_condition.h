@@ -156,20 +156,9 @@ struct LinkCondition
             }
         }
         if (hasCompare) {
-            static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
             const QString text = link.param(QStringLiteral("ConditionCompare")).trimmed();
-            const QRegularExpressionMatch match = form.match(text);
-            if (!match.hasMatch()) {
+            if (!parseLiteralCompare(text, out.compare)) {
                 out.reasons.append(QStringLiteral("compare:") + text);
-            } else {
-                const QString op = match.captured(1);
-                out.compare.op = op == QLatin1String("GE")   ? ConditionCompare::GE
-                                 : op == QLatin1String("GT") ? ConditionCompare::GT
-                                 : op == QLatin1String("LE") ? ConditionCompare::LE
-                                 : op == QLatin1String("LT") ? ConditionCompare::LT
-                                 : op == QLatin1String("EQ") ? ConditionCompare::EQ
-                                                             : ConditionCompare::NE;
-                out.compare.value = match.captured(2).toInt();
             }
         }
         if (hasZone) {
@@ -570,14 +559,14 @@ struct LinkGate
                 for (const auto &param : link.params) {
                     remembers = remembers || param.first.startsWith(QLatin1String("Remember"));
                 }
-                if (StaticCondition::isCastFlag(out.named.named)) {
-                } else if (out.named.named == QLatin1String("Threshold") ||
-                           out.named.named == QLatin1String("Delirium")) {
-                    out.reads.facts.bits |= linkfacts::Other;
-                } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
-                    out.reads.facts.bits |= linkfacts::Hand;
-                } else {
-                    out.reads.facts.add(linkfacts::Facts::everything());
+                if (!StaticCondition::isCastFlag(out.named.named)) {
+                    if (out.named.named == QLatin1String("Threshold") || out.named.named == QLatin1String("Delirium")) {
+                        out.reads.facts.bits |= linkfacts::Other;
+                    } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
+                        out.reads.facts.bits |= linkfacts::Hand;
+                    } else {
+                        out.reads.facts.add(linkfacts::Facts::everything());
+                    }
                 }
             }
             if (link.has(QStringLiteral("ConditionOpponentTurn"))) {

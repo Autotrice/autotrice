@@ -97,7 +97,7 @@ bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 }
 
 /// t8-818a: an API whose pass is only worked out by expanding it (a coin or die picks a branch, a choice asks), so
-/// the resolver expands the later passes at the marker (`__RepeatLate`) instead of splicing the raw SVars.
+/// the resolver expands the later passes at the marker (its late-pass record) instead of splicing the raw SVars.
 bool lateExpandableApi(const ScriptAbility &link)
 {
     return link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin") ||
@@ -463,7 +463,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
                                           // T8-514: a pass, then "repeat?" between passes
                                           "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
-                                          "__RepeatPass", "__RepeatLinks", "__RepeatLate"};
+                                          "__RepeatPass", "__RepeatLinks"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString head = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
     QList<ScriptAbility> pass;
