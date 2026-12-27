@@ -928,7 +928,7 @@ TEST_F(EffectEnterCopyServerTest, ACardWithItsOwnCopyLineStaysManualWithAReason)
     makeEffect(bear);
     const Server_Card *clone = enterTogether(players[1], {"Test Clone"}).first();
     EXPECT_TRUE(clone->getCopyOf().isEmpty());
-    EXPECT_EQ(game->getEffectStatics().size(), 1) << "nothing was copied, so the Effect is unused";
+    EXPECT_EQ(game->getEffectStatics().size(), 0) << "the refused event still used the one-shot Effect up";
 }
 
 TEST_F(EffectEnterCopyServerTest, CoverageNoLongerListsTheReplacementAsManual)
@@ -1042,7 +1042,7 @@ TEST_F(EffectEnterCopyServerTest, TheChosenCreatureLeftWithNoLastKnownRecordStay
                              game->getTurnHistoryEpoch()); // no last-known facts
     const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
     EXPECT_TRUE(giant->getCopyOf().isEmpty());
-    EXPECT_EQ(game->getEffectStatics().size(), 1) << "nothing was copied, so the Effect is unused";
+    EXPECT_EQ(game->getEffectStatics().size(), 0) << "the refused event still used the one-shot Effect up";
 }
 
 TEST_F(EffectEnterCopyServerTest, ATokenEnteringThroughThePreMovePlanCopiesAndStaysAToken)

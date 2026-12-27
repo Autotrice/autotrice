@@ -3545,7 +3545,7 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
 
 /// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
 /// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
-/// card of the one event copies and a later entry does not. False when the card must stay manual (a refusal is shown).
+/// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card must stay manual (a refusal is shown).
 static bool applyEffectEnterCopy(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  Server_Player *controller,
@@ -3570,10 +3570,17 @@ static bool applyEffectEnterCopy(Server_Game *game,
             if (matched == rules::Match::No) {
                 continue;
             }
+            // The event uses the Effect up whether the copy is applied here or left to the players (CR 614.5).
+            const auto useUp = [&]() {
+                plan.usedLines.insert(key);
+                if (!plan.retireEffectIds.contains(source.effectId)) {
+                    plan.retireEffectIds.append(source.effectId);
+                }
+            };
             const auto refuse = [&](const QString &reason) {
                 emitPreMoveRefusal(game, controller, card,
                                    {reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")}, ges);
-                plan.usedLines.insert(key);
+                useUp();
                 plan.manualFallback = true;
                 plan.copyManualFallback = true;
                 return false;
@@ -3647,10 +3654,7 @@ static bool applyEffectEnterCopy(Server_Game *game,
             record.casterPlayerId = controller->getPlayerId();
             effecthandlers::applyCloneCopy(card, controller, copiedName, ges, record.steps);
             game->pushResolveRecord(record);
-            plan.usedLines.insert(key);
-            if (!plan.retireEffectIds.contains(source.effectId)) {
-                plan.retireEffectIds.append(source.effectId);
-            }
+            useUp();
             ++plan.copyCount;
             break;
         }
