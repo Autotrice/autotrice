@@ -86,16 +86,14 @@ public:
         // unknown is never 0. A count that comes to 0 or less looks at nothing.
         int amount = 1;
         if (link.has(QStringLiteral("PeekAmount"))) {
-            bool plain = false;
-            amount = link.param(QStringLiteral("PeekAmount")).trimmed().toInt(&plain);
-            if (!plain) {
-                if (!effectsupport::amountOf(link, QStringLiteral("PeekAmount"), ctx, &amount)) {
-                    return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
-                                          "hand");
-                }
-                if (amount <= 0) {
-                    return {}; // looking at no cards changes and shows nothing
-                }
+            const auto read = effectsupport::readAmount(link, QStringLiteral("PeekAmount"), ctx);
+            if (!read) {
+                return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
+                                      "hand");
+            }
+            amount = read->value;
+            if (read->computed && amount <= 0) {
+                return {}; // looking at no cards changes and shows nothing
             }
         }
         if (amount < 1 || amount > kMaxPeek) {
