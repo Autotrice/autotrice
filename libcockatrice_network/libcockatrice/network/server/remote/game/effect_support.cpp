@@ -7241,6 +7241,18 @@ void addCounters(GameEventStorage &ges,
     if (delta <= 0) {
         return;
     }
+    // A face-up counter replacement line the server can't read could change how many land: refuse to automate (the
+    // counters are then put by hand) instead of silently applying them. Readable lines were applied by the caller.
+    if (Server_Game *game = controller->getGame()) {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (library && !effectsupport::eventGate(game, *library, serverrules::livePlayers(game),
+                                                 rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                                                 card->getName(), {}, QStringLiteral("enter"))
+                            .allowed()) {
+            return;
+        }
+    }
     const int before = card->getCounter(card->counterIdForType(counterType));
     bool changed = false;
     if (undoSteps) {
