@@ -105,6 +105,7 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"convoker", "Name:Test Convoker\nManaCost:2 W\nTypes:Instant\nK:Convoke\nA:SP$ Draw | NumCards$ 1\n"},
     {"seer", "Name:Test Seer\nManaCost:2 C\nTypes:Instant\nK:Convoke\nA:SP$ Draw | NumCards$ 1\n"},
+    {"cspell", "Name:Test Seed\nManaCost:C\nTypes:Instant\nK:Convoke\nA:SP$ Draw | NumCards$ 1\n"},
     {"plain", "Name:Test Plain\nManaCost:2 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"knight", "Name:Test Knight\nManaCost:W\nTypes:Creature Human Knight\nPT:1/1\n"},
@@ -119,8 +120,8 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Convoker", "Test Seer", "Test Plain", "Test Bear", "Test Knight", "Test Gold",
-                             "Test Golem", "Test Rock"}) {
+    for (const char *name : {"Test Convoker", "Test Seer", "Test Seed", "Test Plain", "Test Bear", "Test Knight",
+                             "Test Gold", "Test Golem", "Test Rock"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -375,6 +376,25 @@ TEST_F(ConvokeColorlessPipTest, ACreatureCannotPayAColourlessPip)
     EXPECT_FALSE(golem1->getTapped());
     EXPECT_FALSE(golem2->getTapped());
     EXPECT_EQ(pool(p, "x"), 1);
+}
+
+TEST_F(ConvokeColorlessPipTest, ABareColourlessPipIsNotPaidByAConvokedCreatureAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Seed", ZoneNames::STACK);
+    Server_Card *golem = put(p, "Test Golem");
+    ASSERT_TRUE(spell && golem);
+    GameEventStorage ges;
+    // {C} with only a colourless creature to convoke: its unit pays generic only, so the pip stays unpaid.
+    Paid paid = pay(p, spell, ges, Pay{.convoke = {golem->getId()}});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_FALSE(golem->getTapped());
+    // With a real {C} too, the creature is one tap too many (the pool alone pays), so nothing is tapped either. The
+    // planner/check pair for that pool is pinned in mana_convert_spec_test.cpp.
+    setPool(p, "x", 1);
+    paid = pay(p, spell, ges, Pay{.convoke = {golem->getId()}});
+    EXPECT_FALSE(golem->getTapped());
 }
 
 TEST_F(ConvokeColorlessPipTest, ACreatureStillPaysGenericAndItsOwnColour)

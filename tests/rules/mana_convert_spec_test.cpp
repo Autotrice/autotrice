@@ -266,6 +266,12 @@ TEST(ManaConvertPayment, PlainConvokeKeepsTheChoiceOfWhatPaysGeneric)
     EXPECT_TRUE(checkPayment(Cost::parse(QStringLiteral("C")), pool(0, 0, 0, 0, 0, 1), spend(pool(0, 0, 0, 0, 0, 1)),
                              plainConvoke)
                     .startsWith(QStringLiteral("wrong colour")));
+    // The bare {C} with a real {C} and the creature's unit in the pool: the real {C} pays the pip, and checkPayment()
+    // accepts the plan's own spend rather than reading its one unit as the creature's.
+    const PaymentPlan bare = plan("C", pool(0, 0, 0, 0, 0, 2), plainConvoke);
+    ASSERT_EQ(bare.status, PaymentPlan::Forced);
+    EXPECT_EQ(bare.payment.spend, pool(0, 0, 0, 0, 0, 1));
+    EXPECT_EQ(checkPayment(bare.effectiveCost, pool(0, 0, 0, 0, 0, 2), bare.payment, plainConvoke), QString());
 }
 
 TEST(ManaConvertPayment, NoConversionChangesNothing)

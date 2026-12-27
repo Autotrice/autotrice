@@ -202,11 +202,15 @@ int literalPaysFixed(int type, int units)
 }
 
 /// The part of @p spend that can pay a fixed @p type pip when no conversion is in play: the mana itself, plus the
-/// literal units that literalPaysFixed lets pay it.
-int fixedSupply(int type, const ManaPool &spend, const ManaConversion &conversion)
+/// literal units that literalPaysFixed lets pay it. @p pool is what @p spend was taken from: a spend of fewer units
+/// than the pool holds takes the real units first, so only the literal units it cannot avoid count as literal. The
+/// planner (spend = whole pool) and checkPayment (spend = the payment) both read it here, so they agree.
+int fixedSupply(int type, const ManaPool &spend, const ManaPool &pool, const ManaConversion &conversion)
 {
     const int own = spend.at(type);
-    const int literal = qBound(0, conversion.literal.at(type), own);
+    const int literalInPool = qBound(0, conversion.literal.at(type), qMax(0, pool.at(type)));
+    const int real = qMax(0, pool.at(type)) - literalInPool;
+    const int literal = qBound(0, own - real, literalInPool);
     return own - literal + literalPaysFixed(type, literal);
 }
 
@@ -595,7 +599,7 @@ PaymentPlan planPayment(const Cost &cost,
         int shortfall = 0;
         QStringList missing;
         for (int i = 0; i < ManaPool::TypeCount; ++i) {
-            const int deficit = fixed.at(i) - fixedSupply(i, available, conversion);
+            const int deficit = fixed.at(i) - fixedSupply(i, available, available, conversion);
             if (deficit > 0) {
                 shortfall += deficit;
                 missing.append(QStringLiteral("short:") + ManaPool::letter(i));
@@ -721,7 +725,7 @@ QString checkPayment(const Cost &effectiveCost,
             }
         }
         for (int i = 0; i < ManaPool::TypeCount && conversion.isIdentity(); ++i) {
-            const int deficit = alt.fixed.at(i) - fixedSupply(i, chosen.spend, conversion);
+            const int deficit = alt.fixed.at(i) - fixedSupply(i, chosen.spend, pool, conversion);
             if (deficit > 0) {
                 missing += deficit;
                 types.append(QString::number(deficit) + ManaPool::letter(i));
