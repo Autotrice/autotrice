@@ -117,6 +117,11 @@ const char *kScripts[][2] = {
                  "A:SP$ Token | TokenScript$ w_1_1_actsac | TokenAmount$ 1\n"},
     {"spellsweep", "Name:Test Spell Sweep\nManaCost:2\nTypes:Sorcery\n"
                    "A:SP$ SacrificeAll | ValidCards$ Creature.YouCtrl\n"},
+    {"saclock", "Name:Test Sac Lock\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | Description$ x\n"},
+    {"exilelock", "Name:Test Exile Lock\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ CantExile | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl | "
+                  "ForCost$ False | Description$ x\n"},
 };
 
 std::string makeDeck()
@@ -125,8 +130,9 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler",
-                             "Test Spell Sweep", "Test Selfmaker", "Test Actmaker", "Test Selfexiler"}) {
+    for (const char *name :
+         {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler", "Test Spell Sweep",
+          "Test Selfmaker", "Test Actmaker", "Test Selfexiler", "Test Sac Lock", "Test Exile Lock"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -448,6 +454,31 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, ACostSacrificeIsNotStopped)
     EXPECT_FALSE(serverrules::canSacrifice(token, /*forCost=*/false, players[0], /*causeTriggered=*/true));
     EXPECT_TRUE(serverrules::canSacrifice(token, /*forCost=*/true, players[0], /*causeTriggered=*/true));
     EXPECT_FALSE(serverrules::canExile(token, players[0], /*causeTriggered=*/true));
+    EXPECT_TRUE(serverrules::canExile(token, players[0], /*causeTriggered=*/false));
+}
+
+// review-G4: canSacrifice and canExile share one check (serverrules::canLeave); each reads only its own mode.
+TEST_F(T81055CantSacrificeExileValidCauseTest, EachModeStopsOnlyItsOwnAction)
+{
+    startGame();
+    Server_Card *token = makeToken(players[0]);
+    put(players[0], "Test Exile Lock");
+    EXPECT_FALSE(serverrules::canExile(token, players[0], /*causeTriggered=*/true));
+    EXPECT_TRUE(serverrules::canSacrifice(token, /*forCost=*/false, players[0], /*causeTriggered=*/true))
+        << "a CantExile does not stop a sacrifice";
+    EXPECT_TRUE(serverrules::canSacrifice(token, /*forCost=*/true, players[0]));
+    EXPECT_TRUE(serverrules::canLeave(token, serverrules::CantLeaveAction::Exile, /*forCost=*/true, players[0], true))
+        << "costs are never stopped";
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, ACantSacrificeDoesNotStopAnExile)
+{
+    startGame();
+    Server_Card *token = makeToken(players[0]);
+    put(players[0], "Test Sac Lock");
+    EXPECT_FALSE(serverrules::canSacrifice(token, /*forCost=*/false, players[0]));
+    EXPECT_FALSE(serverrules::canSacrifice(token, /*forCost=*/true, players[0]));
+    EXPECT_TRUE(serverrules::canExile(token, players[0], /*causeTriggered=*/true));
     EXPECT_TRUE(serverrules::canExile(token, players[0], /*causeTriggered=*/false));
 }
 
