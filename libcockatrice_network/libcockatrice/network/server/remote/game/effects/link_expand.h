@@ -123,6 +123,10 @@ struct ExpansionState
     bool lateUnlessAllowed = true;
     /// t8-796a: the late link's SubAbility$ links already sit in the chain, so they are not expanded again.
     bool noFollowSubs = false;
+    /// t8-1008: true while the arms of a Branch planned after a pause (rules::branchPausable) are expanded: a plain
+    /// Optional$ "may" on an arm link is not asked here but tagged `OptionalLateDescription`, and asked by the plan
+    /// once the Branch's gate is read on the live board (CR 608.2c, 608.2d).
+    bool lateOptionalArm = false;
     /// t8-796b: the caster's energy the plan so far holds (what earlier planned links gave or took), for the late link:
     /// its chain starts empty, so the earlier links are not summed from it.
     int plannedEnergyBase = 0;
