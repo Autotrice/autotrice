@@ -36,6 +36,7 @@ struct CarriedReads
     bool players = false;     ///< reads the carried players (`Defined$ Remembered` on a player API)
     bool cmc = false;         ///< reads `TriggerRemembered$CardManaCost`
     bool unsupported = false; ///< reads a carried-object form the offer does not supply (CardCounters and kin)
+    bool triggerCount = false; ///< reads `TriggerCount$` (the trigger's own event amount), which carries no object
 };
 
 /// Reads the Execute$ chain of @p execute through @p svars (following the SVar names it mentions). @p carriedPlayers
@@ -50,6 +51,7 @@ CarriedReads carriedReads(const QString &execute, const QMap<QString, QString> &
     while (!queue.isEmpty()) {
         const QString text = svars.value(queue.takeFirst());
         const ScriptAbility parsed = ScriptAbility::parse(text);
+        out.triggerCount = out.triggerCount || text.contains(QLatin1String("TriggerCount$"));
         if (parsed.api != QLatin1String("Cleanup")) {
             const QString defined = parsed.param(QStringLiteral("Defined")).trimmed();
             if (playerDefinedApis().contains(parsed.api) && defined.startsWith(QLatin1String("Remembered"))) {
@@ -353,6 +355,15 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
 }
 
 } // namespace
+
+ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars)
+{
+    const CarriedReads reads = carriedReads(execute.trimmed(), svars, false);
+    ImmediateExecuteReads out;
+    out.carried = reads.cards || reads.players || reads.cmc || reads.unsupported;
+    out.triggerCount = reads.triggerCount;
+    return out;
+}
 
 void registerImmediateTriggerChecks(EffectRegistry &registry)
 {
