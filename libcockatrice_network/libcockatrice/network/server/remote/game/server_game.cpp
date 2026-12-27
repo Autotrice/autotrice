@@ -3035,6 +3035,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             if (event.spellTargetEvent) {
                 break; // a target chosen for an ability already counted when it was activated
             }
+            if (event.tappedCostPaid) {
+                break; // the second note, made when the cost's tapped cards are known; already counted above
+            }
             rules::TurnActivation activation;
             activation.playerId = event.controllerId;
             activation.fromZone = event.originZone;

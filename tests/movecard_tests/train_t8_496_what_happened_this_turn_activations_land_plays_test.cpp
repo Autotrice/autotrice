@@ -13,6 +13,7 @@
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -27,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
@@ -156,6 +158,9 @@ const char *kScripts[][2] = {
     // Desolation's pay-off line, on a spell: players who tapped a land for mana this turn sacrifice a land.
     {"desolator", "Name:Test Desolator\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ Sacrifice | Cost$ 0 | SacValid$ Land | Defined$ Player.TappedLandForManaThisTurn\n"},
+    // A card with a tapXType cost to test double-counting fix.
+    {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Pump | Cost$ tapXType<1/Creature> | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n"},
 };
 
 std::string makeDeck()
@@ -167,7 +172,7 @@ std::string makeDeck()
                              "Test Mana Walker",
                              "Test Bare Mana Walker", "Test Bare Walker", "Test Flying Cycler", "Test Flying Cycler",
                              "Test Loyalty Watcher", "Test Needle", "Test Targeting Rock",
-                             "Test Cast Watcher"}) {
+                             "Test Cast Watcher", "Test Tapper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -919,6 +924,40 @@ TEST_F(WhatHappenedThisTurnTest, TheTwinningGlassLineIsSupportedAndNamesThisTurn
               QStringList{});
     EXPECT_EQ(rules::PlayerSpec::parse(QStringLiteral("Player.TappedLandForManaThisTurn")).kind,
               rules::PlayerSpec::Kind::TappedLandForManaThisTurn);
+}
+
+TEST_F(WhatHappenedThisTurnTest, TapXTypeCostIsNotCountedAsAnExtraActivation)
+{
+    startGame();
+    Server_Card *tapper = place(players[0], "Test Tapper", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(tapper, nullptr);
+    ASSERT_NE(bear, nullptr);
+
+    ASSERT_EQ(activate(players[0], tapper, 0, true), Response::RespOk) << uis[0]->reasons.toStdString();
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    ASSERT_TRUE(token->isOfferedAbility());
+
+    // Pay the cost: tapXType<1/Creature> asks which creature to tap.
+    Command_PayCost payCmd;
+    payCmd.set_card_id(token->getId());
+    GameEventStorage payGes;
+    ASSERT_EQ(players[0]->cmdPayCost(payCmd, rc, payGes), Response::RespOk);
+
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_FALSE(prompt->spec.options.isEmpty());
+
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(prompt->promptId);
+    cmd.add_option(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated"), 1)
+        << "tapping a creature for the cost should not add a second activation";
 }
 
 } // namespace
