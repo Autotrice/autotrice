@@ -15261,8 +15261,7 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(umbraSteps);
             steps.append(step);
             ++supportedEffects;
-        } else if (((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) ||
-                   (api == QLatin1String("Destroy") && !targeted)) {
+        } else if (api == QLatin1String("Destroy")) {
             QList<Target> subjects = allTargets;
             if (!targeted) {
                 // DEFINED-S1: the permanent(s) come from Defined$ instead of an arrow.
@@ -15310,15 +15309,6 @@ QString runResolveSegment(SegmentContext &seg,
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = api == QLatin1String("Destroy"); // #2269
             step.causerId = caster ? caster->getPlayerId() : -1;
-            if (api == QLatin1String("ChangeZone")) {
-                step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
-                if (step.destination.isEmpty()) {
-                    return QStringLiteral("ChangeZone to %1 is not resolved by the server yet")
-                        .arg(link.param(QStringLiteral("Destination")));
-                }
-                // Forge's library positions: 0 is the top, -1 the bottom.
-                step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
-            }
             bool anyLeaves = false;
             const bool rememberDestroyedTargets =
                 api == QLatin1String("Destroy") &&
