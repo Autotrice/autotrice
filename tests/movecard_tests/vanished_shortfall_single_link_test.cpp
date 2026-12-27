@@ -96,10 +96,15 @@ const char *kScripts[][2] = {
      "Name:Pair Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
      "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TgtPrompt$ Select two creatures\n"},
     // Two links: exactly three creatures, then up to two artifacts. A relic arrow can only ever fit the second link.
-    {"trio_tapper",
-     "Name:Trio Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
-     "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 3 | TargetMax$ 3 | SubAbility$ DBTapRelic\n"
-     "SVar:DBTapRelic:DB$ Tap | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ 2\n"},
+    {"trio_tapper", "Name:Trio Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+                    "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 3 | TargetMax$ 3 | SubAbility$ DBTapRelic\n"
+                    "SVar:DBTapRelic:DB$ Tap | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ 2\n"},
+    // An optional link first (taps up to two creatures), then a mandatory one (untaps exactly two). One creature
+    // fits both links; the mandatory link must have it.
+    {"opt_first_tapper",
+     "Name:Opt First Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+     "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | SubAbility$ DBUntapTwo\n"
+     "SVar:DBUntapTwo:DB$ Untap | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
 };
 
 std::string makeDeck()
@@ -108,6 +113,7 @@ std::string makeDeck()
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Pair Tapper", "main");
         deck.addCard("Trio Tapper", "main");
+        deck.addCard("Opt First Tapper", "main");
         deck.addCard("Test Relic", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bear", "main");
@@ -375,6 +381,48 @@ TEST_F(VanishedShortfallSingleLinkTest, MultiLinkShortfallKeepsEachArrowOnItsOwn
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_FALSE(a->getTapped());
     EXPECT_FALSE(relic->getTapped());
+}
+
+// An optional link ahead of a mandatory one must not keep the only arrow left: the mandatory link (min 2, one target
+// gone) is owed it, and the optional link does nothing.
+TEST_F(VanishedShortfallSingleLinkTest, OptionalLinkFirstYieldsTheLastArrowToTheMandatoryLink)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Opt First Tapper");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && a && b);
+    a->setTapped(true);
+    Server_Card *token = activate(source, {a, b});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(b);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_FALSE(a->getTapped()); // the untap link (mandatory) took it; the optional tap link took nothing
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(a->getTapped());
+}
+
+// Pins the `hi` cap. The creature link needs 3; one creature plus the relic arrow remain, and only one target left
+// (the third creature arrow was never drawn). The relic arrow fits only the artifact link, so the creature link has
+// one arrow for a minimum of 3: two short with one vanished, a missing arrow, so the spell is refused.
+TEST_F(VanishedShortfallSingleLinkTest, MultiLinkShortfallBeyondTheVanishedCountStaysRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Trio Tapper");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *relic = put(players[0], "Test Relic");
+    ASSERT_TRUE(source && a && b && relic);
+    Server_Card *token = activate(source, {a, b, relic});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(b);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_FALSE(a->getTapped());
+    EXPECT_FALSE(relic->getTapped());
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token));
 }
 
 } // namespace

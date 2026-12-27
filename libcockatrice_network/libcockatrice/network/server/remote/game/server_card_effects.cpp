@@ -10318,8 +10318,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
                     const bool shortfallIsVanished = vanishedCoversShortfall(card, sumMin, arrows.size());
-                    int vanishedLeft = shortfallIsVanished ? sumMin - int(arrows.size()) : 0; // minimums that may go unmet
-                    int vanishedBudget = card->getVanishedTargets(); // targets gone: what may be left unmet in all
+                    // Both counters are the arithmetic of vanishedCoversShortfall (one shortfall rule, two views):
+                    // vanishedLeft is the shortfall against the summed minimums, what the links may still leave
+                    // unmet one by one; vanishedBudget is every target that left, what all the links together may
+                    // leave unmet (checked again over all links, the last one included, once arrows are assigned).
+                    int vanishedLeft = shortfallIsVanished ? sumMin - int(arrows.size()) : 0;
+                    int vanishedBudget = card->getVanishedTargets();
                     if ((arrows.size() < sumMin && !shortfallIsVanished) || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
@@ -10391,6 +10395,34 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             augment(a);
                         }
                     }
+                    if (shortfallIsVanished) {
+                        // The matching hands an arrow to the first link that fits it, so an optional link ahead of a
+                        // mandatory one can hold an arrow the mandatory link needs to reach its minimum. A link
+                        // holding more than its own minimum yields such an arrow to a link still short of it.
+                        for (int needy = 0; needy < ranges.size(); ++needy) {
+                            while (matchedTo.at(needy).size() < ranges.at(needy).min) {
+                                bool moved = false;
+                                for (int donor = 0; donor < ranges.size() && !moved; ++donor) {
+                                    if (donor == needy || matchedTo.at(donor).size() <= ranges.at(donor).min) {
+                                        continue;
+                                    }
+                                    for (int k = 0; k < matchedTo.at(donor).size(); ++k) {
+                                        const int moving = matchedTo.at(donor).at(k);
+                                        if (arrowFits(supportedLinks.at(ranges.at(needy).index), arrows.at(moving),
+                                                      ranges.at(needy).otherZones)) {
+                                            matchedTo[donor].removeAt(k);
+                                            matchedTo[needy].append(moving);
+                                            moved = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!moved) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     for (int i = 0; i < ranges.size(); ++i) {
                         const LinkRange &range = ranges.at(i);
                         minAfter -= range.min;
@@ -10426,7 +10458,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         if (allFixed || shortfallIsVanished || (lo == hi && lo == int(rest.size()))) {
                             // Unambiguous count: the link takes `hi` arrows, the ones the matching gave it
-                            // first, keeping the drawn order; arrows that fit no link fill any slots left.
+                            // first, keeping the drawn order; arrows that fit no link fill any slots left. This
+                            // first fallback loop can take an unmatched arrow that fits a full link (any link
+                            // fitting it was at capacity); readLinkTargets then drops it as illegal (dropIllegal
+                            // holds once N>1), so it is never aimed at.
                             QList<Server_Arrow *> fits;
                             for (int a = 0; a < arrows.size() && fits.size() < hi; ++a) {
                                 if (matchedTo.at(i).contains(a) && rest.contains(arrows.at(a))) {
@@ -10447,8 +10482,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     break;
                                 }
                                 const int a = arrows.indexOf(arrow);
-                                // Nothing fits anywhere: drawn order decides. Never an arrow another link matched
-                                // when some targets vanished: the link just takes fewer (it was capped above).
+                                // A backstop: the `hi` cap above already keeps hi within the arrows this link may take,
+                                // so no test can reach this skip alone; each guard is pinned by removing both. Nothing
+                                // fits anywhere: drawn order decides. Never an arrow another link matched when some
+                                // targets vanished: the link just takes fewer (it was capped above).
                                 if (!fits.contains(arrow) && !(shortfallIsVanished && a >= 0 && arrowMatched.at(a))) {
                                     fits.append(arrow);
                                 }
@@ -10494,6 +10531,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         for (Server_Arrow *arrow : assigned[i]) {
                             rest.removeOne(arrow);
+                        }
+                    }
+                    if (shortfallIsVanished) {
+                        // The last link took what was left with no minimum check above: judge every link's minimum
+                        // against the targets that vanished, the budget vanishedCoversShortfall is built on.
+                        int unmet = 0;
+                        for (int i = 0; i < ranges.size(); ++i) {
+                            unmet += qMax(0, ranges.at(i).min - int(assigned.at(i).size()));
+                        }
+                        if (unmet > card->getVanishedTargets()) {
+                            return QStringLiteral("this spell needs %1 targets across its effects, but has %2 "
+                                                  "usable arrows; draw or remove arrows")
+                                .arg(sumMin)
+                                .arg(arrows.size());
                         }
                     }
                 }
