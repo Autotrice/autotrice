@@ -1774,7 +1774,7 @@ private:
         const bool needsSpell = probeScript.contains("TargetType$ Spell") || probeScript.contains("ValidTgts$ Card.inZoneStack");
         // A counterspell needs a spell to aim at: cast one first and leave it on the stack. A creature spell when the script
         // targets creature spells, else a bolt.
-        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
+        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(?<!non)(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(?<!non)(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
         const QString precastName = needsCreatureSpell ? "Grizzly Bears" : "Lightning Bolt";
         if (needsSpell) {
             a[precastName] += 1;
