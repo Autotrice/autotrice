@@ -866,6 +866,16 @@ bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbil
            amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
+/// t8-980: a count that reads only the battlefield and the command zone (Imposing Grandeur's greatest commander mana
+/// value) is not changed by a discard, which moves hand cards to the graveyard, so reading it before the pass's
+/// Discard gives the same answer as reading it after.
+bool leavesBoardAndCommandAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
+{
+    return sub.api == QLatin1String("Discard") &&
+           (amount.stat.startsWith(QLatin1String("Count$ValidBattlefield,Command ")) ||
+            amount.stat.startsWith(QLatin1String("Count$ValidCommand ")));
+}
+
 /// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
 /// `TargetedPlayerCtrl`, and the resolver hands the count that pass's player. Each pass is planned before it runs,
 /// so a link of the same pass that changes only that player's cards runs after the read.
@@ -2143,7 +2153,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 continue;
             }
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
-            if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {
+            if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub) &&
+                !leavesBoardAndCommandAlone(amount, sub)) {
                 iteration.add(sub);
                 if (scopedWrites) {
                     linkfacts::Writes one;
