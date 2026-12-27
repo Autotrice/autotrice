@@ -1256,7 +1256,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
                 priceCard = ctx.triggeredSpell;
             } else if (ctx.library && ctx.remembered) {
-                // The one card an earlier link chose or remembered. The link is planned late (`__UnlessLate`), once
+                // The one card an earlier link chose or remembered. The link is planned late (a late link record), once
                 // those links are, so the card is known here. Several can't be priced as one cost; none leaves nothing
                 // for the effect to act on, so nothing is owed.
                 QList<EffectTarget> named;
@@ -3833,17 +3833,22 @@ bool isTypesMarker(const rules::ScriptAbility &link)
 }
 
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
-/// through (nothing spliced in by a choice, a vote or a Branch).
+/// through (nothing spliced in by a choice, a vote or a Branch). @p lateLinks: which of @p allLinks the plan expands
+/// late.
 bool pausableChain(const rules::CardFace &face,
                    const rules::ScriptAbility &first,
-                   const QList<rules::ScriptAbility> &allLinks)
+                   const QList<rules::ScriptAbility> &allLinks,
+                   const QList<resolvesegment::LateLink> &lateLinks)
 {
     // CY3: a handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
     // chain by the resolver, so they are not part of it.
     QList<rules::ScriptAbility> links;
-    for (const rules::ScriptAbility &link : allLinks) {
-        if (!link.has(QStringLiteral("ConniveStage"))) {
-            links.append(link);
+    QList<bool> voteLate; // t8-995b: per link of links, a vote that waits for an earlier question
+    for (int at = 0; at < allLinks.size(); ++at) {
+        if (!allLinks.at(at).has(QStringLiteral("ConniveStage"))) {
+            links.append(allLinks.at(at));
+            voteLate.append(
+                resolvesegment::lateLinkIs(lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion));
         }
     }
     // t8-707-s1b: a Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
@@ -3853,6 +3858,7 @@ bool pausableChain(const rules::CardFace &face,
         first.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") && links.size() > 1 &&
         links.first().api == QLatin1String("ChangeZone")) {
         links.removeFirst();
+        voteLate.removeFirst();
     }
     // T8-678: a Charm that opens the chain stands for the modes the caster chose, spliced in its place; the chain is
     // those links read straight down, every one but the last running through (the parser's headCharm flow).
@@ -3947,9 +3953,9 @@ bool pausableChain(const rules::CardFace &face,
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
-                      // t8-995b: the spacer a vote that waits (`__VoteLate`) follows asks nothing and has no effect.
-                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() &&
-                       links.at(i + 1).has(QStringLiteral("__VoteLate"))) ||
+                      // t8-995b: the spacer a vote that waits (its late link record) follows asks nothing and has no
+                      // effect.
+                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() && voteLate.at(i + 1)) ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice")) ||
                       // REPEAT-TYPES: the reveal that imprints the pool, then the types marker the plan pauses at (the
@@ -5257,22 +5263,9 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
     return false;
 }
 
-/// t8-995b (CR 608.2c): true when @p earlier is known to ask nothing when the chain runs: a spacer, a life change, a
-/// draw, a planar die's result or a Cleanup, with no "may" (`Optional$`) and no `UnlessCost$`. Anything else (a Dig or
-/// ChangeZone pick from any zone, a chosen Discard or Sacrifice, Scry, Surveil, GenericChoice, a moved card the player
-/// is asked about, an UnlessCost$ ...) may ask its question at resolve time, so a vote after it waits for it.
-bool neverAsksAtResolveTime(const rules::ScriptAbility &earlier)
-{
-    static const QSet<QString> quiet = {
-        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
-        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
-    return quiet.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
-           !earlier.has(QStringLiteral("UnlessCost"));
-}
-
-/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain is not known to be quiet
-/// (neverAsksAtResolveTime), so the vote has to be asked after it, not while the chain is planned. Card and player
-/// votes and EachVote$ passes keep asking at plan time.
+/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain may ask its question when the
+/// chain runs (rules::voteWaitsFor), so the vote has to be asked after it, not while the chain is planned. Card and
+/// player votes and EachVote$ passes keep asking at plan time.
 bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
@@ -5281,7 +5274,7 @@ bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<r
         return false;
     }
     return std::any_of(chain.cbegin(), chain.cend(),
-                       [](const rules::ScriptAbility &earlier) { return !neverAsksAtResolveTime(earlier); });
+                       [](const rules::ScriptAbility &earlier) { return rules::voteWaitsFor(earlier); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
@@ -5293,6 +5286,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     const rules::CardFace &face = *state.face;
     PromptCursor &prompts = *state.prompts;
     GameEventStorage &ges = *state.ges;
+    // t8-796c: this link is a RepeatEach pass body the chain walk judged; the links behind it are not.
+    const bool unlessPerPass = std::exchange(state.unlessPerPassNext, false);
     Server_Card *&sourcePermanent = state.sourcePermanent;
     const QList<Server_Player *> &players = state.players;
     bool &spellAscends = state.spellAscends;
@@ -5587,6 +5582,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             followSubAbility(rawLink);
             return;
         }
+        state.unlessPerPassNext = unlessPerPass;
         expandLink(state, rules::withoutGiftGate(rawLink), depth);
         return;
     }
@@ -5620,6 +5616,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             followSubAbility(rawLink);
             return;
         }
+        state.unlessPerPassNext = unlessPerPass;
         expandLink(state, rules::withoutOptionalPaidGate(rawLink), depth);
         return;
     }
@@ -5683,20 +5680,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     const QMap<QString, QString> linkSvars = svarsWithProduced();
     // t8-796a: an UnlessCost$ that reads a picked number is judged with the picker known when a ChooseNumber link
     // is already in the chain (the late link, expanded alone, has the pick behind it by definition).
-    rules::ScriptAbility judgedLink = link;
+    rules::LateUnless judgedLate = rules::LateUnless::No;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
          std::any_of(chain.cbegin(), chain.cend(),
                      [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
-        judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
-        if (!state.lateUnlessAllowed) {
-            // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads
-            // the SVar its store writes in the same plan).
-            judgedLink.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
-        }
+        // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads the SVar
+        // its store writes in the same plan).
+        judgedLate = unlessPerPass || !state.lateUnlessAllowed ? rules::LateUnless::LateStore : rules::LateUnless::Late;
     }
     const QStringList linkCheck =
-        rules::checkAbilityLink(judgedLink, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
+        rules::checkAbilityLink(link, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget, judgedLate);
     if (!linkCheck.isEmpty()) {
         stoppedExpand = true;
         chain.append(link);
@@ -6167,7 +6161,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         rules::UnlessSpec::parse(each_link, &expandedSvars).readsChosenNumber) {
                         // t8-796c: the chain walk judged this pass body (its picker is the payer), so a late unless
                         // in it may sit on a store link too.
-                        each_link.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
+                        state.unlessPerPassNext = true;
                     }
                     expandLink(state, each_link, depth + 1);
                     if (halted) {
@@ -6298,7 +6292,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             marker.params.append({QStringLiteral("__RepeatPass"), QStringLiteral("1")});
             marker.params.append({QStringLiteral("__RepeatLinks"), QString::number(chain.size() - passStart)});
             if (late) {
-                marker.params.append({QStringLiteral("__RepeatLate"), QStringLiteral("1")});
+                resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                            resolvesegment::LateLink::Why::RepeatPass);
             }
             chain.append(marker);
         }
@@ -7599,9 +7594,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
         // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
         // vote's own sub-links follow it there). Nothing is asked or written now.
-        rules::ScriptAbility late = link;
-        late.params.append({QStringLiteral("__VoteLate"), QStringLiteral("1")});
-        chain.append(late);
+        resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                    resolvesegment::LateLink::Why::VoteAfterQuestion);
+        chain.append(link);
         return;
     } else if (linkCheck.isEmpty() &&
                voteexpand::playerVote(
@@ -8284,13 +8279,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
+        std::optional<resolvesegment::LateLink::Why> toRunLate;
         const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
                                 unless.payer != rules::UnlessSpec::Payer::Targeted &&
                                 (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
-            // when it reaches this link. The link stays whole, tagged; the plan asks the payer then.
-            toRun.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+            // when it reaches this link. The link stays whole, recorded as late; the plan asks the payer then.
+            toRunLate = unlessPerPass ? resolvesegment::LateLink::Why::UnlessPerPass
+                                      : resolvesegment::LateLink::Why::UnlessReadsPick;
         } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
                    unless.payer != rules::UnlessSpec::Payer::Targeted) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
@@ -8883,6 +8880,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 notAsked && std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
                     return !rules::linkfacts::Writes::isNeutral(earlier.api);
                 });
+            if (toRunLate) {
+                resolvesegment::setLateLink(state.lateLinks, int(chain.size()), *toRunLate);
+            }
             chain.append(mayTurnTrue ? guardedeffect::neverHappening(toRun) : toRun);
             // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
             if (toRun.has(QStringLiteral("ExcessSVar"))) {
@@ -9882,8 +9882,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Once an unsupported link is encountered, stop running links so hidden-zone ordering,
     // Remembered/ParentTarget dependencies, and target legality cannot desync.
     QList<rules::ScriptAbility> supportedLinks;
-    QList<rules::ScriptAbility> linkGates; // CONDITION-GATE: each supported link as written, with its gate
-    QList<int> targetedIdx;                // indexes into supportedLinks of the links with ValidTgts$
+    QList<rules::ScriptAbility> linkGates;         // CONDITION-GATE: each supported link as written, with its gate
+    QList<resolvesegment::LateLink> supportedLate; // review-G6-L3: the supported links the plan expands late
+    QList<int> targetedIdx;                        // indexes into supportedLinks of the links with ValidTgts$
     // Kept for TargetDamageSource planning; always false under prefix-stop.
     QList<bool> skippedTargetedBefore;
     bool stoppedAtUnsupported = false;
@@ -9909,11 +9910,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 judged.params.append({QStringLiteral("ValidTgts"), lead.param(QStringLiteral("ValidTgts"))});
             }
         }
-        if (link.has(QStringLiteral("__VoteLate"))) {
+        const resolvesegment::LateLink *late = resolvesegment::lateLinkAt(expansion.lateLinks, int(at));
+        if (late && late->why == resolvesegment::LateLink::Why::VoteAfterQuestion) {
             judged = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")); // judged when it is expanded
         }
-        const QStringList linkReasons =
-            rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
+        const rules::LateUnless judgedLate = !resolvesegment::isLateUnless(late) ? rules::LateUnless::No
+                                             : late->why == resolvesegment::LateLink::Why::UnlessPerPass
+                                                 ? rules::LateUnless::LateStore
+                                                 : rules::LateUnless::Late;
+        const QStringList linkReasons = rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope,
+                                                                !targetedIdx.isEmpty(), judgedLate);
         if (stoppedAtUnsupported) {
             if (link.api == QLatin1String("Bookkeeping") && link.has(QStringLiteral("ClearNotedCardsFor")) &&
                 linkReasons.isEmpty()) {
@@ -9947,6 +9953,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                  rules::changeCombatantsAfterMadeCard(link, chainSvars)
                              ? rules::LinkGate::without(link)
                              : link);
+        if (late) {
+            resolvesegment::setLateLink(supportedLate, int(supportedLinks.size()), late->why);
+        }
         supportedLinks.append(rules::LinkGate::without(link));
         if (link.has(QStringLiteral("ExcessSVar"))) {
             chainSvars.insert(link.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
@@ -10779,6 +10788,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             repeatPass = newPass;
             repeatPassPlayers[group] = passPlayers;
+            resolvesegment::spliceLateLinks(supportedLate, marker, int(spliced.size()) - 1);
             supportedLinks.removeAt(marker);
             linkGates.removeAt(marker);
             skippedTargetedBefore.removeAt(marker);
@@ -10921,6 +10931,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             repeatPassCards[group] = passSubjectCards;
             repeatPassPlayers[group] = passSubjectPlayers;
         }
+        resolvesegment::spliceLateLinks(supportedLate, marker, int(spliced.size()) - 1);
         supportedLinks.removeAt(marker);
         linkGates.removeAt(marker);
         skippedTargetedBefore.removeAt(marker);
@@ -11184,6 +11195,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                     : QStringLiteral("DB$ Nothing"));
                 supportedLinks[index] = none;
                 linkGates[index] = none;
+                resolvesegment::dropLateLinkAt(supportedLate, index);
             }
             choiceResolvedToNoOp = true;
         }
@@ -11195,6 +11207,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
                     supportedLinks[sub] = none;
                     linkGates[sub] = none;
+                    resolvesegment::dropLateLinkAt(supportedLate, sub);
                     linkTargets.remove(sub);
                     droppedSubIdx.append(sub);
                 }
@@ -11272,6 +11285,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.rollsPlanned = expansion.rollsPlanned;
     seg.offersPlanned = expansion.offersPlanned;
     seg.randomCharmsPlanned = expansion.randomCharmsPlanned;
+    seg.lateLinks = std::move(supportedLate);
     seg.chosenPlayer = chosenPlayer;
     seg.playerWasChosen = playerWasChosen;
     seg.playerPickedHere = playerPickedHere;
@@ -12035,11 +12049,13 @@ QString runResolveSegment(SegmentContext &seg,
     // first arm link of a Branch planned after a pause.
     QHash<QString, bool> pausedBranchVerdicts;
     // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
-    const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
-                                           [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
-    const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
-                            !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
-                            (seg.isResume || pausableChain(face, firstLink, supportedLinks)); // judged once
+    const bool hasLateUnless =
+        std::any_of(seg.lateLinks.cbegin(), seg.lateLinks.cend(),
+                    [](const resolvesegment::LateLink &each) { return resolvesegment::isLateUnless(&each); });
+    const bool allowPause =
+        prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
+        !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
+        (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
     // enter plans wait here and commit together once the last pass has made its tokens.
     resolvearms::TokenBatcher tokenBatcher(game, &library);
@@ -12093,6 +12109,7 @@ QString runResolveSegment(SegmentContext &seg,
         seg.linkTargets = newTargets;
         seg.branchTags = newBranch;
         seg.repeatPass = newPass;
+        resolvesegment::spliceLateLinks(seg.lateLinks, marker, shift);
         seg.supportedLinks.removeAt(marker);
         seg.linkGates.removeAt(marker);
         seg.skippedTargetedBefore.removeAt(marker);
@@ -12397,7 +12414,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (supportedLinks.at(linkIndex).has(QStringLiteral("__VoteLate"))) {
+        if (resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
             // t8-995b: a vote that follows a link asking at resolve time. The links before it run first (their
             // questions come first, CR 608.2c) and the vote is expanded, and asked, when the resolve carries on here.
             // Where the plan can't stop, asking it now would put it ahead of the earlier question: refused.
@@ -12412,8 +12429,7 @@ QString runResolveSegment(SegmentContext &seg,
                 pauseApiName = QStringLiteral("Vote");
                 break;
             }
-            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
+            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
             // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
             linkexpand::ExpansionState lateState = linkexpand::resumeLate(
                 seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
@@ -12430,19 +12446,17 @@ QString runResolveSegment(SegmentContext &seg,
             }
             choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
             spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
             --linkIndex;
             continue;
         }
-        if (supportedLinks.at(linkIndex).has(QStringLiteral("__UnlessLate"))) {
+        if (resolvesegment::isLateUnless(resolvesegment::lateLinkAt(seg.lateLinks, linkIndex))) {
             // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
             // by now, so the number is known: the one link is expanded again with it, and what that makes (the
             // payments, then the link without its unless, or nothing when the payer's answer drops the effect)
             // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
             // reaches the same ones.
-            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            lateLink.params.removeIf([](const auto &pair) {
-                return pair.first == QLatin1String("__UnlessLate") || pair.first == QLatin1String("__UnlessLateEach");
-            });
+            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
             linkexpand::ExpansionState lateState = linkexpand::resumeLate(
                 seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
@@ -12460,6 +12474,7 @@ QString runResolveSegment(SegmentContext &seg,
             choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
             remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
             spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
             continue;
         }
@@ -14630,6 +14645,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 const bool skippedBefore = seg.skippedTargetedBefore.at(linkIndex);
                 seg.linkTargets = shifted;
+                resolvesegment::insertLateLinkGap(seg.lateLinks, at);
                 seg.supportedLinks.insert(at, next);
                 seg.linkGates.insert(at, next);
                 seg.skippedTargetedBefore.insert(at, skippedBefore);
@@ -17307,6 +17323,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->rollsPlanned = seg.rollsPlanned;
         resume->offersPlanned = seg.offersPlanned;
         resume->randomCharmsPlanned = seg.randomCharmsPlanned;
+        resume->lateLinks = seg.lateLinks;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -17534,6 +17551,7 @@ QString resumeSegment(Server_Game *game,
     seg.rollsPlanned = st.rollsPlanned;
     seg.offersPlanned = st.offersPlanned;
     seg.randomCharmsPlanned = st.randomCharmsPlanned;
+    seg.lateLinks = st.lateLinks;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);

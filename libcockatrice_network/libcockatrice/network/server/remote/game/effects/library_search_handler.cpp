@@ -22,6 +22,7 @@
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "defined_choosers.h"
+#include "library_moves.h"
 #include "replacement_body.h"
 #include "server_response_containers.h"
 
@@ -47,6 +48,7 @@
 
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
+using librarymoves::positionOf;
 
 namespace
 {
@@ -102,17 +104,6 @@ bool cardMayBeCastWhileSearching(const rules::CardScriptLibrary &library, const 
     }
     return face->keywords.contains(
         QStringLiteral("While you're searching your library, you may cast CARDNAME from your library."));
-}
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
 }
 
 /// What the search does with the picked cards.

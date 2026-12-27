@@ -119,10 +119,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        auto onBattlefield = [](const Server_Card *card) { return serverrules::onBattlefield(card); };
         Server_Card *a = ctx.sourcePermanent;
         Server_Card *b = ctx.targetCard;
-        if (!onBattlefield(a) || !onBattlefield(b)) {
+        if (!serverrules::onBattlefield(a) || !serverrules::onBattlefield(b)) {
             out.counts = false; // nothing to exchange
             return {};
         }

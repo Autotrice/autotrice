@@ -62,6 +62,14 @@ A coverage PR refreshes three things, and its body gives old → new figures for
   `effect_support.h`.
 - A rules check that belongs to an event lives only in its block, never at a call site. When you add or fix one,
   cover every path that handles the event, or list the paths you didn't cover as gaps in the PR body.
+- Judge duplication against the whole codebase, not your diff. Before adding a check, rg every caller of the event's
+  path. A check added only at the call sites you happened to find leaves the other paths open, even when its tests
+  pass (#4310 added `canExile` at three sites). Put it in the one function every path goes through (#4353 puts it in
+  `moveVerdict`), and if there is none, make one.
+- When you find a rule already checked at several call sites, move it into the block and delete the copies. If that
+  is too big for the PR, file an issue for it and name the gap under `## Still manual`.
+- Once a block exists, add a test that fails when a caller bypasses it, or one that lists the allowed exceptions,
+  each with a reason.
 - The third copy of a mechanical helper becomes a block. A real difference between two paths becomes a named
   parameter of the block, not a copy.
 
