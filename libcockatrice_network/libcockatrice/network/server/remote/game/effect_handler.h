@@ -498,6 +498,14 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// A Handler undo step for @p family on one card (the shared header every handler step starts with).
+ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
+/// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
+/// names the first buff's player and card; @p buffs must not be empty.
+ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
+                                  const QList<EndOfTurnBuff> &buffs,
+                                  const QString &family,
+                                  QList<ResolveUndoStep> &undoSteps);
 /// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
 /// puts @p amount on it, after the board's counter lines.
 int enterCounterCount(Server_Game *game,

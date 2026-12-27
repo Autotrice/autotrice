@@ -49,14 +49,7 @@ public:
         buff.goadedBy = casterId;
         // Duration$ Permanent: kept past the goader's next turn
         buff.duration = permanent ? serverrules::Duration::permanent() : serverrules::Duration::untilTurnOf(casterId);
-        game->addEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = {buff};
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:
@@ -92,11 +85,7 @@ public:
             return;
         }
         game->removeEotBuffs(ended);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.endedBuffs = ended;
         undoSteps.append(undoStep);
     }
