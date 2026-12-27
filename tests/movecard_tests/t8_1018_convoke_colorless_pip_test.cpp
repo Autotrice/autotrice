@@ -156,7 +156,7 @@ struct Pay
     QList<QString> convokeChoice; ///< one colour letter per creature, empty for the server's pick
 };
 
-class ConvokeTest : public ::testing::Test
+class ConvokeColorlessPipTest : public ::testing::Test
 {
 protected:
     LowestRng testRng;
@@ -327,7 +327,7 @@ protected:
     }
 };
 
-TEST_F(ConvokeTest, ACreatureCannotPayAColourlessPip)
+TEST_F(ConvokeColorlessPipTest, ACreatureCannotPayAColourlessPip)
 {
     startGame();
     Server_Player *p = players[0];
@@ -360,7 +360,7 @@ TEST_F(ConvokeTest, ACreatureCannotPayAColourlessPip)
     EXPECT_EQ(pool(p, "x"), 1);
 }
 
-TEST_F(ConvokeTest, ACreatureStillPaysGenericAndItsOwnColour)
+TEST_F(ConvokeColorlessPipTest, ACreatureStillPaysGenericAndItsOwnColour)
 {
     startGame();
     Server_Player *p = players[0];
