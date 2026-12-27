@@ -6767,14 +6767,8 @@ void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,
         return;
     }
     rules::reportGap(QStringLiteral("manual:enter-notice"), reason);
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-    notice.set_card_id(card ? card->getId() : -1);
-    notice.set_card_name(nameOf(card).toStdString());
-    notice.set_zone_name(ZoneNames::TABLE);
-    notice.set_value(0);
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, casterPlayerId);
+    effecthandlers::notice(ges, casterPlayerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card), reason, 0,
+                           card ? card->getId() : -1, ZoneNames::TABLE);
 }
 
 std::shared_ptr<PlannedEffect>

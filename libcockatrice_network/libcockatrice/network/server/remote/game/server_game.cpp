@@ -731,11 +731,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         enqueuePromptNotice(
             pending, why,
             [](const QString &cardName, const QString &reasonText) {
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name(cardName.toStdString());
-                notice.set_reason(reasonText.toStdString());
-                return notice;
+                return effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, cardName, reasonText);
             },
             ges);
     }
@@ -831,10 +827,8 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
-        Event_GameLogNotice offerNotice;
-        offerNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        offerNotice.set_card_name(offer.cardName.toStdString());
-        offerNotice.set_reason(why.toStdString());
+        const Event_GameLogNotice offerNotice =
+            effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, offer.cardName, why);
         ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
     }
     rules->spliceOfferHidden = true;
