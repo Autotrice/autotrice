@@ -16,14 +16,3 @@ TEST(ZoneWords, ForgeWordOfNamesEverySeverZone)
     EXPECT_TRUE(forgeWordOf(QString::fromLatin1(ZoneNames::SIDEBOARD)).isEmpty());
     EXPECT_TRUE(forgeWordOf(QStringLiteral("nowhere")).isEmpty());
 }
-
-TEST(ZoneWords, ServerZoneOfInvertsForgeWordOf)
-{
-    for (const char *zone : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::HAND, ZoneNames::DECK,
-                             ZoneNames::STACK, ZoneNames::COMMAND}) {
-        const QString name = QString::fromLatin1(zone);
-        EXPECT_EQ(serverZoneOf(forgeWordOf(name)), name);
-    }
-    EXPECT_TRUE(serverZoneOf(QStringLiteral("Sideboard")).isEmpty());
-    EXPECT_TRUE(serverZoneOf(QString()).isEmpty());
-}

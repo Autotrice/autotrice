@@ -33,34 +33,6 @@ inline QString forgeWordOf(const QString &serverZone)
     }
     return {};
 }
-
-/// The server zone name for a Forge zone word, or empty for a word the server has no zone for. The inverse of
-/// forgeWordOf.
-inline QString serverZoneOf(const QString &forgeWord)
-{
-    if (forgeWord == QLatin1String("Battlefield")) {
-        return QString::fromLatin1(ZoneNames::TABLE);
-    }
-    if (forgeWord == QLatin1String("Graveyard")) {
-        return QString::fromLatin1(ZoneNames::GRAVE);
-    }
-    if (forgeWord == QLatin1String("Exile")) {
-        return QString::fromLatin1(ZoneNames::EXILE);
-    }
-    if (forgeWord == QLatin1String("Hand")) {
-        return QString::fromLatin1(ZoneNames::HAND);
-    }
-    if (forgeWord == QLatin1String("Library")) {
-        return QString::fromLatin1(ZoneNames::DECK);
-    }
-    if (forgeWord == QLatin1String("Stack")) {
-        return QString::fromLatin1(ZoneNames::STACK);
-    }
-    if (forgeWord == QLatin1String("Command")) {
-        return QString::fromLatin1(ZoneNames::COMMAND);
-    }
-    return {};
-}
 } // namespace rules
 
 #endif // RULES_ZONE_WORDS_H
