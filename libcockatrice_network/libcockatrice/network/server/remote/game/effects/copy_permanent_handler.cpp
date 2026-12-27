@@ -654,7 +654,8 @@ private:
         imprintSource->setImprintedCards(imprinted);
         undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
         undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
-        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"), imprintSource->getZone()->getPlayer()->getPlayerId());
+        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
+                             imprintSource->getZone()->getPlayer()->getPlayerId());
         undoStep.data.insert(QStringLiteral("imprintSourceId"), imprintSource->getId());
         undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
     }

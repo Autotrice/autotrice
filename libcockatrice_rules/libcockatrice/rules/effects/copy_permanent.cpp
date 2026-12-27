@@ -82,10 +82,10 @@ bool copyPermanentHandlesSubject(const QString &value)
            value == QLatin1String("Imprinted") || value == QLatin1String("Imprinted.ExiledWithSource") ||
            value.startsWith(QLatin1String("TriggeredCard")) ||
            (kind.kind == DefinedSpec::TriggeredAttacker && kind.lkiCopy && !kind.plural) ||
-           kind.kind == DefinedSpec::ValidCards ||
-           kind.kind == DefinedSpec::ValidGraveyard || kind.kind == DefinedSpec::ValidZone ||
-           kind.kind == DefinedSpec::Enchanted || kind.kind == DefinedSpec::Equipped ||
-           kind.kind == DefinedSpec::ExiledWith || kind.kind == DefinedSpec::Sacrificed;
+           kind.kind == DefinedSpec::ValidCards || kind.kind == DefinedSpec::ValidGraveyard ||
+           kind.kind == DefinedSpec::ValidZone || kind.kind == DefinedSpec::Enchanted ||
+           kind.kind == DefinedSpec::Equipped || kind.kind == DefinedSpec::ExiledWith ||
+           kind.kind == DefinedSpec::Sacrificed;
 }
 
 /// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
