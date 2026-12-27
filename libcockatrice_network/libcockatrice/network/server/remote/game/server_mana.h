@@ -38,24 +38,32 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount);
 
+/// What makes the mana a ProduceMana line is judged for.
+enum class MadeBy
+{
+    Tap,     ///< the ability of the permanent tapped for mana
+    Trigger, ///< a triggered mana ability that adds a bonus to it (Wild Growth)
+};
+
 /// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
-    QString own;             ///< the ability's own mana after the replacement
-    QString bonus;           ///< the bonus mana (a suffix of the produced string) after it
+    QString mana;            ///< the ability's mana after the replacement
     QString refuse;          ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
-/// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
+/// Applies every ProduceMana replacement that covers @p mana, made by one ability of @p source for @p activator.
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
-/// results is refused rather than guessed.
+/// results is refused rather than guessed. The bonus of a triggered mana ability is not made by the tapped permanent
+/// (CR 605.1b), so it takes its own call: MadeBy::Trigger, with the trigger's source (null when it is gone) and
+/// controller. Only a line about the abilities a player controls (`ValidSA$`, False Dawn) covers it.
 ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
                                 Server_Player *activator,
-                                const QString &own,
-                                const QString &bonus,
+                                const QString &mana,
                                 std::optional<int> amount,
+                                MadeBy madeBy,
                                 int chosenColor = -1);
 
 /// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists

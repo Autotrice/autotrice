@@ -949,6 +949,7 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
 }
 
 /// Kinds of picked TapsForMana bonus: one mana of a colour / type the tap produced, or of any colour.
+constexpr int kNoPick = -1;
 constexpr int kReflectColor = 0;
 constexpr int kReflectType = 1;
 constexpr int kAnyColor = 2;
@@ -961,22 +962,30 @@ QChar colorLetter(const QString &name)
     return letters.value(name, QChar());
 }
 
-/// The letters the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
+/// What one TapsForMana trigger adds to a tap: its letters, or one mana of a kind that is settled later.
+struct BonusMana
+{
+    const Server_Card *source = nullptr; ///< null for an Effect whose source card is gone
+    Server_Player *controller = nullptr; ///< the trigger's controller
+    QString letters;
+    int kind = kNoPick;
+};
+
+/// The mana the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
 /// @p baseProduced is what the tapped permanent's own ability adds (before bonuses), and @p baseExact whether the
 /// server knows it exactly: `Produced$ Chosen` bonuses are matched against it.
 /// @p unreadable names a permanent whose bonus the server can't compute (the tap is then left to the player).
-QString bonusLetters(Server_Game *game,
-                     Server_Player *player,
-                     const Server_Card *tapped,
-                     const rules::CardScriptLibrary &library,
-                     const QString &baseProduced,
-                     bool baseExact,
-                     QString &unreadable,
-                     QList<int> &reflectedKinds,
-                     QList<std::tuple<int, int, QString>> &bonusRiders,
-                     bool tappedForMana = true)
+QList<BonusMana> bonusesOf(Server_Game *game,
+                           Server_Player *player,
+                           const Server_Card *tapped,
+                           const rules::CardScriptLibrary &library,
+                           const QString &baseProduced,
+                           bool baseExact,
+                           QString &unreadable,
+                           QList<std::tuple<int, int, QString>> &bonusRiders,
+                           bool tappedForMana = true)
 {
-    QString letters;
+    QList<BonusMana> added;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     // Battlefield permanents hold the ordinary bonuses; a `TriggerZones$ Command` one (Sisay, a plane) is held by a
     // card in the command zone and applies from there only. The two are never mixed: a commander's battlefield
@@ -1153,21 +1162,22 @@ QString bonusLetters(Server_Game *game,
                 }
             }
             for (int i = 0; i < times; ++i) {
-                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                // from what the tap made
+                added.append({source, holder, QString(), bonus.reflectType ? kReflectType : kReflectColor});
             }
             continue;
         }
         if (bonus.anyColor) {
             // The player picks a colour for each mana (BONUS-PICK), in any combination.
             for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
-                reflectedKinds.append(kAnyColor);
+                added.append({source, holder, QString(), kAnyColor});
             }
             continue;
         }
         if (bonus.chosenColor) {
             const QChar chosen = colorLetter(source->getChosenColor());
             if (!chosen.isNull()) {
-                letters += chosen; // the source chose a colour; nothing chosen adds nothing
+                added.append({source, holder, chosen}); // a colour was chosen; nothing chosen adds nothing
             }
             continue;
         }
@@ -1180,14 +1190,12 @@ QString bonusLetters(Server_Game *game,
                 unreadable = source->getName();
                 continue;
             }
-            for (int i = 0; i < *count; ++i) {
-                letters += bonus.fixed;
-            }
+            added.append({source, holder, bonus.fixed.repeated(qMax(0, *count))});
             continue;
         }
-        letters += bonus.fixed;
+        added.append({source, holder, bonus.fixed});
     }
-    return letters;
+    return added;
 }
 
 /// The restriction's answer for @p purpose, with the chosen type and colour of the permanent the mana comes from.
@@ -1304,11 +1312,15 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
                     const Server_Card *effectCard,
                     const Server_Card *source,
                     Server_Player *activator,
-                    std::optional<int> amount)
+                    std::optional<int> amount,
+                    MadeBy madeBy)
 {
     const rules::ReplacementSpec::ManaProduce &line = spec.manaProduce;
     if (line.spellOnly) {
         return Verdict::No; // a spell's mana is not made by a mana ability
+    }
+    if (madeBy == MadeBy::Trigger && !line.controllerOnly && !line.saUnreadable) {
+        return Verdict::No; // "if you tap a permanent for mana, it produces": not what a trigger adds (CR 605.1b)
     }
     if (line.saUnreadable) {
         return Verdict::Unknown;
@@ -1317,6 +1329,9 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
         return Verdict::No;
     }
     if (line.hasValidCard) {
+        if (!source) {
+            return Verdict::Unknown;
+        }
         const bool attachedTo = holderCard && holderCard->getParentCard() == source;
         const rules::Match match =
             line.validCard.matches(serverrules::factsOf(library, source, holder == activator, holderCard == source,
@@ -1369,7 +1384,8 @@ QList<MayApply> gather(Server_Game *game,
                        const rules::CardScriptLibrary &library,
                        const Server_Card *source,
                        Server_Player *activator,
-                       std::optional<int> amount)
+                       std::optional<int> amount,
+                       MadeBy madeBy)
 {
     QList<MayApply> out;
     for (Server_Player *holder : serverrules::livePlayers(game)) {
@@ -1383,7 +1399,8 @@ QList<MayApply> gather(Server_Game *game,
                 if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
                     continue;
                 }
-                const Verdict verdict = lineVerdict(spec, library, holder, card, nullptr, source, activator, amount);
+                const Verdict verdict =
+                    lineVerdict(spec, library, holder, card, nullptr, source, activator, amount, madeBy);
                 if (verdict != Verdict::No) {
                     out.append({card->getName(), spec.manaProduce, verdict});
                 }
@@ -1397,7 +1414,7 @@ QList<MayApply> gather(Server_Game *game,
                 continue;
             }
             const Verdict verdict =
-                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount);
+                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount, madeBy);
             if (verdict != Verdict::No) {
                 out.append(
                     {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
@@ -1414,7 +1431,7 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount)
 {
-    for (const MayApply &may : gather(game, library, source, activator, amount)) {
+    for (const MayApply &may : gather(game, library, source, activator, amount, MadeBy::Tap)) {
         return may.holderName;
     }
     return {};
@@ -1424,16 +1441,15 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
                                 Server_Player *activator,
-                                const QString &own,
-                                const QString &bonus,
+                                const QString &mana,
                                 std::optional<int> amount,
+                                MadeBy madeBy,
                                 int chosenColor)
 {
     ManaReplacement out;
-    out.own = own;
-    out.bonus = bonus;
+    out.mana = mana;
     QList<rules::ReplacementSpec::ManaProduce> changes;
-    for (const MayApply &may : gather(game, library, source, activator, amount)) {
+    for (const MayApply &may : gather(game, library, source, activator, amount, madeBy)) {
         if (may.verdict == Verdict::Unknown || !may.line.replacesMana()) {
             out.refuse = QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(may.holderName);
             return out;
@@ -1468,27 +1484,22 @@ ManaReplacement replaceProduced(Server_Game *game,
         color = line.color;
         only = line.only;
     }
-    auto mapAll = [&](const QString &mana) {
-        QString mapped;
-        for (const QChar letter : mana) {
-            int index = rules::ManaPool::indexOf(letter);
-            if (index >= 0 && (only < 0 || index == only)) {
-                if (type >= 0) {
-                    index = type;
-                } else if (color >= 0 && index != 5) {
-                    index = color; // ReplaceColor changes coloured mana only
-                }
+    QString mapped;
+    for (const QChar letter : mana) {
+        int index = rules::ManaPool::indexOf(letter);
+        if (index >= 0 && (only < 0 || index == only)) {
+            if (type >= 0) {
+                index = type;
+            } else if (color >= 0 && index != 5) {
+                index = color; // ReplaceColor changes coloured mana only
             }
-            mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
         }
-        return multiply > 1 ? mapped.repeated(multiply) : mapped;
-    };
-    out.own = mapAll(own);
-    out.bonus = mapAll(bonus);
-    if (single && out.own.size() > 1) {
-        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's own mana is a single one.
-        // Bonus mana from a separate triggered mana ability (CR 605.1b) is not produced by this ability and stays.
-        out.own = out.own.left(1);
+        mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
+    }
+    out.mana = mapped.repeated(multiply);
+    if (single && out.mana.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's mana is a single one.
+        out.mana = out.mana.left(1);
     }
     return out;
 }
@@ -1501,7 +1512,7 @@ bool canReplaceProduced(Server_Game *game,
 {
     // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
     // is left out too: the auto-payer sends no colour, so the tap would be refused.
-    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), QString(), amount);
+    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), amount, MadeBy::Tap);
     return replaced.refuse.isEmpty() && !replaced.needsColor;
 }
 } // namespace manareplace
@@ -2660,11 +2671,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
     }
     QString unreadable;
-    QList<int> reflectedKinds;
     QList<std::tuple<int, int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
-    QString bonus = bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable, reflectedKinds,
-                                 bonusRiders, ability.taps);
+    QList<BonusMana> bonuses =
+        bonusesOf(game, player, card, library, baseProduced, baseExact, unreadable, bonusRiders, ability.taps);
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
@@ -2849,11 +2859,66 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
         produced = doubled;
     }
+    if (bonusPicks.isEmpty() && !ability.choose && ability.xCounter.isEmpty()) {
+        bonusPicks = choice; // the ability picks nothing itself, so a plain answer is the colour or bonus pick
+    }
+    if (ability.taps) {
+        // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
+        // amount); one it can't judge refuses the tap. They come first: the bonuses read what the permanent made.
+        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+        manareplace::ManaReplacement replaced = manareplace::replaceProduced(game, library, card, player, produced,
+                                                                             replaceAmount, manareplace::MadeBy::Tap);
+        if (replaced.needsColor) {
+            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
+            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
+            const QString answer = bonusPicks.value(0);
+            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
+            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
+                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
+            }
+            if (colorIndex < 0 || colorIndex > 4) {
+                ManaTapResult r;
+                r.status = ManaTapResult::NeedsChoice;
+                for (const QChar c : QStringLiteral("WUBRG")) {
+                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
+                    r.options << optStr;
+                    ManaChoiceOption opt;
+                    opt.abilityIndex = abilityIndex;
+                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                    opt.mana = optStr;
+                    opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.sacrificeCost = pickCostText(ability);
+                    r.detailedOptions.append(opt);
+                }
+                r.amount = 1; // one colour is asked, and it is the one consumed
+                r.abilityIndex = abilityIndex;
+                r.abilityKey = isGranted(ability) ? ability.source : QString();
+                r.restricted = ability.restricted;
+                r.restriction = ability.restriction;
+                return r;
+            }
+            bonusPicks.removeFirst();
+            replaced = manareplace::replaceProduced(game, library, card, player, produced, replaceAmount,
+                                                    manareplace::MadeBy::Tap, colorIndex);
+        }
+        if (!replaced.refuse.isEmpty()) {
+            return refused(replaced.refuse, true);
+        }
+        if (replaced.mana != produced) {
+            // A trigger for mana of one colour (`Produced$`) looks at the mana that was made (CR 106.12a).
+            produced = replaced.mana;
+            bonusRiders.clear();
+            bonuses = bonusesOf(game, player, card, library, produced, true, unreadable, bonusRiders);
+            if (!unreadable.isEmpty()) {
+                return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
+            }
+        }
+    }
     // MANA-QW: each "one mana of any type that permanent produced" bonus. With one kind produced there is nothing to
     // choose; with two or more the player picks (BONUS-PICK).
-    if (bonusPicks.isEmpty() && !ability.choose && ability.xCounter.isEmpty()) {
-        bonusPicks = choice; // the ability picks nothing itself, so a plain answer is the bonus pick
-    }
     auto kindsFor = [&](int kind) -> QString {
         if (kind == kAnyColor) {
             return QStringLiteral("WUBRG");
@@ -2867,13 +2932,16 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         return k;
     };
     const bool prefixBonus = ability.choose || !ability.xCounter.isEmpty();
-    for (int bi = 0; bi < reflectedKinds.size(); ++bi) {
-        const QString kinds = kindsFor(reflectedKinds[bi]);
+    for (int bi = 0; bi < bonuses.size(); ++bi) {
+        if (bonuses[bi].kind == kNoPick) {
+            continue;
+        }
+        const QString kinds = kindsFor(bonuses[bi].kind);
         if (kinds.size() > 1) {
             if (bonusPicks.isEmpty()) {
                 int sameKindsCount = 0;
-                for (int j = bi; j < reflectedKinds.size(); ++j) {
-                    if (kindsFor(reflectedKinds[j]) == kinds) {
+                for (int j = bi; j < bonuses.size(); ++j) {
+                    if (bonuses[j].kind != kNoPick && kindsFor(bonuses[j].kind) == kinds) {
                         ++sameKindsCount;
                     }
                 }
@@ -2909,61 +2977,28 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             if (pick.size() != 1 || !kinds.contains(pick)) {
                 return refused(QStringLiteral("%1 is not one of %2").arg(pick, kinds));
             }
-            bonus += pick;
+            bonuses[bi].letters = pick;
             continue;
         }
-        bonus += kinds;
+        bonuses[bi].letters = kinds;
+    }
+    QString bonus;
+    for (const BonusMana &added : std::as_const(bonuses)) {
+        if (!ability.taps || added.letters.isEmpty()) {
+            bonus += added.letters;
+            continue;
+        }
+        const manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, added.source, added.controller, added.letters,
+                                         int(added.letters.size()), manareplace::MadeBy::Trigger);
+        if (!replaced.refuse.isEmpty() || replaced.needsColor) {
+            return refused(replaced.needsColor ? QStringLiteral("a bonus needs a colour choice; tap it by hand")
+                                               : replaced.refuse,
+                           true);
+        }
+        bonus += replaced.mana;
     }
     produced += bonus;
-    if (ability.taps) {
-        // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
-        // amount); one it can't judge refuses the tap.
-        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
-        const QString ownMana = produced.left(produced.size() - bonus.size());
-        manareplace::ManaReplacement replaced =
-            manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount);
-        if (replaced.needsColor) {
-            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
-            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
-            const QString answer = bonusPicks.value(0);
-            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
-            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
-                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
-            }
-            if (colorIndex < 0 || colorIndex > 4) {
-                ManaTapResult r;
-                r.status = ManaTapResult::NeedsChoice;
-                for (const QChar c : QStringLiteral("WUBRG")) {
-                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
-                    r.options << optStr;
-                    ManaChoiceOption opt;
-                    opt.abilityIndex = abilityIndex;
-                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
-                    opt.mana = optStr;
-                    opt.amount = 1;
-                    opt.selfDamage = ability.selfDamage;
-                    opt.lifeCost = ability.lifeCost;
-                    opt.sacrificesSelf = ability.sacrificesSelf;
-                    opt.sacrificeCost = pickCostText(ability);
-                    r.detailedOptions.append(opt);
-                }
-                r.amount = 1; // one colour is asked, and it is the one consumed
-                r.abilityIndex = abilityIndex;
-                r.abilityKey = isGranted(ability) ? ability.source : QString();
-                r.restricted = ability.restricted;
-                r.restriction = ability.restriction;
-                return r;
-            }
-            bonusPicks.removeFirst();
-            replaced =
-                manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount, colorIndex);
-        }
-        if (!replaced.refuse.isEmpty()) {
-            return refused(replaced.refuse, true);
-        }
-        produced = replaced.own + replaced.bonus;
-        bonus = replaced.bonus;
-    }
 
     // MANA-SAC, MANA-TAPX, MANA-COST-PICK: no pick yet: send the candidates (and the option, so a multi-ability
     // prompt can offer it).
@@ -3535,9 +3570,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 // T8-445: a TapsForMana bonus with a rider (Barbflare Gremlin's damage) runs only when the land is
                 // tapped by itself, so the auto-payer leaves such a land alone.
                 QString bonusUnreadable;
-                QList<int> bonusKinds;
                 QList<std::tuple<int, int, QString>> bonusRiders;
-                bonusLetters(game, player, card, library, QString(), false, bonusUnreadable, bonusKinds, bonusRiders);
+                bonusesOf(game, player, card, library, QString(), false, bonusUnreadable, bonusRiders);
                 if (!bonusRiders.isEmpty()) {
                     continue;
                 }
