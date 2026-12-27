@@ -30,11 +30,11 @@ bool AttackTargets::accepts(const Facts &facts) const
             propsHold = propsHold && (prop == QLatin1String("isMonarch")            ? facts.isMonarch
                                       : prop == QLatin1String("withMostLife")       ? facts.hasMostLife
                                       : prop == QLatin1String("hasMoreLifeThanYou") ? facts.hasMoreLifeThanYou
-                                      : prop == QLatin1String("lifeGTX") ? facts.hasMoreLifeThanLowestOpponent
-                                      : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
-                                      : prop == QLatin1String("IsPoisoned")         ? facts.isPoisoned
-                                      : prop == QLatin1String("hasInitiative")      ? facts.hasInitiative
-                                                                                    : false);
+                                      : prop == QLatin1String("lifeGTX")       ? facts.hasMoreLifeThanLowestOpponent
+                                      : prop == QLatin1String("EnchantedBy")   ? facts.enchantedByYou
+                                      : prop == QLatin1String("IsPoisoned")    ? facts.isPoisoned
+                                      : prop == QLatin1String("hasInitiative") ? facts.hasInitiative
+                                                                               : false);
         }
         if (propsHold) {
             return true;
@@ -52,9 +52,8 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
 {
     using Kind = AttackTargets::Kind;
     using Who = AttackTargets::Alternative::Who;
-    static const QSet<QString> knownProps = {"isMonarch",   "withMostLife", "hasMoreLifeThanYou",
-                                             "EnchantedBy", "IsPoisoned",   "hasInitiative",
-                                             "lifeGTX"};
+    static const QSet<QString> knownProps = {
+        "isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy", "IsPoisoned", "hasInitiative", "lifeGTX"};
     QStringList words = term.split(QLatin1Char('+'));
     const QString base = words.takeFirst().trimmed();
     out.props = words;

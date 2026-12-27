@@ -420,7 +420,8 @@ TEST_F(T8605AfterEarlierTest, BreenaShapeIsSupported)
 {
     const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kBreena)).faces[0]);
     for (const auto &ability : s.abilities) {
-        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": " << ability.reasons.join(", ").toStdString();
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": "
+                                       << ability.reasons.join(", ").toStdString();
     }
     EXPECT_FALSE(s.vetoed);
     ASSERT_FALSE(s.abilities.isEmpty());
