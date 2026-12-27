@@ -179,6 +179,10 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// The mana cost each card an earlier link plans to put onto the battlefield will have there (a Clone has the
+    /// copied creature's, a daybound card at night none: `no cost`), in Forge form. Unset when it can't be told. A cost
+    /// priced from the card reads this, not the card still in its old zone. Planning-time only.
+    QHash<const Server_Card *, std::optional<QString>> enteringManaCosts;
     /// #2555: every card an earlier ChangeZone link of this resolve returns from a graveyard to a player's battlefield,
     /// remembered or not, so an AlterAttribute that names the same card (Presumed Dead's "and suspect it") finds it.
     QHash<const Server_Card *, Server_Player *> returningToBattlefield;

@@ -1198,19 +1198,29 @@ rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLi
 
 /// The mana cost @p card has now, for a cost priced from it ("pay its mana cost"). `noCost` when it has none (CR 118.6:
 /// it can't be paid): a face-down object, whose hidden face is not read (CR 708.2a), a copy made without one, a face
-/// with no `ManaCost:`. Nothing when the card is gone or its cost can't be read.
-std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &library, const Server_Card *card)
+/// with no `ManaCost:`. Nothing when the card is gone or its cost can't be read. A card an earlier link of the resolve
+/// puts onto the battlefield is read as what it will be there (@p planned): a Clone has the copied creature's cost.
+std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &library,
+                                               const Server_Card *card,
+                                               const RememberedCards *planned)
 {
     if (!card) {
         return std::nullopt;
     }
     rules::ManaCost none;
     none.noCost = true;
-    if (card->getFaceDown() || card->getCopyMods().noManaCost) {
+    const bool asEntered = planned && planned->enteringManaCosts.contains(card);
+    if (!asEntered && (card->getFaceDown() || card->getCopyMods().noManaCost)) {
         return none;
     }
     QStringList costs;
-    if (card->getUnlockedDoors().size() > 1) {
+    if (asEntered) {
+        const std::optional<QString> entered = planned->enteringManaCosts.value(card);
+        if (!entered) {
+            return std::nullopt;
+        }
+        costs.append(*entered);
+    } else if (card->getUnlockedDoors().size() > 1) {
         // CR 709.5: a Room with both doors unlocked has the mana costs of both halves.
         const auto lookup = library.find(card->getName()); // a copy records no doors
         for (const QString &door : card->getUnlockedDoors()) {
@@ -1224,6 +1234,9 @@ std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &l
         const rules::CardFace *face = serverrules::printedFaceOf(library, card);
         if (!face) {
             return std::nullopt;
+        }
+        if (planned && planned->enteringBattlefield.contains(card) && rules::EtbCopySpec::parse(*face).present) {
+            return std::nullopt; // it enters by a link that asks what to copy only once it is there
         }
         costs.append(face->manaCost);
     }
@@ -1317,7 +1330,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 priceCard = named.first().card;
             }
             const std::optional<rules::ManaCost> printed =
-                ctx.library ? manaCostToPrice(*ctx.library, priceCard) : std::nullopt;
+                ctx.library ? manaCostToPrice(*ctx.library, priceCard, ctx.remembered) : std::nullopt;
             if (!printed || (printed->noCost && !unpayable)) {
                 return false; // the card that prices the cost is gone or not one card: it can't be read
             }
@@ -1357,6 +1370,11 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                     }
                 }
                 cost.mana.shards.append(shard);
+            }
+            if (reduce > 0 && printed->count(rules::ManaShard::TwoBrid) > 0) {
+                // CR 107.4e, 118.7a: a {2/W} the payer reads as {2} is generic mana the rest of the reduction takes
+                // from. The cost can't hold that choice, so it is refused rather than charged in full.
+                return false;
             }
         }
         if (namedNothing && cost.mana.shards.isEmpty() && !unless.hasMana) {
@@ -13197,7 +13215,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const bool votedCards = plan.amountFromVotes && remembered.votedAll;
                 blocker =
                     !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-                    : votedCards ? QString()
+                    : votedCards                             ? QString()
                                  : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
             }
             if (!blocker.isEmpty()) {
@@ -13807,9 +13825,9 @@ QString runResolveSegment(SegmentContext &seg,
                 rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
                 probe.params.append({QStringLiteral("BranchConditionSVar"),
                                      link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
-                // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
-                // when that link is planned, so it already holds the result (the excess of the planned damage) and no
-                // step changes it. The card's own SVars don't name it, so it would read as unknown.
+                // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out when
+                // that link is planned, so it already holds the result (the excess of the planned damage) and no step
+                // changes it. The card's own SVars don't name it, so it would read as unknown.
                 if (rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, liveSvars), written)) {
                     branchArmWrittenBy = firstWriter.isEmpty() ? QStringLiteral("effect") : firstWriter;
                 }

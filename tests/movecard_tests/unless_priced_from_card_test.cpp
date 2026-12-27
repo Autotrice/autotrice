@@ -164,6 +164,12 @@ const char *kScripts[][2] = {
              "SVar:TrigSac:DB$ Sacrifice | UnlessCost$ DefinedCost_Self | UnlessPayer$ You\n"
              "AlternateMode:Split\n\nALTERNATE\n\n"
              "Name:Test Cellar\nManaCost:2 G\nTypes:Enchantment Room\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+              "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
+    {"dayBear", "Name:Test Daybear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\nK:Daybound\n"
+                "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+                "Name:Test Nightbear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:4/4\nK:Nightbound\n"},
+    {"twobrid", "Name:Test Twobrid\nManaCost:1 2W\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"xinsight", "Name:Test Xinsight\nManaCost:X U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
@@ -189,15 +195,22 @@ QString cardsFolder()
     return root;
 }
 
+/// Creatures the real Flash puts onto the battlefield.
+const char *kRealCreatures[][2] = {{"c/clone.txt", "Clone"}, {"r/reaper_king.txt", "Reaper King"}};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Flash", "Test Regrow", "Test Bigbear", "Test Greenbear", "Test Twobear",
-                             "Test Xbear", "Test Hybbear", "Test Phybear", "Test Freebear", "Test Fire // Test Ice",
-                             "Test Werebear", "Test Lobby // Test Cellar", "Test Insight", "Test Xinsight"}) {
+    for (const char *name :
+         {"Test Flash", "Test Regrow", "Test Bigbear", "Test Greenbear", "Test Twobear", "Test Xbear", "Test Hybbear",
+          "Test Phybear", "Test Freebear", "Test Fire // Test Ice", "Test Werebear", "Test Lobby // Test Cellar",
+          "Test Insight", "Test Xinsight", "Test Clone", "Test Daybear", "Test Twobrid"}) {
         deck.addCard(name, "main");
     }
     for (const auto &[path, name] : kRealCards) {
+        deck.addCard(name, "main");
+    }
+    for (const auto &[path, name] : kRealCreatures) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -229,11 +242,17 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const auto &[path, name] : kRealCards) {
+        const auto addReal = [this](const char *path) {
             QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(path));
             if (!cardsFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
                 server.library.addScript(path, QString::fromUtf8(file.readAll()));
             }
+        };
+        for (const auto &[path, name] : kRealCards) {
+            addReal(path);
+        }
+        for (const auto &[path, name] : kRealCreatures) {
+            addReal(path);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -441,7 +460,13 @@ protected:
         for (int guard = 0;
              guard < 4 && game->getPendingResolve() && game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
              ++guard) {
-            answer(0);
+            Command_PromptResponse response;
+            response.set_prompt_id(game->getPendingResolve()->promptId);
+            response.add_option(0);
+            GameEventStorage ges;
+            ResponseContainer rc2(0);
+            players[0]->cmdPromptResponse(response, rc2, ges); // a refusal shows in the board the test checks
+            ges.sendToGame(game);
         }
     }
 
@@ -675,6 +700,78 @@ TEST_F(UnlessPricedFromCardTest, APricedPermanentThatLeftDuringThePromptStillCos
     EXPECT_EQ(mana(players[0], 'G'), 3);
 }
 
+/// CR 707.2: a creature that enters as a copy has the copied creature's mana cost, though the card is still in hand
+/// while the payer is asked.
+TEST_F(UnlessPricedFromCardTest, ACreatureEnteringAsACopyOwesTheCopiedCost)
+{
+    place(players[1], "Test Bigbear", ZoneNames::TABLE);
+    addMana(players[0], 'G', 2);
+    addMana(players[0], 'U', 3);
+    Server_Card *clone = flashIn("Test Clone"); // it copies the bear
+    EXPECT_TRUE(question().startsWith(QStringLiteral("Pay {1}{G}, or"))) << question().toStdString();
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zoneOf(clone), QString(ZoneNames::TABLE));
+    EXPECT_EQ(clone->getCopyOf(), QString("Test Bigbear"));
+    EXPECT_EQ(mana(players[0], 'G') + mana(players[0], 'U'), 3);
+    EXPECT_LT(mana(players[0], 'G'), 2) << "the green part is the bear's";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(mana(players[0], 'G'), 2);
+    EXPECT_EQ(mana(players[0], 'U'), 3);
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().first()->getCopyOf().isEmpty());
+}
+
+TEST_F(UnlessPricedFromCardTest, ACloneThatCopiesNothingOwesItsOwnCost)
+{
+    place(players[1], "Test Bigbear", ZoneNames::TABLE);
+    place(players[0], "Test Clone", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Flash", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0); // the Clone
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    Command_PromptResponse nothing;
+    nothing.set_prompt_id(game->getPendingResolve()->promptId);
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(nothing, rc2, ges), Response::RespOk);
+    EXPECT_TRUE(question().startsWith(QStringLiteral("Pay {1}{U}, or"))) << question().toStdString();
+}
+
+TEST_F(UnlessPricedFromCardTest, ACopyOfACreatureWithNoManaCostCantBePaidFor)
+{
+    place(players[1], "Test Freebear", ZoneNames::TABLE);
+    addMana(players[0], 'U', 5);
+    Server_Card *clone = flashIn("Test Clone");
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(zoneOf(clone), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(mana(players[0], 'U'), 5);
+}
+
+/// CR 702.145b: at night it enters with its night face up, which has no mana cost.
+TEST_F(UnlessPricedFromCardTest, ADayboundCreatureEnteringAtNightCantBePaidFor)
+{
+    game->setDayTime(Server_Game::DayTime::Night);
+    addMana(players[0], 'G', 5);
+    Server_Card *bear = flashIn("Test Daybear");
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(zoneOf(bear), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(mana(players[0], 'G'), 5);
+}
+
+/// {1}{2/W} less {2}: read as {1}{2} it is {1}, read as {1}{W} it is {W}. The server can't hold that choice.
+TEST_F(UnlessPricedFromCardTest, AReductionATwobridSymbolCouldTakeStaysManual)
+{
+    addMana(players[0], 'C', 5);
+    flashIn("Test Twobrid");
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(mana(players[0], 'C'), 5);
+    EXPECT_EQ(countOnTable(players[0], "Test Twobrid"), 0) << "refused: nothing happened";
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
 #define NEEDS_REAL_CARDS()                                                                                             \
     if (cardsFolder().isEmpty()) {                                                                                     \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
@@ -692,6 +789,38 @@ TEST_F(UnlessPricedFromCardTest, RealFlashIsPaidAndUndone)
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(mana(players[0], 'G'), 2);
     EXPECT_EQ(countOnTable(players[0], "Test Bigbear"), 0);
+}
+
+TEST_F(UnlessPricedFromCardTest, RealFlashWithCloneOwesTheCopiedCost)
+{
+    NEEDS_REAL_CARDS();
+    place(players[1], "Test Bigbear", ZoneNames::TABLE);
+    addMana(players[0], 'G', 2);
+    addMana(players[0], 'U', 3);
+    Server_Card *clone = flashIn("Clone", "Flash"); // it copies the bear
+    EXPECT_TRUE(question().startsWith(QStringLiteral("Pay {1}{G}, or"))) << question().toStdString();
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zoneOf(clone), QString(ZoneNames::TABLE));
+    EXPECT_EQ(clone->getCopyOf(), QString("Test Bigbear"));
+    EXPECT_EQ(mana(players[0], 'G') + mana(players[0], 'U'), 3);
+    EXPECT_LT(mana(players[0], 'G'), 2) << "the green part is the bear's";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(mana(players[0], 'G'), 2);
+    EXPECT_EQ(mana(players[0], 'U'), 3);
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().first()->getCopyOf().isEmpty());
+}
+
+TEST_F(UnlessPricedFromCardTest, RealFlashWithReaperKingStaysManual)
+{
+    NEEDS_REAL_CARDS();
+    addMana(players[0], 'C', 10);
+    flashIn("Reaper King", "Flash");
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(mana(players[0], 'C'), 10);
+    EXPECT_EQ(countOnTable(players[0], "Reaper King"), 0);
 }
 
 /// Each player pays for their own creature, from their own pool.

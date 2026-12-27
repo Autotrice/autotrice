@@ -181,6 +181,13 @@ public:
                             const QSet<const Server_Card *> &excludedFromBoard = {},
                             QString *errorOut = nullptr);
 
+    /// The mana cost @p item has once it entered as @p plan says (CR 707.2: a copy has the copied one), in Forge form,
+    /// `no cost` when it has none. Nothing when the plan leaves open what it enters as.
+    static std::optional<QString> plannedManaCost(Server_Game *game,
+                                                  const rules::CardScriptLibrary &library,
+                                                  const PreMoveEnterItem &item,
+                                                  const EnterPlan &plan);
+
     /// S4-4: Commits pre-planned @p plans for @p committedCards into one undo unit and marks their Entered events
     /// already replaced so post-move EnterBatch::run leaves them untouched.
     static void commitPreMove(Server_Game *game,

@@ -1839,6 +1839,12 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         pending = staleError.isEmpty();
         return staleError;
     }
+    for (int i = 0; ctx.remembered && i < enterItems.size(); ++i) {
+        if (const Server_Card *card = enterItems.at(i).card) {
+            ctx.remembered->enteringManaCosts.insert(
+                card, EnterBatch::plannedManaCost(ctx.game, *ctx.library, enterItems.at(i), enterPlans.at(i)));
+        }
+    }
     QList<Server_Card *> expectedCards;
     QList<Server_Player *> controllers;
     expectedCards.reserve(enterItems.size());

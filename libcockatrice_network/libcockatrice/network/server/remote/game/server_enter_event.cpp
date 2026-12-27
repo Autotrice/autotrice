@@ -4856,6 +4856,45 @@ bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
     return false;
 }
 
+std::optional<QString> EnterBatch::plannedManaCost(Server_Game *game,
+                                                   const rules::CardScriptLibrary &library,
+                                                   const PreMoveEnterItem &item,
+                                                   const EnterPlan &plan)
+{
+    const QString none = QStringLiteral("no cost");
+    if (plan.faceDown) {
+        return none; // CR 708.2a
+    }
+    if (plan.copyManualFallback) {
+        return std::nullopt;
+    }
+    // A live Effect's enter-as-a-copy line is applied only when the card has moved.
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &line : source.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
+            if (spec.kind == rules::ReplacementSpec::EffectEnterCopyLine &&
+                matchQuietly(spec.effectEnterCopy.validCard,
+                             serverrules::factsOf(library, item.card, item.controller == source.controller,
+                                                  item.card == source.card)) != rules::Match::No) {
+                return std::nullopt;
+            }
+        }
+    }
+    if (!plan.chosenCopyName.isEmpty()) {
+        const rules::CardFace *copySource = findStoredCopySourceFace(library, plan);
+        if (copySource && rules::EtbCopySpec::parse(*copySource).clone.setsNoManaCost) {
+            return none; // "except it has no mana cost"
+        }
+    } else if (item.card && item.card->getCopyMods().noManaCost) {
+        return none;
+    }
+    const rules::CardFace *face = projectedFaceOf(library, item, plan);
+    if (!face) {
+        return std::nullopt;
+    }
+    return face->manaCost.trimmed().isEmpty() ? none : face->manaCost;
+}
+
 bool EnterBatch::planPreMove(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<PreMoveEnterItem> &items,
