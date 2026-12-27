@@ -260,7 +260,10 @@ enum class RepeatVerdict
 };
 
 /// RP1: whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
-RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why);
+/// t8-988: @p live says the pass has run and nothing is planned ahead of the marker (a resumed segment opens on it), so
+/// a set is counted in the zones its cards really are in, not the ones the pass is planned to leave them in.
+RepeatVerdict
+repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live = false);
 
 /// REPEAT-REMEMBERED (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't iterate over @p
 /// cards, the cards the planner has remembered so far; empty when it can. Only the producers the planner tracks
@@ -609,7 +612,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         DiscardCause cause = DiscardCause::Unknown,
                         bool cycled = false,
                         const MoveFollowUpPlanner &planFollowUp = {},
-                        int causeControllerId = -1);
+                        int causeControllerId = -1,
+                        bool foundSearching = false);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the

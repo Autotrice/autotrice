@@ -514,7 +514,9 @@ struct Writes
     /// battlefield and the stack. A replacement effect can't send such a card to the battlefield.
     static bool movesOffBattlefield(const ScriptAbility &link)
     {
-        if (link.api != QLatin1String("ChangeZone") || link.has(QStringLiteral("GainControl"))) {
+        // T8-991: a ChangeZoneAll between the same plain zones (a hand shuffled into the library) moves just as much.
+        if ((link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) ||
+            link.has(QStringLiteral("GainControl"))) {
             return false;
         }
         static const QStringList plain = {"Hand", "Library", "Graveyard", "Exile"};

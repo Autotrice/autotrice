@@ -345,6 +345,9 @@ struct EffectPlanContext
     /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
     /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
     int promptResponderId = -1;
+    /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
+    /// says "if you can't, you lose the game": declining isn't allowed).
+    bool mandatoryGameLoss = false;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -845,6 +848,18 @@ void completeDungeonIfDone(Server_Game *game,
                            const QString &tokenScript,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
+
+/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
+/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
+/// this does not check them or `blockingReplacer`. Nothing happens for @p delta <= 0. A change is recorded as one
+/// CardCounter step in @p undoSteps when given.
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps = nullptr);
 } // namespace effecthandlers
 
 #endif

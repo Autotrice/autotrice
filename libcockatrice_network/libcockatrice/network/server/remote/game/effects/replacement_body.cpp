@@ -350,16 +350,20 @@ public:
                          Server_Player *_controller,
                          Server_Card *_card,
                          QString _counterType,
-                         int _amount)
+                         int _amount,
+                         bool _movedCard = false)
         : game(_game), library(_library), controller(_controller), card(_card), counterType(std::move(_counterType)),
-          amount(_amount)
+          amount(_amount), movedCard(_movedCard)
     {
     }
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         auto *battlefield = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!battlefield || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        // A Moved body's follow-up names the card that moved ("exile it instead and put a counter on it"): the card
+        // is already where the move sent it, and a counter on a card in exile stays while the card does.
+        const bool inMovedZone = movedCard && zone && zone->getName() == QLatin1String(ZoneNames::EXILE);
+        if (!battlefield || (zone->getName() != QLatin1String(ZoneNames::TABLE) && !inMovedZone)) {
             return;
         }
         const QString kind = Server_Card::normalizeCounterType(counterType);
@@ -388,6 +392,9 @@ public:
         step.playerId = battlefield->getPlayerId();
         if (mutators::setCardCounterByType(ges, battlefield->getPlayerId(), zone, card, kind, before + landing,
                                            &step)) {
+            if (inMovedZone) {
+                step.counterZone = zone->getName();
+            }
             undoSteps.append(step);
         }
     }
@@ -399,6 +406,7 @@ private:
     Server_Card *card;
     QString counterType;
     int amount;
+    bool movedCard;
 };
 
 /// t5b: a RemoveCounter link of a DamageDone replacement body. It takes counters off @p card through the ordinary
@@ -990,6 +998,9 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             return QStringLiteral("this counter has no type; put it on by hand");
         }
         Server_Card *const placed = cards.first().card;
+        // The follow-up of a Moved body (no allow list, no line of its own) puts counters on the card it moved.
+        const bool movedBody = !request.enforceAllowList && request.lineIndex < 0 &&
+                               request.seededRemembered.contains(placed) && who == QLatin1String("Remembered");
         if (ctx.library) {
             // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
             // counter line the server can't apply refuses the resolve; the caller records the gap.
@@ -1000,9 +1011,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 return gate.reason;
             }
         }
-        out.append(std::make_shared<BodyEffect>(
-            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
-                                                                       request.controller, placed, type, amount)));
+        out.append(std::make_shared<BodyEffect>(request.outer.game,
+                                                std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                                       request.controller, placed, type,
+                                                                                       amount, movedBody)));
         return {};
     }
     if (link.api == QLatin1String("DealDamage")) {
@@ -1363,10 +1375,10 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // function returns, so it must not refer to the local ctx).
     Server_Game *const game = outer.game;
     Server_Card *const source = request.source;
-    ctx.definedPlayers = [controller, replaced, sourceControllerId, players, game, source,
-                          remembered](const QString &defined) {
+    const auto definedOne = [controller, replaced, sourceControllerId, players, game, source,
+                             remembered](const QString &defined) {
         QList<Server_Player *> result;
-        if (defined == QLatin1String("You")) {
+        if (defined == QLatin1String("You") || defined == QLatin1String("CardController")) {
             result.append(controller);
             return result;
         }
@@ -1399,6 +1411,21 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         }
         return result;
     };
+    // `Defined$ CardController & ReplacedTarget`: each player word is read alone and the players are joined once each.
+    ctx.definedPlayers = [definedOne](const QString &defined) {
+        if (!defined.contains(QLatin1Char('&'))) {
+            return definedOne(defined);
+        }
+        QList<Server_Player *> result;
+        for (const QString &part : defined.split(QLatin1Char('&'))) {
+            for (Server_Player *player : definedOne(part.trimmed())) {
+                if (!result.contains(player)) {
+                    result.append(player);
+                }
+            }
+        }
+        return result;
+    };
     // The question that was not answered yet stops the chain: later links would ask out of order.
     bool pending = false;
     if (outer.ask) {
@@ -1415,6 +1442,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ChainLibraryUse ownChainUse;
     ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
     QSet<QString> seen;
+    // t8-963: what a gated graveyard exile was asked for and managed, read by the loss link after it.
+    int gatedExileWanted = 0;
+    int gatedExiled = 0;
     rules::ScriptAbility link = request.spec.runChain->body;
     for (int count = 1; !pending; ++count) {
         if (!link.isValid() || link.kind != QLatin1String("DB")) {
@@ -1706,6 +1736,71 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 }
                 EffectPlan plan;
                 if (const QString reason = handler->plan(move, ctx, plan); !reason.isEmpty()) {
+                    return refuse(request, link.api, reason);
+                }
+                if (plan.placesSpell) {
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 would move the replacing permanent; resolve it by hand").arg(link.api));
+                }
+                for (const auto &effect : plan.effects) {
+                    planned.append(std::make_shared<BodyEffect>(outer.game, effect));
+                }
+            }
+        } else if ((link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("LosesGame")) &&
+                   link.has(QStringLiteral("ConditionCheckSVar"))) {
+            // t8-963 (Nefarious Lich): "exile that many cards from your graveyard instead; if you can't, you lose the
+            // game". The gated move runs when the graveyard holds the damage's worth of cards (the player picks them
+            // through the move handler); otherwise nothing is exiled and the loss link runs, since fewer cards than
+            // that were exiled. The parser only lets these two gates through.
+            const bool move = link.api == QLatin1String("ChangeZone");
+            int amount = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &amount, QStringLiteral("1")) &&
+                move) {
+                return refuse(request, link.api,
+                              QStringLiteral("this exile has an amount the server can't read; resolve it by hand"));
+            }
+            if (!move) {
+                amount = gatedExileWanted;
+            }
+            bool run = false;
+            if (move) {
+                const QList<Server_Player *> named = ctx.definedPlayers
+                                                         ? ctx.definedPlayers(QStringLiteral("ReplacedTarget"))
+                                                         : QList<Server_Player *>();
+                const Server_CardZone *yard =
+                    named.size() == 1 ? named.first()->getZones().value(ZoneNames::GRAVE) : nullptr;
+                if (!yard || named.first() != controller || amount < 1) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this exile names a graveyard the body's controller does not own; "
+                                                 "resolve it by hand"));
+                }
+                gatedExileWanted = amount;
+                run = yard->getCards().size() >= amount;
+                gatedExiled = run ? amount : 0;
+            } else {
+                run = gatedExiled < gatedExileWanted;
+            }
+            if (run) {
+                rules::ScriptAbility bare = link;
+                bare.params.clear();
+                for (const auto &[key, value] : link.params) {
+                    if (key != QLatin1String("ConditionCheckSVar") && key != QLatin1String("ConditionSVarCompare") &&
+                        key != QLatin1String("RememberChanged")) {
+                        bare.params.append({key, value});
+                    }
+                }
+                const EffectHandler *handler = EffectHandlerRegistry::instance().find(bare.api);
+                if (!handler || !handler->handles(bare)) {
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 can't run inside a replacement body; resolve it by hand").arg(link.api));
+                }
+                // "If you can't, you lose the game" is not optional: the loss concedes the player unasked.
+                EffectPlanContext gatedCtx = ctx;
+                gatedCtx.mandatoryGameLoss = !move;
+                EffectPlan plan;
+                if (const QString reason = handler->plan(bare, gatedCtx, plan); !reason.isEmpty()) {
                     return refuse(request, link.api, reason);
                 }
                 if (plan.placesSpell) {
@@ -2198,6 +2293,24 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0 ? std::optional<rules::ReplacementSpec>(hit.spec)
                                                  : face            ? redirectSpecOf(*face, hit.body)
                                                                    : std::nullopt;
+    // t8-960: a line an Animate granted until end of turn lives on the animating card's face (its SVars are there).
+    if (!spec && hit.effectId < 0) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty() ||
+                buff.targetCardId != hit.holder->getId() ||
+                buff.targetPlayerId != hit.holderController->getPlayerId()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            face = &lookup.script->faces[index >= 0 ? index : lookup.face];
+            spec = hit.spec;
+            break;
+        }
+    }
     if (!spec || !face) {
         return refuse(QStringLiteral("%1 changes this damage in a way the server can't read; deal it by hand")
                           .arg(nameOf(hit.holder)));

@@ -140,6 +140,10 @@ struct RepeatEachPlan
         /// The amount reads a remembered last-known list (`RememberedLKI$...`): the list is materialized when the
         /// pass is planned, so links of the pass changing the cards themselves don't change what it records.
         bool lastKnownList = false;
+        /// T8-991: a `CardsDrawn` history count that follows a Draw of the iteration player's own in the same pass.
+        /// instantiate() leaves the count's text in the link instead of a number, and the resolver reads it when the
+        /// link is planned, adding the draws already planned this resolve to the turn history.
+        bool afterPassDraw = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,

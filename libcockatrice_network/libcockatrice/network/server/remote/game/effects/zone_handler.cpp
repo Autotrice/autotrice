@@ -2627,12 +2627,22 @@ public:
         // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
         // wherever the trigger left it: planCards finds each card's zone when it runs. A listed origin of the zones
         // such a card can be in (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile) reads the same.
+        // t8-930: a chosen card put onto the battlefield from the hand or the top of the library (Eladamri, Korvecdal:
+        // `Origin$ Library,Hand`; Chief Montgomery Scott's second link names no origin): each card is read from
+        // whichever of the two holds it when the move is planned.
+        const bool chosenFromHandOrLibrary =
+            !ctx.targeted && spec.defined == QLatin1String("ChosenCard") &&
+            spec.destination == rules::ZoneMoveSpec::Zone::Battlefield &&
+            (spec.origins.isEmpty() ||
+             (spec.origins.size() == 2 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Hand) &&
+              spec.origins.contains(rules::ZoneMoveSpec::Zone::Library)));
         const bool definedOriginList =
             !spec.defined.isEmpty() &&
-            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
+            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [&](rules::ZoneMoveSpec::Zone zone) {
                 return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
                        zone == rules::ZoneMoveSpec::Zone::Hand || zone == rules::ZoneMoveSpec::Zone::Any ||
-                       zone == rules::ZoneMoveSpec::Zone::Command;
+                       zone == rules::ZoneMoveSpec::Zone::Command ||
+                       (chosenFromHandOrLibrary && zone == rules::ZoneMoveSpec::Zone::Library);
             });
         const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
@@ -2922,6 +2932,11 @@ public:
         const bool chosenGraveCounters = !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
                                          destination == QLatin1String(ZoneNames::TABLE) &&
                                          definedKind == rules::DefinedSpec::ChosenCard;
+        // t8-930: a card an earlier ChooseCard link chose, put onto the battlefield from the hand or the top of the
+        // library with counters (Chief Montgomery Scott): the hand and library moves below place them as it enters.
+        const bool chosenHandCounters = !ctx.targeted && definedKind == rules::DefinedSpec::ChosenCard &&
+                                        destination == QLatin1String(ZoneNames::TABLE) &&
+                                        (chosenFromHandOrLibrary || origin == QLatin1String(ZoneNames::HAND));
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
         // T8-417: a library search that puts the found card onto the battlefield with counters: planLibrarySearch
         // places them after the move (the other library paths do not read them).
@@ -2949,11 +2964,11 @@ public:
         const bool battlefieldPickCounters =
             picking && !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::TABLE) &&
             destination == QLatin1String(ZoneNames::EXILE) && !spec.changeType.isEmpty();
-        if (hasCounters &&
-            (!(handSelf || selfExileCounters || graveCounters || definedCounters || definedGraveCounters ||
-               chosenGraveCounters || triggeredGraveCounters || selfGraveCounters || pickCounters ||
-               targetedExileCounters || searchCounters || exileReturnCounters || battlefieldPickCounters) ||
-             spec.withCountersType.isEmpty())) {
+        if (hasCounters && (!(handSelf || selfExileCounters || graveCounters || definedCounters ||
+                              definedGraveCounters || chosenGraveCounters || chosenHandCounters ||
+                              triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters ||
+                              searchCounters || exileReturnCounters || battlefieldPickCounters) ||
+                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -3106,7 +3121,11 @@ public:
             // it). planCards reads the zone each card is in (or the exile a battlefield card is about to reach).
             return planCards(spec, ctx, ctx.remembered->imprinted, QString(), destination, libraryX(spec), out);
         }
-        if (!ctx.targeted &&
+        // t8-940: an imprinted set listed over the graveyard and exile (Queen Kayla bin-Kroog) is read from both zones
+        // by the anywhere reader below; this one-zone read would refuse a card that sits in the other zone.
+        const bool imprintedZoneList =
+            spec.defined == QLatin1String("Imprinted") && definedAnywhere && spec.origins.size() > 1;
+        if (!ctx.targeted && !imprintedZoneList &&
             (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
              spec.defined == QLatin1String("ExiledWith") || defined.kind == rules::DefinedSpec::ValidGraveyard ||
              defined.kind == rules::DefinedSpec::ValidZone) &&
@@ -3118,6 +3137,32 @@ public:
             QList<Server_Card *> cards;
             for (const EffectTarget &each : named) {
                 cards.append(each.card);
+            }
+            // t8-1039: the "may" about the card an earlier step imprinted and showed in exile. The resolver paused
+            // before this link, so the card is shown and its gate was read on that board; "no" moves nothing.
+            if (rules::asksImprintedExileMove(link) && !cards.isEmpty()) {
+                QStringList names;
+                for (const Server_Card *each : std::as_const(cards)) {
+                    names.append(each->getName());
+                }
+                const QString to = link.param(QStringLiteral("Destination")).trimmed();
+                const QString where = to == QLatin1String("Hand")          ? QStringLiteral("into your hand")
+                                      : to == QLatin1String("Battlefield") ? QStringLiteral("onto the battlefield")
+                                                                           : QStringLiteral("into your graveyard");
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.text = QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where);
+                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                               {QStringLiteral("no"), QStringLiteral("No")}};
+                if (!ctx.ask) {
+                    // nobody can be asked the "may" here: refused rather than planned as a decline
+                    return QStringLiteral("zone:Imprinted.may-unasked: %1 may be moved; resolve it by hand")
+                        .arg(names.join(QStringLiteral(", ")));
+                }
+                QStringList keys;
+                if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                    return {}; // declined: the card stays in exile
+                }
             }
             return planCards(spec, ctx, cards, origin, destination, libraryX(spec), out);
         }
@@ -3751,7 +3796,9 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
-            } else if (origin == QLatin1String(ZoneNames::HAND)) {
+            } else if (chosenFromHandOrLibrary
+                           ? (each.card->getZone() && each.card->getZone()->getName() == QLatin1String(ZoneNames::HAND))
+                           : origin == QLatin1String(ZoneNames::HAND)) {
                 // `Defined$ Self` leaving the hand, or a `ValidHand <selector>` that names hand cards directly.
                 if (handSelf && each.controller != ctx.caster) {
                     return QStringLiteral(
@@ -3810,7 +3857,9 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, taker ? taker : each.controller, QString(), false,
                                                            spec.tapped, spec.withCountersType, counterAmount));
                 }
-            } else if (origin == QLatin1String(ZoneNames::DECK)) {
+            } else if (chosenFromHandOrLibrary
+                           ? (each.card->getZone() && each.card->getZone()->getName() == QLatin1String(ZoneNames::DECK))
+                           : origin == QLatin1String(ZoneNames::DECK)) {
                 // Q2b: a named card leaves the library. LeaveRememberedEffect addresses a hidden zone by position and
                 // records where the card came from, so undo puts it back at its slot.
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
