@@ -899,6 +899,9 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.cloneZoneBattlefield) {
         return false; // no other form reads the becomer's zone
     }
+    if (spec.clonesChosenOntoAll()) {
+        return true; // planChosenCloneOntoAll
+    }
     if (spec.cloneTargetIsValid) {
         // VALID-CLONE-TARGET: the copied card is named by `Defined$ Targeted` (an inherited target is handed over
         // by planLink); the selector names the permanents that become copies.
@@ -1953,6 +1956,93 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
     return {};
 }
 
+/// `Choices$` + `CloneTarget$ Valid <selector>` (Clone, no target): the caster picks a permanent (`ChoiceOptional$`
+/// lets them decline) and every permanent the selector names, but the pick (CR 707.2), becomes a copy of it. Every
+/// permanent is checked before any changes, so a refusal changes nothing.
+QString planChosenCloneOntoAll(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    QList<Server_Card *> candidates;
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
+            if (spec.choicesSelector.matches(facts) == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
+                candidates.append(card);
+            }
+        }
+    }
+    if (candidates.isEmpty()) {
+        if (spec.choiceOptional || spec.optional) {
+            return {};
+        }
+        return QStringLiteral("there is nothing the server can copy; copy by hand");
+    }
+    PromptSpec prompt;
+    prompt.kind = PromptSpec::PickCards;
+    prompt.min = (spec.choiceOptional || spec.optional) ? 0 : 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Choose a permanent for the others to copy");
+    for (const Server_Card *card : candidates) {
+        PromptOption o;
+        o.key = effectsupport::cardOptionKey(card);
+        o.label = card->getName();
+        o.playerId = card->getZone()->getPlayer()->getPlayerId();
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = card->getId();
+        prompt.options.append(o);
+    }
+    QStringList keys;
+    if (!ctx.ask(prompt, keys)) {
+        return {}; // the prompt is open; the plan is made again with the answer
+    }
+    if (keys.isEmpty()) {
+        if (spec.choiceOptional || spec.optional) {
+            return {}; // declined: nothing changes
+        }
+        return QStringLiteral("no permanent was chosen to copy; copy by hand");
+    }
+    Server_Card *copied = nullptr;
+    for (Server_Card *card : candidates) {
+        if (keys.first() == effectsupport::cardOptionKey(card)) {
+            copied = card;
+        }
+    }
+    if (!copied) {
+        return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
+    }
+    if (ctx.isLeaving && ctx.isLeaving(copied)) {
+        return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
+    }
+    QList<Server_Card *> becomers;
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            if (card == copied) {
+                continue; // a permanent that becomes a copy of itself changes nothing
+            }
+            const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
+            const rules::Match match = spec.cloneTargetSelector.matches(facts);
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 becomes a copy; copy by hand").arg(nameOf(card));
+            }
+            if (match == rules::Match::Yes) {
+                becomers.append(card);
+            }
+        }
+    }
+    for (Server_Card *becomer : becomers) {
+        if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+            return reason;
+        }
+        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+            return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
+        }
+    }
+    for (Server_Card *becomer : becomers) {
+        out.effects.append(std::make_shared<CloneEffect>(
+            becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    }
+    return {};
+}
+
 /// `CloneZone$ Battlefield` beside `Defined$ Self`: the permanents `CloneTarget$` names (the earlier link's targets,
 /// or the permanent the trigger's damage went to) become copies of the source. One that has left the battlefield, or
 /// is a new object since the damage (CR 400.7), is skipped: CloneZone$ says nothing happens to it.
@@ -2425,6 +2515,9 @@ public:
         }
         if (namesFramedBecomer(spec)) {
             return planFramedBecomer(spec, ctx, out);
+        }
+        if (spec.clonesChosenOntoAll()) {
+            return planChosenCloneOntoAll(spec, ctx, out);
         }
         if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid ||
             namesTriggeredBecomer(spec)) {
