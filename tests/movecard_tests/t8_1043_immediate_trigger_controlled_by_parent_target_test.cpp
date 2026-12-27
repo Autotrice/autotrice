@@ -1,7 +1,6 @@
 /** @file t8_1043_immediate_trigger_controlled_by_parent_target_test.cpp
  *  @brief t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link (Yes Man,
- * Personal Securitron): t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link
- * (Yes Man, Personal Securitron) Uses made-up scripts only.
+ *         Personal Securitron). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -105,12 +104,20 @@ const char *kScripts[][2] = {
                "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
                "ConditionPresent$ Card.ControlledBy ParentTarget | ConditionCompare$ GE1 | Execute$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
+    // The parent link targets a card, not a player: the deferred controller would be a pre-link zone owner. Refused.
+    {"robot3", "Name:Test Robot Three\nManaCost:2 W\nTypes:Legendary Artifact Creature Robot\nPT:2/2\n"
+               "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature.Other | SubAbility$ DBImmediateTrigger | "
+               "SpellDescription$ Gain control.\n"
+               "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
+               "ConditionPresent$ Card.ControlledBy ParentTarget | Execute$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Robot Two", "main");
+    deck.addCard("Test Robot Three", "main");
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -334,6 +341,41 @@ TEST_F(T81043ImmediateTriggerControlledByParentTargetTest, OtherControlReadingGa
     GameEventStorage ges;
     EXPECT_NE(activate(players[0], robot, players[1], ges), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(robot));
+}
+
+TEST_F(T81043ImmediateTriggerControlledByParentTargetTest, CardTargetedParentLinkStaysRefused)
+{
+    startGame();
+    Server_Card *robot = put(players[0], "Test Robot Three");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(robot, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(robot->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(token->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(bear->getId());
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    GameEventStorage resolveGes;
+    (void)resolve(players[0], token, resolveGes);
+    for (const auto *item : resolveGes.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(), Event_GameLogNotice::TRIGGER_OFFERED);
+        }
+    }
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(robot));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 } // namespace

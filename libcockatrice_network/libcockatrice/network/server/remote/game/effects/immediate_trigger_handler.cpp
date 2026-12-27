@@ -497,10 +497,9 @@ public:
                                   !link.has(QStringLiteral("ConditionCompare")) &&
                                   !link.has(QStringLiteral("ConditionZone"));
         if (deferControl) {
-            // The one player the parent link targeted (a player target has no controller of its own).
-            if (ctx.parentTargets.size() == 1) {
-                deferredController = ctx.parentTargets.first().controller ? ctx.parentTargets.first().controller
-                                                                          : ctx.parentTargets.first().player;
+            // Only a single targeted player counts: a card target's `controller` is its pre-link zone owner.
+            if (ctx.parentTargets.size() == 1 && !ctx.parentTargets.first().card) {
+                deferredController = ctx.parentTargets.first().player;
             }
             if (!deferredController || !ctx.sourcePermanent) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
