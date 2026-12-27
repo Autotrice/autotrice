@@ -92,6 +92,15 @@ const char *kScripts[][2] = {
     {"travel", "Name:Test Travel\nManaCost:1 U\nTypes:Sorcery\nA:SP$ TimeTravel\n"},
     {"travel3", "Name:Test Travel Three\nManaCost:1 U\nTypes:Sorcery\nA:SP$ TimeTravel | Amount$ 3\n"},
     {"suspender", "Name:Test Suspender\nManaCost:U\nTypes:Sorcery\nK:Suspend:3:1 U\nA:SP$ Draw | NumCards$ 1\n"},
+    {"doubling_season",
+     "Name:Doubling Season\nManaCost:4 G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+     "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    // A line the server can't apply: the cause is one it can't read.
+    {"oddline", "Name:Test Odd Line\nManaCost:2\nTypes:Artifact\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+                "ReplaceWith$ Odd\nSVar:Odd:DB$ RollDice | Sides$ 6\n"},
 };
 
 std::string makeDeck()
@@ -100,6 +109,8 @@ std::string makeDeck()
     deck.addCard("Test Travel", "main");
     deck.addCard("Test Travel Three", "main");
     deck.addCard("Test Suspender", "main");
+    deck.addCard("Doubling Season", "main");
+    deck.addCard("Test Odd Line", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -301,6 +312,54 @@ TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(timeOf(permanent), 2);
     EXPECT_EQ(timeOf(suspended), 3);
+}
+
+// #4451: an added counter is put like any other, so Doubling Season makes it two; a removed one is just one. The line
+// is about permanents, so the suspended card gets one.
+TEST_F(TimetravelTest, CounterLinesChangeOnlyWhatIsAddedToAPermanent)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Doubling Season"), nullptr);
+    Server_Card *permanent = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *suspended = put(players[0], "Test Suspender", ZoneNames::EXILE);
+    ASSERT_TRUE(permanent && suspended);
+    ASSERT_TRUE(permanent->setCounterByType("time", 1));
+    ASSERT_TRUE(suspended->setCounterByType("time", 1));
+    GameEventStorage last;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Travel Three", ZoneNames::STACK), last), Response::RespOk);
+    // Three passes over both cards. The permanent: add, add, remove. The suspended card: add, leave, leave.
+    for (const unsigned option : {0U, 0U, 0U, 2U, 1U, 2U}) {
+        GameEventStorage next;
+        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, option, next), Response::RespOk);
+    }
+    EXPECT_EQ(timeOf(permanent), 4) << "1 + 2 + 2 - 1";
+    EXPECT_EQ(timeOf(suspended), 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(timeOf(permanent), 1);
+    EXPECT_EQ(timeOf(suspended), 1);
+}
+
+TEST_F(TimetravelTest, ALineTheServerCantApplyLeavesTheAddingToThePlayers)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Odd Line"), nullptr);
+    Server_Card *permanent = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(permanent, nullptr);
+    ASSERT_TRUE(permanent->setCounterByType("time", 2));
+    Server_Card *spell = put(players[0], "Test Travel", ZoneNames::STACK);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], spell, first), Response::RespOk);
+    GameEventStorage adding;
+    (void)answer(players[0], requestOf(first).prompt().prompt_id(), 0, adding);
+    EXPECT_EQ(timeOf(permanent), 2);
+    EXPECT_EQ(spell->getZone(), zone(players[0], ZoneNames::STACK)) << "the spell waits to be resolved by hand";
+    // Taking one off is nothing the line is about.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk);
+    GameEventStorage removing;
+    ASSERT_EQ(answer(players[0], requestOf(again).prompt().prompt_id(), 1, removing), Response::RespOk);
+    EXPECT_EQ(timeOf(permanent), 1);
 }
 
 TEST_F(TimetravelTest, AnAmountRepeatsThePassAndUndoesAsOneUnit)

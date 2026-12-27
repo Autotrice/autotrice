@@ -4186,14 +4186,6 @@ QString ManaTapper::undo(Server_Game *game,
         if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
             // T8-412: the counters its turn-face-up replacement put on go off with the turn-down (one undo unit).
             effectsupport::undoTurnFaceUpCounters(ges, player->getPlayerId(), table, permanent, record.turnUpCounters);
-            if (record.megamorphRecorded) {
-                const QString plusOne = QStringLiteral("+1/+1");
-                const int id = permanent->counterIdForType(plusOne);
-                if (id >= 0 && permanent->getCounter(id) > 0) {
-                    mutators::setCardCounterByType(ges, player->getPlayerId(), table, permanent, plusOne,
-                                                   permanent->getCounter(id) - 1);
-                }
-            }
             game->forgetTurnedFaceUp(permanent);
             permanent->setFaceDown(true);
             Event_FlipCard event;
@@ -9500,8 +9492,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (Server_Card *activated = spell->getOfferedTriggerSource()) {
                 record.tappedNoted = true;
                 record.tappedNoteResolveId = game->hasResolveHistory() ? game->lastResolveRecord().id : -1;
-                noteAbilityActivated(player, *library, activated, spell, spell->getOfferedActivationKinds(), false,
-                                     true);
+                noteAbilityActivated(player, *library, activated, spell, spell->getOfferedActivationKinds(), true);
             }
         } else if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::Unattach ||
                                      altPickSpec->kind == rules::AltCostPick::Reveal ||

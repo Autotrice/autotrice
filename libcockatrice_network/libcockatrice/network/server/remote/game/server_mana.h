@@ -187,8 +187,6 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
-    /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
-    bool megamorphRecorded = false;
     /// PayCost (ROOM-UNLOCK): the payment unlocked a door of Room `cardId`; undoing it puts the door list
     /// `doorsBefore` and the active face `doorFaceBefore` back, while the door is still unlocked.
     bool unlockedRecorded = false;
@@ -197,8 +195,8 @@ struct ManaRecord
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
     /// `ignoredControllerId`; undoing it restores them, while that is unused.
     int ignoredControllerId = -1;
-    /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
-    /// payment takes them off again (one unit with the turn-down).
+    /// PayCost (T8-412): the counters `cardId` got as it turned up (a `Event$ TurnFaceUp` replacement, Megamorph);
+    /// undoing the payment takes them off again (one unit with the turn-down).
     QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
         false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it
@@ -217,8 +215,9 @@ struct ManaRecord
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
     bool companionRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
-    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). Any
-    /// record after it is that line's run, and has to be undone before this payment.
+    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). A
+    /// record after it may be that line's run, which has to be undone before this payment. Cleared again when the
+    /// trigger offers find no line that reads the note (Server_Player::clearTappedNote).
     bool tappedNoted = false;
     int tappedNoteResolveId = -1;
     bool paidRecorded =
