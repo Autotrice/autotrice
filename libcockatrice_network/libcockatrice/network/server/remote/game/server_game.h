@@ -1109,6 +1109,9 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
+    /// The same for a created token, which no move brings: @p entered is its Entered event. All tokens one command
+    /// makes are one batch ("whenever one or more tokens enter").
+    void noteTokenBatch(const TriggerEvent &entered);
     /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
     /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
     /// play once the move is done). Defined here because the events are private to this class.

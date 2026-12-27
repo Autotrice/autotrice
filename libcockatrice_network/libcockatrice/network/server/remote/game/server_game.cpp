@@ -2276,7 +2276,41 @@ void Server_Game::noteEntered(QObject *card)
         }
     }
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
+    noteTokenBatch(TriggerEvent(pendingTriggerEvents.last())); // a copy: the batch joins the same list
     noteDoorUnlocked(card); // a Room cast as one half enters with that door unlocked
+}
+
+void Server_Game::noteTokenBatch(const TriggerEvent &entered)
+{
+    auto *token = qobject_cast<Server_Card *>(entered.subject.data());
+    const Server_CardZone *zone = token ? token->getZone() : nullptr;
+    if (!automateCardEffects || !entered.token || entered.faceDown || !zone || zone->getName() != ZoneNames::TABLE) {
+        return;
+    }
+    // A copy of a permanent spell was moved from the stack: that move's own batch has it already.
+    for (const TriggerEvent &event : std::as_const(pendingTriggerEvents)) {
+        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll && event.destinationZone == ZoneNames::TABLE &&
+            std::any_of(event.batch.cbegin(), event.batch.cend(),
+                        [token](const ZoneBatchCard &entry) { return entry.card.data() == token; })) {
+            return;
+        }
+    }
+    ZoneBatchCard made;
+    made.card = token;
+    made.cardKey = quintptr(token);
+    made.zoneChanges = token->getZoneChanges();
+    made.name = entered.name;
+    made.activeFace = entered.activeFace;
+    made.providerId = entered.providerId;
+    made.facts = entered.facts; // read again when the triggers are offered (offerTriggers)
+    made.controllerId = entered.controllerId;
+    made.ownerId = token->getOwnerPlayerId() >= 0 ? token->getOwnerPlayerId() : entered.controllerId;
+    TriggerEvent batch;
+    batch.kind = rules::TriggerSpec::Event::ChangesZoneAll;
+    batch.destinationZone = ZoneNames::TABLE; // originZone stays empty: a created token comes from no zone
+    batch.turnPlayerId = activePlayer;
+    batch.batch.append(made);
+    noteZoneBatch(batch); // joins the tokens this command made before, whoever controls them
 }
 
 void Server_Game::noteDoorUnlocked(QObject *cardObject)
