@@ -840,11 +840,16 @@ TEST_F(SagaChaptersTest, TheTurnsLoreCounterMeetsOnlyTheLinesAboutMoreThanEffect
     ASSERT_NE(enter(players[0], "Doubling Season"), nullptr);
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     EXPECT_EQ(lore(saga), 2);
+}
 
+TEST_F(SagaChaptersTest, AnOpponentsVorinclexStopsTheTurnsLoreCounter)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
     ASSERT_NE(enter(players[1], "Vorinclex, Monstrous Raider"), nullptr);
-    ASSERT_EQ(phase(players[0], 2), Response::RespOk);
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
-    EXPECT_EQ(lore(saga), 2) << "half of one, rounded down";
+    EXPECT_EQ(lore(saga), 1) << "half of one, rounded down";
 }
 
 // The other side: the lore counter a Saga enters with comes from its own replacement effect (CR 714.3a, 614.1c), so

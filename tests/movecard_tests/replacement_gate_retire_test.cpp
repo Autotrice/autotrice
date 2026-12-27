@@ -918,31 +918,43 @@ QMap<QString, int> ungatedCounterCalls(const QString &name, const QStringList &l
     return out;
 }
 
-/// The direct writes of a card's counters (mutators::setCardCounter / setCardCounterByType) that may raise them, per
-/// function ("file|function"). A write whose new number is only worked out with a minus takes counters away.
+/// The direct writes of a card's counters (mutators::setCardCounter / setCardCounterByType, a call of
+/// cmdSetCardCounter / cmdIncCardCounter, or the card's own setters) that may raise them, per function
+/// ("file|function"). A write whose new number is only worked out with a minus takes counters away.
 QMap<QString, int> raisingCounterWrites(const QString &name, const QStringList &lines)
 {
-    static const QRegularExpression write(QStringLiteral("\\bmutators::setCardCounter(ByType)?\\("));
+    static const QRegularExpression write(
+        QStringLiteral("\\bmutators::setCardCounter(ByType)?\\(|(->|\\.)(cmd(Set|Inc)CardCounter|setCounter(ByType|"
+                       "WithType)?|incrementCounter)\\("));
     static const QRegularExpression functionName(QStringLiteral("([\\w:~]+)\\s*\\("));
     const auto endsStatement = [](const QString &line) {
         return line.endsWith(QLatin1Char(';')) || line.endsWith(QLatin1Char('}')) || line.endsWith(QLatin1Char('{'));
     };
+    const auto callFrom = [&lines](int i, qsizetype start) {
+        QString call = lines[i].mid(start);
+        for (int k = i + 1; k < lines.size() && call.count(QLatin1Char('(')) > call.count(QLatin1Char(')')); ++k) {
+            call += QLatin1Char(' ') + lines[k].trimmed();
+        }
+        return call;
+    };
     QMap<QString, int> out;
     QString function;
+    QString commandValue; // the number the command being filled in asks for
     for (int i = 0; i < lines.size(); ++i) {
         const QString &line = lines[i];
         if ((line == QLatin1String("{") || line == QLatin1String("    {")) && i > 0 && !endsStatement(lines[i - 1])) {
             const auto named = functionName.match(signatureAbove(lines, i));
             function = named.hasMatch() ? named.captured(1) : function; // else a block inside a function
         }
+        if (const qsizetype value = line.indexOf(QLatin1String("set_counter_value(")); value >= 0) {
+            commandValue = callFrom(i, value);
+        }
         const auto found = write.match(line);
         if (!found.hasMatch() || line.trimmed().startsWith(QLatin1String("//"))) {
             continue;
         }
-        QString call = line.mid(found.capturedStart());
-        for (int k = i + 1; k < lines.size() && call.count(QLatin1Char('(')) > call.count(QLatin1Char(')')); ++k) {
-            call += QLatin1Char(' ') + lines[k].trimmed();
-        }
+        const QString call =
+            found.captured(3).startsWith(QLatin1String("cmd")) ? commandValue : callFrom(i, found.capturedStart());
         if (!call.contains(QLatin1String(" - ")) || call.contains(QLatin1String(" + "))) {
             ++out[name + QLatin1Char('|') + function];
         }
@@ -1041,6 +1053,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         const char *reason;
     };
     const char *counted = "writes what replacedCounterCount made of it";
+    const char *planned = "plan() works out what lands";
     const char *undo = "puts back the number from before";
     const char *offBoard = "the card isn't on the battlefield, and counter lines are about permanents and players";
     const char *marker = "a marker of the server's own, not a counter a line is about";
@@ -1049,33 +1062,50 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
     const QMap<QString, Reason> reasons = {
         {"effect_support.cpp|addCounters", {2, "the shared path itself"}},
         {"effect_support.cpp|putMinusOneCounters", {1, "callers pass what replacedCounterCount made of it"}},
+        {"effect_support.cpp|restoreCardState", {2, undo}},
         {"effect_support.cpp|undoTurnFaceUpCounters", {1, undo}},
-        {"amass_handler.cpp|execute", {1, counted}},
+        {"amass_handler.cpp|execute", {2, counted}},
+        {"connive_handler.cpp|execute", {1, "the stages before it work out what lands"}},
         {"copy_permanent_handler.cpp|execute", {1, counted}},
-        {"counter_pick_handler.cpp|changeCounter", {1, offBoard}},
+        {"counter_defined_handler.cpp|execute", {1, planned}},
+        {"counter_pick_handler.cpp|changeCounter", {2, "the callers work out what lands"}},
         {"damage_planner.cpp|DamagePlanner::applyCombatAssignment", {1, counted}},
         {"designation_handler.cpp|execute", {1, marker}},
         {"designation_handler.cpp|undo", {2, undo}},
-        {"fight_handler.cpp|putCounters", {1, "plan() works out what lands"}},
+        {"empower_handler.cpp|execute", {1, counted}},
+        {"endure_handler.cpp|execute", {1, planned}},
+        {"explore_handler.cpp|execute", {1, planned}},
+        {"fight_handler.cpp|putCounters", {1, planned}},
         {"library_look_handler.cpp|execute", {2, "one is counted, the other is for cards in exile"}},
         {"library_look_handler.cpp|undo", {1, undo}},
         {"library_search_handler.cpp|execute", {1, counted}},
+        {"manifest_handler.cpp|execute", {1, counted}},
+        {"multiply_counter_handler.cpp|execute", {1, counted}},
+        {"proliferate_handler.cpp|execute", {1, counted}},
+        {"proliferate_handler.cpp|undo", {1, undo}},
         {"replacement_body.cpp|execute", {2, "one is counted, the other is part of a move to exile"}},
         {"ring_tempts_handler.cpp|execute", {1, marker}},
         {"ring_tempts_handler.cpp|undo", {1, undo}},
-        {"time_travel_handler.cpp|execute", {1, "plan() works out what lands"}},
+        {"time_travel_handler.cpp|execute", {1, planned}},
         {"time_travel_handler.cpp|undo", {1, undo}},
         {"zone_all_handler.cpp|leaveCardZone", {1, counted}},
         {"zone_handler.cpp|execute", {4, "three are counted, one is for a card in exile"}},
         {"zone_handler.cpp|putZoneCounters", {1, offBoard}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdCreateToken", {1, byHand}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdSetCardCounter", {2, byHand}},
+        {"server_abstract_player.cpp|Server_AbstractPlayer::cmdIncCardCounter", {1, byHand}},
+        {"server_abstract_player.cpp|Server_AbstractPlayer::processMoveCard",
+         {2, "keeps the counters a card moves with"}},
         {"server_card_effects.cpp|moveSpellOffStack", {1, offBoard}},
-        {"server_card_effects.cpp|runResolveSegment", {2, "one is counted, the other is for a card in another zone"}},
+        {"server_card_effects.cpp|runResolveSegment",
+         {4, "three are counted when planned, one is for a card in another zone"}},
         {"server_combat.cpp|CombatResolver::deal", {4, counted}},
+        {"server_etb_counters.cpp|applyEtbCounters", {1, "Phyrexian mana lowers the loyalty"}},
+        {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
         {"server_mana.cpp|CostPayer::pay", {2, cost}},
         {"server_mana.cpp|ManaTapper::apply", {1, cost}},
         {"server_mana.cpp|ManaTapper::undo", {4, undo}},
+        {"server_mutators.cpp|setCardCounter", {2, "the write every mutator call ends in"}},
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
