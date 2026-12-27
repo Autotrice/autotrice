@@ -29,7 +29,8 @@ struct LineEvent
     {
         Card,         ///< a card the server has (its facts are given to matches())
         NewPermanent, ///< a permanent that doesn't exist yet or isn't picked yet: only its controller may be known
-        Player
+        Player,
+        Unnamed ///< the caller names neither a card nor a player
     };
     enum class Cause
     {
@@ -40,12 +41,15 @@ struct LineEvent
 
     Subject subject = Subject::Card;
     bool onBattlefield = true;             ///< Card: it is on the battlefield, or entering it (CR 614.12)
+    bool moves = false;                    ///< Card: it changes zone; the line's Origin$ / Destination$ name the zones
+    Match subjectIsHolder = Match::Unknown; ///< Card: it is the card that carries the line
     Match subjectIsYours = Match::Unknown; ///< NewPermanent: you control it. Player: it is you
     Match sourceIsYou = Match::Unknown;    ///< you are the player who does it (puts the counters)
     QString counterType;                   ///< any spelling (`P1P1`, `+1/+1`); empty when not known yet
     bool unnamedCounter = false;           ///< a counter without a name (a plain coloured one): no kind a line can name
     Cause cause = Cause::Unknown;
     QString triggerKeyword;
+    QList<int> phases; ///< the steps that would begin (addphase::phaseNumber); empty when not known
 };
 
 class LineFilters
@@ -61,6 +65,17 @@ public:
     [[nodiscard]] Match
     matches(const QString &holderZone, const LineEvent &event, const std::function<CardFacts()> &card = {}) const;
 
+    /// The cards the static or replacement @p line is about, as written: `ValidCard$`, else `Affected$`. Empty when it
+    /// names none.
+    static QString cardsNamed(const ScriptAbility &line);
+
+    /// Whether the static @p line, on a card with the type line @p holderTypes in @p holderZone (Forge's name), works
+    /// there. `EffectZone$` names the zones; without one it is the battlefield. `EffectZone$ All` is about the card
+    /// itself when the line names only `Card.Self`: "this spell costs {1} less" works everywhere. A line about anything
+    /// else works on the battlefield if the card is a permanent and on the stack if it is not (CR 113.6): a creature
+    /// spell doesn't yet make other spells cheaper.
+    static bool staticWorksIn(const ScriptAbility &line, const QString &holderTypes, const QString &holderZone);
+
     /// The keyword the triggered ability @p trigger comes from (`Modular`), empty for any other trigger.
     static QString keywordOfTrigger(const ScriptAbility &trigger);
 
@@ -69,11 +84,12 @@ public:
 
     QStringList zones;       ///< ActiveZones$; empty = any
     bool cards = false;      ///< the line can be about a card
-    ValidSelector validCard; ///< ValidCard$, or the card part of ValidObject$, with its zone words
+    ValidSelector validCard; ///< ValidCard$ (else ValidLKI$), or the card part of ValidObject$, with its zone words
     QStringList players;     ///< ValidPlayer$, or the player words of ValidObject$: `You`, `Opponent`, `Player`, ...
     QStringList sources;     ///< ValidSource$; empty = anyone
     QStringList causes;      ///< ValidCause$; empty = anything
     QString counterType;     ///< ValidCounterType$ as written; empty = every kind
+    QStringList phases;      ///< Phase$; empty = any
 
 private:
     [[nodiscard]] Match matchesSubject(const LineEvent &event, const std::function<CardFacts()> &card) const;

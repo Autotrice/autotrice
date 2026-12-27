@@ -405,6 +405,10 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
 /// hand.
 [[nodiscard]] bool serverIsMovingCards();
 
+/// The card with @p id in @p zone, searched by id (a library addresses its cards by position, not id). Null when
+/// @p zone is null, @p id is negative or no card has it.
+[[nodiscard]] Server_Card *cardInZone(const Server_CardZone *zone, int id);
+
 /// The key of a prompt option that stands for @p card: "p<player>c<card id>", with the player whose zone holds it. Card
 /// ids are only unique per player, so a prompt that can list several players' cards must not key them by id alone.
 [[nodiscard]] QString cardOptionKey(const Server_Card *card);
@@ -448,9 +452,16 @@ void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, 
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
 
+/// #4372: what an event is about when it isn't a card, for the lines that name a player or a step.
+struct EventSubject
+{
+    const Server_Player *player = nullptr; ///< who gains or loses the life, begins the turn, ...; null when not known
+    QList<int> phases;                     ///< the steps that would begin; empty when not known
+};
+
 /// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
-/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
-/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
+/// in @p events (rules::ReplacementSpec::EventKind bits). A line counts unless its filters certainly rule out
+/// @p affected or @p subject (rules::LineFilters). Moved lines count only when @p origin and
 /// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
 /// A permanent's supported `Prevent$ True` line (DamagePrevention) blocks too unless @p appliesPrevention: callers that
 /// pass it run the damage through effectPreventsDamage.
@@ -462,7 +473,8 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &destination = {},
                                     bool appliesPrevention = false,
                                     bool appliesDamageAmount = false,
-                                    const Server_Card *cause = nullptr);
+                                    const Server_Card *cause = nullptr,
+                                    const EventSubject &subject = {});
 
 /// Whether @p spell, being countered by @p cause (the counterspell; null when unknown), can't be countered now: a
 /// `SelfCantBeCountered` line on the spell itself, a `GrantedCantBeCountered` line on a face-up permanent, or one an
@@ -511,35 +523,38 @@ EventGateResult eventGate(Server_Game *game,
                           const QString &gapSource = {},
                           const QString &gapApi = {},
                           const QString &gapSite = QStringLiteral("resolve"),
-                          const Server_Card *cause = nullptr);
+                          const Server_Card *cause = nullptr,
+                          const EventSubject &subject = {});
 
 /// B3: the refusal for the link being planned when a face-up replacement the server can't apply changes @p event
 /// (a rules::ReplacementSpec::EventKind). Records the gap as eventGate does, under @p api. Empty when nothing blocks.
 inline QString replacementRefusal(const EffectPlanContext &ctx,
                                   int event,
                                   const QString &api = {},
+                                  const EventSubject &subject = {},
                                   const QString &site = QStringLiteral("resolve"))
 {
     if (!ctx.library) {
         return {};
     }
     const EventGateResult gate = eventGate(ctx.game, *ctx.library, ctx.players, event, nullptr, {}, {}, false, false,
-                                           effecthandlers::nameOf(ctx.spell), api, site);
+                                           effecthandlers::nameOf(ctx.spell), api, site, nullptr, subject);
     return gate.allowed() ? QString() : gate.reason;
 }
 
 /// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
-/// changes @p event for @p card (null = any card). The sentence reads "<card> changes @p what; @p closing", e.g. what
-/// "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
+/// changes @p event for @p player (null = not known). The sentence reads "<card> changes @p what; @p closing", e.g.
+/// what "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
 /// blocks.
 inline QString replacementRefusal(const rules::CardScriptLibrary &library,
                                   const QList<Server_Player *> &players,
                                   int event,
-                                  const Server_Card *card,
+                                  const Server_Player *player,
                                   const QString &what,
                                   const QString &closing)
 {
-    const Server_Card *replacer = blockingReplacer(library, players, event, card);
+    const Server_Card *replacer =
+        blockingReplacer(library, players, event, nullptr, {}, {}, false, false, nullptr, {player, {}});
     return replacer ? QStringLiteral("%1 changes %2; %3").arg(effecthandlers::nameOf(replacer), what, closing)
                     : QString();
 }

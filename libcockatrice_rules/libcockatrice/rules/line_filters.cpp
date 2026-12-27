@@ -3,6 +3,9 @@
 #include "cant_action_static.h"
 #include "card_script.h"
 #include "defined_spec.h"
+#include "effects/add_phase.h"
+
+#include <algorithm>
 
 namespace rules
 {
@@ -49,7 +52,10 @@ bool isPlayerWord(const QString &word)
 Match namesPlayer(const QStringList &names, Match isYou)
 {
     Match m = Match::No;
-    for (const QString &name : names) {
+    for (QString name : names) {
+        if (name.startsWith(QLatin1String("Player."))) {
+            name.remove(0, 7); // `Player.Opponent`
+        }
         m = either(m, name == QLatin1String("Player")     ? Match::Yes
                       : name == QLatin1String("You")      ? isYou
                       : name == QLatin1String("Opponent") ? opposite(isYou)
@@ -75,6 +81,25 @@ Match namesCause(const QStringList &causes, const LineEvent &event)
     return m;
 }
 
+/// Whether one of the steps @p names is among @p phases, the steps that would begin.
+Match namesPhase(const QStringList &names, const QList<int> &phases)
+{
+    if (phases.isEmpty()) {
+        return Match::Unknown;
+    }
+    Match m = Match::No;
+    for (const QString &name : names) {
+        int phase = -1;
+        if (!addphase::phaseNumber(name, &phase)) {
+            m = either(m, Match::Unknown);
+            continue;
+        }
+        const bool begins = phases.contains(phase) || (name == QLatin1String("Main") && phases.contains(9));
+        m = either(m, begins ? Match::Yes : Match::No);
+    }
+    return m;
+}
+
 } // namespace
 
 LineFilters LineFilters::parse(const ScriptAbility &line)
@@ -85,7 +110,11 @@ LineFilters LineFilters::parse(const ScriptAbility &line)
     out.causes = wordsOf(line.param(QStringLiteral("ValidCause")));
     out.counterType = line.param(QStringLiteral("ValidCounterType")).trimmed();
 
-    QStringList cardWords = wordsOf(line.param(QStringLiteral("ValidCard")));
+    out.phases = wordsOf(line.param(QStringLiteral("Phase")));
+
+    // `ValidLKI$` is the card as it last was in the zone it leaves.
+    QStringList cardWords = wordsOf(
+        line.param(line.has(QStringLiteral("ValidCard")) ? QStringLiteral("ValidCard") : QStringLiteral("ValidLKI")));
     out.players = wordsOf(line.param(QStringLiteral("ValidPlayer")));
     for (const QString &word : wordsOf(line.param(QStringLiteral("ValidObject")))) {
         (isPlayerWord(word) ? out.players : cardWords).append(word);
@@ -124,11 +153,17 @@ Match LineFilters::matches(const QString &holderZone,
     if (!causes.isEmpty()) {
         m = allOf(m, namesCause(causes, event));
     }
+    if (!phases.isEmpty()) {
+        m = allOf(m, namesPhase(phases, event.phases));
+    }
     return m == Match::No ? m : allOf(m, matchesSubject(event, card));
 }
 
 Match LineFilters::matchesSubject(const LineEvent &event, const std::function<CardFacts()> &card) const
 {
+    if (event.subject == LineEvent::Subject::Unnamed) {
+        return selfOnly ? Match::No : Match::Unknown;
+    }
     if (event.subject == LineEvent::Subject::Player) {
         return namesPlayer(players, event.subjectIsYours);
     }
@@ -152,6 +187,14 @@ Match LineFilters::matchesSubject(const LineEvent &event, const std::function<Ca
         }
         return Match::Unknown;
     }
+    if (selfOnly && event.subjectIsHolder == Match::No) {
+        return Match::No;
+    }
+    if (event.moves) {
+        // The zones are Origin$ and Destination$, so the words say what the card is, wherever it is now.
+        const Match m = card ? validCard.matches(card()) : Match::Unknown;
+        return m == Match::Yes && !validCard.isSupported() ? Match::Unknown : m;
+    }
     // "Creature" on a card means a creature on the battlefield (CR 109.2), so a card in another zone is only meant by
     // a selector that names one.
     if (!event.onBattlefield && !namesOtherZone) {
@@ -164,6 +207,33 @@ Match LineFilters::matchesSubject(const LineEvent &event, const std::function<Ca
     facts.offBattlefield = !event.onBattlefield;
     facts.onStackZone = false;
     return validCard.matches(facts);
+}
+
+QString LineFilters::cardsNamed(const ScriptAbility &line)
+{
+    const QString card = line.param(QStringLiteral("ValidCard")).trimmed();
+    return card.isEmpty() ? line.param(QStringLiteral("Affected")).trimmed() : card;
+}
+
+bool LineFilters::staticWorksIn(const ScriptAbility &line, const QString &holderTypes, const QString &holderZone)
+{
+    const QStringList named = wordsOf(line.param(QStringLiteral("EffectZone")));
+    if (named.isEmpty()) {
+        return holderZone == QLatin1String("Battlefield");
+    }
+    if (!named.contains(QLatin1String("All"))) {
+        return named.contains(holderZone);
+    }
+    const QStringList cards = wordsOf(cardsNamed(line));
+    const bool onlyItself = !cards.isEmpty() && std::all_of(cards.cbegin(), cards.cend(), [](const QString &card) {
+        return card == QLatin1String("Card.Self") || card.startsWith(QLatin1String("Card.Self+"));
+    });
+    if (onlyItself) {
+        return true;
+    }
+    const QStringList types = holderTypes.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const bool instantOrSorcery = types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"));
+    return holderZone == (instantOrSorcery ? QLatin1String("Stack") : QLatin1String("Battlefield"));
 }
 
 QString LineFilters::keywordOfTrigger(const ScriptAbility &trigger)

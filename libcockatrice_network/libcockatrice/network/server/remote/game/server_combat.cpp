@@ -66,6 +66,14 @@ namespace
 {
 thread_local bool keywordRemovalWalk = false;
 
+/// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
+Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
+{
+    Server_Player *player = findLivePlayer(game, playerId);
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    return table ? table->getCard(cardId) : nullptr;
+}
+
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
 /// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
 /// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
@@ -930,13 +938,6 @@ void discard(Server_Game *game)
 
 static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &library);
 
-static Server_Card *bandCard(Server_Game *game, int playerId, int cardId)
-{
-    Server_Player *player = findLivePlayer(game, playerId);
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
-}
-
 /// BANDING (CR 702.22): forms the bands among the declared attackers. Attackers of one player on one defender that
 /// have Banding band together; a creature with `Bands with other:<Quality>` bands with the first other attacker of that
 /// quality (joining its band when it has one). Creatures put onto the battlefield attacking never join a band
@@ -952,7 +953,7 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
     QList<QStringList> keywords;
     QList<bool> eligible;
     for (const CombatAttack &attack : attacks) {
-        const Server_Card *card = bandCard(game, attack.attackerPlayerId, attack.attackerCardId);
+        const Server_Card *card = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
         keywords.append(card && !attack.enteredAttacking ? combatKeywordsOf(library, card) : QStringList());
         eligible.append(card && !attack.enteredAttacking);
     }
@@ -1005,7 +1006,7 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
             if (j == i || !eligible[j] || !sameGroup(i, j)) {
                 continue;
             }
-            const Server_Card *other = bandCard(game, attacks[j].attackerPlayerId, attacks[j].attackerCardId);
+            const Server_Card *other = tableCard(game, attacks[j].attackerPlayerId, attacks[j].attackerCardId);
             if (other && selector.matches(serverrules::factsOf(library, other, false)) == rules::Match::Yes) {
                 partners.append(j);
             }
@@ -2126,14 +2127,6 @@ bool combatDamageOf(Server_Game *game,
         amount = -amount; // CombatDamageNegatePower
     }
     return ok;
-}
-
-/// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
-Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
-{
-    Server_Player *player = findLivePlayer(game, playerId);
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
 }
 
 /// KW-RENOWN (CR 702.111): the number after `Renown:` among @p keywords, 0 when it has none.
@@ -4103,7 +4096,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                         return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
                     }
                     const QString blocked = effectsupport::replacementRefusal(
-                        library, players, rules::ReplacementSpec::LifeGainEvent, nullptr,
+                        library, players, rules::ReplacementSpec::LifeGainEvent, p,
                         QStringLiteral("how life is gained"), QStringLiteral("send the damage by hand"));
                     if (!blocked.isEmpty()) {
                         return refuse(blocked);

@@ -15,13 +15,7 @@ namespace
 
 void parseBecomeMonstrous(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::BecomeMonstrous;
-    eventparams::checkParams(trigger, spec, QStringLiteral("BecomeMonstrous"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    eventparams::simpleCardEvent(trigger, spec, TriggerSpec::Event::BecomeMonstrous, QStringLiteral("BecomeMonstrous"));
 }
 
 bool becomeMonstrousMatches(const TriggerSpec &spec, const TriggerContext &context)

@@ -119,6 +119,17 @@ const char *kScripts[][2] = {
     {"torch", "Name:Test Torch\nManaCost:X R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"
               "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Player | Amount$ 2 | EffectZone$ Stack | "
               "ValidTarget$ Card.Self\n"},
+    // The printed lines of Hurkyl's Final Meditation, Drought and Kaervek's Torch.
+    {"hurkyl", "Name:Hurkyl's Final Meditation\nManaCost:4 U U U\nTypes:Instant\n"
+               "S:Mode$ RaiseCost | Affected$ Card.Self | Type$ Spell | Condition$ NotPlayerTurn | EffectZone$ All | "
+               "Amount$ 3\n"},
+    {"drought", "Name:Drought\nManaCost:2 W W\nTypes:Enchantment\n"
+                "S:Mode$ RaiseCost | Type$ Spell | ForEachShard$ Black | Cost$ Sac<1/Swamp> | EffectZone$ All\n"
+                "S:Mode$ RaiseCost | Type$ Ability | ForEachShard$ Black | Cost$ Sac<1/Swamp> | EffectZone$ All\n"},
+    {"kaervek", "Name:Kaervek's Torch\nManaCost:X R\nTypes:Sorcery\n"
+                "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
+                "S:Mode$ RaiseCost | ValidTarget$ Spell.Self | Activator$ Player | Type$ Spell | Amount$ 2 | "
+                "EffectZone$ Stack\nSVar:X:Count$xPaid\n"},
     {"frog", "Name:Test Frog\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Power$ 1 | Toughness$ 1\n"},
 };
@@ -126,8 +137,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You",
-                             "Test Fist", "Test Giver", "Test Frog", "Test Torch"}) {
+    for (const char *name :
+         {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You", "Test Fist",
+          "Test Giver", "Test Frog", "Test Torch", "Hurkyl's Final Meditation", "Drought", "Kaervek's Torch"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -332,6 +344,52 @@ TEST_F(T8842Game, StackCardCostRaiseAppliesToSpellsTargetingIt)
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_EQ(aimAt(players[1], other, bear), Response::RespOk);
     EXPECT_EQ(price(players[1], other), "3 W") << "a spell aimed elsewhere is not taxed";
+}
+
+// #4293: "this spell costs {3} more" is about Hurkyl's Final Meditation alone, not about a spell cast in response.
+TEST_F(T8842Game, AThisSpellCostLineLeavesOtherSpellsAlone)
+{
+    startGame();
+    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *other = active == players[0] ? players[1] : players[0];
+    Server_Card *own = put(other, "Hurkyl's Final Meditation", ZoneNames::STACK);
+    EXPECT_EQ(price(other, own), "7 U U U") << "not its caster's turn";
+    EXPECT_EQ(price(active, put(active, "Test Charm", ZoneNames::STACK)), "3 W");
+    EXPECT_EQ(price(other, put(other, "Test Sorcery", ZoneNames::STACK)), "3 W");
+    EXPECT_EQ(price(active, put(active, "Hurkyl's Final Meditation", ZoneNames::STACK)), "4 U U U")
+        << "its caster's turn, with another copy on the stack";
+}
+
+// #4293: a permanent's cost line about other spells starts working on the battlefield (CR 113.6).
+TEST_F(T8842Game, APermanentSpellOnTheStackDoesNotChangeOtherCosts)
+{
+    startGame();
+    put(players[0], "Test Thaumaturge", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Charm", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(players[0], spell, put(players[1], "Test Bear")), Response::RespOk);
+    EXPECT_EQ(price(players[0], spell), "3 W");
+    put(players[0], "Test Thaumaturge");
+    EXPECT_EQ(price(players[0], spell), "2 W") << "one on the battlefield, one still on the stack";
+}
+
+TEST_F(T8842Game, DroughtOnTheStackAddsNoCost)
+{
+    startGame();
+    Server_Card *spell = put(players[1], "Test Charm", ZoneNames::STACK);
+    put(players[0], "Drought", ZoneNames::STACK);
+    EXPECT_EQ(price(players[1], spell), "3 W");
+    put(players[0], "Drought");
+    EXPECT_NE(price(players[1], spell), "3 W") << "on the battlefield the payer is told to check it";
+}
+
+TEST_F(T8842Game, KaerveksTorchStillTaxesTheSpellsThatTargetIt)
+{
+    startGame();
+    Server_Card *torch = put(players[0], "Kaervek's Torch", ZoneNames::STACK);
+    Server_Card *spell = put(players[1], "Test Charm", ZoneNames::STACK);
+    EXPECT_NE(price(players[1], spell), "5 W");
+    ASSERT_EQ(aimAt(players[1], spell, torch), Response::RespOk);
+    EXPECT_EQ(price(players[1], spell), "5 W");
 }
 
 // Battlefield Thaumaturge: only a target that is a creature on the battlefield counts.

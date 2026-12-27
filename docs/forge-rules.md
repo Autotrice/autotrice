@@ -76,7 +76,8 @@ A server in a container needs a mount for each of the three folders (see the REA
     comma = or) against `CardFacts`, for anthems (`Affected$`), targets (`ValidTgts$`), wipes (`ValidCards$`),
     triggers (`ValidCard$`) and the valid-target query.
   - `LineFilters` (`line_filters.h`): whether a replacement line is about one event: its own zone, the card or player,
-    the counter type, who does it and why. The counter lines use it, through `effectsupport::counterGate`.
+    the counter type or phase, who does it and why. `effectsupport::counterGate` uses it for counters, `blockingReplacer`
+    and `eventGate` for every other event except damage.
 - Server adapter, in `libcockatrice_network/.../server/remote/game`: builds `CardFacts` from `Server_Card` and zones
   (`serverrules::factsOf`) and runs effects through the existing primitives (move card, set counter, set card
   attribute), so clients see ordinary events. Per-card rules state is `CardRulesState` (`server_card.h`).

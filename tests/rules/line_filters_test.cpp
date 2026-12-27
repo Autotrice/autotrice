@@ -154,3 +154,71 @@ TEST(LineFilters, AWordTheServerDoesNotKnowAnswersUnknown)
               Match::Unknown);
     EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter"), true, event), Match::Yes); // no filter: every card
 }
+
+TEST(LineFilters, WhereAStaticWorks)
+{
+    const auto works = [](const char *line, const char *types, const char *zone) {
+        return LineFilters::staticWorksIn(ScriptAbility::parse(QString::fromLatin1(line)), QString::fromLatin1(types),
+                                          QString::fromLatin1(zone));
+    };
+    const char *plain = "Mode$ ReduceCost | ValidCard$ Creature";
+    EXPECT_TRUE(works(plain, "Artifact", "Battlefield"));
+    EXPECT_FALSE(works(plain, "Artifact", "Stack"));
+    const char *stack = "Mode$ RaiseCost | ValidTarget$ Spell.Self | EffectZone$ Stack";
+    EXPECT_TRUE(works(stack, "Sorcery", "Stack"));
+    EXPECT_FALSE(works(stack, "Sorcery", "Command"));
+    for (const char *self : {"Mode$ ReduceCost | ValidCard$ Card.Self | EffectZone$ All",
+                             "Mode$ RaiseCost | Affected$ Card.Self | EffectZone$ All"}) {
+        EXPECT_TRUE(works(self, "Creature", "Stack"));
+        EXPECT_TRUE(works(self, "Instant", "Stack"));
+        EXPECT_TRUE(works(self, "Creature", "Command"));
+    }
+    for (const char *others : {"Mode$ ReduceCost | ValidCard$ Instant.YouCtrl | EffectZone$ All",
+                               "Mode$ RaiseCost | Type$ Spell | EffectZone$ All",
+                               "Mode$ ReduceCost | ValidCard$ Card.Self,Instant | EffectZone$ All"}) {
+        EXPECT_TRUE(works(others, "Legendary Creature Wizard", "Battlefield"));
+        EXPECT_FALSE(works(others, "Legendary Creature Wizard", "Stack"));
+        EXPECT_FALSE(works(others, "Legendary Creature Wizard", "Command"));
+        EXPECT_TRUE(works(others, "Kindred Instant", "Stack"));
+    }
+}
+
+TEST(LineFilters, APhaseLineNamesAPlayerAndAStep)
+{
+    const LineFilters draw = filtersOf("Event$ BeginPhase | ValidPlayer$ You | Phase$ Draw | Skip$ True");
+    const auto asks = [](const LineFilters &filters, Match yours, const QList<int> &phases) {
+        LineEvent event;
+        event.subject = LineEvent::Subject::Player;
+        event.subjectIsYours = yours;
+        event.phases = phases;
+        return filters.matches(QStringLiteral("Battlefield"), event);
+    };
+    EXPECT_EQ(asks(draw, Match::Yes, {0, 1, 2}), Match::Yes);
+    EXPECT_EQ(asks(draw, Match::No, {0, 1, 2}), Match::No);
+    EXPECT_EQ(asks(draw, Match::Yes, {4, 5, 6, 7, 8}), Match::No);
+    EXPECT_EQ(asks(draw, Match::Yes, {}), Match::Unknown);
+    EXPECT_EQ(asks(draw, Match::Unknown, {2}), Match::Unknown);
+    EXPECT_EQ(asks(filtersOf("Event$ BeginPhase | Phase$ Main | Skip$ True"), Match::No, {9}), Match::Yes);
+    EXPECT_EQ(asks(filtersOf("Event$ BeginPhase | Phase$ SomeStep | Skip$ True"), Match::No, {4}), Match::Unknown);
+    EXPECT_EQ(asks(filtersOf("Event$ GainLife | ValidPlayer$ Player.Opponent"), Match::Yes, {}), Match::No);
+}
+
+TEST(LineFilters, AMoveIsAboutTheCardWhateverZoneItIsIn)
+{
+    LineEvent event;
+    event.moves = true;
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | Destination$ Battlefield | ValidCard$ Creature"), true, event),
+              Match::Yes);
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | Destination$ Battlefield | ValidLKI$ Land"), true, event),
+              Match::No);
+    // One word of the filter can't be answered: a card the other words reject is still left alone.
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | ValidCard$ Creature.someUnknownWord"), true, event), Match::Unknown);
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | ValidCard$ Land.someUnknownWord"), true, event), Match::No);
+    const LineFilters self = filtersOf("Event$ Moved | ValidCard$ Card.Self");
+    event.subjectIsHolder = Match::No;
+    EXPECT_EQ(self.matches(QStringLiteral("Battlefield"), event), Match::No);
+    event.subject = LineEvent::Subject::Unnamed;
+    EXPECT_EQ(self.matches(QStringLiteral("Battlefield"), event), Match::No);
+    EXPECT_EQ(filtersOf("Event$ Moved | ValidCard$ Creature").matches(QStringLiteral("Battlefield"), event),
+              Match::Unknown);
+}
