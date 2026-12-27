@@ -6,6 +6,7 @@
 #include "effect_support.h"
 #include "effects/damage_counter_removal.h"
 #include "effects/damage_planner.h"
+#include "effects/library_ledger.h"
 #include "effects/replacement_body.h"
 #include "effects/token_replace.h"
 #include "resolve_pause.h"
@@ -3873,7 +3874,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     };
     QMap<int, BodyPlan> bodies;
     {
-        QMap<int, int> milledSoFar;
+        LibraryLedger libraryLedger;            // R6: what the bodies planned so far mill from each library
         QSet<const Server_Card *> chainHolders; // permanents with counters whose chain body is already planned
         bool fogged = false;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -4007,19 +4008,10 @@ QString CombatResolver::deal(Server_Player *dealer,
                     continue;
                 }
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int already = milledSoFar.value(p->getPlayerId());
-                const int size = deck ? int(deck->getCards().size()) : 0;
-                const int taken = qMax(0, qMin(body.amount, size - already));
-                for (int c = 0; c < taken; ++c) {
-                    const effectsupport::MoveVerdict verdict =
-                        effectsupport::moveVerdict(library, players, deck->getCards().at(already + c), p, p,
-                                                   QStringLiteral("Library"), QStringLiteral("Graveyard"));
-                    if (const Server_Card *replacer = verdict.blocker ? verdict.blocker : verdict.redirector) {
-                        return refuse(QStringLiteral("%1 changes where milled cards go; send the damage by hand")
-                                          .arg(nameOf(replacer)));
-                    }
+                if (const Server_Card *replacer = libraryLedger.millBlocker(library, players, p, body.amount)) {
+                    return refuse(QStringLiteral("%1 changes where milled cards go; send the damage by hand")
+                                      .arg(nameOf(replacer)));
                 }
-                milledSoFar[p->getPlayerId()] = already + taken;
             }
             body.hit = hit;
             bodies.insert(i, body);

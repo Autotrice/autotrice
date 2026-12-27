@@ -34,6 +34,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "library_ledger.h"
 #include "replacement_body.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
@@ -392,7 +393,9 @@ public:
         const int left = qMax(1, link.param(QStringLiteral("ConniveLeft"), QStringLiteral("1")).toInt());
         const int subjectId = link.param(kStageSubject).toInt();
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, left, {}, effectsupport::DrawBodies::Allow);
+            ctx.game, *ctx.library, controller, left,
+            ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
+            effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             return refuse(drawPlan.refusalReason, drawPlan.gapApi);
         }
@@ -651,7 +654,8 @@ public:
         // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, num + extra, {},
+            ctx.game, *ctx.library, controller, num + extra,
+            ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
             recruit ? effectsupport::DrawBodies::Refuse : effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,

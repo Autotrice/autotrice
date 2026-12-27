@@ -14,6 +14,7 @@
 #include "effects/guarded_effect.h"
 #include "effects/late_repeat.h"
 #include "effects/leave_planner.h"
+#include "effects/library_ledger.h"
 #include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
@@ -11769,14 +11770,15 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.tokensPlanned = &tokensPlanned;
     handlerContext.nextTokenGroup = &nextTokenGroup;
     handlerContext.plannedTokenFacts = &plannedTokenFacts;
-    QHash<const Server_Player *, int>
-        milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
-    // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
-    // Discard can ask about them before anything has moved (the library's top cards are known to the server).
-    QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
-    QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
-    effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
-    QSet<const Server_Player *> libraryTouched; // libraries a replacement body may have changed
+    // B4: what earlier Mill and Draw links take off each library and put into each hand (the library's top cards are
+    // known to the server, so a later Discard can ask about them before anything has moved).
+    LibraryLedger libraryLedger;
+    auto &milledSoFar = libraryLedger.milledSoFar;
+    auto &plannedDrawn = libraryLedger.plannedDrawn;
+    auto &libraryBodyRan = libraryLedger.libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
+    auto &libraryTouched = libraryLedger.libraryTouched; // libraries a replacement body may have changed
+    effecthandlers::ChainLibraryUse chainUse;            // #2054: what replacement bodies' Draw and Mill links take
+    handlerContext.libraryPlan = &libraryLedger;
     handlerContext.plannedDrawn = &plannedDrawn;
     handlerContext.libraryTaken = &milledSoFar;
     handlerContext.libraryBodyRan = &libraryBodyRan;
@@ -14665,14 +14667,12 @@ QString runResolveSegment(SegmentContext &seg,
                         continue; // draws nothing: no step, nothing to undo
                     }
                 }
-                effectsupport::DrawCheckContext dctx;
+                // #2054: the cards replacement bodies planned earlier draw and mill count too.
+                effectsupport::DrawCheckContext dctx =
+                    libraryLedger.checkFor(p, chainUse.drawn.value(p), chainUse.milled.value(p));
                 dctx.isCycling = card->isOfferedTrigger() &&
                                  card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                                  card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
-                // #2054: the cards replacement bodies planned earlier draw and mill count too.
-                dctx.handSizeDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
-                dctx.librarySizeDelta = -milledSoFar.value(p) - chainUse.drawn.value(p) - chainUse.milled.value(p);
-                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
                 const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                     game, library, p, drawnHere, dctx, effectsupport::DrawBodies::Allow);
                 if (drawPlan.refusedBy) {
@@ -14683,14 +14683,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 const auto planDrawBy = [&](Server_Player *who, int amount) {
-                    Server_CardZone *whoDeck = who == p ? deck : who->getZones().value(ZoneNames::DECK);
-                    const int already = milledSoFar.value(who);
-                    const int size = whoDeck ? int(whoDeck->getCards().size()) : 0;
-                    const int taken = qMax(0, qMin(amount, size - already));
-                    for (int i = 0; i < taken; ++i) {
-                        plannedDrawn[who].append(whoDeck->getCards().at(already + i));
-                    }
-                    milledSoFar[who] = already + taken;
+                    libraryLedger.noteDrawn(who, amount);
                     Step drawStep{Step::Draw, {who}, amount};
                     drawStep.reveal = revealDrawn;
                     steps.append(drawStep);
