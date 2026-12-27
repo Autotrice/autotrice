@@ -123,6 +123,9 @@ struct CopySpec
     /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
+    /// CopyPermanent `ImprintTokens$ True` (Shredder, Shadow Master): the new tokens are imprinted on the source
+    /// permanent, as a Token link's are. The server adds them to the source's imprinted set when they are made.
+    bool imprintTokens = false;
     bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
     /// t8-927: `rememberTokens` and a later link only gates on the tokens (`ConditionDefined$ Remembered |

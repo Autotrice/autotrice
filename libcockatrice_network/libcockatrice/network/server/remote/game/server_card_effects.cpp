@@ -13,6 +13,7 @@
 #include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
 #include "effects/late_repeat.h"
+#include "effects/leave_planner.h"
 #include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
@@ -3920,6 +3921,9 @@ bool pausableChain(const rules::CardFace &face,
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
+                      // t8-995b: the spacer a vote that waits (`__VoteLate`) follows asks nothing and has no effect.
+                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() &&
+                       links.at(i + 1).has(QStringLiteral("__VoteLate"))) ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice"))) &&
                     std::any_of(links.cbegin() + i + 1, links.cend(), [](const rules::ScriptAbility &after) {
@@ -5072,6 +5076,7 @@ namespace linkexpand
 bool ExpansionState::ask(const PromptSpec &spec, QStringList &keys)
 {
     if (prompts->ask(spec, keys)) {
+        ++answersTaken;
         return true;
     }
     halted = true;
@@ -5219,6 +5224,33 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
         }
     }
     return false;
+}
+
+/// t8-995b (CR 608.2c): true when @p earlier is known to ask nothing when the chain runs: a spacer, a life change, a
+/// draw, a planar die's result or a Cleanup, with no "may" (`Optional$`) and no `UnlessCost$`. Anything else (a Dig or
+/// ChangeZone pick from any zone, a chosen Discard or Sacrifice, Scry, Surveil, GenericChoice, a moved card the player
+/// is asked about, an UnlessCost$ ...) may ask its question at resolve time, so a vote after it waits for it.
+bool neverAsksAtResolveTime(const rules::ScriptAbility &earlier)
+{
+    static const QSet<QString> quiet = {
+        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
+        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
+    return quiet.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
+           !earlier.has(QStringLiteral("UnlessCost"));
+}
+
+/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain is not known to be quiet
+/// (neverAsksAtResolveTime), so the vote has to be asked after it, not while the chain is planned. Card and player
+/// votes and EachVote$ passes keep asking at plan time.
+bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
+{
+    if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
+        link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote")) ||
+        link.has(QStringLiteral("__VoteLate"))) {
+        return false;
+    }
+    return std::any_of(chain.cbegin(), chain.cend(),
+                       [](const rules::ScriptAbility &earlier) { return !neverAsksAtResolveTime(earlier); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
@@ -7514,6 +7546,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                minigames::expand(
                    link, face, library, caster, players, chain, ask,
                    [&](const auto &b) { expandLink(state, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
+    } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain)) {
+        // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
+        // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
+        // vote's own sub-links follow it there). Nothing is asked or written now.
+        rules::ScriptAbility late = link;
+        late.params.append({QStringLiteral("__VoteLate"), QStringLiteral("1")});
+        chain.append(late);
+        return;
     } else if (linkCheck.isEmpty() &&
                voteexpand::playerVote(
                    link, face, caster, players, ask, [&](const auto &b) { expandLink(state, b, depth + 1); },
@@ -9807,6 +9847,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 judged.params.append({QStringLiteral("ValidTgts"), lead.param(QStringLiteral("ValidTgts"))});
             }
         }
+        if (link.has(QStringLiteral("__VoteLate"))) {
+            judged = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")); // judged when it is expanded
+        }
         const QStringList linkReasons =
             rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
@@ -11349,13 +11392,15 @@ QString runResolveSegment(SegmentContext &seg,
     };
 
     QList<Step> steps;
-    QSet<const Server_Card *> leaving;             // a card can only leave the battlefield once
-    QSet<const Server_Card *> exiledFromGrave;     // cards a link exiles from a graveyard: no evidence any more
-    QHash<const Server_Card *, QString> leavingTo; // and where the first planned move sends it
+    QSet<const Server_Card *> exiledFromGrave; // cards a link exiles from a graveyard: no evidence any more
+    leaveplanner::LeavePlanner leavePlanner(game, library, players, steps, ask);
+    auto &leaving = leavePlanner.leaving;     // a card can only leave the battlefield once
+    auto &leavingTo = leavePlanner.leavingTo; // and where the first planned move sends it
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     damageplanner::DamagePlanner damage(game, library, players, caster, card, sourcePermanent, face, spellAscends,
                                         steps, leaving, ask);
     auto &plannedDamage = damage.plannedDamage;
+    leavePlanner.bindPlannedDamage(&plannedDamage);
     auto &plannedMaxSingle = damage.plannedMaxSingle;
     auto &plannedPrevented = damage.plannedPrevented;
     auto &plannedPlayerPrevented = damage.plannedPlayerPrevented;
@@ -11385,71 +11430,13 @@ QString runResolveSegment(SegmentContext &seg,
     auto &effectDamageSource = damage.effectDamageSource;
     auto &effectDamageSourceController = damage.effectDamageSourceController;
     auto linkRetired = [&damage]() { return damage.linkRetired(); };
-    bool lethalPhase = false;
-    QSet<const Server_Card *> regenerating;              // cards a shield saves in this resolve (once each)
-    QList<Step> regenerateSteps;                         // run after the lethal pass
-    QMap<std::pair<QString, int>, Step> redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
-    // F2-5: with @p mayAsk, a move that two replacement lines change in different ways asks the permanent's controller
-    // which applies (before anything changes). Not when an earlier step of this resolve has already changed the board:
-    // the lines judged now may not be the ones in force then, so it stays manual.
+    bool &lethalPhase = leavePlanner.lethalPhase;
+    QList<Step> regenerateSteps;                          // run after the lethal pass
+    auto &redirectedSteps = leavePlanner.redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
+    // F2-5: LeavePlanner::leave(); with @p mayAsk, a move that two replacement lines change in different ways asks the
+    // permanent's controller which applies (before anything changes).
     auto leaveStep = [&](Server_Card *permanent, Server_Player *battlefield, Step &step, bool mayAsk) {
-        if (leaving.contains(permanent)) {
-            return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(permanent));
-        }
-        if (!lethalPhase && plannedDamage.contains(permanent)) {
-            return QStringLiteral("%1 is damaged and would also leave the battlefield; resolve it by hand")
-                .arg(nameOf(permanent));
-        }
-        Server_Player *owner = nullptr;
-        const QString reason = findOwner(game, permanent, battlefield, owner);
-        QList<std::shared_ptr<PlannedEffect>> followUp;
-        const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
-            return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, battlefield, owner,
-                                                        followUp);
-        };
-        effectsupport::MoveVerdict verdict =
-            moveVerdict(library, players, permanent, battlefield, owner, QStringLiteral("Battlefield"),
-                        forgeZone(step.destination), effectsupport::DiscardCause::Unknown, false, planFollowUp);
-        if (verdict.blocker && mayAsk && reason.isEmpty() && steps.isEmpty() && !verdict.choices.isEmpty() &&
-            step.destination == QLatin1String(ZoneNames::GRAVE)) {
-            if (!effectsupport::askMoveChoice(verdict, permanent, battlefield->getPlayerId(), false, ask)) {
-                return QStringLiteral("asking");
-            }
-            effectsupport::planMoveFollowUp(verdict, planFollowUp);
-        }
-        if (verdict.blocker) {
-            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker));
-        }
-        if (reason.isEmpty()) {
-            leaving.insert(permanent);
-            leavingTo.insert(permanent, verdict.redirector ? verdict.zone : step.destination);
-            if (verdict.redirector) {
-                // An automated move to a graveyard that a replacement sends elsewhere: its own step per
-                // destination, so the notice and the undo name where the cards actually went.
-                const std::pair<QString, int> key{verdict.zone, verdict.libraryPosition};
-                auto it = redirectedSteps.find(key);
-                if (it == redirectedSteps.end()) {
-                    Step redirected{Step::LeaveBattlefield, {}, 0};
-                    redirected.destination = verdict.zone;
-                    redirected.x = verdict.libraryPosition;
-                    redirected.shuffle = verdict.shuffle;
-                    redirected.redirector = verdict.redirector;
-                    redirected.sacrificed = step.sacrificed;
-                    redirected.destroyed = step.destroyed;
-                    redirected.causerId = step.causerId;
-                    redirected.exploiter = step.exploiter;
-                    it = redirectedSteps.insert(key, redirected);
-                } else {
-                    it->sacrificed = it->sacrificed || step.sacrificed;
-                    it->destroyed = it->destroyed || step.destroyed;
-                }
-                it->cards[{battlefield, owner}].append(permanent);
-                it->followUps.append(followUp);
-            } else {
-                step.cards[{battlefield, owner}].append(permanent);
-            }
-        }
-        return reason;
+        return leavePlanner.leave(permanent, battlefield, step, mayAsk);
     };
     auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
         return leaveStep(permanent, battlefield, step, false);
@@ -11852,46 +11839,16 @@ QString runResolveSegment(SegmentContext &seg,
         }
         pendingGuard = PendingGuard();
     };
-    // Umbra armor (CR 702.89a) in a Destroy link: @p aura joins @p step, so it is destroyed at the same time as the
-    // rest and only once when the link destroys it too; @p card only loses its damage, by a step in @p saves (kept
-    // apart so a replacement choice can still be asked while nothing changed). @p leavingBefore: what the
-    // earlier links already move (an Aura in it is gone by now, so that stays manual). Check `halted` after it.
+    leavePlanner.bindUmbra(
+        {[](Server_Card *c, Server_Player *ctl, Server_Card *aura, bool sac) { return umbraStep(c, ctl, aura, sac); },
+         [&](const Server_Card *c) { return isIndestructible(library, c); },
+         [&](Server_Player *ctl, Server_Card *aura) {
+             return destructionSave(game, library, ctl, aura, true).kind != DestructionSave::None;
+         },
+         [&]() { return pendingGuard.from >= 0; }, [&]() { return halted; }});
     auto saveByUmbra = [&](Server_Card *card, Server_Player *controller, Server_Card *aura, Step &step,
-                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore,
-                           bool sacrifice) -> QString {
-        if (sacrifice) {
-            // The Aura is sacrificed by its own step (umbraSave), apart from this destroy: it is not destroyed.
-            if (leaving.contains(aura)) {
-                return QStringLiteral("%1 also leaves in this effect; resolve it by hand").arg(nameOf(aura));
-            }
-            // Planned as leaving: a later target, sweep match or link that would move the Aura too is refused as
-            // leaving twice instead of destroying it a second time.
-            leaving.insert(aura);
-            saves.append(umbraStep(card, controller, aura, true));
-            return {};
-        }
-        if (!isIndestructible(library, aura)) {
-            auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
-            if (!auraController) {
-                return QStringLiteral("%1 has no controller to move it; resolve it by hand").arg(nameOf(aura));
-            }
-            if (destructionSave(game, library, auraController, aura, true).kind != DestructionSave::None) {
-                return QStringLiteral("%1 could itself be saved from destruction; resolve it by hand")
-                    .arg(nameOf(aura));
-            }
-            if (!leaving.contains(aura) || leavingBefore.contains(aura)) {
-                if (const QString reason = leaveAsking(aura, auraController, step); halted || !reason.isEmpty()) {
-                    return reason;
-                }
-            }
-            if (pendingGuard.from >= 0 && leavingTo.value(aura) != step.destination) {
-                // Left to the players: a conditional destroy whose Aura leaves apart from the rest.
-                return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
-                    .arg(nameOf(aura));
-            }
-        }
-        saves.append(umbraStep(card, controller, nullptr));
-        return {};
+                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore, bool sacrifice) {
+        return leavePlanner.saveByUmbra(card, controller, aura, step, saves, leavingBefore, sacrifice);
     };
     // F1-5: planning state a Branch's arms must not share (only one runs), and where each arm's steps are.
     struct ArmSnapshot
@@ -12348,6 +12305,41 @@ QString runResolveSegment(SegmentContext &seg,
                     return why;
                 }
             }
+        }
+        if (supportedLinks.at(linkIndex).has(QStringLiteral("__VoteLate"))) {
+            // t8-995b: a vote that follows a link asking at resolve time. The links before it run first (their
+            // questions come first, CR 608.2c) and the vote is expanded, and asked, when the resolve carries on here.
+            // Where the plan can't stop, asking it now would put it ahead of the earlier question: refused.
+            if (!steps.isEmpty()) {
+                if (!allowPause) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                      QStringLiteral("Vote"), QStringLiteral("vote:late:no-pause"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("this vote can't be asked after the question before it; resolve it by hand");
+                }
+                pausedAtLink = linkIndex;
+                pauseApiName = QStringLiteral("Vote");
+                break;
+            }
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
+            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            lateState.expansionRemembered = remembered;
+            linkexpand::expandLink(lateState, lateLink, 0);
+            seg.answersUsed += lateState.answersTaken; // the votes are answers this segment used
+            if (lateState.halted) {
+                return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
+            }
+            if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
+                !lateState.repeatPass.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Vote"),
+                                  QStringLiteral("vote:late:tables"), QStringLiteral("resolve"));
+                return QStringLiteral("this vote can't be planned after the question before it; resolve it by hand");
+            }
+            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            --linkIndex;
+            continue;
         }
         if (supportedLinks.at(linkIndex).has(QStringLiteral("__UnlessLate"))) {
             // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
@@ -14791,20 +14783,6 @@ QString runResolveSegment(SegmentContext &seg,
                 steps.append(imprintStep);
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
-            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
-            QList<Server_Player *> holders;
-            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, holders); !why.isEmpty()) {
-                return why;
-            }
-            if (holders.size() != 1) {
-                return QStringLiteral("%1 must name exactly one player; resolve it by hand").arg(api);
-            }
-            Step step{Step::Designation, holders, 0};
-            step.designation = api == QLatin1String("BecomeMonarch") ? int(Command_SetDesignation::MONARCH)
-                                                                     : int(Command_SetDesignation::INITIATIVE);
-            steps.append(step);
-            ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             resolvearms::ArmOutcome outcome;
             const QString armReason =
@@ -14932,11 +14910,9 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         if (save.kind == DestructionSave::Regenerate || save.kind == DestructionSave::Umbra ||
                             save.kind == DestructionSave::Shield) {
-                            if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
-                                return QStringLiteral("%1 would be saved twice; resolve it by hand")
-                                    .arg(nameOf(permanent));
+                            if (const QString twice = leavePlanner.claimSave(permanent, true); !twice.isEmpty()) {
+                                return twice;
                             }
-                            regenerating.insert(permanent);
                             if (save.kind == DestructionSave::Umbra) {
                                 const QString reason = saveByUmbra(permanent, p, save.umbra, step, umbraSteps,
                                                                    leavingBefore, save.sacrifice);
@@ -15069,10 +15045,9 @@ QString runResolveSegment(SegmentContext &seg,
                         return save.reason;
                     }
                     if (save.kind != DestructionSave::None) {
-                        if (regenerating.contains(each.card) || plannedDamage.contains(each.card)) {
-                            return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(each.card));
+                        if (const QString twice = leavePlanner.claimSave(each.card, true); !twice.isEmpty()) {
+                            return twice;
                         }
-                        regenerating.insert(each.card);
                         if (save.kind == DestructionSave::Umbra) {
                             const QString reason = saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps,
                                                                leavingBefore, save.sacrifice);
@@ -16253,23 +16228,20 @@ QString runResolveSegment(SegmentContext &seg,
                            save.kind == DestructionSave::Ambiguous) {
                     return save.reason;
                 } else if (save.kind == DestructionSave::Umbra) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
+                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
+                        return twice;
                     }
-                    regenerating.insert(creature);
                     regenerateSteps.append(
                         umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
                 } else if (save.kind == DestructionSave::Shield) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
+                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
+                        return twice;
                     }
-                    regenerating.insert(creature);
                     regenerateSteps.append(shieldStep(creature, damageController.value(creature)));
                 } else if (save.kind == DestructionSave::Regenerate) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
+                    if (const QString twice = leavePlanner.claimSave(creature, false, true); !twice.isEmpty()) {
+                        return twice;
                     }
-                    regenerating.insert(creature);
                     Step regen{Step::Regenerate, {}, 0};
                     regen.card = creature;
                     regen.controller = damageController.value(creature);
@@ -17009,28 +16981,6 @@ QString runResolveSegment(SegmentContext &seg,
                 } else if (step.card) {
                     // The damage this resolve marked was just healed, so the ledger the leave steps read follows.
                     dealt[step.card] -= qMax(0, before - step.card->getDamage());
-                }
-                break;
-            }
-            case Step::Designation: {
-                Server_Player *holder = step.players.first();
-                const int previous = game->getDesignationHolder(step.designation);
-                if (step.designation == int(Command_SetDesignation::MONARCH) &&
-                    !serverrules::canBecomeMonarch(holder)) {
-                    break; // a CantBecomeMonarch static names them: the designation stays where it is
-                }
-                if (previous != holder->getPlayerId()) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Designation;
-                    undoStep.playerId = holder->getPlayerId();
-                    undoStep.designation = step.designation;
-                    undoStep.previousHolder = previous;
-                    game->setDesignationHolder(step.designation, holder->getPlayerId(), ges);
-                    if (step.designation == int(Command_SetDesignation::MONARCH)) {
-                        // P5d: Mode$ BecomeMonarch triggers see the new monarch.
-                        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, holder->getPlayerId());
-                    }
-                    record.steps.append(undoStep);
                 }
                 break;
             }
