@@ -312,3 +312,71 @@ TEST(G9EnterFollowUps, AppliedLinkRefusalsNameTheLink)
     svars.insert("DBTap", "SP$ Draw");
     EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.DBTap"));
 }
+
+// ---- The refusal reason reaches the card's veto notice: a refused enter says why. ----
+
+// The follow-up reason is the line's label, so checkSupport's veto (the notice a refused enter shows) names it.
+TEST(G9EnterFollowUps, RefusalReasonIsTheVetoReason)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | SubAbility$ DBToken");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    ASSERT_EQ(reasonOf(s), QStringLiteral("followUp.Token"));
+    EXPECT_EQ(s.reason(), QStringLiteral("replacement:Moved.followUp.Token"));
+    const FaceSupport support = checkSupport(f);
+    EXPECT_TRUE(support.vetoed);
+    EXPECT_TRUE(support.vetoReasons.contains(QStringLiteral("replacement:Moved.followUp.Token")))
+        << support.vetoReasons.join(", ").toStdString();
+    // A permanent's line about other entering cards names its own refusal the same way.
+    svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac");
+    svars.insert("Body", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ 1 | "
+                         "SubAbility$ DBTrigger");
+    EXPECT_EQ(parse(face(kOthersMoved, svars)).reason(), QStringLiteral("replacement:Moved.enterFollowUp.notOwnLine"));
+}
+
+// ---- The reflexive trigger's Execute$ chain on the enter path: every link of it, over SubAbility$ too, is judged by
+// the same chain check a reflexive trigger's resolve gets anywhere else, so a link it refuses refuses the enter at
+// the parse gate, before anything enters. ----
+
+// A link the chain check refuses, two links deep in the Execute$ chain.
+TEST(G9EnterFollowUps, RefusedLinkDeepInExecuteChainRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBDeep");
+    svars.insert("DBDeep", "DB$ Draw | Defined$ You | NumCards$ 1 | NotARealKey$ True");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(reasonOf(s).startsWith(QStringLiteral("enterFollowUp.ImmediateTrigger.Execute(")))
+        << reasonOf(s).toStdString();
+    EXPECT_TRUE(reasonOf(s).contains(QStringLiteral("NotARealKey"))) << reasonOf(s).toStdString();
+    EXPECT_TRUE(checkSupport(f).vetoed);
+}
+
+// The first Execute$ link itself refused.
+TEST(G9EnterFollowUps, RefusedFirstExecuteLinkRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBBad");
+    svars.insert("DBBad", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | NotARealKey$ True");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_TRUE(reasonOf(s).startsWith(QStringLiteral("enterFollowUp.ImmediateTrigger.Execute(")))
+        << reasonOf(s).toStdString();
+}
+
+// An Execute$ chain whose every link the chain check reads is read, however deep.
+TEST(G9EnterFollowUps, AcceptedDeepExecuteChainIsRead)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBDrain");
+    svars.insert("DBDrain", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_TRUE(readAsEnteringCounters(s)) << reasonOf(s).toStdString();
+    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
+}
