@@ -56,8 +56,16 @@ void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.produced = produced;
     }
     // ValidSA$: the server notes this event only for a mana ability, so that is the one shape it answers.
-    if (trigger.has(QStringLiteral("ValidSA")) &&
-        trigger.param(QStringLiteral("ValidSA")).trimmed() != QLatin1String("SpellAbility.ManaAbility")) {
+    // A non-static `SpellAbility.!ManaAbility` twin (Caged Sun's second trigger) never matches a mana event, so it is
+    // a recorded no-op: marked staticMana so it is never offered, and checkTrigger lets it through. With Static$ True
+    // it stays refused.
+    const QString validSa = trigger.param(QStringLiteral("ValidSA")).trimmed();
+    const bool inertTwin = validSa == QLatin1String("SpellAbility.!ManaAbility") &&
+                           spec.mode == QLatin1String("ManaAdded") &&
+                           trigger.param(QStringLiteral("Static")).trimmed() != QLatin1String("True");
+    if (inertTwin) {
+        spec.staticMana = true;
+    } else if (trigger.has(QStringLiteral("ValidSA")) && validSa != QLatin1String("SpellAbility.ManaAbility")) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidSA"));
     }
     const QString valid = trigger.has(QStringLiteral("ValidSource")) ? trigger.param(QStringLiteral("ValidSource"))
