@@ -3603,6 +3603,43 @@ QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFo
     return reason;
 }
 
+bool exileRedirect(const MoveVerdict &verdict)
+{
+    return !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE);
+}
+
+bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag)
+{
+    return exileRedirect(verdict) && verdict.redirector == card && (!requireMadnessFlag || verdict.madness);
+}
+
+CostMoveJudgement costMoveRefusal(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  Server_Player *payer,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  bool allowExile,
+                                  bool lookUpOwner)
+{
+    CostMoveJudgement out;
+    Server_Player *owner = payer;
+    if (lookUpOwner) {
+        owner = nullptr;
+        out.ownerProblem = findOwner(game, card, payer, owner);
+        if (!out.ownerProblem.isEmpty()) {
+            return out;
+        }
+    }
+    out.verdict = moveVerdict(library, serverrules::livePlayers(game), card, payer, owner, origin, destination);
+    if (out.verdict.blocker) {
+        out.culprit = out.verdict.blocker;
+    } else if (out.verdict.redirector && !(allowExile && out.verdict.zone == QLatin1String(ZoneNames::EXILE))) {
+        out.culprit = out.verdict.redirector;
+    }
+    return out;
+}
+
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,

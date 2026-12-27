@@ -696,7 +696,7 @@ bool finishPayBefore(Server_Game *game,
                 library, serverrules::livePlayers(game), c, controller, controller, QStringLiteral("Hand"),
                 QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
                 controller->getPlayerId()); // the entering card's controller pays its own discard
-            if (exile && !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+            if (exile && effectsupport::exileRedirect(verdict)) {
                 toExile.append(c);
             } else {
                 toGrave.append(c);
@@ -1720,8 +1720,8 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
                 library, serverrules::livePlayers(game), candidate, controller, controller, QStringLiteral("Hand"),
                 QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
                 controller->getPlayerId()); // the entering card's controller pays its own discard
-            const bool toExile = verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE) &&
-                                 !verdict.shuffle && !verdict.madness && !verdict.reveal;
+            const bool toExile =
+                effectsupport::exileRedirect(verdict) && !verdict.shuffle && !verdict.madness && !verdict.reveal;
             if (verdict.blocker || (verdict.redirector && !toExile)) {
                 refuse(game, controller, card,
                        QStringLiteral("%1 changes where a discarded card goes")

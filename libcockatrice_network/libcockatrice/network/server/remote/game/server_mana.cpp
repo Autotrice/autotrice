@@ -2277,35 +2277,30 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.sacrificesSelf || runsOut) {
         // Sacrificing it is a move to the graveyard: refuse when a replacement the server can't apply, or one that
         // sends it elsewhere, is about (the player sacrifices it by hand and taps it for mana first).
-        Server_Player *owner = nullptr;
-        const QString ownerProblem = effectsupport::findOwner(game, card, player, owner);
-        if (!ownerProblem.isEmpty()) {
-            return refused(ownerProblem, true);
-        }
         const QString selfDest = ability.selfDestination.isEmpty()                  ? QStringLiteral("Graveyard")
                                  : ability.selfDestination == QLatin1String("Hand") ? QStringLiteral("Hand")
                                                                                     : QStringLiteral("Exile");
-        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-            library, serverrules::livePlayers(game), card, player, owner, QStringLiteral("Battlefield"), selfDest);
-        if (verdict.blocker || verdict.redirector) {
+        const effectsupport::CostMoveJudgement judged =
+            effectsupport::costMoveRefusal(game, library, card, player, QStringLiteral("Battlefield"), selfDest);
+        if (!judged.ownerProblem.isEmpty()) {
+            return refused(judged.ownerProblem, true);
+        }
+        if (judged.culprit) {
             return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
-                               .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                               .arg(judged.culprit->getName()),
                            true);
         }
     }
     if (!ability.activationZone.isEmpty()) {
         // The cost exiles the card from the hand or graveyard: refuse when a replacement is about.
-        Server_Player *owner = nullptr;
-        const QString ownerProblem = effectsupport::findOwner(game, card, player, owner);
-        if (!ownerProblem.isEmpty()) {
-            return refused(ownerProblem, true);
+        const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
+            game, library, card, player, ability.activationZone, QStringLiteral("Exile"));
+        if (!judged.ownerProblem.isEmpty()) {
+            return refused(judged.ownerProblem, true);
         }
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
-                                       ability.activationZone, QStringLiteral("Exile"));
-        if (verdict.blocker || verdict.redirector) {
+        if (judged.culprit) {
             return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
-                               .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                               .arg(judged.culprit->getName()),
                            true);
         }
     }
@@ -2346,12 +2341,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 return refused(QStringLiteral("sacrifice permanents with one owner at a time; do it by hand"), true);
             }
             firstOwner = owner;
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(library, serverrules::livePlayers(game), chosen, player, owner,
-                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
-            if (verdict.blocker || verdict.redirector) {
+            const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
+                game, library, chosen, player, QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+            if (judged.culprit) {
                 return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
-                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                                   .arg(judged.culprit->getName()),
                                true);
             }
         }
@@ -2373,17 +2367,15 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             return refused(QStringLiteral("that permanent can't be sacrificed for this cost"));
         }
         if (victim) {
-            Server_Player *owner = nullptr;
-            const QString ownerProblem = effectsupport::findOwner(game, victim, player, owner);
-            if (!ownerProblem.isEmpty()) {
-                return refused(ownerProblem, true);
-            }
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                library, serverrules::livePlayers(game), victim, player, owner, QStringLiteral("Battlefield"),
+            const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
+                game, library, victim, player, QStringLiteral("Battlefield"),
                 ability.sacToExile ? QStringLiteral("Exile") : QStringLiteral("Graveyard"));
-            if (verdict.blocker || verdict.redirector) {
+            if (!judged.ownerProblem.isEmpty()) {
+                return refused(judged.ownerProblem, true);
+            }
+            if (judged.culprit) {
                 return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
-                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                                   .arg(judged.culprit->getName()),
                                true);
             }
         }
@@ -2492,23 +2484,22 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
         // The move each pick makes is judged now: a replacement the server can't apply refuses the tap.
         for (Server_Card *chosen : std::as_const(cardPickChosen)) {
-            Server_Player *owner = nullptr;
-            if (!effectsupport::findOwner(game, chosen, player, owner).isEmpty()) {
-                return refused(QStringLiteral("%1 can't be moved for this cost").arg(chosen->getName()), true);
-            }
             const QString to = ability.cardPick.kind == QLatin1String("Discard") ? QStringLiteral("Graveyard")
                                                                                  : QStringLiteral("Exile");
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                library, serverrules::livePlayers(game), chosen, player, player,
+            const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
+                game, library, chosen, player,
                 ability.cardPick.kind == QLatin1String("ExileFromGrave") ? QStringLiteral("Graveyard")
                                                                          : QStringLiteral("Hand"),
-                to);
-            if (verdict.blocker || (verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE))) {
+                to, true);
+            if (!judged.ownerProblem.isEmpty()) {
+                return refused(QStringLiteral("%1 can't be moved for this cost").arg(chosen->getName()), true);
+            }
+            if (judged.culprit) {
                 return refused(QStringLiteral("%1 changes where it goes; pay that cost by hand")
-                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                                   .arg(judged.culprit->getName()),
                                true);
             }
-            if (verdict.redirector) {
+            if (judged.verdict.redirector) {
                 discardToExile.insert(chosen->getId()); // "exile it instead" still pays the discard
             }
         }
@@ -5665,20 +5656,14 @@ QList<Server_Card *> altPickCards(Server_Game *game,
             }
             if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold &&
                 pick.kind != rules::AltCostPick::Unattach) {
-                Server_Player *owner = nullptr;
-                if (!effectsupport::findOwner(game, card, player, owner).isEmpty()) {
-                    continue;
-                }
                 const QString to =
                     pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand");
-                if (effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
-                                                    QStringLiteral("Battlefield"), to)) {
-                    continue;
-                }
                 // COST-LEAVE-EXILE: only "exile it instead" is applied to a cost; any other outcome stays by hand.
-                const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                    library, players, card, player, owner, QStringLiteral("Battlefield"), to);
-                if (verdict.blocker || (verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE))) {
+                const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
+                    game, library, card, player, QStringLiteral("Battlefield"), to, true);
+                if (!judged.ownerProblem.isEmpty() || judged.culprit ||
+                    effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
+                                                    QStringLiteral("Battlefield"), to)) {
                     continue;
                 }
             }
@@ -5970,10 +5955,9 @@ void applyAltPicks(Server_Game *game,
         // leaving some other way was still sacrificed or returned.
         const bool exiledInstead =
             !exileFromTable &&
-            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
-                                       QStringLiteral("Battlefield"),
-                                       sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand"))
-                    .zone == QLatin1String(ZoneNames::EXILE);
+            effectsupport::costMoveRefusal(game, library, card, player, QStringLiteral("Battlefield"),
+                                           sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand"), true)
+                    .verdict.zone == QLatin1String(ZoneNames::EXILE);
         const QString destination = exileFromTable || exiledInstead ? QString(ZoneNames::EXILE)
                                     : sacrifice                     ? QString(ZoneNames::GRAVE)
                                                                     : QString(ZoneNames::HAND);
