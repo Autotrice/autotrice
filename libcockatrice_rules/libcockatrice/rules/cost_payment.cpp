@@ -216,12 +216,15 @@ int fixedSupply(int type, const ManaPool &spend, const ManaPool &pool, const Man
 
 /// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour (as far as
 /// literalPaysFixed allows) first and generic mana after; @p spend is left with the mana. A literal unit with nothing
-/// to pay stays out of both.
-Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &used)
+/// to pay stays out of both. @p spend was taken from @p pool; as in fixedSupply a spend of fewer units than the pool
+/// holds takes the real units first, so only the literal units it cannot avoid count as literal here.
+Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, const ManaPool &pool, ManaPool &used)
 {
     ManaPool here;
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
-        here.at(i) = qBound(0, literal.at(i), spend.at(i));
+        const int literalInPool = qBound(0, literal.at(i), qMax(0, pool.at(i)));
+        const int real = qMax(0, pool.at(i)) - literalInPool;
+        here.at(i) = qBound(0, spend.at(i) - real, literalInPool);
         const int own = qMin(literalPaysFixed(i, here.at(i)), alt.fixed.at(i));
         alt.fixed.at(i) -= own;
         spend.at(i) -= here.at(i);
@@ -562,7 +565,7 @@ PaymentPlan planPayment(const Cost &cost,
         // Pay with mana that counts as other types: the same question, asked of what each type may pay.
         ManaPool mana = available;
         ManaPool literal;
-        const Alt alt = takeLiteral(printed, mana, conversion.literal, literal);
+        const Alt alt = takeLiteral(printed, mana, conversion.literal, available, literal);
         QStringList missing;
         const int shortfall = shortBy(alt, mana, conversion, &missing);
         if (shortfall > 0) {
@@ -718,7 +721,7 @@ QString checkPayment(const Cost &effectiveCost,
         if (!conversion.isIdentity()) {
             ManaPool mana = chosen.spend;
             ManaPool literal;
-            const Alt left = takeLiteral(alt, mana, conversion.literal, literal);
+            const Alt left = takeLiteral(alt, mana, conversion.literal, pool, literal);
             missing = shortBy(left, mana, conversion, &types);
             for (QString &type : types) {
                 type.remove(QStringLiteral("short:"));

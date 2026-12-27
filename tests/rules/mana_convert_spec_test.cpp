@@ -243,6 +243,24 @@ TEST(ManaConvertPayment, ConvokedColourlessCreatureCannotPayColourlessPip)
     EXPECT_EQ(plan("1", pool(0, 0, 0, 0, 0, 1), any).status, PaymentPlan::Forced);
 }
 
+TEST(ManaConvertPayment, ConvertingPlanAndCheckAgreeOnARealColourlessUnitPayingThePip)
+{
+    // A real {C} plus a convoked colourless unit, under a non-identity conversion: the real unit pays the {C} pip and
+    // the creature's unit is held back, so the forced payment {C:1} is one checkPayment() accepts (it attributes the
+    // spend to the real unit first, as the planner does).
+    ManaConversion any = conversion("AnyType->AnyColor");
+    any.literal.at(5) = 1;
+    const ManaPool have = pool(0, 0, 0, 0, 0, 2);
+    const PaymentPlan forced = plan("C", have, any);
+    ASSERT_EQ(forced.status, PaymentPlan::Forced);
+    EXPECT_EQ(forced.payment.spend, pool(0, 0, 0, 0, 0, 1));
+    EXPECT_EQ(checkPayment(Cost::parse("C"), have, forced.payment, any), QString());
+    // The creature's unit alone cannot pay the pip: spending both units is overpaid, and with no real unit it is short.
+    EXPECT_TRUE(checkPayment(Cost::parse("C"), have, spend(have), any).startsWith("overpaid"));
+    EXPECT_TRUE(checkPayment(Cost::parse("C"), pool(0, 0, 0, 0, 0, 1), spend(pool(0, 0, 0, 0, 0, 1)), any)
+                    .startsWith("wrong colour"));
+}
+
 TEST(ManaConvertPayment, PlainConvokeKeepsTheChoiceOfWhatPaysGeneric)
 {
     ManaConversion plainConvoke;    // convoke alone converts nothing: an identity conversion
