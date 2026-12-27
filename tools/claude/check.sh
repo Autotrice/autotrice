@@ -52,23 +52,30 @@ list_tests() {
     awk '/^[^ ].*\.$/ { suite = $1; next } /^  / { print suite $1 }' | sort
 }
 
+MAP=$BUILD_DIR/test-suite-map.tsv
 for t in "${TARGETS[@]}"; do
   program=$t
   filter=$REGEX
   # test-suite-map.tsv: grouped target, the group's program, the gtest filter for the target's own tests.
-  group=$(awk -F'\t' -v t="$t" '$1 == t { print $2 "\t" $3; exit }' "$BUILD_DIR/test-suite-map.tsv" 2>/dev/null)
+  group=$(awk -F'\t' -v t="$t" '$1 == t { print $2 "\t" $3; exit }' "$MAP" 2>/dev/null)
   if [[ -n $group ]]; then
     program=${group%%$'\t'*}
     filter=${group#*$'\t'}
   fi
   # Only look under tests/: a target such as servatrice must not be started.
   bin=$(find "$BUILD_DIR/tests" -type f \( -name "$program" -o -name "$program.exe" \) -perm -u+x 2>/dev/null | head -1)
+  if [[ -z $bin && ! -f $MAP ]]; then
+    echo "$t: NO TESTS RUN: $MAP is missing, so I don't know which program has its tests. Make it with:"
+    echo "  cmake -S . -B $BUILD_DIR"
+    status=1
+    continue
+  fi
   if [[ -z $bin ]]; then
     echo "$t: NO TESTS RUN: it built, but there is no test program for it"
     status=1
     continue
   fi
-  if [[ -n $group && -n $REGEX ]]; then
+  if [[ -n $group ]]; then
     "$bin" --gtest_list_tests >"$LOG" 2>&1
     code=$?
     if [[ $code -ne 0 ]]; then
@@ -77,6 +84,17 @@ for t in "${TARGETS[@]}"; do
       status=1
       continue
     fi
+    # CMake writes the map when it configures. A suite added since then is in no target's filter, so it would be left out.
+    known=$(awk -F'\t' -v p="$program" '$2 == p { print $3 }' "$MAP" | paste -sd:)
+    unknown=$(comm -23 <(list_tests "$bin" '*') <(list_tests "$bin" "$known"))
+    if [[ -n $unknown ]]; then
+      echo "$t: NO TESTS RUN: $MAP is out of date: $program has tests of no target, such as ${unknown%%$'\n'*}. Update it with:"
+      echo "  cmake -S . -B $BUILD_DIR"
+      status=1
+      continue
+    fi
+  fi
+  if [[ -n $group && -n $REGEX ]]; then
     # Only the target's own tests, not others in the group that match -R too.
     filter=$(comm -12 <(list_tests "$bin" "$filter") <(list_tests "$bin" "$REGEX") | paste -sd:)
     if [[ -z $filter ]]; then
