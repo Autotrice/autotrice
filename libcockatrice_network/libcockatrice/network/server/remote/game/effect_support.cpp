@@ -340,6 +340,27 @@ bool optionalCostPlanned(const rules::CardScriptLibrary &library, const Server_C
 }
 } // namespace
 
+QList<Server_Player *> playersInSeatOrder(const Server_Game *game, const QList<Server_Player *> &players)
+{
+    const QList<int> order = game ? game->getSeatOrder() : QList<int>();
+    QList<Server_Player *> seated;
+    for (Server_Player *player : players) {
+        if (player && !player->getConceded()) {
+            seated.append(player);
+        }
+    }
+    const auto seatOf = [&order](const Server_Player *player) {
+        const qsizetype at = order.indexOf(player->getPlayerId());
+        return at < 0 ? order.size() : at;
+    };
+    std::sort(seated.begin(), seated.end(), [&seatOf](const Server_Player *a, const Server_Player *b) {
+        const qsizetype seatA = seatOf(a);
+        const qsizetype seatB = seatOf(b);
+        return seatA != seatB ? seatA < seatB : a->getPlayerId() < b->getPlayerId();
+    });
+    return seated;
+}
+
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster)
 {
     if (!caster) {
