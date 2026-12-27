@@ -1936,7 +1936,7 @@ QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerC
 /// FACEDOWN: `FaceDown$ True` (ChangeZone only) on a targeted or `Defined$` graveyard-to-battlefield move (Yarus,
 /// Roar of the Old Gods; Ashcloud Phoenix): the card enters face down (CR 708.2a) as a 2/2 with no text or types
 /// unless `FaceDownPower$`/`FaceDownToughness$` give it a custom P/T (both or neither). `FaceDownSetType$` gives it
-/// more types while face down; the list must include `Creature`.
+/// more types while face down; the list must include `Creature`, or `Land` (a face-down land: it loses Creature).
 QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
 {
     const bool hasSetType = ability.has(QStringLiteral("FaceDownSetType"));
@@ -1963,7 +1963,7 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
         for (QString &type : types) {
             type = type.trimmed();
         }
-        if (!types.contains(QStringLiteral("Creature"))) {
+        if (!types.contains(QStringLiteral("Creature")) && !types.contains(QStringLiteral("Land"))) {
             reasons.append(QStringLiteral("param:ChangeZone.FaceDownSetType"));
         }
     }
