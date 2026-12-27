@@ -3170,6 +3170,15 @@ QString equalToughnessReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// Whether @p link needs a target the player must draw, by a number the card states (@p min as targetRange read it). A
+/// computed `TargetMin$` may be worked out wrongly, so a refusal over one stays an automation gap.
+bool needsDrawnTarget(const rules::ScriptAbility &link, int min)
+{
+    bool plain = false;
+    link.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed().toInt(&plain);
+    return plain && min > 0;
+}
+
 /// CR 608.2b: every target the spell had has left (its arrows went with it), so nothing is left to act on.
 bool allTargetsVanished(const Server_Card *spell, qsizetype arrowCount)
 {
@@ -8282,6 +8291,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
+                        prompts.missingTargets = earlyArrows.isEmpty() && card->getVanishedTargets() == 0 &&
+                                                 needsDrawnTarget(prev, earlyMin);
                         return;
                     }
                     if (earlyTargets.size() == 1) {
@@ -9179,7 +9190,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (!refusal.isEmpty()) {
         noteRefusedRemember(game, library, card, faceName);
     }
-    if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
+    const bool missingTargets = cursor && cursor->missingTargets; // the player draws them and resolves again: no gap
+    if (!refusal.isEmpty() && !missingTargets && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
                           QStringLiteral("resolve"));
     }
@@ -10472,11 +10484,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 std::sort(arrows.begin(), arrows.end(),
                           [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
                 QList<QList<Server_Arrow *>> assigned(ranges.size());
+                // The resolve only waits for the player to draw a required target. Not when every target is optional
+                // (drawing none was legal), nor when the server should have offered the pick itself (an offered
+                // trigger's or a chosen mode's Counter link): those refusals are gaps.
+                const bool waitsForArrow =
+                    arrows.isEmpty() && !pickContext &&
+                    std::any_of(ranges.cbegin(), ranges.cend(), [&supportedLinks](const LinkRange &range) {
+                        return needsDrawnTarget(supportedLinks.at(range.index), range.min);
+                    });
                 if (ranges.size() == 1) {
                     const LinkRange &range = ranges.first();
                     if (const QString reason =
                             arrowCountReason(card, supportedLinks.at(range.index), range.min, range.max, arrows.size());
                         !reason.isEmpty()) {
+                        prompts.missingTargets = waitsForArrow;
                         return reason;
                     }
                     assigned[0] = arrows;
@@ -10490,6 +10511,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         allFixed = allFixed && range.min == range.max;
                     }
                     if (arrows.isEmpty() && sumMax > 0) {
+                        prompts.missingTargets = waitsForArrow;
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }

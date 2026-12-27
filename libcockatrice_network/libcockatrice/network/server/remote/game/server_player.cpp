@@ -3636,7 +3636,8 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
             game->closePrompt(Event_PromptClosed::STALE, reason, ges);
             return Response::RespContextError;
         }
-        if (game->gapRecorder().total() == gapsBefore) { // GAP-LOG-3: the resolve wrapper records; never leave one out
+        // GAP-LOG-3: the resolve wrapper records; never leave one out, except a spell whose targets aren't drawn yet
+        if (!cursor.missingTargets && game->gapRecorder().total() == gapsBefore) {
             gaplog::recordGap(game, QStringLiteral("refused:resolve"), cardName, {}, {}, reason,
                               QStringLiteral("resolve"));
         }
