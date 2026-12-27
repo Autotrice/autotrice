@@ -15,6 +15,7 @@
 #include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
@@ -1007,6 +1008,42 @@ int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &com
 }
 } // namespace
 
+Response::ResponseCode Server_AbstractParticipant::resolveForOpponent(const Command_ResolveCard &cmd,
+                                                                      ResponseContainer &rc,
+                                                                      GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    auto *controller = qobject_cast<Server_Player *>(game->getPlayer(cmd.player_id()));
+    Server_CardZone *stack = controller ? controller->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    Server_Card *card = stack ? stack->getCard(cmd.card_id()) : nullptr;
+    if (!library || !card) {
+        return Response::RespNameNotFound; // also a click that came after the controller's own
+    }
+    if (cmd.merge() || serverrules::opponentWhoMayResolve(game, *library, controller, card) != playerId) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (game->getPendingResolve() || (card->getOfferCount() > 1 && !cmd.has_expected_offer_count())) {
+        return Response::RespContextError; // an open question is its players' to answer, never ours to replace
+    }
+    // From here it is the controller's resolve: who is asked, what is undone and who may undo it.
+    GameCommand theirs;
+    Command_ResolveCard *resolve = theirs.MutableExtension(Command_ResolveCard::ext);
+    resolve->CopyFrom(cmd);
+    resolve->clear_player_id();
+    resolve->clear_face_name();
+    controller->setResolvePressedBy(playerId); // what the log and the undo history say (resolved_by_player_id)
+    const Response::ResponseCode result = controller->processGameCommand(theirs, rc, ges);
+    controller->setResolvePressedBy(-1); // when it was refused before it got there
+    return result;
+}
+
 Response::ResponseCode Server_AbstractParticipant::processGameCommand(const GameCommand &original,
                                                                       ResponseContainer &rc,
                                                                       GameEventStorage &ges)
@@ -1019,6 +1056,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     const GameCommand &command = *effective;
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
+    if (type == GameCommand::RESOLVE_CARD) {
+        const Command_ResolveCard &resolve = command.GetExtension(Command_ResolveCard::ext);
+        if (resolve.player_id() != -1 && resolve.player_id() != playerId) {
+            return resolveForOpponent(resolve, rc, ges);
+        }
+    }
     if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME ||
         type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT ||
         type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {

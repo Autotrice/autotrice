@@ -152,8 +152,11 @@ A server in a container needs a mount for each of the three folders (see the REA
    them), `Event_PromptClosed` (2025; ANSWERED, CANCELLED, TIMEOUT, STALE, SUPERSEDED), `Command_PromptResponse`
    (1303; option indexes, `cancel`), and `pending_prompt` (field 10) on `Event_GameStateChanged` so a rejoining
    client sees the open question. `RESOLVE_REFUSED` still carries the reason. One resolve may wait at a time: a new
-   `Command_ResolveCard` from its caster supersedes it, another player's is refused. Each question times out after
-   `game/prompt_timeout_seconds` (default 120) in servatrice.ini. An open prompt never blocks manual play or
+   `Command_ResolveCard` from its caster supersedes it, another player's is refused. The one opponent a trigger
+   offer is about (`serverrules::opponentWhoMayResolve`, sent as `StackEntry.resolver_player_id`) may resolve that offer
+   too while it is on top of the whole stack: it runs as its controller's own command, except that it never supersedes
+   an open question, and the log and the undo history name who pressed (`resolved_by_player_id`). Each question times
+   out after `game/prompt_timeout_seconds` (default 120) in servatrice.ini. An open prompt never blocks manual play or
    `Command_UndoResolve`. S1: `Optional$ True` / `OptionalDecider$ You` (yes/no), `Charm` (`Choices$`, `CharmNum$`,
    `MinCharmNum$`; the chosen modes' SVar chains are spliced in, then the one-arrow rule applies) and `ChoosePlayer`
    with `Defined$ ChosenPlayer`. A choice that depends on an earlier link's outcome can't be asked up front and stays

@@ -74,6 +74,7 @@ void askPausedPick(Server_Game *game, PendingResolve pending, GameEventStorage &
         return;
     }
     PausedResolve &paused = *pending.paused;
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     for (int hop = 0; hop < 32; ++hop) {
         PromptCursor cursor;
         cursor.canPause = true;
@@ -131,6 +132,7 @@ answerPausedPick(Server_Game *game, const PendingResolve &pending, const QString
         return CombatResolver::answerDeal(game, pending, keys, ges);
     }
     PausedResolve &paused = *pending.paused;
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     if (!paused.resume) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("no continuation state"), ges);
         return Response::RespContextError;
@@ -204,6 +206,7 @@ void finishPausedResolve(Server_Game *game,
         return;
     }
     paused.finished = true;
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     struct ClearResumeGuard
     {
         std::shared_ptr<PauseResumeState> &resume;

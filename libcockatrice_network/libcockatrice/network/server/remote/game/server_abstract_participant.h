@@ -94,6 +94,10 @@ protected:
     /// #2325: the controlling admin's user id, whose saved decks this test player loads.
     int testPlayerDeckOwnerId = -1;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
+    /// OPPONENT-RESOLVES: Command_ResolveCard for a trigger offer on another player's stack. Runs as that player's own
+    /// command when serverrules::opponentWhoMayResolve names this one; refused otherwise.
+    Response::ResponseCode
+    resolveForOpponent(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
     /// Routes @p command to its cmdX handler; processGameCommand wraps this.
     Response::ResponseCode
     dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);

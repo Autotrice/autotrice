@@ -113,6 +113,7 @@ struct Server_Game::RulesState
     int lastCombatSerial = 0; ///< the last number given out; no undo takes it back
     QList<StackRef> stackOrder;
     bool stackDirty = false;
+    QList<int> publishedStackResolvers; ///< Server_Game::stackResolvers as clients were last told
     bool hasLastRemovedStack = false;
     StackRef lastRemovedStack;
     int lastRemovedStackIndex = 0;

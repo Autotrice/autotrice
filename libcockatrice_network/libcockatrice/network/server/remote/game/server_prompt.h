@@ -271,6 +271,7 @@ struct PendingResolve
     QString cardName;
     QString faceName;
     int responderId = -1;
+    int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out

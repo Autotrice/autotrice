@@ -718,6 +718,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     }
     const PendingResolve pending = *rules->pendingResolve;
     rules->pendingResolve.reset();
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
@@ -1075,6 +1076,9 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
                                  : record.displayName(maySeeHiddenName).toStdString());
         }
         entry->set_controller_player_id(record.casterPlayerId);
+        if (record.resolvedById != -1) {
+            entry->set_resolved_by_player_id(record.resolvedById);
+        }
         entry->set_turn(record.turn);
         entry->set_phase(record.phase);
         entry->set_active_player_id(record.activePlayerId);
@@ -1090,6 +1094,37 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
             }
         }
     }
+}
+
+/// The stack order as clients get it, with the opponent who may resolve each entry too (@p resolvers, parallel).
+static void fillStackOrder(const QList<StackRef> &order,
+                           const QList<int> &resolvers,
+                           google::protobuf::RepeatedPtrField<StackEntry> *out)
+{
+    for (int i = 0; i < order.size(); ++i) {
+        StackEntry *entry = out->Add();
+        entry->set_player_id(order.at(i).playerId);
+        entry->set_card_id(order.at(i).cardId);
+        if (resolvers.value(i, -1) != -1) {
+            entry->set_resolver_player_id(resolvers.at(i));
+        }
+    }
+}
+
+QList<int> Server_Game::stackResolvers() const
+{
+    QList<int> out;
+    const rules::CardScriptLibrary *library =
+        automateCardEffects && gameStarted && room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    for (const StackRef &ref : rules->stackOrder) {
+        const auto *owner = qobject_cast<const Server_Player *>(getPlayers().value(ref.playerId, nullptr));
+        Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+        Server_Card *card = stack ? stack->getCard(ref.cardId) : nullptr;
+        out.append(library && card
+                       ? serverrules::opponentWhoMayResolve(const_cast<Server_Game *>(this), *library, owner, card)
+                       : -1);
+    }
+    return out;
 }
 
 void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
@@ -1112,11 +1147,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
             event.add_extra_phases(entry.startPhase);
         }
     }
-    for (const StackRef &ref : rules->stackOrder) {
-        StackEntry *entry = event.add_stack_order();
-        entry->set_player_id(ref.playerId);
-        entry->set_card_id(ref.cardId);
-    }
+    fillStackOrder(rules->stackOrder, stackResolvers(), event.mutable_stack_order());
     const int viewerId = recipient ? recipient->getPlayerId() : -1;
     const bool viewerSeesEverything = omniscient || (recipient && recipient->isJudge());
     if (hasResolveHistory()) {
@@ -1655,6 +1686,7 @@ void Server_Game::resetRulesForNewGame()
     rules->pendingRestart.reset();
     rules->spliceOffers.clear();
     rules->stackOrder.clear();
+    rules->publishedStackResolvers.clear();
     rules->pendingCastChoices.clear();
     rules->spellsCastThisTurn.clear();
     rules->castOffers.clear();
@@ -9105,14 +9137,12 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
             }
         }
     }
-    if (rules->stackDirty) {
+    const QList<int> resolvers = stackResolvers();
+    if (rules->stackDirty || resolvers != rules->publishedStackResolvers) {
         rules->stackDirty = false;
+        rules->publishedStackResolvers = resolvers;
         Event_StackChanged event;
-        for (const StackRef &ref : rules->stackOrder) {
-            StackEntry *entry = event.add_stack_order();
-            entry->set_player_id(ref.playerId);
-            entry->set_card_id(ref.cardId);
-        }
+        fillStackOrder(rules->stackOrder, resolvers, event.mutable_stack_order());
         ges.enqueueGameEvent(event, -1);
     }
     if (rules->extraPhasesDirty) {
