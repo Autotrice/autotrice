@@ -21,7 +21,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
-using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
 namespace
@@ -29,11 +28,6 @@ namespace
 
 const QString kFamily = QStringLiteral("ExchangeTextBox");
 const QString kSwapId = QStringLiteral("swapId");
-
-bool onBattlefield(const Server_Card *card)
-{
-    return serverrules::onBattlefield(card);
-}
 
 class ExchangeTextBoxEffect : public PlannedEffect
 {
@@ -106,7 +100,8 @@ public:
         QList<Server_Card *> legal;
         for (const EffectTarget &target : ctx.targets) {
             Server_Card *card = target.card;
-            if (!card || !onBattlefield(card) || (ctx.isLeaving && ctx.isLeaving(card)) || legal.contains(card)) {
+            if (!card || !serverrules::onBattlefield(card) || (ctx.isLeaving && ctx.isLeaving(card)) ||
+                legal.contains(card)) {
                 continue;
             }
             legal.append(card);
@@ -117,7 +112,7 @@ public:
         const bool lastsWithSource =
             link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("AsLongAsInPlay");
         Server_Card *source = ctx.sourcePermanent;
-        if (lastsWithSource && (!onBattlefield(source) || (ctx.isLeaving && ctx.isLeaving(source)))) {
+        if (lastsWithSource && (!serverrules::onBattlefield(source) || (ctx.isLeaving && ctx.isLeaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over
         }
         if (legal[0]->getFaceDown() || legal[1]->getFaceDown()) {
