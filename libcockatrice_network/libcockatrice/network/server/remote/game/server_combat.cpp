@@ -5,6 +5,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/damage_counter_removal.h"
+#include "effects/damage_planner.h"
 #include "effects/replacement_body.h"
 #include "effects/token_replace.h"
 #include "resolve_pause.h"
@@ -3741,53 +3742,37 @@ QString CombatResolver::deal(Server_Player *dealer,
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
 
-    // C3a: assignments whose damage a permanent redirects to itself, found before anything changes.
+    // C3a: assignments whose damage a permanent redirects to itself, found before anything changes (19a: the checks
+    // live in the DamagePlanner).
     QMap<int, effectsupport::DamageRedirect> redirects;
-    QList<int> redirectingEffects; // RX3: once-only Effect lines that send one assignment's damage elsewhere
-    for (int i = 0; i < plan.assignment_size(); ++i) {
-        const CombatAssignment &a = plan.assignment(i);
-        Server_Player *victim = findLivePlayer(game, a.target_player_id());
-        Server_Player *controller = findLivePlayer(game, a.source_player_id());
-        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
-        Server_Card *victimCard =
-            a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
-        if (a.amount() <= 0 || !victim || !controller || !source || (a.target_card_id() != -1 && !victimCard)) {
-            continue;
-        }
-        effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
-            game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true);
-        if (redirect.refusal.isEmpty() && redirect.effectId >= 0) {
-            // RX3: all the damage of the step is one event, so a once-only line two assignments would both hit is the
-            // player's to order.
-            if (redirectingEffects.contains(redirect.effectId)) {
-                redirect.refusal = QStringLiteral("%1 would redirect the damage of more than one source at once; "
-                                                  "send the damage by hand")
-                                       .arg(redirect.name);
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.name, {},
-                                  QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
-                                  QStringLiteral("combat"));
-            } else {
-                redirectingEffects.append(redirect.effectId);
+    {
+        QList<damageplanner::CombatHit> hits;
+        for (int i = 0; i < plan.assignment_size(); ++i) {
+            const CombatAssignment &a = plan.assignment(i);
+            Server_Player *victim = findLivePlayer(game, a.target_player_id());
+            Server_Player *controller = findLivePlayer(game, a.source_player_id());
+            const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+            Server_Card *victimCard =
+                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            if (a.amount() <= 0 || !victim || !controller || !source || (a.target_card_id() != -1 && !victimCard)) {
+                continue;
             }
+            hits.append({i, source, controller, victim, victimCard, a.amount()});
         }
-        if (redirect.refusal.isEmpty() && redirect.holder &&
-            (damagecounters::lineActive(library, redirect.holder) ||
-             (victimCard && removals.contains({victim->getPlayerId(), victimCard->getId()})))) {
-            redirect.refusal = QStringLiteral("%1 redirects this damage and a counter-removal line also applies; "
-                                              "send the damage by hand")
-                                   .arg(redirect.holder->getName());
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.holder->getName(), {},
-                              QStringLiteral("DamageDone"), redirect.refusal, QStringLiteral("combat"));
-        }
-        if (!redirect.refusal.isEmpty()) {
-            return redirect.refusal;
-        }
-        if (redirect.applies()) {
-            // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
-            // creature, poison from infect or toxic on a player) need the same check; damage sent by hand is the
-            // players'.
-            if (cmd.assignments_size() == 0) {
-                const QStringList keywords = combatKeywordsOf(library, source);
+        const QString refused = damageplanner::planCombatRedirects(
+            game, library, hits,
+            [&](const Server_Player *victim, const Server_Card *victimCard) {
+                return removals.contains({victim->getPlayerId(), victimCard->getId()});
+            },
+            [&](const damageplanner::CombatHit &hit, const effectsupport::DamageRedirect &redirect) -> QString {
+                // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
+                // creature, poison from infect or toxic on a player) need the same check; damage sent by hand is the
+                // players'.
+                if (cmd.assignments_size() != 0) {
+                    return {};
+                }
+                const CombatAssignment &a = plan.assignment(hit.index);
+                const QStringList keywords = combatKeywordsOf(library, hit.source);
                 bool putsCounters = false;
                 if (redirect.holder) {
                     bool kindKnown = false;
@@ -3811,41 +3796,40 @@ QString CombatResolver::deal(Server_Player *dealer,
                     return QStringLiteral("%1 changes how counters are put; send the damage by hand")
                         .arg(nameOf(replacer));
                 }
-            }
-            redirects.insert(i, redirect);
+                return {};
+            },
+            redirects);
+        if (!refused.isEmpty()) {
+            return refused;
         }
     }
 
     // #2837: "put counters instead" lines whose result depends on the order a player picks: refused before anything
     // changes. Read on the card that takes the damage, as the deal below does.
-    for (int i = 0; i < plan.assignment_size(); ++i) {
-        const CombatAssignment &a = plan.assignment(i);
-        const auto redirect = redirects.constFind(i);
-        const bool redirected = redirect != redirects.cend();
-        Server_Player *victim = redirected ? redirect->holderController : findLivePlayer(game, a.target_player_id());
-        Server_Card *victimCard = redirected                 ? redirect->holder
-                                  : a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id())
-                                                             : nullptr;
-        Server_Player *controller = findLivePlayer(game, a.source_player_id());
-        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
-        if (a.amount() <= 0 || !victim || !victimCard || !controller || !source ||
-            removals.contains({victim->getPlayerId(), victimCard->getId()}) ||
-            stoppedOutright(game, library, source, controller->getPlayerId(), victim, victimCard, a.amount())) {
-            continue;
+    {
+        QList<damageplanner::CombatHit> hits;
+        for (int i = 0; i < plan.assignment_size(); ++i) {
+            const CombatAssignment &a = plan.assignment(i);
+            const auto redirect = redirects.constFind(i);
+            const bool redirected = redirect != redirects.cend();
+            Server_Player *victim =
+                redirected ? redirect->holderController : findLivePlayer(game, a.target_player_id());
+            Server_Card *victimCard = redirected ? redirect->holder
+                                      : a.target_card_id() != -1
+                                          ? tableCard(game, a.target_player_id(), a.target_card_id())
+                                          : nullptr;
+            Server_Player *controller = findLivePlayer(game, a.source_player_id());
+            const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+            if (a.amount() <= 0 || !victim || !victimCard || !controller || !source ||
+                removals.contains({victim->getPlayerId(), victimCard->getId()}) ||
+                stoppedOutright(game, library, source, controller->getPlayerId(), victim, victimCard, a.amount())) {
+                continue;
+            }
+            hits.append({i, source, controller, victim, victimCard, a.amount()});
         }
-        int counters = 0;
-        QString reason;
-        effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim, victimCard,
-                                            a.amount(), true, nullptr, nullptr, &counters, nullptr, 0, nullptr, false,
-                                            &reason);
-        if (!reason.isEmpty()) {
-            return reason;
-        }
-        if (const Server_Card *replacer =
-                counters > 0 ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
-                                                               rules::ReplacementSpec::AddCounterEvent, victimCard)
-                             : nullptr) {
-            return QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer));
+        const QString refused = damageplanner::planCombatCountersInstead(game, library, hits);
+        if (!refused.isEmpty()) {
+            return refused;
         }
     }
 
@@ -3853,7 +3837,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     // line that two assignments would both hit, or one that competes with another prevention, is the player's to
     // order: refused before anything changes.
     {
-        QList<int> seen;
+        QList<damageplanner::CombatHit> hits;
         for (int i = 0; i < plan.assignment_size(); ++i) {
             const CombatAssignment &a = plan.assignment(i);
             Server_Player *victim = findLivePlayer(game, a.target_player_id());
@@ -3865,27 +3849,11 @@ QString CombatResolver::deal(Server_Player *dealer,
                 redirects.contains(i)) {
                 continue;
             }
-            effectsupport::PreventingEffect once;
-            QString byEffect;
-            if (!effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
-                                                     victimCard, a.amount(), true, &byEffect, &once) ||
-                (once.effectId < 0 && !once.contested)) {
-                continue;
-            }
-            if (once.contested || seen.contains(once.effectId)) {
-                const QString reason = once.contested
-                                           ? QStringLiteral("%1 and another prevention would both stop this damage; "
-                                                            "send the damage by hand")
-                                                 .arg(byEffect)
-                                           : QStringLiteral("%1 would stop the damage of more than one source at once; "
-                                                            "send the damage by hand")
-                                                 .arg(byEffect);
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), byEffect, {},
-                                  QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
-                                  QStringLiteral("combat"));
-                return reason;
-            }
-            seen.append(once.effectId);
+            hits.append({i, source, controller, victim, victimCard, a.amount()});
+        }
+        const QString refused = damageplanner::planCombatOnceOnly(game, library, hits);
+        if (!refused.isEmpty()) {
+            return refused;
         }
     }
 
