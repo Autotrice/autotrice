@@ -2476,14 +2476,16 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         for (Server_Card *chosen : std::as_const(cardPickChosen)) {
             const QString to = ability.cardPick.kind == QLatin1String("Discard") ? QStringLiteral("Graveyard")
                                                                                  : QStringLiteral("Exile");
+            // The move is judged as the payer's own (owner = payer), as before; the lookup only vets the card.
+            Server_Player *pickOwner = nullptr;
+            if (!effectsupport::findOwner(game, chosen, player, pickOwner).isEmpty()) {
+                return refused(QStringLiteral("%1 can't be moved for this cost").arg(chosen->getName()), true);
+            }
             const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
                 game, library, chosen, player,
                 ability.cardPick.kind == QLatin1String("ExileFromGrave") ? QStringLiteral("Graveyard")
                                                                          : QStringLiteral("Hand"),
-                to, true);
-            if (!judged.ownerProblem.isEmpty()) {
-                return refused(QStringLiteral("%1 can't be moved for this cost").arg(chosen->getName()), true);
-            }
+                to, true, false);
             if (judged.culprit) {
                 return refused(
                     QStringLiteral("%1 changes where it goes; pay that cost by hand").arg(judged.culprit->getName()),
