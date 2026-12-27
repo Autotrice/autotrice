@@ -68,26 +68,17 @@ CascadeLines cascadeLinesOf(const EffectPlanContext &ctx, const Server_Player *p
         return out;
     }
     serverrules::BoardEvalScope evalScope(ctx.players.first()->getGame(), *ctx.library);
-    for (Server_Player *holder : ctx.players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
-                continue;
+    for (const effectsupport::ReplacementHolder &held :
+         effectsupport::liveReplacementLines(ctx.players, *ctx.library, rules::ReplacementSpec::CascadeEvent)) {
+        if (held.spec.isInert()) {
+            continue;
+        }
+        if (held.spec.kind == rules::ReplacementSpec::CascadeLandLine) {
+            if (held.controller == player) {
+                ++out.landLines; // `ValidPlayer$ You`: only its holder's cascade
             }
-            const rules::CardFace *face = serverrules::faceOf(*ctx.library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (!(spec.events & rules::ReplacementSpec::CascadeEvent) || spec.isInert()) {
-                    continue;
-                }
-                if (spec.kind == rules::ReplacementSpec::CascadeLandLine) {
-                    if (holder == player) {
-                        ++out.landLines; // `ValidPlayer$ You`: only its holder's cascade
-                    }
-                } else {
-                    out.unknown = out.unknown ? out.unknown : permanent;
-                }
-            }
+        } else {
+            out.unknown = out.unknown ? out.unknown : held.holder;
         }
     }
     for (const serverrules::EffectReplacementSource &source :

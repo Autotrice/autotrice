@@ -79,6 +79,31 @@ void applyRememberedPlayers(rules::CardFacts &facts,
                             const RememberedCards *remembered,
                             const Server_Player *controller);
 
+/// One replacement line a battlefield permanent holds, as liveReplacementLines hands it out.
+struct ReplacementHolder
+{
+    const rules::CardFace *face = nullptr;
+    const rules::ScriptAbility *line = nullptr; ///< points into face->replacements
+    rules::ReplacementSpec spec;
+    Server_Player *controller = nullptr; ///< the player whose battlefield holds the permanent
+    const Server_Card *holder = nullptr;
+};
+
+/// Which permanents liveReplacementLines skips beyond the always-skipped face-down and phased-out ones.
+struct ReplacementScanGuards
+{
+    bool skipOffered = false;  ///< skip trigger-offer pseudo-cards
+    bool skipConceded = false; ///< skip a conceded player's battlefield
+};
+
+/// Every replacement line about @p events (any of its bits) held by a face-up, phased-in battlefield permanent of
+/// @p players, in player then zone order. Effect-held and granted lines (serverrules::effectReplacementSources) are not
+/// included: their per-line side data differs by event, so each caller reads them itself.
+QList<ReplacementHolder> liveReplacementLines(const QList<Server_Player *> &players,
+                                              const rules::CardScriptLibrary &library,
+                                              int events,
+                                              ReplacementScanGuards guards = {});
+
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
                         const rules::CardScriptLibrary &library,
