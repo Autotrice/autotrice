@@ -35,7 +35,7 @@ QStringList reasonsOf(const QString &link)
 } // namespace
 
 // ChangesZone judges the card that moved. Its ValidCard$ reads the combat-reference forms a server fact fills
-// (blocked this turn). Goaded and enlisted have no fact in a real game yet, so they keep their reason (#2426).
+// (blocked this turn). Enlisted has no fact in a real game yet, so it keeps its reason (#2426); goaded is filled for a leaver (t8-1058).
 TEST(T8_070CombatRefs, TriggerValidCardReadsOnlyFilledCombatProps)
 {
     const auto reasons = [](const char *valid) {
@@ -45,7 +45,8 @@ TEST(T8_070CombatRefs, TriggerValidCardReadsOnlyFilledCombatProps)
             .unsupported;
     };
     EXPECT_TRUE(reasons("Card.Self+gotBlockedThisTurn").isEmpty());
-    EXPECT_EQ(reasons("Creature.IsGoaded"), QStringList{QStringLiteral("valid:IsGoaded")});
+    // A leaver's pre-move facts carry the goad fill (t8-1058).
+    EXPECT_TRUE(reasons("Creature.IsGoaded").isEmpty());
     EXPECT_EQ(reasons("Creature.YouCtrl+enlistedThisCombat"), QStringList{QStringLiteral("valid:enlistedThisCombat")});
 }
 
