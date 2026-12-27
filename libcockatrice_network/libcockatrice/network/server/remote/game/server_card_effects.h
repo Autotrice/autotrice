@@ -627,11 +627,11 @@ struct ResolveRecord
  * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, Mill (fixed count), (BecomeMonarch and TakeInitiative run through the Venture handler family), Tap and Untap
- * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
- * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one
- * link may have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before
- * anything changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
+ * LoseLife, Mill (fixed count), (BecomeMonarch and TakeInitiative run through the Venture handler family), Tap and
+ * Untap of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or
+ * library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one link may
+ * have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before anything
+ * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
  * primitives (draw, set counter, move card), so clients see normal events.
  */
 class CardEffectResolver
