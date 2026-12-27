@@ -6,6 +6,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/resolve_pause.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -37,6 +38,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -132,6 +134,11 @@ const char *kScripts[][2] = {
                  "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBUp,DBDown\n"
                  "SVar:DBUp:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Up\n"
                  "SVar:DBDown:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Down\n"},
+    // review-G6 (#4413): the two chosen Discard modes with no Defined$ (the affected player is the target).
+    {"lookdiscard", "Name:Test Look Discard\nManaCost:B\nTypes:Sorcery\n"
+                    "A:SP$ Discard | ValidTgts$ Opponent | NumCards$ 1 | Mode$ LookYouChoose\n"},
+    {"revealdiscard", "Name:Test Reveal Discard\nManaCost:B\nTypes:Sorcery\n"
+                      "A:SP$ Discard | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose\n"},
 };
 
 std::string makeDeck()
@@ -428,8 +435,19 @@ TEST_F(G6LateFollowupsTest, LateVoteRecordIsSavedWithThePauseAndReadBackByTheRes
     for (int voter = 0; voter < 3; ++voter) {
         ASSERT_NE(game->getPendingResolve(), nullptr) << "voter " << voter << "; gaps " << gapsOf(game);
         EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode) << labelsOf(game->getPendingResolve());
-        const int responder = game->getPendingResolve()->responderId;
-        EXPECT_TRUE(responder == players[voter]->getPlayerId() || (voter == 0 && responder == -1)) << responder;
+        const PendingResolve *pending = game->getPendingResolve();
+        EXPECT_EQ(pending->responderId, players[voter]->getPlayerId()) << "each player votes in turn order";
+        // The saved record the resume reads back: one VoteAfterQuestion record at the vote's link (index 1, after the
+        // search at 0), which is where the resume picks up.
+        ASSERT_TRUE(pending->paused && pending->paused->resume)
+            << "voter " << voter << ": the vote is asked after a pause";
+        const resolvepause::PauseResumeState &resume = *pending->paused->resume;
+        EXPECT_EQ(resume.nextLinkIndex, 1);
+        ASSERT_EQ(resume.links.size(), 2);
+        EXPECT_EQ(resume.links.at(1).api, QStringLiteral("Vote"));
+        ASSERT_EQ(resume.lateLinks.size(), 1);
+        EXPECT_EQ(resume.lateLinks.at(0).why, resolvesegment::LateLink::Why::VoteAfterQuestion);
+        EXPECT_EQ(resume.lateLinks.at(0).chainIndex, 1);
         GameEventStorage voted;
         ASSERT_EQ(answerLabel(game, QStringLiteral("Up"), voted), Response::RespOk) << gapsOf(game);
     }
@@ -444,6 +462,27 @@ TEST_F(G6LateFollowupsTest, LateVoteRecordIsSavedWithThePauseAndReadBackByTheRes
         EXPECT_EQ(each->getLifeTotal(), 40);
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+/// review-G6 (#4413): Discard Mode$ LookYouChoose and Mode$ RevealTgtChoose are supported without a Defined$ (the
+/// affected player is the target); asks_at_resolve_test pins RevealTgtChoose only with a Defined$ You.
+TEST_F(G6LateFollowupsTest, ChosenDiscardModesWithoutDefinedAreSupported)
+{
+    auto reasons = [&](const char *name) {
+        const auto found = server.library.find(QString::fromLatin1(name));
+        if (!found || found.script->faces.isEmpty()) {
+            return QStringList{QStringLiteral("no script")};
+        }
+        const rules::FaceSupport support = rules::checkSupport(found.script->faces[0]);
+        if (support.abilities.isEmpty()) {
+            return QStringList{QStringLiteral("no ability")};
+        }
+        return support.abilities.at(0).reasons;
+    };
+    const QStringList look = reasons("Test Look Discard");
+    EXPECT_TRUE(look.isEmpty()) << look.join(' ').toStdString();
+    const QStringList reveal = reasons("Test Reveal Discard");
+    EXPECT_TRUE(reveal.isEmpty()) << reveal.join(' ').toStdString();
 }
 
 } // namespace
