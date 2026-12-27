@@ -216,8 +216,12 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
     };
     for (const QString &text : quiet) {
         const ScriptAbility link = ScriptAbility::parse(text);
-        // No one picks: neither a chosen pick nor a modifier asks (the API itself is not audited quiet).
+        // No one picks: neither a chosen pick nor a modifier asks.
         EXPECT_FALSE(chosenPickAtResolve(link) || asksByModifier(link)) << text.toStdString();
+        // Discard, Sacrifice and ChangeZone are not audited quiet, so the link still asks at resolve: because of its
+        // API, not because of a pick.
+        EXPECT_FALSE(apiQuietAtResolve(link.api)) << text.toStdString();
+        EXPECT_TRUE(asksPickAtResolve(link)) << text.toStdString();
         EXPECT_TRUE(voteWaitsFor(link)) << text.toStdString(); // unchanged: the vote still waits (old whitelist)
     }
 }
