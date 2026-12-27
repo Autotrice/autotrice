@@ -454,7 +454,12 @@ protected:
                 return answer(player, pending->promptId, {static_cast<unsigned>(i)}, ges);
             }
         }
-        ADD_FAILURE() << "no option " << text.toStdString();
+        QStringList labels;
+        for (const auto &option : pending->spec.options) {
+            labels.append(option.label);
+        }
+        ADD_FAILURE() << "no option " << text.toStdString() << " in \"" << pending->spec.text.toStdString()
+                      << "\": " << labels.join(QStringLiteral(" / ")).toStdString();
         return Response::RespContextError;
     }
 
