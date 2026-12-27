@@ -1,7 +1,6 @@
 /** @file t8_913d_web_slinging_returned_mv_test.cpp
- *  @brief t8-913d: Scarlet Spider enters with counters equal to the web-slinging returned creature's mana value:
- * t8-913d: Scarlet Spider enters with counters equal to the web-slinging returned creature's mana value Uses made-up
- * scripts only.
+ *  @brief t8-913d: Scarlet Spider enters with counters equal to the web-slinging returned creature's mana value. Uses
+ *  made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -381,7 +380,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, HardCastSpiderEntersWithoutCounters)
 }
 
 /// The returned creature's mana value on a line not gated on web-slinging: a cast that returned nothing has no record,
-/// so the server refuses the counters and leaves the entry by hand instead of guessing an amount.
+/// so the server refuses the card's whole enter plan and leaves the entry by hand instead of guessing an amount.
 TEST_F(T8913dWebSlingingReturnedMvTest, UnrecordedReturnedManaValueRefusesTheCounters)
 {
     startGame();
