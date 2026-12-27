@@ -12,8 +12,8 @@
  *  @ingroup Tests
  */
 
-#include "game_invariants.h"
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -21,7 +21,7 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
-#include "game/rewind_vote.h"
+#include "game_invariants.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"
@@ -33,10 +33,10 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
-#include <QHash>
-#include <QFile>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -61,6 +61,7 @@
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -70,16 +71,15 @@
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -2387,10 +2387,9 @@ private:
         checkEliminations();
     }
 
-
     // ----- trigger exercise (probeTriggers) -------------------------------------------------------------------------
 
-    QString watchName;       ///< probeTriggers: a stack item carrying this name is a trigger of the probed card
+    QString watchName; ///< probeTriggers: a stack item carrying this name is a trigger of the probed card
     bool watchSeen = false;
 
     /// Marks watchSeen when any stack holds an item named like the probed card (its trigger, offered or stacked).
@@ -2411,14 +2410,15 @@ private:
     struct EventVariant
     {
         QString label;
-        int seat = 0;           ///< the player (or controller) the event happens to
+        int seat = 0; ///< the player (or controller) the event happens to
         bool token = false;
         bool creature = true;
         bool spellInstant = false; ///< SpellCast: a Lightning Bolt (else a Grizzly Bears)
         std::function<bool()> run; ///< false: the event could not be caused (skip, not a finding)
     };
 
-    /// Does the Valid filter @p filter accept @p v? -1: the filter uses a part this probe cannot judge (skip the trigger).
+    /// Does the Valid filter @p filter accept @p v? -1: the filter uses a part this probe cannot judge (skip the
+    /// trigger).
     static int filterAccepts(const QString &filter, const EventVariant &v, bool spell)
     {
         if (filter.isEmpty()) {
@@ -2428,7 +2428,8 @@ private:
         for (const QString &alt : filter.split(',')) {
             bool ok = true;
             for (const QString &part : alt.split(QRegularExpression("[.+]"), Qt::SkipEmptyParts)) {
-                if (part == "Card" || part == "Any" || part == "Permanent" || part == "Other" || part == "Spell" || part == "Player") {
+                if (part == "Card" || part == "Any" || part == "Permanent" || part == "Other" || part == "Spell" ||
+                    part == "Player") {
                     continue;
                 }
                 if (part == "Creature") {
@@ -2460,8 +2461,9 @@ private:
 
     static int phaseOfName(const QString &n)
     {
-        static const QMap<QString, int> m = {{"Untap", 0},       {"Upkeep", 1}, {"Draw", 2},          {"Main1", 3},
-                                             {"BeginCombat", 4}, {"Main2", 9},  {"End of Turn", 10}, {"EndOfTurn", 10}, {"EndCombat", 8}};
+        static const QMap<QString, int> m = {{"Untap", 0},        {"Upkeep", 1},      {"Draw", 2},
+                                             {"Main1", 3},        {"BeginCombat", 4}, {"Main2", 9},
+                                             {"End of Turn", 10}, {"EndOfTurn", 10},  {"EndCombat", 8}};
         return m.value(n.trimmed(), -1);
     }
 
@@ -2513,14 +2515,16 @@ private:
         untapLands(seat);
     }
 
-    /// A copy of @p name in @p seat's hand: from the hand or library, else back from the graveyard (the probe's setup parked one there).
+    /// A copy of @p name in @p seat's hand: from the hand or library, else back from the graveyard (the probe's setup
+    /// parked one there).
     Server_Card *fetchToHand(int seat, const QString &name)
     {
         if (Server_Card *c = bring(seat, name, ZoneNames::HAND)) {
             return c;
         }
         Server_Card *g = findNamed(seat, name, {ZoneNames::GRAVE});
-        if (!g || send(seat, moveCmd(seat, ZoneNames::GRAVE, ZoneNames::HAND, g->getId()), "fetch " + name) != Response::RespOk) {
+        if (!g || send(seat, moveCmd(seat, ZoneNames::GRAVE, ZoneNames::HAND, g->getId()), "fetch " + name) !=
+                      Response::RespOk) {
             return nullptr;
         }
         return findNamed(seat, name, {ZoneNames::HAND});
@@ -2543,10 +2547,12 @@ private:
     bool killBears(int seat)
     {
         Server_Card *b = findNamed(seat, "Grizzly Bears", {ZoneNames::TABLE});
-        return b && send(seat, moveCmd(seat, ZoneNames::TABLE, ZoneNames::GRAVE, b->getId()), "kill Grizzly Bears") == Response::RespOk;
+        return b && send(seat, moveCmd(seat, ZoneNames::TABLE, ZoneNames::GRAVE, b->getId()), "kill Grizzly Bears") ==
+                        Response::RespOk;
     }
 
-    /// Runs @p v and reports whether the probed card's trigger showed up. @p ran is false when the event could not be caused.
+    /// Runs @p v and reports whether the probed card's trigger showed up. @p ran is false when the event could not be
+    /// caused.
     bool tryVariant(const QString &card, const EventVariant &v, bool *ran)
     {
         resolveStack();
@@ -2557,7 +2563,8 @@ private:
         watchName = card;
         watchSeen = false;
         const auto off = qScopeGuard([&]() { watchName.clear(); });
-        resolveProbeBudget = 0; // the trigger events are not undo-probed: the undo probe belongs to the card's own resolves
+        resolveProbeBudget =
+            0; // the trigger events are not undo-probed: the undo probe belongs to the card's own resolves
         *ran = v.run();
         noteWatchedItems();
         resolveStack();
@@ -2605,7 +2612,9 @@ private:
                 continue;
             }
             // Parameters the probe can honour; anything else that narrows the trigger makes it a skip.
-            static const QStringList judged = {"Mode", "ValidCard", "ValidCards", "ValidPlayer", "ValidActivatingPlayer", "Origin", "Destination", "Phase"};
+            static const QStringList judged = {
+                "Mode",   "ValidCard",   "ValidCards", "ValidPlayer", "ValidActivatingPlayer",
+                "Origin", "Destination", "Phase"};
             QStringList narrowing;
             for (const QString &part : body.split('|')) {
                 const QString k = part.trimmed().section("$", 0, 0).trimmed();
@@ -2613,16 +2622,24 @@ private:
                     continue;
                 }
                 static const QRegularExpression narrows(
-                    "^(IsPresent\\w*|Present\\w*|CheckSVar\\w*|Condition\\w*|Metalcraft|Threshold|Delirium|Revolt|DayTime|Unless\\w*|"
+                    "^(IsPresent\\w*|Present\\w*|CheckSVar\\w*|Condition\\w*|Metalcraft|Threshold|Delirium|Revolt|"
+                    "DayTime|Unless\\w*|"
                     "Alone|FirstTime|NotFirstTime|ActivationNumber|NumberTurnActivations|ValidSource|ValidTarget|"
-                    "ValidCause|ValidDefender|Attacked\\w*|Relative\\w*|Secondary|OnlyDuringYourTurn|PlayerTurn|OpponentTurn|"
+                    "ValidCause|ValidDefender|Attacked\\w*|Relative\\w*|Secondary|OnlyDuringYourTurn|PlayerTurn|"
+                    "OpponentTurn|"
                     "TurnCount|LifeTotal\\w*|ValidAmount|CounterType|Amount\\w*|Static\\w*|NoResolvingCheck|Cycle\\w*|"
-                    "FirstCombat|Zone\\w*|Spell\\w*|Cause\\w*|CastSA\\w*|Number\\w*|Check\\w*|Max\\w*|Min\\w*|Result\\w*|Defined\\w*)$");
+                    "FirstCombat|Zone\\w*|Spell\\w*|Cause\\w*|CastSA\\w*|Number\\w*|Check\\w*|Max\\w*|Min\\w*|"
+                    "Result\\w*|Defined\\w*)$");
                 if (narrows.match(k).hasMatch()) {
                     narrowing << k;
                 }
             }
-            const QString shortDesc = QString("%1 %2").arg(mode, lineParam(body, "ValidCard") + lineParam(body, "ValidCards") + lineParam(body, "ValidPlayer") + lineParam(body, "ValidActivatingPlayer") + lineParam(body, "Phase")).trimmed();
+            const QString shortDesc =
+                QString("%1 %2")
+                    .arg(mode, lineParam(body, "ValidCard") + lineParam(body, "ValidCards") +
+                                   lineParam(body, "ValidPlayer") + lineParam(body, "ValidActivatingPlayer") +
+                                   lineParam(body, "Phase"))
+                    .trimmed();
             if (!narrowing.isEmpty()) {
                 result.triggersUnexercised << "unexercised " + mode + ": conditional (" + narrowing.join(",") + ")";
                 continue;
@@ -2640,7 +2657,8 @@ private:
                     EventVariant v;
                     v.seat = seat;
                     v.token = wantToken;
-                    v.label = QString("%1 %2 enters").arg(seat ? "opponent's" : "own", wantToken ? "token" : "Grizzly Bears");
+                    v.label =
+                        QString("%1 %2 enters").arg(seat ? "opponent's" : "own", wantToken ? "token" : "Grizzly Bears");
                     v.run = [this, seat, wantToken]() { return wantToken ? makeTokens(seat, 1) : enterCreature(seat); };
                     variants << v;
                 }
@@ -2648,7 +2666,8 @@ private:
                     EventVariant v;
                     v.seat = seat;
                     v.token = wantToken;
-                    v.label = QString("two %1 at once for %2").arg(wantToken ? "tokens" : "creatures", seat ? "the opponent" : "you");
+                    v.label = QString("two %1 at once for %2")
+                                  .arg(wantToken ? "tokens" : "creatures", seat ? "the opponent" : "you");
                     if (!wantToken) {
                         continue;
                     }
@@ -2667,7 +2686,8 @@ private:
                 }
             };
             if (mode == "ChangesZone" || mode == "ChangesZoneAll") {
-                if (dest == "Battlefield" && (origin.isEmpty() || origin == "Any" || origin == "Stack" || origin == "Hand")) {
+                if (dest == "Battlefield" &&
+                    (origin.isEmpty() || origin == "Any" || origin == "Stack" || origin == "Hand")) {
                     addEnter(false);
                     addEnter(true);
                 } else if (origin == "Battlefield" && dest == "Graveyard") {
@@ -2691,7 +2711,8 @@ private:
                         EventVariant v;
                         v.seat = seat;
                         v.spellInstant = inst;
-                        v.label = QString("%1 casts %2").arg(seat ? "the opponent" : "you", inst ? "Lightning Bolt" : "Grizzly Bears");
+                        v.label = QString("%1 casts %2")
+                                      .arg(seat ? "the opponent" : "you", inst ? "Lightning Bolt" : "Grizzly Bears");
                         v.run = [this, seat, inst]() { return inst ? castBoltFor(seat) : enterCreature(seat); };
                         variants << v;
                     }
@@ -2703,7 +2724,8 @@ private:
                     ph = ph < 0 ? phaseOfName(p) : ph;
                 }
                 if (ph < 0 || validPlayer.contains("Opponent") || validPlayer.contains("Player.Other")) {
-                    result.triggersUnexercised << "unexercised Phase " + lineParam(body, "Phase") + ": the step is not on the probing player's turn";
+                    result.triggersUnexercised << "unexercised Phase " + lineParam(body, "Phase") +
+                                                      ": the step is not on the probing player's turn";
                     continue;
                 }
                 EventVariant v;
@@ -2711,8 +2733,8 @@ private:
                 v.creature = false;
                 v.label = "your " + lineParam(body, "Phase");
                 v.run = [this, ph]() {
-                    // Each step is offered once per turn: one already passed this turn comes round again on the next turn of
-                    // the probing player, after the other seats' turns.
+                    // Each step is offered once per turn: one already passed this turn comes round again on the next
+                    // turn of the probing player, after the other seats' turns.
                     if (ph <= game->getActivePhase()) {
                         for (int k = 0; k < SEATS && !failed; ++k) {
                             passTurn();
@@ -2762,7 +2784,8 @@ private:
                         cmd->set_zone(ZoneNames::TABLE);
                         cmd->set_card_id(t->getId());
                         cmd->set_counter_type("+1/+1");
-                        cmd->set_counter_value(t->getCounters().value(t->counterIdForType(QStringLiteral("+1/+1")), 0) + 1);
+                        cmd->set_counter_value(t->getCounters().value(t->counterIdForType(QStringLiteral("+1/+1")), 0) +
+                                               1);
                         return send(0, g, "counter for the trigger probe") == Response::RespOk;
                     };
                     variants << v;
@@ -2788,7 +2811,9 @@ private:
             }
             Q_UNUSED(spell);
             if (!judgeable || usable.isEmpty()) {
-                result.triggersUnexercised << "unexercised " + shortDesc + (judgeable ? ": no variant passes the filter" : ": filter the probe cannot judge");
+                result.triggersUnexercised
+                    << "unexercised " + shortDesc +
+                           (judgeable ? ": no variant passes the filter" : ": filter the probe cannot judge");
                 continue;
             }
             bool fired = false;
@@ -2814,11 +2839,11 @@ private:
                 result.triggersUnexercised << "unexercised " + shortDesc + ": no event could be caused";
             }
             if (qEnvironmentVariableIsSet("SIM_TRACE")) {
-                std::cerr << "trigger probe " << card.toStdString() << " " << shortDesc.toStdString() << ": fired=" << fired << std::endl;
+                std::cerr << "trigger probe " << card.toStdString() << " " << shortDesc.toStdString()
+                          << ": fired=" << fired << std::endl;
             }
         }
     }
-
 
     // ----- scenario recording (--emit-scenario) ---------------------------------------------------------------------
 
@@ -5111,35 +5136,41 @@ protected:
 TEST_F(TriggerProbeTest, SoulWardenCreatureEntersFires)
 {
     const Result r = probeCardForTest("Soul Warden");
-    EXPECT_TRUE(r.triggersFired.contains("ChangesZone")) << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString();
+    EXPECT_TRUE(r.triggersFired.contains("ChangesZone"))
+        << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString();
     EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
 }
 
 TEST_F(TriggerProbeTest, GuttersnipeSpellCastFires)
 {
     const Result r = probeCardForTest("Guttersnipe");
-    EXPECT_TRUE(r.triggersFired.contains("SpellCast")) << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString() << r.triggersUnexercised.join("; ").toStdString();
+    EXPECT_TRUE(r.triggersFired.contains("SpellCast"))
+        << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString()
+        << r.triggersUnexercised.join("; ").toStdString();
     EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
 }
 
 TEST_F(TriggerProbeTest, PhyrexianArenaUpkeepFires)
 {
     const Result r = probeCardForTest("Phyrexian Arena");
-    EXPECT_TRUE(r.triggersFired.contains("Phase")) << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString() << r.triggersUnexercised.join("; ").toStdString();
+    EXPECT_TRUE(r.triggersFired.contains("Phase")) << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString()
+                                                   << r.triggersUnexercised.join("; ").toStdString();
     EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
 }
 
-/// Kambal's tokens never join a ChangesZoneAll batch (#4303, fix in #4328): trigger_silent today. The harness cannot flip
-/// an expected finding, so either outcome passes and the verdict is printed.
+/// Kambal's tokens never join a ChangesZoneAll batch (#4303, fix in #4328): trigger_silent today. The harness cannot
+/// flip an expected finding, so either outcome passes and the verdict is printed.
 TEST_F(TriggerProbeTest, KambalTokenTriggersAreKnownSilent)
 {
     const Result r = probeCardForTest("Kambal, Profiteering Mayor");
     if (!r.triggersSilent.isEmpty()) {
-        std::cout << "[  PROBE   ] Kambal: trigger_silent (expected until #4328): " << r.triggersSilent.join("; ").toStdString() << std::endl;
+        std::cout << "[  PROBE   ] Kambal: trigger_silent (expected until #4328): "
+                  << r.triggersSilent.join("; ").toStdString() << std::endl;
         EXPECT_EQ(r.outcome, "trigger_silent");
     } else {
-        std::cout << "[  PROBE   ] Kambal: triggers now fire (#4328 landed): make this check strict; fired " << r.triggersFired.join(",").toStdString()
-                  << "; unexercised " << r.triggersUnexercised.join("; ").toStdString() << std::endl;
+        std::cout << "[  PROBE   ] Kambal: triggers now fire (#4328 landed): make this check strict; fired "
+                  << r.triggersFired.join(",").toStdString() << "; unexercised "
+                  << r.triggersUnexercised.join("; ").toStdString() << std::endl;
     }
 }
 
