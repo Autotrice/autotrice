@@ -91,7 +91,8 @@ struct PromptSpec
     QList<PromptOption> options;
 };
 
-/// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the keys.
+/// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
+/// keys.
 inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
                                   int responderId,
                                   const QString &question,

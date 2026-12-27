@@ -1,11 +1,11 @@
 #ifndef SERVER_GAP_RECORDER_H
 #define SERVER_GAP_RECORDER_H
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QSet>
-#include <QByteArray>
 #include <QString>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 
@@ -124,8 +124,8 @@ void recordGap(const Server_Game *game,
                const QString &site = {},
                const QString &triggerMode = {});
 
-/// B1: records a refusal as a gap and hands @p reason back, so a resolver site can `return refuseResolve(...)`. @p kind is
-/// the gap code (`refused:resolve`, `refused:mana`, ...) and @p where the hook tag.
+/// B1: records a refusal as a gap and hands @p reason back, so a resolver site can `return refuseResolve(...)`. @p kind
+/// is the gap code (`refused:resolve`, `refused:mana`, ...) and @p where the hook tag.
 inline QString refuseResolve(const Server_Game *game,
                              const QString &cardName,
                              const QString &api,
@@ -138,10 +138,8 @@ inline QString refuseResolve(const Server_Game *game,
 }
 
 /// B1 companion: the RESOLVE_REFUSED log notice for a card, to hand to Server_Game::enqueueRefusal. Records nothing.
-inline Event_GameLogNotice resolveRefusedNotice(int cardId,
-                                                const QString &cardName,
-                                                const QString &zoneName,
-                                                const QString &reason)
+inline Event_GameLogNotice
+resolveRefusedNotice(int cardId, const QString &cardName, const QString &zoneName, const QString &reason)
 {
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
