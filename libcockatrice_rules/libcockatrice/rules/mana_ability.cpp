@@ -767,8 +767,13 @@ bool isReturnAtUntapPump(const ScriptAbility &ability, const QMap<QString, QStri
 {
     const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
     if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Pump") ||
-        !onlyParams(sub, {QStringLiteral("Defined"), QStringLiteral("KW")}) ||
+        !onlyParams(sub, {QStringLiteral("Defined"), QStringLiteral("KW"), QStringLiteral("Duration")}) ||
         sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    // The real script spells `Duration$ Permanent` (the mark lasts until the untap step); no other value.
+    if (sub.has(QStringLiteral("Duration")) &&
+        sub.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
         return false;
     }
     const QString kw = sub.param(QStringLiteral("KW")).trimmed();
