@@ -1451,9 +1451,17 @@ private:
     /// Sends one command as @p seat. The response container of the last call stays readable until the next send.
     Response::ResponseCode send(int seat, const GameCommand &command, const QString &note = QString())
     {
-        ++turnActions;
-        ++phaseActions;
-        if (phaseActions > PHASE_BUDGET) {
+        // A card probe plays one card through many commands of its own (undo and redo of mana, every prompt answer): the budget
+        // only guards against a loop, so the probe's own bookkeeping commands are not counted and the limits are wider.
+        const bool probing = !opt.probeCard.isEmpty();
+        const bool ownStep = probing && note.startsWith("probe:");
+        const int phaseBudget = probing ? PHASE_BUDGET * 4 : PHASE_BUDGET;
+        const int turnBudget = probing ? TURN_BUDGET * 4 : TURN_BUDGET;
+        if (!ownStep) {
+            ++turnActions;
+            ++phaseActions;
+        }
+        if (phaseActions > phaseBudget) {
             // Say what the bot is stuck on: an unanswerable prompt blocks every later command.
             QString pending;
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
@@ -1471,10 +1479,10 @@ private:
                               .arg(p.max())
                               .arg(QString::fromStdString(p.text()), opts.join(QLatin1String(" | ")));
             }
-            fail("1 hang", QString("more than %1 actions in one phase%2").arg(PHASE_BUDGET).arg(pending));
+            fail("1 hang", QString("more than %1 actions in one phase%2").arg(phaseBudget).arg(pending));
         }
-        if (turnActions > TURN_BUDGET) {
-            fail("1 hang", QString("more than %1 actions in one turn").arg(TURN_BUDGET));
+        if (turnActions > turnBudget) {
+            fail("1 hang", QString("more than %1 actions in one turn").arg(turnBudget));
         }
         if (recordSteps) {
             recordStep(seat, command);
@@ -3401,7 +3409,8 @@ private:
                         // A card probe takes the first option even where "none" is legal, so a search actually finds something.
                         // The probed card stays in the hand it is cast from: "begin the game with it on the battlefield" (Leylines) is declined.
                         const bool declineOpeningHand = !opt.probeCard.isEmpty() && QString::fromStdString(prompt.text()).contains("opening hand", Qt::CaseInsensitive);
-                        const bool takeOne = !declineOpeningHand && (prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0));
+                        // Only the probing seat takes an optional choice: another seat taking "you may copy / discard / pay" each time feeds a chain that never ends.
+                        const bool takeOne = !declineOpeningHand && ((prompt.kind() == ServerInfo_Prompt::CONFIRM && (opt.probeCard.isEmpty() || seat == 0)) || (!opt.probeCard.isEmpty() && prompt.max() > 0 && seat == 0));
                         const int want = qMax(int(prompt.min()), takeOne ? 1 : 0);
                         for (int i = 0; i < want && i < optionCount; ++i) {
                             cmd->add_option(unsigned((first + i) % optionCount));
