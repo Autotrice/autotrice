@@ -75,9 +75,15 @@ TEST(T6ChooserPlayerParamsB, EffectOwnerRememberedNeedsAProducer)
     EXPECT_FALSE(
         chainReasons(QString::fromLatin1(kRememberProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
     EXPECT_TRUE(chainReasons(QString::fromLatin1(kNoProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
-    // `RememberedOwner.Opponent` is not a player form PlayerSpec parses (the server cannot name it either).
-    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent")
-                    .reasons.contains(QStringLiteral("param:Effect.EffectOwner")));
+    // `RememberedOwner.Opponent` is read since #4107: the opponents among the players an earlier link remembered. A
+    // chain that remembers cards, or nobody, stays manual.
+    EXPECT_FALSE(ownerRefused("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent"));
+    for (const char *chain : {kRememberProducer, kNoProducer}) {
+        const QString opponents = QString::fromLatin1(chain).replace(
+            QStringLiteral("EffectOwner$ RememberedOwner"), QStringLiteral("EffectOwner$ RememberedOwner.Opponent"));
+        EXPECT_TRUE(chainReasons(opponents).contains(QStringLiteral("param:Effect.EffectOwner")))
+            << opponents.toStdString();
+    }
 }
 
 TEST(T6ChooserPlayerParamsB, CopyPermanentReadsTheRememberedCardsController)
