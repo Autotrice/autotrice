@@ -10293,7 +10293,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
-                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
+                    // CR 608.2b: a target that left while the spell waited deleted its arrow and was counted in
+                    // getVanishedTargets, so a shortfall that many arrows is not a missing arrow: the spell resolves
+                    // with the targets it still has and each effect on a gone target does nothing.
+                    const bool shortfallIsVanished = !arrows.isEmpty() && arrows.size() < sumMin &&
+                                                     card->getVanishedTargets() >= sumMin - int(arrows.size());
+                    if ((arrows.size() < sumMin && !shortfallIsVanished) || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
                                    "remove arrows")
@@ -10372,9 +10377,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             assigned[i] = rest;
                             break;
                         }
-                        const int lo = qMax(range.min, int(rest.size()) - maxAfter);
-                        const int hi = qMin(range.max, int(rest.size()) - minAfter);
-                        if (allFixed || (lo == hi && lo == int(rest.size()))) {
+                        int lo = qMax(range.min, int(rest.size()) - maxAfter);
+                        int hi = qMin(range.max, int(rest.size()) - minAfter);
+                        if (shortfallIsVanished) {
+                            // Some targets already left: each arrow left goes to the link that can legally take
+                            // it, and a link whose target left gets none (it does nothing, CR 608.2b).
+                            int fitting = 0;
+                            for (const int a : matchedTo.at(i)) {
+                                fitting += rest.contains(arrows.at(a)) ? 1 : 0;
+                            }
+                            lo = hi = qMin(range.max, fitting);
+                        }
+                        if (allFixed || shortfallIsVanished || (lo == hi && lo == int(rest.size()))) {
                             // Unambiguous count: the link takes `hi` arrows, the ones the matching gave it
                             // first, keeping the drawn order; arrows that fit no link fill any slots left.
                             QList<Server_Arrow *> fits;

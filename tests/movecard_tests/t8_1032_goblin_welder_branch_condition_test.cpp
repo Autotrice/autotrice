@@ -373,11 +373,8 @@ TEST_F(T81032GoblinWelderBranchConditionTest, SecondTargetLeavingTheGraveyardDoe
                   Response::RespOk);
     }
     GameEventStorage ges;
-    // KNOWN LIMITATION (escalation): CR 608.2b wants a partial resolve with nothing happening, but the generic
-    // arrow-count check (arrowCountReason) refuses a resolve with fewer arrows than the link's targets. The exiled
-    // card's arrow went with it, so the resolve is refused and nothing moves. Changing that is a cross-card design
-    // decision outside this slice.
-    EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError);
+    // CR 608.2b and the Welder ruling: with one target gone the ability resolves and does nothing.
+    EXPECT_EQ(resolve(players[0], token, ges), Response::RespOk);
     EXPECT_TRUE(contains(players[0], ZoneNames::TABLE, relic));
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
 }
