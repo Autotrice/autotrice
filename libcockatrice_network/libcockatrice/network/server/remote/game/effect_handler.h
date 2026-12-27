@@ -145,6 +145,10 @@ struct RememberedCards
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
     QList<int> pendingTokenGroups;
+    /// IMPRINT-TOKENS: token groups an earlier Token or CopyPermanent link of this resolve `ImprintTokens$ True`
+    /// imprints on the source permanent. Before they exist a later `Defined$ Imprinted` reader pauses; on resume they
+    /// become this resolve's imprinted cards, so a following link acts only on the tokens this resolve made.
+    QList<int> pendingImprintGroups;
     /// How many tokens each pending group makes once the token replacements (Doubling Season) ran, and whether they
     /// enter with counters. Missing for a group a handler other than Token filed.
     QMap<int, int> tokenGroupCounts;

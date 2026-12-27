@@ -582,11 +582,13 @@ public:
                 for (const EffectTarget &each : named) {
                     sources.append(each.card);
                 }
-            } else if (ctx.sourcePermanent) {
-                sources = chosenCard ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards();
-                if (!chosenCard && ctx.remembered) {
-                    sources.append(ctx.remembered->imprinted);
+            } else if (chosenCard) {
+                if (!ctx.sourcePermanent) {
+                    return QStringLiteral("the permanent that kept the card to cast has left; resolve it by hand");
                 }
+                sources = ctx.sourcePermanent->getChosenCards();
+            } else if (const auto imprinted = definedresolver::imprintedSet(ctx)) {
+                sources = *imprinted;
             } else {
                 return QStringLiteral("the permanent that kept the card to cast has left; resolve it by hand");
             }

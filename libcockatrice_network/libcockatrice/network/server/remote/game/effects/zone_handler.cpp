@@ -5168,9 +5168,7 @@ private:
             }
             // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (e.g. Invasion of Alara).
             facts.imprintedKnown = ctx.remembered != nullptr;
-            facts.isImprinted = facts.imprintedKnown &&
-                                (ctx.remembered->imprinted.contains(card) ||
-                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
+            facts.isImprinted = facts.imprintedKnown && definedresolver::isImprinted(ctx, card);
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
