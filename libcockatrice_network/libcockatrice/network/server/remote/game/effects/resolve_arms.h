@@ -67,23 +67,50 @@ void noteExploited(Server_Game *game,
                    Server_Card *sacrificed,
                    int controllerId,
                    Server_Card *exploiter);
-/// DAMAGE-PARAMS (effects/deal_damage_arm.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after its
-/// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
+/// DAMAGE-PARAMS (effects/deal_damage_handler.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after
+/// its damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
-/// DR2g (effects/deal_damage_arm.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the permanents
-/// the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the chain's
-/// Remembered list.
+/// DAMAGE-SOURCE input: the resolver's per-link state the source choice reads.
+struct DamageSourceInput
+{
+    Server_Card *defaultSource; ///< the ability's own source
+    int defaultController;      ///< its controller's player id
+    bool targeted;              ///< the link has its own targets
+    const QList<Target> &parentTargets;
+    bool skippedBefore; ///< an earlier targeted link was skipped
+    const QSet<const Server_Card *> &leaving;
+};
+/// DAMAGE-SOURCE result: who deals the damage and how it is named.
+struct DamageSourcePlan
+{
+    Server_Card *source = nullptr;
+    int controllerId = -1;
+    bool eventSourceNamed = false;
+    bool skipLink = false; ///< the named source is gone: the link deals nothing (supportedEffects already counted)
+    const Server_Card *namedSource = nullptr;
+    const rules::CardFacts *namedLastKnown = nullptr;
+    bool namedSourceMine = true;
+};
+/// DAMAGE-SOURCE (effects/deal_damage_handler.cpp): reads `DamageSource$` of a DealDamage / DamageAll link. Returns
+/// the refusal, or empty.
+QString planDamageSource(PlanArmContext &arm,
+                         const DamageSourceInput &in,
+                         const rules::ScriptAbility &link,
+                         DamageSourcePlan &plan);
+/// DR2g (effects/deal_damage_handler.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the
+/// permanents the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the
+/// chain's Remembered list.
 void rememberDamaged(PlanArmContext &arm,
                      const rules::ScriptAbility &link,
                      const QList<Server_Card *> &damaged,
                      const QList<Server_Player *> &damagedPlayers);
-/// DealDamage `Defined$ TriggeredTarget` (effects/deal_damage_arm.cpp): true when the damage that set the trigger off
-/// hit a permanent. @p out then holds it, or no card when it has since left the battlefield (nothing is dealt).
+/// DealDamage `Defined$ TriggeredTarget` (effects/deal_damage_handler.cpp): true when the damage that set the trigger
+/// off hit a permanent. @p out then holds it, or no card when it has since left the battlefield (nothing is dealt).
 bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out);
 /// DealDamage's other card-valued `Defined$` forms (Self, Enchanted, Equipped, Remembered, TriggeredCard,
-/// TriggeredAttacker; effects/deal_damage_arm.cpp). False when @p defined is not one of these (the caller falls back
-/// to damagePlayers); true with @p reason set is a refusal, true with @p reason empty hands back the cards to damage
-/// in @p out (possibly none, e.g. an empty Remembered).
+/// TriggeredAttacker; effects/deal_damage_handler.cpp). False when @p defined is not one of these (the caller falls
+/// back to damagePlayers); true with @p reason set is a refusal, true with @p reason empty hands back the cards to
+/// damage in @p out (possibly none, e.g. an empty Remembered).
 bool resolveDamageDefinedCards(const PlanArmContext &arm,
                                const QString &defined,
                                QList<EffectTarget> &out,

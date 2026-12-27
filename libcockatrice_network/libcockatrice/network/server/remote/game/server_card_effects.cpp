@@ -15032,154 +15032,28 @@ QString runResolveSegment(SegmentContext &seg,
                     effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
                 effectDamageSourceController = ownerZonePlayer ? ownerZonePlayer->getPlayerId() : -1;
             }
-            const Server_Card *namedSource = nullptr;
-            const rules::CardFacts *namedLastKnown = nullptr;
-            bool namedSourceMine = true;
-            // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
-            const bool relativeSources =
-                link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
-            // ThisTargetedCard is Forge's word for the link's own Targeted card.
-            if (const QString from =
-                    link.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("ThisTargetedCard")
-                        ? QStringLiteral("Targeted")
-                        : link.param(QStringLiteral("DamageSource")).trimmed();
-                from == QLatin1String("TriggeredCardLKICopy") && card->isOfferedTrigger() &&
-                card->getOfferedEvent().departedCard) {
-                // T8-914: the creature that died (a Dies trigger) deals the damage as the object it last was. It sits
-                // in a graveyard now, still the same object (the offer drops it once it moved again); its last-known
-                // keywords decide lifelink / deathtouch / infect / wither, which stay manual.
-                const DepartedEventCard &gone = *card->getOfferedEvent().departedCard;
-                Server_Card *dead = card->getOfferedEvent().newCardPtr();
-                Server_CardZone *deadZone = dead ? dead->getZone() : nullptr;
-                auto *deadController = static_cast<Server_Player *>(nullptr);
-                for (Server_Player *p : players) {
-                    if (p->getPlayerId() == gone.controllerId) {
-                        deadController = p;
-                    }
-                }
-                if (!dead || !deadZone || deadZone->getName() != QLatin1String(ZoneNames::GRAVE) || !deadController ||
-                    !gone.facts.keywordsKnown) {
-                    return QStringLiteral("the creature that died can't be identified; deal the damage by hand");
-                }
-                eventSourceNamed = true;
-                effectDamageSource = dead;
-                effectDamageSourceController = deadController->getPlayerId();
-                namedSource = dead;
-                namedLastKnown = &gone.facts;
-                namedSourceMine = deadController == caster;
-            } else if (const QString from2 = from;
-                       from2 == QLatin1String("TriggeredCard") || from2 == QLatin1String("TriggeredCardLKICopy")) {
-                Server_Card *entered = handlerContext.triggeredCard;
-                Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
-                auto *enteredController =
-                    enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
-                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE) ||
-                    !serverrules::exists(entered)) {
-                    return QStringLiteral(
-                        "the permanent that entered is no longer on a battlefield; deal the damage by hand");
-                }
-                effectDamageSource = entered;
-                effectDamageSourceController = enteredController->getPlayerId();
-                namedSource = entered;
-                namedSourceMine = enteredController == caster;
-            } else if (from == QLatin1String("Targeted") || from == QLatin1String("ParentTarget")) {
-                // TARGET-DAMAGE-SOURCE: a card an earlier targeted link chose deals the damage. Its own keywords,
-                // protection and prevention apply, not the spell's. A source that is no longer a legal target
-                // deals no damage (608.2b), and the rest of the spell still happens. A Targeted link with its own
-                // arrows and no earlier targeted link names its own target (a creature damaging itself).
-                if ((from == QLatin1String("Targeted") && targeted &&
-                     (!parentTargets.isEmpty() || skippedTargetedBefore.at(linkIndex))) ||
-                    (from == QLatin1String("ParentTarget") && skippedTargetedBefore.at(linkIndex))) {
-                    return QStringLiteral("damage from %1 is not read by the server here; resolve it by hand")
-                        .arg(from);
-                }
-                const QList<Target> &sourceSet = from == QLatin1String("Targeted") ? allTargets : parentTargets;
-                if (sourceSet.isEmpty()) {
-                    ++supportedEffects;
-                    continue;
-                }
-                Server_Card *chosen = sourceSet.size() == 1 ? sourceSet.first().card : nullptr;
-                Server_CardZone *chosenZone = chosen ? chosen->getZone() : nullptr;
-                auto *chosenController = chosenZone ? qobject_cast<Server_Player *>(chosenZone->getPlayer()) : nullptr;
-                if (!chosen || !chosenController || chosenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
-                    return QStringLiteral(
-                        "the damage source must be one permanent on a battlefield; deal the damage by hand");
-                }
-                if (!serverrules::exists(chosen) || leaving.contains(chosen)) {
-                    ++supportedEffects;
-                    continue; // phased out or gone before the damage: nothing deals it
-                }
-                effectDamageSource = chosen;
-                effectDamageSourceController = chosenController->getPlayerId();
-                namedSource = chosen;
-                namedSourceMine = chosenController == caster;
-            } else if (from == QLatin1String("Remembered")) {
-                // REMEMBERED-DAMAGE-SOURCE: the one permanent an earlier link of this resolve remembered deals the
-                // damage. Anything else (none, several, off the battlefield) is dealt by hand.
-                Server_Card *rememberedSource = remembered.cards.size() == 1 ? remembered.cards.first() : nullptr;
-                Server_CardZone *rememberedZone = rememberedSource ? rememberedSource->getZone() : nullptr;
-                auto *rememberedController =
-                    rememberedZone ? qobject_cast<Server_Player *>(rememberedZone->getPlayer()) : nullptr;
-                if (!rememberedController || rememberedZone->getName() != QLatin1String(ZoneNames::TABLE) ||
-                    !serverrules::exists(rememberedSource)) {
-                    return QStringLiteral("the remembered damage source is not one permanent on a battlefield; "
-                                          "deal the damage by hand");
-                }
-                // An earlier handler step changes the source after this plan reads its power, so a computed amount
-                // would come out short. A plain number is unaffected.
-                bool literal = false;
-                link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
-                if (!literal && std::any_of(steps.cbegin(), steps.cend(),
-                                            [](const Step &earlier) { return earlier.kind == Step::Handler; })) {
-                    return QStringLiteral("an earlier step changes the damage source before this damage is "
-                                          "counted; deal the damage by hand");
-                }
-                if (leaving.contains(rememberedSource)) {
-                    return QStringLiteral("the remembered damage source leaves before the damage; deal it by hand");
-                }
-                eventSourceNamed = true;
-                effectDamageSource = rememberedSource;
-                effectDamageSourceController = rememberedController->getPlayerId();
-                namedSource = rememberedSource;
-                namedSourceMine = rememberedController == caster;
-            } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
-                       spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
-                       spec.kind == rules::DefinedSpec::TriggeredTarget ||
-                       spec.kind == rules::DefinedSpec::TriggeredAttacker ||
-                       spec.kind == rules::DefinedSpec::TriggeredSource ||
-                       spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
-                // The attached-to permanent, or the damaged or attacking creature of the trigger. One that can't be
-                // identified now (unattached, moved, phased out) leaves the damage to the players.
-                QList<EffectTarget> named;
-                if (const QString unread =
-                        definedresolver::resolveCards(spec, handlerContext, QLatin1String(ZoneNames::TABLE), named);
+            resolvearms::DamageSourcePlan sourcePlan;
+            {
+                const resolvearms::DamageSourceInput sourceInput{
+                    effectDamageSource, effectDamageSourceController, targeted, parentTargets,
+                    skippedTargetedBefore.at(linkIndex), leaving};
+                if (const QString unread = resolvearms::planDamageSource(armContext, sourceInput, link, sourcePlan);
                     !unread.isEmpty()) {
                     return unread;
                 }
-                if (named.size() != 1 || !serverrules::exists(named.first().card)) {
-                    return QStringLiteral("the damage source can't be identified; deal the damage by hand");
-                }
-                // An earlier handler step (Amass onto an Army already on the board) changes the source after this
-                // plan reads its power, so a computed amount would come out short. A plain number is unaffected.
-                if (spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
-                    bool literal = false;
-                    link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
-                    const bool laterChange = std::any_of(steps.cbegin(), steps.cend(), [](const Step &earlier) {
-                        return earlier.kind == Step::Handler;
-                    });
-                    if (!literal && laterChange) {
-                        return QStringLiteral("an earlier step changes the damage source before this damage is "
-                                              "counted; deal the damage by hand");
-                    }
-                }
-                effectDamageSource = named.first().card;
-                effectDamageSourceController = named.first().controller->getPlayerId();
-                namedSource = named.first().card;
-                namedSourceMine = named.first().controller == caster;
-            } else if (!relativeSources && !from.isEmpty() && from != QLatin1String("Self") &&
-                       from != QLatin1String("EffectSource") && from != QLatin1String("OriginalHost")) {
-                return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
             }
+            if (sourcePlan.skipLink) {
+                continue;
+            }
+            effectDamageSource = sourcePlan.source;
+            effectDamageSourceController = sourcePlan.controllerId;
+            eventSourceNamed = sourcePlan.eventSourceNamed;
+            const Server_Card *namedSource = sourcePlan.namedSource;
+            const rules::CardFacts *namedLastKnown = sourcePlan.namedLastKnown;
+            const bool namedSourceMine = sourcePlan.namedSourceMine;
+            // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
+            const bool relativeSources =
+                link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
             const QString refusal = damageRefusal(namedSource, namedSourceMine, api, namedLastKnown);
             if (!refusal.isEmpty()) {
                 return refusal;
