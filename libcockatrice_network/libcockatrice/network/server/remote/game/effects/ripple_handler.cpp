@@ -21,6 +21,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "library_moves.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -38,6 +39,14 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
 
+using librarymoves::toVariants;
+using librarymoves::fromVariants;
+using librarymoves::libraryIds;
+using librarymoves::positionOf;
+using librarymoves::moveToLibrary;
+using librarymoves::arrangeTop;
+using librarymoves::moveFromLibrary;
+
 namespace
 {
 
@@ -47,75 +56,6 @@ const QString kRevealKey = QStringLiteral("reveal");
 const QString kSkipKey = QStringLiteral("skip");
 const QString kCastKey = QStringLiteral("cast");
 const QString kDeclineKey = QStringLiteral("decline");
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> libraryIds(const Server_CardZone *deck)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards()) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return false;
-    }
-    CardToMove move;
-    move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(player, ges, deck, {&move}, target, x, 0) == Response::RespOk;
-}
-
-bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    CardToMove move;
-    move.set_card_id(cardId);
-    return mutators::moveCard(player, ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
-}
-
-void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    if (libraryIds(deck).mid(0, ids.size()) == ids) {
-        return;
-    }
-    for (int i = ids.size() - 1; i >= 0; --i) {
-        moveFromLibrary(player, ges, ids[i], deck, 0);
-    }
-}
 
 struct RippleResult
 {
