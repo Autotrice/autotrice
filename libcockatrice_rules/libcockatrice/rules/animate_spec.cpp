@@ -305,34 +305,6 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
     }
 }
 
-/// 959: an Equipment-style bonus granted by an Animate: the equipped creature gets a plain +N/+M (no gate, no live
-/// count).
-bool isEquippedPump(const ScriptAbility &line)
-{
-    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous") ||
-        line.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Equipped") ||
-        (!line.has(QStringLiteral("AddPower")) && !line.has(QStringLiteral("AddToughness")))) {
-        return false;
-    }
-    for (const auto &param : line.params) {
-        const QString &key = param.first;
-        if (isIgnoredParam(key) || key == QLatin1String("AffectedDefined") || key == QLatin1String("Affected")) {
-            continue;
-        }
-        if (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
-            bool ok = false;
-            param.second.trimmed().toInt(&ok);
-            if (!ok) {
-                return false;
-            }
-            continue;
-        }
-        return false;
-    }
-    const QString affected = line.param(QStringLiteral("Affected")).trimmed();
-    return affected.isEmpty() || affected == QLatin1String("Creature");
-}
-
 /// `staticAbilities$ A, B`: each name is an SVar holding a `Mode$ Continuous` static that only gives the animated
 /// permanent itself keywords (`Affected$ Card.Self | AddKeyword$ ...`). For the animation's duration that is what
 /// `Keywords$` does, so the keywords join spec.keywords and the buff the server already applies. Any other static
@@ -515,15 +487,6 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 }
                 continue;
             }
-        }
-        // 959: `Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ N | AddToughness$ N` is
-        // the holder's own static aimed at the creature it is attached to (The Irencrag). The server reads it from the
-        // buff as a P/T static of the holder (layer 7c), so it ends with the buff. Only literal numbers are read.
-        if (isEquippedPump(line)) {
-            if (!spec.statics.contains(name)) {
-                spec.statics.append(name);
-            }
-            continue;
         }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
@@ -1320,13 +1283,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
     // and static abilities granted by the same line would have to outlast the removal through another reader, and a
     // leaving replacement would contradict it: those stay manual.
-    // 959: a static that only pumps the equipped creature (an Equipment's own bonus) survives the removal the same way.
-    bool onlyEquippedPumps = true;
-    for (const QString &name : spec.statics) {
-        onlyEquippedPumps = onlyEquippedPumps && isEquippedPump(ScriptAbility::parse(svars.value(name)));
-    }
     if (spec.removeAllAbilities &&
-        (!spec.triggers.isEmpty() || !onlyEquippedPumps || spec.exileIfLeaves || spec.exileIfDies)) {
+        (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 

@@ -374,60 +374,6 @@ void recomputePtStatics(Server_Game *game,
                 }
             }
         }
-        // 959: an Animate's `staticAbilities$` line that pumps the creature its holder is attached to (The Irencrag:
-        // "Equipped creature gets +3/+3"). The buff is the grant, so the line is the holder's own static, read from the
-        // buff list on every call (nothing stored, so nothing to undo). A `Self` bonus is the buff's own addPower.
-        // Duration and source are not checked here: a permanent buff's lifetime is its holder's, and the buff is
-        // dropped when the holder changes zone (CR 400.7), so a holder found on the table is still the same object.
-        // The pump then reaches the creature through the Equipped line's getParentCard() == holder match below.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty()) {
-                continue;
-            }
-            const auto lookup = library.find(buff.sourceName);
-            if (!lookup) {
-                continue;
-            }
-            const int faceIndex = lookup.script->faceIndex(buff.sourceName);
-            const rules::CardFace &buffFace = lookup.script->faces[faceIndex >= 0 ? faceIndex : lookup.face];
-            for (const QString &name : buff.addStatics) {
-                const rules::ScriptAbility line = rules::grantedAbilityLine(buffFace, name);
-                if (line.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Equipped") ||
-                    !(line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness")))) {
-                    continue;
-                }
-                for (Server_Player *player : players) {
-                    if (player->getPlayerId() != buff.targetPlayerId) {
-                        continue;
-                    }
-                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                    const Server_Card *holderCard = nullptr;
-                    for (const Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
-                        if (candidate->getId() == buff.targetCardId) {
-                            holderCard = candidate;
-                            break;
-                        }
-                    }
-                    if (!holderCard || !serverrules::exists(holderCard) || holderCard->getFaceDown()) {
-                        continue;
-                    }
-                    const GrantedSurvival survival = grantedSurvives(abilityLossOf(game, library, holderCard),
-                                                                     buff.timestamp, buff.removeAllAbilities);
-                    if (survival == GrantedSurvival::Lost) {
-                        continue;
-                    }
-                    // Lost was skipped above; Unknown (not Survives) marks the holder's grant as uncertain.
-                    holders.append({player,
-                                    holderCard,
-                                    &buffFace,
-                                    {line},
-                                    nullptr,
-                                    survival != GrantedSurvival::Survives,
-                                    buff.timestamp,
-                                    std::nullopt});
-                }
-            }
-        }
         const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
         for (const serverrules::EffectStaticSource &effect : effectSources) {
             holders.append({effect.controller,
