@@ -4030,6 +4030,7 @@ private:
             }
             const int poolBeforePay = poolTotal(me);
             paid = send(me, pay, "pay " + name) == Response::RespOk;
+            bool paidByPrompt = false;
             // A pick cost (sacrifice, discard...) answers paid=false and opens a prompt for the spell: answer it, then pay again.
             for (int again = 0; again < 3 && paid && !failed; ++again) {
                 const auto *pre = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
@@ -4041,9 +4042,19 @@ private:
                     break;
                 }
                 answerPrompts();
+                // The answer finishes the payment on the server (a second PayCost is refused as "already paid for"): the spell staying on
+                // the stack with the prompt gone is the paid state.
+                const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!after.has_pending_prompt() && zone(me, ZoneNames::STACK) && zone(me, ZoneNames::STACK)->getCard(cardId)) {
+                    paidByPrompt = true;
+                    result.manaSpent += qMax(0, poolBeforePay - poolTotal(me));
+                    break;
+                }
                 paid = send(me, pay, "pay " + name + " again after its cost prompt") == Response::RespOk;
             }
-            if (paid) {
+            if (paidByPrompt) {
+                paid = true;
+            } else if (paid) {
                 const auto *re = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
                 paid = re && re->paid();
                 if (!paid) {
