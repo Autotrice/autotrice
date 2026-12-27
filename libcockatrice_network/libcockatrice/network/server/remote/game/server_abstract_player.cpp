@@ -2424,8 +2424,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
                     const effectsupport::MoveVerdict verdict =
                         effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self,
                                                    QStringLiteral("Hand"), QStringLiteral("Graveyard"));
-                    toMadness = !verdict.blocker && verdict.madness && verdict.redirector == card &&
-                                verdict.zone == QLatin1String(ZoneNames::EXILE);
+                    toMadness = effectsupport::madnessExile(verdict, card);
                 }
                 (toMadness ? madnessMoves : plainMoves).append(move);
             }
