@@ -932,7 +932,8 @@ QMap<QString, int> raisingCounterWrites(const QString &name, const QStringList &
     for (int i = 0; i < lines.size(); ++i) {
         const QString &line = lines[i];
         if ((line == QLatin1String("{") || line == QLatin1String("    {")) && i > 0 && !endsStatement(lines[i - 1])) {
-            function = functionName.match(signatureAbove(lines, i)).captured(1);
+            const auto named = functionName.match(signatureAbove(lines, i));
+            function = named.hasMatch() ? named.captured(1) : function; // else a block inside a function
         }
         const auto found = write.match(line);
         if (!found.hasMatch() || line.trimmed().startsWith(QLatin1String("//"))) {
@@ -973,6 +974,7 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         const char *reason;
     };
     const QMap<QString, Exception> exceptions = {
+        {"effect_support.cpp|replacedCounterCount", {1, "one form of it calls the other"}},
         {"effect_support.cpp|turnFaceUpCounters", {1, "applyTurnFaceUpCounters puts them with addCounters"}},
         {"amass_handler.cpp|execute", {2, "plan() asks for the new and for the picked Army"}},
         {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},

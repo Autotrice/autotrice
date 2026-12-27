@@ -412,6 +412,7 @@ TEST_F(T8ZoneMovesStaticTest, CounterLinesChangeTheCountersOfAMassMove)
         put(players[each.holder], QString::fromLatin1(each.card), ZoneNames::TABLE);
         put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
         put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+        game->clearEntered(); // the line's card was there before, it doesn't enter with the others
         const auto before = grave->getCards().size();
         ASSERT_EQ(resolve(p, put(p, QStringLiteral("Test Mass Raise Counters"), ZoneNames::STACK)), Response::RespOk);
         int raised = 0;
