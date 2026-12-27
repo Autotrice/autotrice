@@ -684,8 +684,8 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     // manual.
     const bool movesNamedCards = ability.has(QStringLiteral("Defined")) ||
                                  (ability.has(QStringLiteral("ValidTgts")) && !targetsPlayersOnly(ability));
-    const bool opponent =
-        (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) && !movesNamedCards;
+    // review-G1: "an opponent" is PlayerSpec's every-opponent word (Opponent, Player.Opponent, Player.Other).
+    const bool opponent = PlayerSpec::parse(chooser).isOpponentsOnly() && !movesNamedCards;
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     // B2: the pick may also go on top or at the bottom of the owner's library (`Reorder$` then lets the chooser order
     // several); the server reads the same shape (SearchMode::Position in planSearchBy).
@@ -1454,10 +1454,12 @@ checkChangeZoneAcrossBattlefield(const ScriptAbility &ability, bool playerChosen
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    // t8-942: `Opponent` / `Player.Opponent` (Nicol Bolas, Dragon-God: "each opponent exiles a card from their hand or
-    // a permanent they control"): each opponent in turn order picks one card of their own across both zones.
-    if (ability.has(QStringLiteral("DefinedPlayer")) && who != QLatin1String("You") && who != QLatin1String("Player") &&
-        who != QLatin1String("Opponent") && who != QLatin1String("Player.Opponent")) {
+    // t8-942: every opponent (Nicol Bolas, Dragon-God: "each opponent exiles a card from their hand or a permanent they
+    // control"): each opponent in turn order picks one card of their own across both zones. review-G1: the words are
+    // read through PlayerSpec, as the server's acrossBattlefield reads them.
+    const PlayerSpec acting = PlayerSpec::parse(who);
+    if (ability.has(QStringLiteral("DefinedPlayer")) && acting.kind != PlayerSpec::Kind::You &&
+        acting.kind != PlayerSpec::Kind::Each && !acting.isOpponentsOnly()) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     // The pick is forced (nobody may decline) and private, and it only ever goes to exile.
