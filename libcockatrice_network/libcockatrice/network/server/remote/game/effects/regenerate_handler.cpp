@@ -7,6 +7,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -140,9 +141,14 @@ public:
             if (!each.card || !each.controller) {
                 return QStringLiteral("the permanent to regenerate is not on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                return QStringLiteral("%1 is leaving the battlefield; regenerate it by hand").arg(nameOf(each.card));
-            }
+        }
+        QList<EffectTarget> live;
+        if (const QString reason = effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Refuse,
+                                                               QStringLiteral("regenerate it"), live);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : live) {
             out.effects.append(std::make_shared<GrantShieldEffect>(ctx.game, each.card, each.controller, source,
                                                                    followUp, followUpFace, casterId, followUpSource));
         }

@@ -8,6 +8,7 @@
 // activationRefusal refuses an automated activation; play by hand still works. Undo removes the buffs.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -120,10 +121,11 @@ public:
                 }
             }
         }
+        QList<EffectTarget> live;
+        effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
         QList<EffectTarget> kept;
-        for (const EffectTarget &each : subjects) {
-            if (each.card && each.controller && serverrules::exists(each.card) &&
-                !(ctx.isLeaving && ctx.isLeaving(each.card))) {
+        for (const EffectTarget &each : live) {
+            if (each.card && each.controller && serverrules::exists(each.card)) {
                 kept.append(each);
             }
         }
