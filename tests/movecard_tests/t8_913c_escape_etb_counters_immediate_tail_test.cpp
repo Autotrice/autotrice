@@ -105,6 +105,15 @@ const char *kScripts[][2] = {
                "SubAbility$ DBTrigger\n"
                "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ DBMark | RememberObjects$ Remembered\n"
                "SVar:DBMark:DB$ PutCounter | Defined$ Remembered | CounterType$ CHARGE | CounterNum$ 1\n"},
+    // The reflexive chain reads the trigger's event amount, and the trigger carries none (no TriggerAmount$).
+    {"countspawn",
+     "Name:Test Count Spawn\nManaCost:2 B\nTypes:Creature Gorgon\nPT:0/0\nK:Escape:B\n"
+     "R:Event$ Moved | ValidCard$ Card.Self+escaped | Destination$ Battlefield | ReplaceWith$ ETBCounters\n"
+     "SVar:ETBCounters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | CounterNum$ 2 | "
+     "SubAbility$ DBTrigger\n"
+     "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ DBDrain\n"
+     "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X\n"
+     "SVar:X:TriggerCount$Amount\n"},
     {"gorgon", "Name:Test Gorgon\nManaCost:1 B\nTypes:Creature Gorgon\nPT:1/1\n"},
 };
 
@@ -118,6 +127,7 @@ std::string makeDeck()
     deck.addCard("Test Bad Spawn", "main");
     deck.addCard("Test Gorgon", "main");
     deck.addCard("Test Marker Spawn", "main");
+    deck.addCard("Test Count Spawn", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -335,6 +345,34 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, UnreadableExecuteStillRefuses)
     }
 }
 
+// An Execute$ chain that reads TriggerCount$Amount with no TriggerAmount$ on the trigger: the line is refused before
+// anything enters, so the card gets no counters, no reflexive trigger is offered and no life is lost.
+TEST_F(T8913cEscapeEtbCountersImmediateTailTest, TriggerCountAmountWithoutTriggerAmountRefusesBeforeEntering)
+{
+    startGame();
+    Server_Card *spawn = put(players[0], "Test Count Spawn", ZoneNames::GRAVE);
+    ASSERT_NE(spawn, nullptr);
+    CardToMove move;
+    move.set_card_id(spawn->getId());
+    GameEventStorage cast;
+    ASSERT_EQ(players[0]->moveCard(cast, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    Server_Card *onStack = zone(players[0], ZoneNames::STACK)->getCards().last();
+    const int lifeBefore = players[1]->getLifeTotal();
+    GameEventStorage ges;
+    resolve(players[0], onStack, ges);
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Test Count Spawn") {
+            EXPECT_EQ(countersOf(card), 0) << noticeText(ges).toStdString();
+        }
+    }
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        EXPECT_EQ(card->getName(), QString("Test Count Spawn")) << "no reflexive trigger is offered";
+    }
+    EXPECT_EQ(players[1]->getLifeTotal(), lifeBefore);
+}
+
 // seededRemembered={card}: the enter batch's Remembered is the entering card, so the reflexive chain's `Defined$
 // Remembered` binds to it (not to the bear on the table or to nothing).
 TEST_F(T8913cEscapeEtbCountersImmediateTailTest, RememberedInTheReflexiveChainIsTheEnteringCard)
@@ -368,11 +406,19 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, RememberedInTheReflexiveChainIs
     EXPECT_EQ(countersOf(bear), 0);
 }
 
-// Undo is symmetric: undoing the enter puts the card back on the stack with no counters and drops the reflexive
-// trigger; undoing the trigger's resolve takes its effect back and leaves the entered card as it was.
+// Undo is symmetric: undoing the enter puts the card back on the stack as the escaped spell it was (no counters, its
+// graveyard cast still recorded, so escaping is again what resolves) and drops the reflexive trigger's offer; undoing
+// the trigger's resolve takes its effect back and leaves the entered card as it was. The other permanents are
+// untouched.
 TEST_F(T8913cEscapeEtbCountersImmediateTailTest, EnterThenUndoRestoresTheState)
 {
     startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *otherBear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(otherBear, nullptr);
+    const int tableBefore = zone(players[0], ZoneNames::TABLE)->getCards().size();
+    const int otherTableBefore = zone(players[1], ZoneNames::TABLE)->getCards().size();
     Server_Card *spawn = put(players[0], "Test Marker Spawn", ZoneNames::GRAVE);
     ASSERT_NE(spawn, nullptr);
     CardToMove move;
@@ -382,6 +428,7 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, EnterThenUndoRestoresTheState)
                                    zone(players[0], ZoneNames::STACK), 0, 0),
               Response::RespOk);
     Server_Card *onStack = zone(players[0], ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(onStack->getCastFromZone(), QString(ZoneNames::GRAVE)) << "the spell was cast with escape";
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], onStack, ges), Response::RespOk);
     ASSERT_EQ(bodies(players[0], "Test Marker Spawn"), 1);
@@ -416,8 +463,23 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, EnterThenUndoRestoresTheState)
     EXPECT_EQ(bodies(players[0], "Test Marker Spawn"), 0);
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1) << "only the escaped spell is back on the stack";
-    EXPECT_EQ(stack.last()->getName(), QString("Test Marker Spawn"));
+    EXPECT_EQ(stack.last()->getName(), QString("Test Marker Spawn")) << "the reflexive trigger's offer is gone";
     EXPECT_EQ(countersOf(stack.last()), 0);
+    EXPECT_EQ(stack.last()->getCastFromZone(), QString(ZoneNames::GRAVE))
+        << "the spell is still the graveyard (escape) cast, so escape applies again";
+    // The other permanents are as they were.
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), otherTableBefore);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(otherBear));
+    EXPECT_EQ(countersOf(bear), 0);
+    EXPECT_EQ(countersOf(otherBear), 0);
+
+    // And the restored spell resolves again the same way: it escapes with its counters and offers the trigger.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], stack.last(), again), Response::RespOk) << noticeText(again).toStdString();
+    EXPECT_EQ(bodies(players[0], "Test Marker Spawn"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << noticeText(again).toStdString();
 }
 
 } // namespace

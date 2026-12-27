@@ -30,6 +30,11 @@ ReplacementSpec parse(const CardFace &f)
     return ReplacementSpec::parse(f, f.replacements.at(0));
 }
 
+QString reasonOf(const ReplacementSpec &s)
+{
+    return s.rememberedCounters.followUpReason;
+}
+
 bool readAsEnteringCounters(const ReplacementSpec &s)
 {
     return (s.kind == ReplacementSpec::SelfEntersWithCounters ||
@@ -63,6 +68,7 @@ TEST(G9EnterFollowUps, OwnLineReflexiveTriggerIsRead)
     EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
     EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
     EXPECT_EQ(s.rememberedCounters.counterNum, 2);
+    EXPECT_EQ(reasonOf(s), QString());
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -86,6 +92,7 @@ TEST(G9EnterFollowUps, ReflexiveTriggerWithMissingExecuteIsRefused)
     const ReplacementSpec s = parse(face(kSelfMoved, reflexBody("DB$ ImmediateTrigger | Execute$ DBNothing")));
     EXPECT_FALSE(readAsEnteringCounters(s));
     EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_EQ(reasonOf(s), QStringLiteral("followUp.ImmediateTrigger(svar-missing:DBNothing)"));
 }
 
 // A reflexive trigger followed by another link is not read.
@@ -94,6 +101,7 @@ TEST(G9EnterFollowUps, ReflexiveTriggerFollowedByTokenIsRefused)
     const ReplacementSpec s =
         parse(face(kSelfMoved, reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | SubAbility$ DBToken")));
     EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("followUp.Token"));
 }
 
 // A link the enter batch does not apply and the follow-up planner is not offered (a token) is not read.
@@ -104,6 +112,7 @@ TEST(G9EnterFollowUps, TokenFollowUpIsRefused)
                          "SubAbility$ DBToken");
     const ReplacementSpec s = parse(face(kSelfMoved, svars));
     EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("followUp.Token"));
 }
 
 // A permanent's line about other entering cards does not read a reflexive trigger: only the card's own line does.
@@ -114,6 +123,7 @@ TEST(G9EnterFollowUps, ReflexiveTriggerOnOthersLineIsRefused)
                          "SubAbility$ DBTrigger");
     const ReplacementSpec s = parse(face(kOthersMoved, svars));
     EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.notOwnLine"));
 }
 
 // Without the reflexive link the same line on others is read (the refusal above is about the trigger alone).
@@ -137,6 +147,12 @@ bool triggerRead(const QString &triggerLine)
 {
     return readAsEnteringCounters(parse(face(kSelfMoved, reflexBody(triggerLine))));
 }
+
+/// Why the trigger line is not read on the enter path (empty when it is).
+QString triggerReason(const QString &triggerLine)
+{
+    return reasonOf(parse(face(kSelfMoved, reflexBody(triggerLine))));
+}
 } // namespace
 
 TEST(G9EnterFollowUps, TriggerConditionsOnTheEnteringCardAreRead)
@@ -152,10 +168,16 @@ TEST(G9EnterFollowUps, TriggerConditionsOnTheEnteringCardAreRead)
 TEST(G9EnterFollowUps, TriggerConditionWithUnreadFormIsRefused)
 {
     // A condition the trigger check itself cannot read stays refused on the enter path.
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Self | ConditionPresent$ "
-                             "Creature | ConditionCompare$ Bogus"));
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Targeted | "
-                             "ConditionPresent$ Creature | ConditionCompare$ GE1"));
+    // The trigger's own check refuses them, so the reason is the body link's `followUp.ImmediateTrigger(...)`.
+    for (const QString line :
+         {QStringLiteral("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Self | ConditionPresent$ "
+                         "Creature | ConditionCompare$ Bogus"),
+          QStringLiteral("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Targeted | "
+                         "ConditionPresent$ Creature | ConditionCompare$ GE1")}) {
+        EXPECT_FALSE(triggerRead(line));
+        EXPECT_TRUE(triggerReason(line).startsWith(QStringLiteral("followUp.ImmediateTrigger(")))
+            << triggerReason(line).toStdString();
+    }
 }
 
 TEST(G9EnterFollowUps, RememberObjectsOfTheEnteringCardIsRead)
@@ -165,19 +187,28 @@ TEST(G9EnterFollowUps, RememberObjectsOfTheEnteringCardIsRead)
 
 TEST(G9EnterFollowUps, RememberObjectsOfAnotherLinkIsRefused)
 {
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Targeted"));
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Sacrificed"));
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ TriggeredAttacker"));
+    const QString why = QStringLiteral("enterFollowUp.ImmediateTrigger.RememberObjects");
+    for (const char *form : {"Targeted", "Sacrificed", "TriggeredAttacker"}) {
+        const QString line = QStringLiteral("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ ") + form;
+        EXPECT_FALSE(triggerRead(line)) << form;
+        EXPECT_EQ(triggerReason(line), why) << form;
+    }
 }
 
 TEST(G9EnterFollowUps, NumberKeysAreRefusedOnEnter)
 {
-    // No earlier link of the enter batch remembers a number, so these keys have nothing to read.
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | TriggerAmount$ 2"));
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberSVarAmount$ 2"));
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Remembered | RememberEach$ "
-                             "True"));
-    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberDiscarded$ True"));
+    // No earlier link of the enter batch remembers a number, so these keys have nothing to read. Each is refused by
+    // the enter gate itself (not by the trigger's own check), so the reason names the key.
+    const QList<QPair<QString, QString>> cases = {
+        {"DB$ ImmediateTrigger | Execute$ DBSac | TriggerAmount$ 2", "TriggerAmount"},
+        {"DB$ ImmediateTrigger | Execute$ DBSac | RememberSVarAmount$ 2", "RememberSVarAmount"},
+        {"DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Remembered | RememberEach$ True", "RememberEach"},
+        {"DB$ ImmediateTrigger | Execute$ DBSac | RememberDiscarded$ True", "RememberDiscarded"},
+    };
+    for (const auto &[line, key] : cases) {
+        EXPECT_FALSE(triggerRead(line)) << key.toStdString();
+        EXPECT_EQ(triggerReason(line), QStringLiteral("enterFollowUp.ImmediateTrigger.") + key) << key.toStdString();
+    }
 }
 
 TEST(G9EnterFollowUps, AnnounceIsRefusedOnEnter)
@@ -185,7 +216,12 @@ TEST(G9EnterFollowUps, AnnounceIsRefusedOnEnter)
     QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | Announce$ NumTimes | "
                                               "AnnounceMax$ 3 | ConditionCheckSVar$ NumTimes");
     svars.insert("NumTimes", "Count$xPaid");
-    EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.Announce"));
+    // AnnounceMax$ alone is refused under its own name.
+    svars.insert("DBTrigger", "DB$ ImmediateTrigger | Execute$ DBSac | AnnounceMax$ 3");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.AnnounceMax"));
 }
 
 // Two reflexive triggers: the planner's order for two offers on enter is not pinned, so the chain stays manual.
@@ -195,10 +231,18 @@ TEST(G9EnterFollowUps, ImmediateTriggerChainedToImmediateTriggerIsRefused)
     QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | SubAbility$ DBTrigger2");
     svars.insert("DBTrigger2", "DB$ ImmediateTrigger | Execute$ DBSac");
     EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.twice"));
     // Over Execute$ (the first trigger's body is itself a reflexive trigger).
     svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBTrigger2");
     svars.insert("DBTrigger2", "DB$ ImmediateTrigger | Execute$ DBSac");
     EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.twice"));
+    // Over Execute$ then SubAbility$ (the second trigger is a later link of the first trigger's own resolve).
+    svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBTrigger2");
+    svars.insert("DBTrigger2", "DB$ ImmediateTrigger | Execute$ DBSac");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.twice"));
 }
 
 // The reflexive trigger resolves apart from the enter batch and keeps no remembered cards: an Execute chain that
@@ -208,7 +252,63 @@ TEST(G9EnterFollowUps, ExecuteReadingRememberedNeedsRememberObjects)
     QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBMark");
     svars.insert("DBMark", "DB$ PutCounter | Defined$ Remembered | CounterType$ CHARGE | CounterNum$ 1");
     EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
     svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBMark | RememberObjects$ Remembered");
     svars.insert("DBMark", "DB$ PutCounter | Defined$ Remembered | CounterType$ CHARGE | CounterNum$ 1");
     EXPECT_TRUE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QString());
+}
+
+// The Execute$ chain reads the carried objects only through an SVar it names (`LifeAmount$ X`, `X:Remembered$...`),
+// and the trigger has no RememberObjects$: the shared reflexive-trigger read (the one checkImmediateTrigger judges
+// RememberObjects$ against) finds it, so the line is refused before anything enters.
+TEST(G9EnterFollowUps, ExecuteReadingRememberedThroughAnSvarWithoutRememberObjectsIsRefused)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDrain");
+    svars.insert("DBDrain", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X");
+    svars.insert("X", "Remembered$CardPower");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
+    // The body's own name for the entering card (`ReplacedCard`) is read as Remembered too.
+    svars.insert("DBDrain", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ CHARGE | CounterNum$ 1");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
+}
+
+// The Execute$ chain reads the trigger's event amount (`TriggerCount$Amount`) and the trigger has no TriggerAmount$
+// (none is read on enter): there is no amount to read, so the line is refused at the parse gate, before anything
+// enters.
+TEST(G9EnterFollowUps, ExecuteReadingTriggerCountAmountIsRefused)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDrain");
+    svars.insert("DBDrain", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X");
+    svars.insert("X", "TriggerCount$Amount");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.TriggerCount"));
+    // With RememberObjects$ Remembered the amount is still not there.
+    svars.insert("DBTrigger", "DB$ ImmediateTrigger | Execute$ DBDrain | RememberObjects$ Remembered");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ImmediateTrigger.TriggerCount"));
+}
+
+// The links the enter batch applies itself are refused under their own names when their form is not read.
+TEST(G9EnterFollowUps, AppliedLinkRefusalsNameTheLink)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac");
+    svars.insert("Body", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | CounterNum$ 2 | "
+                         "SubAbility$ DBTap");
+    svars.insert("DBTap", "DB$ Tap | Defined$ Self | SubAbility$ DBTrigger"); // no ETB$ True
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.Tap.keys"));
+    svars.insert("DBTap", "DB$ Tap | Defined$ Player | ETB$ True");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.Tap.Defined"));
+    svars.insert("DBTap", "DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.ChangeZone"));
+    svars.insert("DBTap", "DB$ Cleanup | ClearImprinted$ True");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.Cleanup"));
+    svars.insert("DBTap", "DB$ Animate | Defined$ Self | Power$ 4 | Duration$ Permanent");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.Animate.notGrantsOnly"));
+    svars.insert("DBTap", "SP$ Draw");
+    EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.DBTap"));
 }

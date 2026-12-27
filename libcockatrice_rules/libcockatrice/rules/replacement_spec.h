@@ -1140,6 +1140,10 @@ struct ReplacementSpec
         /// the card is on the battlefield are offered: today a reflexive trigger (`DB$ ImmediateTrigger | Execute$
         /// <SVar>`, Pharika's Spawn), which the server puts on the stack after the card enters (CR 603.12).
         QString followUpSvar;
+        /// Why the body's follow-up chain was not read (`enterFollowUp.<link>...`, or the `followUp.<api>...` reason
+        /// the replacement-body chain check gives): empty when it was read or there is none. Set only by the
+        /// follow-up gate, so a line refused earlier (its counters, its subject) leaves it empty.
+        QString followUpReason;
     } rememberedCounters;
 
     /**
