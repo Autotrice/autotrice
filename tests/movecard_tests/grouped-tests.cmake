@@ -374,6 +374,7 @@ set(MOVECARD_GROUPED_TESTS
     suspend_test
     t8_779_changezone_allowlist_singletons_test
     t8_839_trigger_valid_source_and_target_filters_test
+    t8_960_sokrates_granted_damage_replacement_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test

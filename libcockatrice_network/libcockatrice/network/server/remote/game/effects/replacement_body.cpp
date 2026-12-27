@@ -1363,10 +1363,10 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // function returns, so it must not refer to the local ctx).
     Server_Game *const game = outer.game;
     Server_Card *const source = request.source;
-    ctx.definedPlayers = [controller, replaced, sourceControllerId, players, game, source,
-                          remembered](const QString &defined) {
+    const auto definedOne = [controller, replaced, sourceControllerId, players, game, source,
+                             remembered](const QString &defined) {
         QList<Server_Player *> result;
-        if (defined == QLatin1String("You")) {
+        if (defined == QLatin1String("You") || defined == QLatin1String("CardController")) {
             result.append(controller);
             return result;
         }
@@ -1396,6 +1396,21 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         lookup.remembered = remembered.get();
         if (!definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), lookup, result).isEmpty()) {
             result.clear();
+        }
+        return result;
+    };
+    // `Defined$ CardController & ReplacedTarget`: each player word is read alone and the players are joined once each.
+    ctx.definedPlayers = [definedOne](const QString &defined) {
+        if (!defined.contains(QLatin1Char('&'))) {
+            return definedOne(defined);
+        }
+        QList<Server_Player *> result;
+        for (const QString &part : defined.split(QLatin1Char('&'))) {
+            for (Server_Player *player : definedOne(part.trimmed())) {
+                if (!result.contains(player)) {
+                    result.append(player);
+                }
+            }
         }
         return result;
     };
@@ -2266,6 +2281,24 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0 ? std::optional<rules::ReplacementSpec>(hit.spec)
                                                  : face            ? redirectSpecOf(*face, hit.body)
                                                                    : std::nullopt;
+    // t8-960: a line an Animate granted until end of turn lives on the animating card's face (its SVars are there).
+    if (!spec && hit.effectId < 0) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty() ||
+                buff.targetCardId != hit.holder->getId() ||
+                buff.targetPlayerId != hit.holderController->getPlayerId()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            face = &lookup.script->faces[index >= 0 ? index : lookup.face];
+            spec = hit.spec;
+            break;
+        }
+    }
     if (!spec || !face) {
         return refuse(QStringLiteral("%1 changes this damage in a way the server can't read; deal it by hand")
                           .arg(nameOf(hit.holder)));

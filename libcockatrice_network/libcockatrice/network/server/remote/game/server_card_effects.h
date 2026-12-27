@@ -309,6 +309,10 @@ struct EndOfTurnBuff
     /// `sourceName`) of the statics the permanent has until the buff ends. The combat readers take them through
     /// StaticGrants::of, so undoing the resolve (which removes the buff) removes them too.
     QStringList addStatics;
+    /// An Animate's `Replacements$` DamageDone line (Sokrates): the SVars (held by the face named `sourceName`) of the
+    /// "prevent this creature's combat damage to a player and run a body" lines the permanent has until the buff ends.
+    /// effectsupport::damageBody offers each as the permanent's own DamageBodyLine.
+    QStringList addDamageLines;
     QString grantProviderId;
     /// TIMESTAMPS (CR 613.7): game timestamp when this buff was created (excluded from operator== so undo removes
     /// buffs by value).
@@ -361,14 +365,14 @@ struct EndOfTurnBuff
                liveAddToughnessExpr == o.liveAddToughnessExpr && livePowerExpr == o.livePowerExpr &&
                liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
                addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
-               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
-               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords &&
-               removeEnchantKeywords == o.removeEnchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
-               whileFaceDown == o.whileFaceDown &&
+               addDamageLines == o.addDamageLines && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
+               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
+               enchantKeywords == o.enchantKeywords && removeEnchantKeywords == o.removeEnchantKeywords &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors &&
+               newName == o.newName && whileFaceDown == o.whileFaceDown &&
                // A spell's buff is kept or not as the card moves: the undo step must still name it.
                keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
