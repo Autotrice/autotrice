@@ -4215,11 +4215,10 @@ bool parsePlayerCountTest(const QString &test,
         node.listProp = test;
         return true;
     }
-    static const QRegularExpression lifeForm{QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(\\S+)$")};
-    if (const auto life = lifeForm.match(test); life.hasMatch()) {
+    if (const std::optional<LifeComparison> life = LifeComparison::parse(test)) {
         node.listProp = QStringLiteral("life");
-        node.cmpOp = life.captured(1);
-        return playerCountOperand(life.captured(2), svars, depth, node, reasons);
+        node.cmpOp = life->op;
+        return playerCountOperand(life->operand, svars, depth, node, reasons);
     }
     static const QRegularExpression damagedForm{QStringLiteral("^wasDealtCombatDamageThisTurnBy (.+) GE(\\d+)$")};
     if (const auto damaged = damagedForm.match(test); damaged.hasMatch()) {
@@ -7400,6 +7399,21 @@ std::optional<int> CountExpr::evaluate(const BoardView &board) const
         return evaluateNode(*root, withSpell);
     }
     return evaluateNode(*root, board);
+}
+
+std::optional<LifeComparison> LifeComparison::parse(const QString &prop)
+{
+    static const QRegularExpression form{QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(\\S+)$")};
+    const QRegularExpressionMatch m = form.match(prop);
+    if (!m.hasMatch()) {
+        return std::nullopt;
+    }
+    return LifeComparison{m.captured(1), m.captured(2)};
+}
+
+bool LifeComparison::holds(int life, int against) const
+{
+    return passes(op, life, against);
 }
 
 } // namespace rules
