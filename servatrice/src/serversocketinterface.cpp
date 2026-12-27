@@ -23,6 +23,7 @@
 #include "account_listing.h"
 #include "deck_tag_serialization.h"
 #include "email_parser.h"
+#include "forgot_password.h"
 #include "forwarded_address.h"
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
@@ -4278,23 +4279,32 @@ Response::ResponseCode AbstractServerSocketInterface::cmdForgotPasswordRequest(c
         return Response::RespFunctionNotAllowed;
     }
 
-    if (servatrice->getEnableForgotPasswordChallenge()) {
-        Response_ForgotPasswordRequest *re = new Response_ForgotPasswordRequest;
-        re->set_challenge_email(true);
-        rc.setResponseExtension(re);
-        return Response::RespOk;
-    }
-
-    if (!databaseInterface->userExists(userName)) {
-        if (servatrice->getEnableForgotPasswordAudit()) {
-            databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
-                                              "PASSWORD_RESET_REQUEST", "User does not exist", false);
+    const bool userExists = databaseInterface->userExists(userName);
+    const QString storedEmail = userExists ? databaseInterface->getUserEmail(userName) : QString();
+    switch (forgotpassword::planRequest(servatrice->getEnableForgotPasswordChallenge(), userExists, storedEmail)) {
+        case forgotpassword::RequestOutcome::ChallengeEmail: {
+            Response_ForgotPasswordRequest *re = new Response_ForgotPasswordRequest;
+            re->set_challenge_email(true);
+            rc.setResponseExtension(re);
+            return Response::RespOk;
         }
-
-        return Response::RespFunctionNotAllowed;
+        case forgotpassword::RequestOutcome::UnknownUser:
+            if (servatrice->getEnableForgotPasswordAudit()) {
+                databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
+                                                  "PASSWORD_RESET_REQUEST", "User does not exist", false);
+            }
+            return Response::RespFunctionNotAllowed;
+        case forgotpassword::RequestOutcome::NoEmail:
+            if (servatrice->getEnableForgotPasswordAudit()) {
+                databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
+                                                  "PASSWORD_RESET_REQUEST", "Account has no email address", false);
+            }
+            return Response::RespAccountHasNoEmail;
+        case forgotpassword::RequestOutcome::IssueToken:
+            return continuePasswordRequest(userName, clientId, rc);
     }
 
-    return continuePasswordRequest(userName, clientId, rc);
+    return Response::RespInternalError;
 }
 
 Response::ResponseCode AbstractServerSocketInterface::continuePasswordRequest(const QString &userName,
@@ -4432,12 +4442,22 @@ AbstractServerSocketInterface::cmdForgotPasswordChallenge(const Command_ForgotPa
         return Response::RespFunctionNotAllowed;
     }
 
-    if (!databaseInterface->userExists(userName)) {
+    const bool userExists = databaseInterface->userExists(userName);
+    const QString storedEmail = userExists ? databaseInterface->getUserEmail(userName) : QString();
+    const forgotpassword::RequestOutcome outcome = forgotpassword::planRequest(false, userExists, storedEmail);
+    if (outcome == forgotpassword::RequestOutcome::UnknownUser) {
         if (servatrice->getEnableForgotPasswordAudit()) {
             databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
                                               "PASSWORD_RESET_CHALLENGE", "User does not exist", false);
         }
         return Response::RespFunctionNotAllowed;
+    }
+    if (outcome == forgotpassword::RequestOutcome::NoEmail) {
+        if (servatrice->getEnableForgotPasswordAudit()) {
+            databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
+                                              "PASSWORD_RESET_CHALLENGE", "Account has no email address", false);
+        }
+        return Response::RespAccountHasNoEmail;
     }
 
     const auto parsedEmailAddress = EmailParser::getParsedEmailAddress(nameFromStdString(cmd.email()));
