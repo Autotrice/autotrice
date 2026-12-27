@@ -15029,8 +15029,8 @@ QString runResolveSegment(SegmentContext &seg,
             resolvearms::DamageSourcePlan sourcePlan;
             {
                 const resolvearms::DamageSourceInput sourceInput{
-                    effectDamageSource, effectDamageSourceController, targeted, parentTargets,
-                    skippedTargetedBefore.at(linkIndex), leaving};
+                    effectDamageSource, effectDamageSourceController,        targeted,
+                    parentTargets,      skippedTargetedBefore.at(linkIndex), leaving};
                 if (const QString unread = resolvearms::planDamageSource(armContext, sourceInput, link, sourcePlan);
                     !unread.isEmpty()) {
                     return unread;
