@@ -519,7 +519,9 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
               int(ReplacementSpec::LifeGainEvent));
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DrawCards")).events,
               int(ReplacementSpec::DrawEvent));
-    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events, 0);
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events,
+              int(ReplacementSpec::TransformEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ AssembleContraption")).events, 0);
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility()).reason(), QStringLiteral("replacement:?"));
 }
 
@@ -3803,9 +3805,12 @@ TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
     context.facts.youControl = true;
     context.produced = "R";
     EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
-    // A non-mana ability is not what the event notes.
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
-                                                      "Execute$ TrigMana"))
-                  .unsupported,
-              QStringList{"trigger-param:ManaAdded.ValidSA"});
+    // A non-mana ability that resolves a Mana effect is noted too (Caged Sun's second trigger); any other ValidSA$ is
+    // not.
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                        "Execute$ TrigMana"))
+                    .supported());
+    EXPECT_EQ(
+        TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ Spell | Execute$ TrigMana")).unsupported,
+        QStringList{"trigger-param:ManaAdded.ValidSA"});
 }

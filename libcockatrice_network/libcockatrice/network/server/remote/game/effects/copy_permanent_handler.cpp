@@ -19,6 +19,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_enter_event.h"
 #include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -81,11 +82,13 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
-    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability.
+    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability;
+    // `From:` only names the card the granted triggers come from.
     bool grantsLine = false;
     for (const QString &item : mods.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         grantsLine =
-            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")));
+            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")) &&
+                           !item.startsWith(QLatin1String("From:")));
     }
     if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
@@ -299,8 +302,8 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
     }
 }
 
-/// Why @p card can't be copied by the server, or an empty string.
-QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+/// Why @p card can't be copied by the server, or an empty string: it is not a plain printed card on a battlefield.
+QString plainCopyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
         return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
@@ -320,6 +323,30 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
     return {};
+}
+
+/// CR 614.12: a token copy would be on the caster's battlefield before the opponent could be chosen, so every copy
+/// route refuses before any token exists. This is the one call of the check, for every kind and zone of source.
+QString chosenControlBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (EnterBatch::entersUnderChosenControl(library, card)) {
+        return QStringLiteral("%1 enters under an opponent's control of your choice, which a copy can't honour; copy "
+                              "it by hand")
+            .arg(nameOf(card));
+    }
+    return {};
+}
+
+/// Why @p card can't be copied by the server, or an empty string. @p sourceIsCopy: the caller copies a token or a copy
+/// on purpose and has checked zone, face and prototype itself, so only the check every source shares is made.
+QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card, bool sourceIsCopy = false)
+{
+    if (!sourceIsCopy) {
+        if (const QString why = plainCopyBlock(library, card); !why.isEmpty()) {
+            return why;
+        }
+    }
+    return chosenControlBlock(library, card);
 }
 
 /// True when @p card is a token the server can name a copy of: a token made from a token script or a token copy.
@@ -355,7 +382,7 @@ QString tokenCopyBlock(const rules::CardScriptLibrary &library, const Server_Car
     if (!modsOf(spec).isEmpty()) {
         return QStringLiteral("copy exceptions on a copy of the token %1 are done by hand").arg(nameOf(card));
     }
-    return {};
+    return copyBlock(library, card, true); // the check every source shares
 }
 
 /// COPY-LKI (CR 608.2h): the event card once it is no longer the permanent that set the trigger off. Its copiable
@@ -504,6 +531,12 @@ public:
         return made;
     }
 
+    /// `ImprintTokens$ True`: the new tokens join @p source's imprinted set (it must be on the battlefield).
+    void armImprint(Server_Card *source)
+    {
+        imprintSource = source;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
@@ -595,6 +628,7 @@ public:
                 combat::offerBlockTriggers(game, *library, ges, blockChanges, &undoStep.blockOffers);
             }
         }
+        imprintMade(undoStep);
         undoSteps.append(undoStep);
         if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
             resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
@@ -614,6 +648,20 @@ public:
     }
 
 private:
+    /// IMPRINT-TOKENS: the tokens this execute() made join the source's imprinted set
+    /// (effectsupport::imprintMadeTokens, the policy the Token link shares). A RepeatEach pass adds to the set, so
+    /// every pass's tokens are imprinted.
+    void imprintMade(ResolveUndoStep &undoStep) const
+    {
+        QList<Server_Card *> tokens;
+        for (Server_Card *token : made) {
+            if (undoStep.createdTokenIds.contains(token->getId())) {
+                tokens.append(token);
+            }
+        }
+        effectsupport::imprintMadeTokens(imprintSource, tokens, undoStep);
+    }
+
     Server_Player *caster;
     QString name;
     QString providerId;
@@ -625,8 +673,9 @@ private:
     QString tokenScript; ///< set when a script token is copied (POPULATE)
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
-    CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
-    QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
+    CardRulesState::CopyMods mods;        ///< copy exceptions (CR 707.9) of the new tokens
+    Server_Card *imprintSource = nullptr; ///< armImprint: the permanent the new tokens are imprinted on
+    QList<Server_Card *> made; ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
@@ -852,6 +901,9 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.cloneZoneBattlefield) {
         return false; // no other form reads the becomer's zone
     }
+    if (spec.clonesChosenOntoAll()) {
+        return true; // planChosenCloneOntoAll
+    }
     if (spec.cloneTargetIsValid) {
         // VALID-CLONE-TARGET: the copied card is named by `Defined$ Targeted` (an inherited target is handed over
         // by planLink); the selector names the permanents that become copies.
@@ -928,10 +980,9 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeCopyTokensOfPermanent(const r
     if (!face) {
         return refuse(QStringLiteral("the server has no script for %1; create the tokens by hand").arg(nameOf(copied)));
     }
-    if (copied->getTokenScript().isEmpty() && copied->getCopyOf().isEmpty()) {
-        if (const QString why = copyBlock(library, copied); !why.isEmpty()) {
-            return refuse(why);
-        }
+    const bool sourceIsCopy = !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty();
+    if (const QString why = copyBlock(library, copied, sourceIsCopy); !why.isEmpty()) {
+        return refuse(why);
     }
     const rules::CardFacts copyFacts = serverrules::factsOf(library, copied, true);
     if (!copied->getTokenScript().isEmpty()) {
@@ -1058,11 +1109,14 @@ void appendTokens(const rules::CopySpec &spec,
                   EffectPlan &out,
                   const std::shared_ptr<CopyTokensEffect> &effect)
 {
-    const QString source = ctx.spell ? ctx.spell->getName() : QString();
+    const QString source = ctx.sourceLabel();
     if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source, spec.atEotCondition, ctx.sourcePermanent);
+    if (spec.imprintTokens) {
+        effect->armImprint(ctx.sourcePermanent);
+    }
     if (spec.mustAttackPlayerId >= 0) {
         effect->armMustAttack(ctx.game, spec.mustAttackPlayerId);
     }
@@ -1234,7 +1288,7 @@ QString publicZoneCopyBlock(const rules::CardScriptLibrary &library, const Serve
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
-    return {};
+    return chosenControlBlock(library, card);
 }
 
 /// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all
@@ -1715,6 +1769,29 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     return {};
 }
 
+/// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
+/// choice the copy doesn't happen and the rest of the chain goes on. @p blocked: a permanent matches (or may), but the
+/// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused.
+QString
+planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, const Server_Card *becomer, bool blocked)
+{
+    if (spec.optional) {
+        if (!blocked) {
+            return {};
+        }
+        PromptSpec may;
+        may.kind = PromptSpec::Confirm;
+        may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+        may.text = QStringLiteral("Do you want %1 to become a copy of another permanent?").arg(nameOf(becomer));
+        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        QStringList keys;
+        if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+            return {}; // asked (the resolver plans again with the answer) or declined
+        }
+    }
+    return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(becomer));
+}
+
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
 /// CloneEffect already applies. Every permanent is checked before any changes, so a refusal changes nothing.
 QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -1749,17 +1826,20 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     }
     // The copied permanent is picked from `Choices$` (never the permanent that becomes the copy).
     QList<Server_Card *> candidates;
+    bool blocked = false;
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
-            if (card != becomer && spec.choicesSelector.matches(facts) == rules::Match::Yes &&
-                copyBlock(*ctx.library, card).isEmpty()) {
+            const rules::Match match = card == becomer ? rules::Match::No : spec.choicesSelector.matches(facts);
+            if (match == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
                 candidates.append(card);
+            } else if (match != rules::Match::No) {
+                blocked = true;
             }
         }
     }
     if (candidates.isEmpty()) {
-        return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(becomer));
+        return planNothingToCopy(spec, ctx, becomer, blocked);
     }
     PromptSpec prompt;
     prompt.kind = PromptSpec::PickCards;
@@ -1894,6 +1974,93 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         QStringList keys;
         if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
             return {}; // asked (the resolver plans again with the answer) or declined
+        }
+    }
+    for (Server_Card *becomer : becomers) {
+        out.effects.append(std::make_shared<CloneEffect>(
+            becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    }
+    return {};
+}
+
+/// `Choices$` + `CloneTarget$ Valid <selector>` (Clone, no target): the caster picks a permanent (`ChoiceOptional$`
+/// lets them decline) and every permanent the selector names, but the pick (CR 707.2), becomes a copy of it. Every
+/// permanent is checked before any changes, so a refusal changes nothing.
+QString planChosenCloneOntoAll(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    QList<Server_Card *> candidates;
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
+            if (spec.choicesSelector.matches(facts) == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
+                candidates.append(card);
+            }
+        }
+    }
+    if (candidates.isEmpty()) {
+        if (spec.choiceOptional || spec.optional) {
+            return {};
+        }
+        return QStringLiteral("there is nothing the server can copy; copy by hand");
+    }
+    PromptSpec prompt;
+    prompt.kind = PromptSpec::PickCards;
+    prompt.min = (spec.choiceOptional || spec.optional) ? 0 : 1;
+    prompt.max = 1;
+    prompt.text = QStringLiteral("Choose a permanent for the others to copy");
+    for (const Server_Card *card : candidates) {
+        PromptOption o;
+        o.key = effectsupport::cardOptionKey(card);
+        o.label = card->getName();
+        o.playerId = card->getZone()->getPlayer()->getPlayerId();
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = card->getId();
+        prompt.options.append(o);
+    }
+    QStringList keys;
+    if (!ctx.ask(prompt, keys)) {
+        return {}; // the prompt is open; the plan is made again with the answer
+    }
+    if (keys.isEmpty()) {
+        if (spec.choiceOptional || spec.optional) {
+            return {}; // declined: nothing changes
+        }
+        return QStringLiteral("no permanent was chosen to copy; copy by hand");
+    }
+    Server_Card *copied = nullptr;
+    for (Server_Card *card : candidates) {
+        if (keys.first() == effectsupport::cardOptionKey(card)) {
+            copied = card;
+        }
+    }
+    if (!copied) {
+        return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
+    }
+    if (ctx.isLeaving && ctx.isLeaving(copied)) {
+        return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
+    }
+    QList<Server_Card *> becomers;
+    for (Server_Player *player : ctx.players) {
+        for (Server_Card *card : serverrules::permanentsOf(player)) {
+            if (card == copied) {
+                continue; // a permanent that becomes a copy of itself changes nothing
+            }
+            const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
+            const rules::Match match = spec.cloneTargetSelector.matches(facts);
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 becomes a copy; copy by hand").arg(nameOf(card));
+            }
+            if (match == rules::Match::Yes) {
+                becomers.append(card);
+            }
+        }
+    }
+    for (Server_Card *becomer : becomers) {
+        if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+            return reason;
+        }
+        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+            return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
         }
     }
     for (Server_Card *becomer : becomers) {
@@ -2235,6 +2402,13 @@ public:
             }
             spec.grantedAbility = edits.join(QLatin1Char('\n'));
         }
+        // COPY-ADDED-TRIGGER: the copied card's script has neither an added trigger nor what it runs, so the copy
+        // remembers the card that gave it (grantedTriggersOf offers it in that card's name).
+        if (spellFace && !spellFace->name.isEmpty() &&
+            (spec.grantedAbility.startsWith(QLatin1String("T:")) ||
+             spec.grantedAbility.contains(QLatin1String("\nT:")))) {
+            spec.grantedAbility += QStringLiteral("\nFrom:") + spellFace->name;
+        }
         if (inheritsTarget(spec) && !ctx.targeted) {
             // The earlier link's targets, each copied in turn as if it were this link's only target.
             if (ctx.parentTargets.isEmpty()) {
@@ -2376,6 +2550,9 @@ public:
         if (namesFramedBecomer(spec)) {
             return planFramedBecomer(spec, ctx, out);
         }
+        if (spec.clonesChosenOntoAll()) {
+            return planChosenCloneOntoAll(spec, ctx, out);
+        }
         if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid ||
             namesTriggeredBecomer(spec)) {
             return planCloneOfTarget(spec, ctx, out);
@@ -2405,6 +2582,16 @@ public:
                     return reason;
                 }
                 lastKnown = true;
+            }
+        } else if (spec.api == rules::CopySpec::Api::CopyPermanent &&
+                   rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::TriggeredAttacker) {
+            // `Defined$ TriggeredAttackerLKICopy`: the creature whose attack set the trigger off, read from the
+            // offer's event record. Still on the battlefield, it is copied as it is now (CR 707.2); once it has gone
+            // its last-known copiable values are not kept for an attacker, so the copy stays manual.
+            copied = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr;
+            if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
+                (ctx.isLeaving && ctx.isLeaving(copied))) {
+                return QStringLiteral("the attacker to copy has left the battlefield; copy it by hand");
             }
         } else if (spec.clonesDefinedCard()) {
             // Q5a: the permanent the ability names becomes what the source copies.
@@ -2554,19 +2741,23 @@ public:
         if (!controller) {
             return QStringLiteral("the permanent that becomes a copy has no controller; copy by hand");
         }
-        if (!copied) {
+        const bool picked = !copied; // from Choices$: that pick can take none, so it is the "may" as well
+        if (picked) {
             QList<Server_Card *> candidates;
+            bool blocked = false;
             for (Server_Player *player : ctx.players) {
                 for (Server_Card *card : serverrules::permanentsOf(player)) {
                     const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
-                    if (spec.choicesSelector.matches(facts) == rules::Match::Yes &&
-                        copyBlock(*ctx.library, card).isEmpty()) {
+                    const rules::Match match = spec.choicesSelector.matches(facts);
+                    if (match == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
                         candidates.append(card);
+                    } else if (match != rules::Match::No) {
+                        blocked = true;
                     }
                 }
             }
             if (candidates.isEmpty()) {
-                return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(source));
+                return planNothingToCopy(spec, ctx, source, blocked);
             }
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
@@ -2605,8 +2796,9 @@ public:
                 return reason;
             }
         }
-        if (spec.optional && !spec.clonesDefinedCard()) {
-            // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already.
+        if (spec.optional && !picked && !spec.clonesDefinedCard()) {
+            // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already,
+            // and so did the Choices$ pick.
             PromptSpec may;
             may.kind = PromptSpec::Confirm;
             may.responderId = controller->getPlayerId();

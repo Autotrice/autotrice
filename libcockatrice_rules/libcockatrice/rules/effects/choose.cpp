@@ -19,11 +19,13 @@
 #include "../player_spec.h"
 #include "../repeat_each.h"
 #include "../replacement_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <limits>
 
 namespace rules
@@ -920,6 +922,45 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         out.directionChoice = true;
         return out;
     }
+    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("GenericChoice") &&
+        link.has(QStringLiteral("SetChosenMode"))) {
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        for (const QString &name : link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            out.modeSvars.append(name.trimmed());
+        }
+        static const QSet<QString> allowed = {QStringLiteral("Choices"),       QStringLiteral("Defined"),
+                                              QStringLiteral("SetChosenMode"), QStringLiteral("ShowChoice"),
+                                              QStringLiteral("AILogic"),       QStringLiteral("LockInText"),
+                                              QStringLiteral("ChoicePrompt"),  QStringLiteral("SpellDescription")};
+        for (const auto &param : link.params) {
+            if (!allowed.contains(param.first)) {
+                out.unsupported.append(QStringLiteral("etbchoose:mode-param"));
+                break;
+            }
+        }
+        if (parts.size() != 3) {
+            out.unsupported.append(QStringLiteral("etbchoose:variant"));
+        }
+        if (link.param(QStringLiteral("SetChosenMode")).trimmed() != QLatin1String("True")) {
+            out.unsupported.append(QStringLiteral("etbchoose:mode-param"));
+        }
+        if (link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            out.unsupported.append(QStringLiteral("etbchoose:chooser"));
+        }
+        // Only the name is kept: a branch that does something itself would be lost.
+        const bool namesOnly = std::all_of(out.modeSvars.cbegin(), out.modeSvars.cend(), [&](const QString &name) {
+            const ScriptAbility branch = ScriptAbility::parse(face.svars.value(name));
+            return branch.isValid() && branch.kind == QLatin1String("DB") && branch.api == QLatin1String("Nothing") &&
+                   !branch.has(QStringLiteral("SubAbility"));
+        });
+        if (out.modeSvars.size() < 2 || !namesOnly) {
+            out.unsupported.append(QStringLiteral("etbchoose:mode-choices"));
+        }
+        out.unsupported.removeDuplicates();
+        return out;
+    }
     if (!link.isValid() || link.kind != QLatin1String("DB") ||
         (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
          link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {
@@ -1032,7 +1073,7 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         if (spec.enterPrompt.choosePlayer) {
             // The same pick `K:ETBReplacement` asks: the opponents (or everyone) answer to the controller.
             out.playerChoice = true;
-            out.opponentsOnly = out.link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player.Opponent");
+            out.opponentsOnly = PlayerSpec::parse(out.link.param(QStringLiteral("Choices"))).isOpponentsOnly();
         }
         out.branchSvars = spec.enterPrompt.choices;
         out.coinFlip = spec.enterPrompt.coinFlip;
@@ -1555,7 +1596,10 @@ ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
 namespace
 {
 
-QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkChooseDirection(const ScriptAbility &ability,
+                                 bool playerChosen,
+                                 const QMap<QString, QString> *svars,
+                                 const TriggerScope &scope)
 {
     static const QSet<QString> keys = {"Defined"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
@@ -1563,9 +1607,17 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
     // The direction is only kept for the rest of this resolve, so the next link must be one that reads it. A choice
     // something else reads later (an attack restriction, another resolve) stays manual.
     const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
-    const bool read = !sub.isEmpty() &&
-                      (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
-                                     QLatin1String("NextPlayerInChosenDirection"));
+    bool read = !sub.isEmpty() &&
+                (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
+                               QLatin1String("NextPlayerInChosenDirection"));
+    // A closing `DB$ ChooseDirection` of an offered trigger (Mystic Barrier) is kept on the source permanent for the
+    // face's own `DefenderNotNearestToYouInChosenDirection` CantAttack static. The server's plan and its trigger
+    // runtime set the scope flag (after reading the permanent's own face); the support check instead lifts
+    // `choosedirection:unused` for the face's own trigger of that shape (script_support.cpp, checkSupport). A top-level
+    // spell or ability never has the scope, so its bare choice stays unused.
+    if (!read && svars && sub.isEmpty() && ability.kind == QLatin1String("DB") && scope.keepsDirection) {
+        read = true;
+    }
     if (!read) {
         reasons.append(QStringLiteral("choosedirection:unused"));
     }
@@ -1809,9 +1861,16 @@ void registerChooseChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("NameCard"), check);
     EffectCheck direction;
     direction.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChooseDirection(ability, playerChosen, nullptr);
+        return checkChooseDirection(ability, playerChosen, nullptr, TriggerScope());
     };
-    direction.checkWithSvars = checkChooseDirection;
+    direction.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                                  const TriggerScope &scope) {
+        return checkChooseDirection(ability, playerChosen, svars, scope);
+    };
+    direction.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen,
+                                  const QMap<QString, QString> *svars) {
+        return checkChooseDirection(ability, playerChosen, svars, TriggerScope());
+    };
     registry.add(QStringLiteral("ChooseDirection"), direction);
     EffectCheck evenOdd;
     evenOdd.check = [](const ScriptAbility &ability, bool playerChosen) {

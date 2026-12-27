@@ -80,17 +80,18 @@ TEST(RepeatTargeted, SmokeSpiritsAidTargetKeysOnTheLoop)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
-TEST(RepeatTargeted, LoopsOverTargetedPlayersStayManual)
+TEST(RepeatTargeted, TargetedPlayerLoopsStayManual)
 {
-    // Kaboom!: players or planeswalkers. Will of the Abzan: TargetedPlayer. The server loop reads target cards only.
-    EXPECT_FALSE(reasonsOf("SP$ RepeatEach | ValidTgts$ Player,Planeswalker | TargetMin$ 0 | TargetMax$ 2 | "
-                           "RepeatTargeted$ Targeted | RepeatSubAbility$ DBPump",
-                           kPump)
-                     .isEmpty());
-    EXPECT_FALSE(reasonsOf("SP$ RepeatEach | ValidTgts$ Any | TargetMin$ 0 | TargetMax$ 2 | RepeatTargeted$ True | "
-                           "RepeatSubAbility$ DBPump",
-                           kPump)
-                     .isEmpty());
+    // Will of the Abzan: TargetedPlayer iterates players and stays refused. (Kaboom! and Soulfire Eruption, whose
+    // targets are players, planeswalkers and creatures in one list, are read as one pass per chosen target: t8-1033.)
+    EXPECT_TRUE(reasonsOf("SP$ RepeatEach | ValidTgts$ Player,Planeswalker | TargetMin$ 0 | TargetMax$ 2 | "
+                          "RepeatTargeted$ Targeted | RepeatSubAbility$ DBPump",
+                          kPump)
+                    .isEmpty());
+    EXPECT_TRUE(reasonsOf("SP$ RepeatEach | ValidTgts$ Any | TargetMin$ 0 | TargetMax$ 2 | RepeatTargeted$ True | "
+                          "RepeatSubAbility$ DBPump",
+                          kPump)
+                    .isEmpty());
     EXPECT_FALSE(reasonsOf("SP$ RepeatEach | ValidTgts$ Opponent | TargetMin$ 0 | TargetMax$ 2 | RepeatTargeted$ "
                            "TargetedPlayer | RepeatSubAbility$ DBPump",
                            kPump)

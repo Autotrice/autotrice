@@ -79,7 +79,7 @@ bool plainInt(const QString &text)
 /// that needs an answer, a roll or its own loop is left to RP2.
 bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 {
-    if (asksRememberedExileMove(link)) {
+    if (asksExiledCardMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
     }
     static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late (t8-818b)
@@ -97,7 +97,7 @@ bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 }
 
 /// t8-818a: an API whose pass is only worked out by expanding it (a coin or die picks a branch, a choice asks), so
-/// the resolver expands the later passes at the marker (`__RepeatLate`) instead of splicing the raw SVars.
+/// the resolver expands the later passes at the marker (its late-pass record) instead of splicing the raw SVars.
 bool lateExpandableApi(const ScriptAbility &link)
 {
     return link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin") ||
@@ -172,6 +172,9 @@ struct CheckRead
     const linkfacts::Writes &writes;
     QString rememberedZone; ///< the zone the pass leaves the planned Remembered set in (empty: not known)
     QString imprintedZone;  ///< likewise for the Imprinted set
+    /// t8-988: the pass pauses before a move it asks about (asksExiledCardMove), so the resolver measures the stop
+    /// on the board the pass left, after it ran: a set is counted in whatever zone its cards really reached.
+    bool liveBoard = false;
 };
 
 CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why, QSet<QString> &seen, int depth);
@@ -250,7 +253,7 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
             const QString counted = countedZone(zone.captured(1));
             const QString planned =
                 zone.captured(2) == QLatin1String("Imprinted") ? read.imprintedZone : read.rememberedZone;
-            if (counted.isEmpty() || planned.isEmpty() || planned != counted) {
+            if (counted.isEmpty() || (!read.liveBoard && (planned.isEmpty() || planned != counted))) {
                 // counted in a zone the cards haven't reached while the pass is planned
                 why = QStringLiteral("zone-set");
                 return CheckShape::Refused;
@@ -329,7 +332,9 @@ bool checkStop(const ScriptAbility &repeat,
     }
     const linkfacts::Writes writes = passWrites(pass);
     const QPair<QString, QString> setZones = plannedSetZones(pass, svars);
-    const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second};
+    const bool liveBoard =
+        std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) { return asksExiledCardMove(link); });
+    const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second, liveBoard};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {
         if (splicedPassBlocker(link, !isOptionalRepeat(repeat))) {
@@ -458,7 +463,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
                                           // T8-514: a pass, then "repeat?" between passes
                                           "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
-                                          "__RepeatPass", "__RepeatLinks", "__RepeatLate"};
+                                          "__RepeatPass", "__RepeatLinks"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString head = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
     QList<ScriptAbility> pass;

@@ -752,7 +752,8 @@ public:
             }
             buff.removedAbilityIndex = index;
         }
-        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty()) {
+        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty() ||
+            !spec.damageDrawReplacements.isEmpty()) {
             // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
                 return QStringLiteral(
@@ -761,6 +762,7 @@ public:
             buff.addTriggers = spec.triggers;
             buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.addStatics = spec.statics;     // AG2: StaticGrants::of reads the combat lines from the buff
+            buff.addDamageLines = spec.damageDrawReplacements; // t8-960: effectsupport::damageBody reads them
             buff.grantProviderId = ctx.spell->getProviderId();
         }
         if (spec.hasPower || spec.hasToughness) {

@@ -45,6 +45,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <unordered_map>
@@ -64,28 +65,7 @@ bool onBattlefield(const Server_Card *card)
 
 QString affectedZoneWordOf(const QString &zoneName)
 {
-    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zoneName == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zoneName == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zoneName == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {}; // a sideboard and anything else no Continuous line names
+    return rules::forgeWordOf(zoneName); // a sideboard and anything else no Continuous line names is empty
 }
 
 QList<Server_Card *> permanentsOf(const Server_Player *player)
@@ -789,7 +769,8 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
         return text;
     };
     for (QString item : items) {
-        if (item.startsWith(QLatin1String("Without:")) || item.startsWith(QLatin1String("Loyalty:"))) {
+        if (item.startsWith(QLatin1String("Without:")) || item.startsWith(QLatin1String("Loyalty:")) ||
+            item.startsWith(QLatin1String("From:"))) { // the card an added trigger comes from (grantedTriggersOf)
             continue;
         }
         if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
@@ -2141,8 +2122,7 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const CombatBlockSnapshot *snapshot)
 {
     auto onBattlefield = [](const Server_Card *c) {
-        return c && c->getZone() && c->getZone()->getPlayer() &&
-               c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return serverrules::onBattlefield(c) && c->getZone()->getPlayer();
     };
     auto keyOf = [](const Server_Card *c) { return qMakePair(c->getZone()->getPlayer()->getPlayerId(), c->getId()); };
     if (!onBattlefield(card)) {
@@ -3118,6 +3098,9 @@ private:
 /// again, and those nested fills must neither read nor write the per-command caches (see BoardEvalCache).
 thread_local bool goadFillActive = false;
 
+/// See factsBuiltCount().
+thread_local quint64 factsBuilt = 0;
+
 struct GoadFillGuard
 {
     GoadFillGuard()
@@ -3133,37 +3116,14 @@ struct GoadFillGuard
 };
 
 /// Whether any static or effect on the board is a `Goad$` line (or may grant one). Worked out once per evaluation
-/// cache, so a board with no goad pays no ContinuousWalk per facts read.
+/// cache. A board with no goad pays no ContinuousWalk per facts read, whatever other statics are granted there.
 bool boardMayGoad(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
     if (cache && cache->anyGoadStatic) {
         return *cache->anyGoadStatic;
     }
-    auto mayGoad = [](const rules::ScriptAbility &ability) {
-        return ability.has(QStringLiteral("Goad")) || ability.has(QStringLiteral("AddStaticAbility"));
-    };
-    auto faceMayGoad = [&](const rules::CardFace *face) {
-        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), mayGoad);
-    };
-    bool found = false;
-    if (cache) {
-        ensureStaticIndex(*cache);
-        found = cache->anyStaticGrantor;
-        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            found = found || faceMayGoad(ref.printedFace);
-        }
-        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
-            found = found || faceMayGoad(ref.printedFace);
-        }
-    } else {
-        found = true;
-    }
-    if (!found) {
-        const QList<EffectStaticSource> effects = effectStaticSources(game, library);
-        found = std::any_of(effects.cbegin(), effects.cend(),
-                            [&](const EffectStaticSource &e) { return e.face && mayGoad(e.ability); });
-    }
+    const bool found = boardStaticMayCarry(game, library, QStringLiteral("Goad"));
     if (cache) {
         cache->anyGoadStatic = found;
     }
@@ -3248,6 +3208,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
     if (!baseHit) {
+        ++factsBuilt;
         // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
         // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A
         // line that can't be read for certain leaves the fact unknown when nothing else goads the card. The walk's
@@ -3272,29 +3233,31 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 if (!goaded && !card->getFaceDown() && exists(card) && boardMayGoad(game, library)) {
                     const GoadFillGuard guard;
                     ContinuousWalk walk(game, library, card);
-                    walk.forEach([&](const ContinuousStatic &line) {
-                        if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
-                            return;
-                        }
-                        const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-                        if (!goad.supported()) {
-                            unreadable = true;
-                            return;
-                        }
-                        if (goad.condition.conditional) {
-                            const rules::Match gate = walk.gate(line, goad.condition);
-                            if (gate != rules::Match::Yes) {
-                                unreadable = unreadable || gate == rules::Match::Unknown;
+                    walk.forEach(
+                        [&](const ContinuousStatic &line) {
+                            if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
                                 return;
                             }
-                        }
-                        const rules::Match affected = walk.affects(line, goad.affected);
-                        if (affected == rules::Match::Yes) {
-                            goaded = true;
-                        } else if (affected == rules::Match::Unknown) {
-                            unreadable = true;
-                        }
-                    });
+                            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                            if (!goad.supported()) {
+                                unreadable = true;
+                                return;
+                            }
+                            if (goad.condition.conditional) {
+                                const rules::Match gate = walk.gate(line, goad.condition);
+                                if (gate != rules::Match::Yes) {
+                                    unreadable = unreadable || gate == rules::Match::Unknown;
+                                    return;
+                                }
+                            }
+                            const rules::Match affected = walk.affects(line, goad.affected);
+                            if (affected == rules::Match::Yes) {
+                                goaded = true;
+                            } else if (affected == rules::Match::Unknown) {
+                                unreadable = true;
+                            }
+                        },
+                        QStringLiteral("Goad"));
                 }
                 facts.combat.goadedKnown = goaded || !unreadable;
                 facts.combat.goaded = goaded;
@@ -3481,6 +3444,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.impended = card->isImpended();
         facts.warpedKnown = true;
         facts.warped = card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -4344,9 +4309,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             return *tableMutable;
         };
-        auto onTable = [](const Server_Card *c) {
-            return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-        };
+        auto onTable = [](const Server_Card *c) { return serverrules::onBattlefield(c); };
         // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
                                    rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
@@ -5131,11 +5094,15 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
                                         needKeywords, true, sourceZoneChanges);
+    facts.identity = quintptr(card); // lets a recorded snapshot (the declared attackers) be matched to its card
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
     fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
+    if (zone && zone->getPlayer()) {
+        facts.holderId = zone->getPlayer()->getPlayerId(); // controller on the battlefield, owner elsewhere
+    }
     return facts;
 }
 
@@ -5329,6 +5296,35 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
+    // MANA-SPENT-COMMANDER (CR 903.3, 205.3m): the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
+    // on the stack, so factsOf names no owner) and `sharesCreatureTypeWith Commander` (the creature types of the
+    // creature cards among them). Left unknown unless the spell's controller is known.
+    if (const auto *caster = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK)
+                                 ? qobject_cast<const Server_Player *>(card->getZone()->getPlayer())
+                                 : nullptr) {
+        if (caster->ownsCommander(card)) {
+            spell.card.ownerKnown = true;
+            spell.card.youOwn = true;
+        }
+        rules::CardFacts::CreatureTypeRef &ref = spell.card.commanderTypeRef;
+        ref.known = true;
+        for (const Server_Card *commander : caster->getCommanders()) {
+            const rules::CardFacts facts = factsOf(library, commander, false);
+            if (!facts.typesKnown || facts.typesMutable) {
+                ref.known = false;
+                continue;
+            }
+            if (!facts.types.contains(QStringLiteral("Creature"))) {
+                continue; // only a creature card's types can be shared (CR 205.3m)
+            }
+            ref.changeling = ref.changeling || facts.changeling;
+            for (const QString &type : facts.types) {
+                if (!ref.types.contains(type)) {
+                    ref.types.append(type);
+                }
+            }
+        }
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
     if (!face) {
         return spell;
@@ -6001,6 +5997,12 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
     game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
 }
 
+void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card)
+{
+    game->noteSacrificed(card, controller->getPlayerId());
+    noteSacrificeHistory(game, controller, card);
+}
+
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
@@ -6322,6 +6324,61 @@ bool isGrantingTypes()
 bool readingHalfway()
 {
     return keywordRemovalWalkActive() || checkingPair;
+}
+
+int factsWalkFlags()
+{
+    if (RefCardsScope::current() || TriggeredObjectsScope::current()) {
+        return -1;
+    }
+    return (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) | (grantingTypes ? 4 : 0) |
+           (judgingAbilityChanges ? 8 : 0) | (keywordRemovalWalkActive() ? 16 : 0) | (checkingPair ? 32 : 0) |
+           (goadFillActive ? 64 : 0) | (matchingNameStatic ? 128 : 0) | (fillingPowerExtremes ? 256 : 0) |
+           (unscopedAbilityRead ? 512 : 0);
+}
+
+quint64 factsBuiltCount()
+{
+    return factsBuilt;
+}
+
+bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key)
+{
+    const auto faceMay = [&key](const rules::CardFace *face) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [&](const rules::ScriptAbility &line) {
+                   return rules::staticMayCarry(*face, line, key);
+               });
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            if (faceMay(ref.printedFace)) {
+                return true;
+            }
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            if (faceMay(ref.printedFace)) {
+                return true;
+            }
+        }
+    } else {
+        for (const Server_Player *player : livePlayers(game)) {
+            for (const char *name :
+                 {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK}) {
+                const Server_CardZone *zone = player->getZones().value(name, nullptr);
+                for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (!card->getFaceDown() && exists(card) && faceMay(textBoxFaceOf(library, card))) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    const QList<EffectStaticSource> effects =
+        effectStaticSources(game, library) + scopedEffectStaticSources(game, library);
+    return std::any_of(effects.cbegin(), effects.cend(), [&key](const EffectStaticSource &effect) {
+        return effect.face && rules::staticMayCarry(*effect.face, effect.ability, key);
+    });
 }
 
 namespace
@@ -6727,6 +6784,39 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
         }
         invalidateActiveEvalCache(game);
     }
+}
+
+void noteTargetVanished(Server_Game *game,
+                        Server_Card *spell,
+                        Server_ArrowTarget *target,
+                        const Server_CardZone *leftZone)
+{
+    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
+    VanishedTarget gone;
+    if (qobject_cast<Server_Player *>(target)) {
+        gone.player = true;
+        gone.known = true;
+    } else if (const auto *card = qobject_cast<Server_Card *>(target)) {
+        const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
+                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                      : nullptr;
+        const Server_CardZone *zone = card->getZone() ? card->getZone() : leftZone;
+        const Server_CardZone *spellZone = spell->getZone();
+        if (library && zone && zone->getPlayer() && spellZone && spellZone->getPlayer()) {
+            const bool youControl = zone->getPlayer() == spellZone->getPlayer();
+            gone.facts = factsOf(*library, card, youControl);
+            if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                gone.facts.ownerKnown = true; // every other zone belongs to its owner
+                gone.facts.youOwn = youControl;
+            }
+            gone.zone = zone->getName();
+            gone.controllerId = zone->getPlayer()->getPlayerId();
+            gone.known = true;
+        }
+    }
+    QList<VanishedTarget> all = spell->getVanishedFacts();
+    all.append(gone);
+    spell->setVanishedFacts(all);
 }
 
 } // namespace serverrules

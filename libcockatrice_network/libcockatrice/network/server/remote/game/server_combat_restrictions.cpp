@@ -500,18 +500,20 @@ QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
             continue;
         }
         ContinuousWalk walk(ctx.game, ctx.library, candidate);
-        walk.forEach([&](const ContinuousStatic &line) {
-            if (!line.ability->has(QStringLiteral("Goad")) || !line.player) {
-                return;
-            }
-            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-            if (!goad.supported() ||
-                (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
-                walk.affects(line, goad.affected) != rules::Match::Yes) {
-                return;
-            }
-            add(candidate->getId(), line.player->getPlayerId());
-        });
+        walk.forEach(
+            [&](const ContinuousStatic &line) {
+                if (!line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                    return;
+                }
+                const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                if (!goad.supported() ||
+                    (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
+                    walk.affects(line, goad.affected) != rules::Match::Yes) {
+                    return;
+                }
+                add(candidate->getId(), line.player->getPlayerId());
+            },
+            QStringLiteral("Goad"));
     }
     return result;
 }
@@ -899,14 +901,48 @@ bool unlessDefenderAllows(Context &ctx,
     return false;
 }
 
+/// The direction @p source's `DefenderNotNearestToYouInChosenDirection` static applies (empty when another
+/// permanent's choice takes its place, so only one such static bars an attack). Each source's static is its own
+/// continuous effect for as long as it is on the battlefield (CR 611.3a); a face marked `NonStackingEffect` (Mystic
+/// Barrier: "the last chosen direction") yields to the permanent still on the battlefield whose direction was chosen
+/// most recently, by the order the choices were made (a permanent that chose again at its upkeep made the latest
+/// choice, whenever it entered). Read live, so the next most recent choice applies once that permanent leaves, and
+/// undoing a choice restores the direction and its place in the order together. A face without the mark (Pramikon)
+/// keeps its own direction.
+QString effectiveChosenDirection(Context &ctx, const Server_Card *source)
+{
+    if (!source) {
+        return QString();
+    }
+    const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(ctx.library, source);
+    if (!face || !rules::isNonStackingEffect(*face)) {
+        return source->getChosenParity();
+    }
+    const Server_Card *winner = source;
+    for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
+            if (card == source || card->getChosenParity().isEmpty() || card->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *other = serverrules::faceOf(ctx.library, card);
+            if (other && rules::hasChosenDirectionStatic(*other) && rules::isNonStackingEffect(*other) &&
+                (winner->getChosenParity().isEmpty() ||
+                 card->getChosenParitySequence() > winner->getChosenParitySequence())) {
+                winner = card;
+            }
+        }
+    }
+    return winner == source ? source->getChosenParity() : QString();
+}
+
 /// `DefenderNotNearestToYouInChosenDirection$`: whether @p attack goes at a player other than the nearest opponent of
-/// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Seats run in player-id order and
-/// a player who has left the game is skipped; right is the next seat, as ChooseDirection's other readers take it. A
+/// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Players are taken in seat
+/// order and one who has left the game is skipped; left is the next seat, as the turn order passes to the left. A
 /// source with no direction chosen bars nothing. Only a player or a planeswalker is judged: the restriction names no
 /// battle, so an attack on a battle is never barred, whoever controls or protects it.
 bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Server_Card *source)
 {
-    const QString chosen = source ? source->getChosenParity() : QString();
+    const QString chosen = effectiveChosenDirection(ctx, source);
     if (chosen != QLatin1String("Left") && chosen != QLatin1String("Right")) {
         return false;
     }
@@ -917,12 +953,8 @@ bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Se
             return false;
         }
     }
-    QList<const Server_Player *> seats;
-    for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
-        seats.append(player);
-    }
-    std::sort(seats.begin(), seats.end(),
-              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+    const QList<Server_Player *> seats =
+        effectsupport::playersInSeatOrder(ctx.game, serverrules::livePlayers(ctx.game));
     int from = -1;
     for (int i = 0; i < seats.size(); ++i) {
         if (seats[i]->getPlayerId() == attack.attackerPlayerId) {
@@ -932,7 +964,7 @@ bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Se
     if (from < 0 || seats.size() < 2) {
         return false;
     }
-    const int step = chosen == QLatin1String("Right") ? 1 : -1;
+    const int step = serverrules::chosenDirectionSeatStep(chosen == QLatin1String("Right"));
     const int nearest = (from + step + int(seats.size())) % int(seats.size());
     return seats[nearest]->getPlayerId() != attack.defenderPlayerId;
 }

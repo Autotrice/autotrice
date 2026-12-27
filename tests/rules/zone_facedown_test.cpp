@@ -65,10 +65,19 @@ TEST(ZoneFaceDown, SetTypeWithoutCreatureStaysManual)
 {
     const FaceSupport s = supportOf(
         "Name:Test Face Down Set Type\nManaCost:2 R\nTypes:Creature\nPT:3/2\nA:DB$ ChangeZone | Defined$ Self | "
-        "Origin$ Graveyard | Destination$ Battlefield | FaceDown$ True | FaceDownSetType$ Land & Forest\n");
+        "Origin$ Graveyard | Destination$ Battlefield | FaceDown$ True | FaceDownSetType$ Artifact & Dragon\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
     EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.FaceDownSetType")));
+}
+
+TEST(ZoneFaceDown, SetTypeLandForestIsSupported)
+{
+    const FaceSupport s =
+        supportOf("Name:Test Face Down Land\nManaCost:2 R\nTypes:Creature\nPT:3/2\nA:DB$ ChangeZone | Defined$ Self | "
+                  "Origin$ Graveyard | Destination$ Battlefield | FaceDown$ True | FaceDownSetType$ Land & Forest\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.FaceDownSetType")));
 }
 
 TEST(ZoneFaceDown, TargetedFaceDownWithSetTypeIsSupported)

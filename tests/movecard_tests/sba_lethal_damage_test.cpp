@@ -1,6 +1,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
@@ -50,6 +51,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -104,9 +107,9 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
-    {"giant", "Name:Test Giant\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"giant",
+     "Name:Test Giant\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact Creature Golem\nPT:2/2\nK:Indestructible\n"},
@@ -120,14 +123,17 @@ const char *kScripts[][2] = {
               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
               "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"brute", "Name:Test Brute\nManaCost:3\nTypes:Creature Giant\nPT:3/3\n"},
+    {"ward", "Name:Test Ward\nManaCost:2 W\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Indestructible\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Giant", "Test Shield", "Test Bear", "Test Bear", "Test Bear", "Test Rock",
-                             "Test Warden", "Test Banner", "Test Lord", "Test Sweep", "Test Dirge", "Test Brute"}) {
+    for (const char *name :
+         {"Test Giant", "Test Shield", "Test Bear", "Test Bear", "Test Bear", "Test Rock", "Test Warden", "Test Banner",
+          "Test Lord", "Test Sweep", "Test Dirge", "Test Brute", "Test Ward"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -414,7 +420,6 @@ protected:
 
 } // namespace
 
-
 TEST_F(LethalTest, ToughnessDroppingBelowMarkedDamageDestroysTheCreature)
 {
     startGame();
@@ -426,6 +431,21 @@ TEST_F(LethalTest, ToughnessDroppingBelowMarkedDamageDestroysTheCreature)
     setDamage(players[1], bear, 2);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     removeBanner(players[0], banner);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(LethalTest, AShieldCounterDoesNotStopLethalDamageAlreadyMarked)
+{
+    startGame();
+    Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    setDamage(players[1], bear, 2);
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("shield"), 1));
+    removeBanner(players[0], banner);
+    // CR 122.1c: it only replaces destruction by an effect, not by the lethal-damage check.
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
@@ -694,4 +714,40 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
     ASSERT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId)->getDamage(), 2);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(LethalTest, DamagedCreatureDiesOnceItLosesIndestructible)
+{
+    startGame();
+    Server_Card *ward = put(players[0], "Test Ward", ZoneNames::TABLE);
+    ASSERT_NE(ward, nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Sweep", nullptr, ges), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    removeBanner(players[0], ward);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(LethalTest, LethalVerdictIsTheOneDecisionBehindTheLadderAndTheSbaFinder)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    using creaturedamage::LethalVerdict;
+    const rules::CardScriptLibrary &lib = server.library;
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 3, 3, 3, false), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 2, 3, 2, false), LethalVerdict::Survives);
+    // Deathtouch is lethal with any damage, or none (-1/-1 counters).
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 3, 0, true), LethalVerdict::Lethal);
+    // The verdict keeps develop's `damage >= toughness`: a creature with no toughness and damage is lethal (the
+    // ladder guards "nothing marked" itself; the SBA finder uses lethalDamageReached, which skips toughness <= 0).
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, 0, 1, false), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, -1, 1, false), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 0, 0, false), LethalVerdict::Lethal);
+    EXPECT_TRUE(creaturedamage::lethalDamageReached(3, 3));
+    EXPECT_FALSE(creaturedamage::lethalDamageReached(0, 0));
+    EXPECT_FALSE(creaturedamage::lethalDamageReached(2, 3));
 }

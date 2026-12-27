@@ -19,6 +19,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "library_ledger.h"
 #include "replacement_body.h"
 #include "resolve_arms.h"
 
@@ -416,8 +417,9 @@ public:
             return QStringLiteral("the card chosen for Learn is no longer there; resolve it by hand");
         }
         if (!fetch) {
-            effectsupport::DrawCheckContext dctx;
-            dctx.handSizeDelta = -1;
+            effectsupport::DrawCheckContext dctx =
+                ctx.libraryPlan ? ctx.libraryPlan->checkFor(player) : effectsupport::DrawCheckContext();
+            dctx.handSizeDelta -= 1; // the discard comes first
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                 ctx.game, *ctx.library, player, 1, dctx, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {

@@ -147,6 +147,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenNumber.reset();
         chosenNumberSecret = false;
         chosenParity.clear();
+        chosenParitySequence = 0;
         chosenMode.clear();
         chosenPlayerId = -1;
     }
@@ -171,6 +172,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     summoningSick = false;
     controlStamp = 0;
     hasteReported = false;
+    eotBuffsReported.clear();
+    grantedKeywordsReported.clear();
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -221,6 +224,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        vanishedFacts.clear();
         exiledByPlayerId = -1; // EXILED-BY-YOU: a new object was exiled by nobody yet
         surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
@@ -285,6 +289,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -344,6 +349,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -414,7 +420,8 @@ void CardRulesState::clearActivations()
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;
-    for (const QString &part : {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity}) {
+    for (const QString &part :
+         {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity, chosenMode}) {
         if (!part.isEmpty()) {
             parts.append(part);
         }
@@ -469,6 +476,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     const QString liveActiveFace = activeFace;
     const bool liveSummoningSick = summoningSick;
     const bool liveHasteReported = hasteReported;
+    const QString liveEotBuffsReported = eotBuffsReported;
+    const QStringList liveGrantedKeywordsReported = grantedKeywordsReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -481,6 +490,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     hasteReported = liveHasteReported;
+    eotBuffsReported = liveEotBuffsReported;
+    grantedKeywordsReported = liveGrantedKeywordsReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -1113,7 +1124,7 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
             // Keywords the battlefield's statics grant this card, recomputed from the board for each snapshot.
             if (!hidden && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
                 if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-                    for (const QString &keyword : grantedKeywordsOf(game, *library, this).keywords) {
+                    for (const QString &keyword : shownGrantedKeywords(game, *library, this)) {
                         info->add_granted_keywords(keyword.toStdString());
                     }
                     // Haste from the script, until-end-of-turn grants and statics (the combat keyword list).

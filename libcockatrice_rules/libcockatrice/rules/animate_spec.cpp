@@ -14,6 +14,7 @@
 #include "land_play_static.h"
 #include "mana_ability.h"
 #include "play_permission_static.h"
+#include "replacement_spec.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -35,7 +36,7 @@ void refuse(AnimateSpec &spec, const QString &reason)
 
 bool isTrue(const QString &value)
 {
-    return value.trimmed() == QLatin1String("True");
+    return value.trimmed() == QLatin1String("True"); // takes a bare value (not a key), so no ScriptAbility::flag
 }
 
 /// A power or toughness: an integer, or the name of an SVar CountExpr can read.
@@ -380,20 +381,33 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
         // animated permanent's own play permission for the animation's duration. The server lists it from the buff
         // (playPermissionsOf reads StaticGrants::of with the receiver as host), so it ends with the buff, the
         // receiver leaving or the resolve being undone. Only the plain permission for the host's controller is read:
-        // a gate, a limit, another player, a price word or any other key stays manual.
+        // a limit, another player, a price word or any other key stays manual. A `CheckSVar$` gate is read only for a
+        // card kept in exile (`EffectZone$ Exile`, Monk Class): the server judges it each time the card is offered
+        // (CR 611.3), and the gate must be a count the rules can read.
         if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
             line.has(QStringLiteral("MayPlay"))) {
             static const QSet<QString> plainKeys = {"Mode", "Affected", "MayPlay", "AffectedZone", "EffectZone"};
-            bool plain = true;
-            for (const auto &param : line.params) {
-                plain = plain && (isIgnoredParam(param.first) || plainKeys.contains(param.first));
-            }
+            static const QSet<QString> exileGateKeys = {"CheckSVar", "SVarCompare"};
             const PlayPermissionStatic permission = PlayPermissionStatic::parse(line);
             const QString effectZone = permission.effectZone.trimmed();
-            plain = plain && permission.isSupported() && permission.who == PlayPermissionStatic::Who::You &&
-                    !permission.condition.conditional && permission.limit == 0 && !permission.laterTurn &&
-                    !permission.topOnly && !permission.zone.isEmpty() &&
-                    (effectZone.isEmpty() || effectZone == QLatin1String("Battlefield"));
+            const bool inExile = effectZone == QLatin1String("Exile");
+            bool plain = true;
+            for (const auto &param : line.params) {
+                plain = plain && (isIgnoredParam(param.first) || plainKeys.contains(param.first) ||
+                                  (inExile && exileGateKeys.contains(param.first)));
+            }
+            // A kept-in-exile grant must carry a readable gate; an ungated one stays manual.
+            bool gateOk = inExile ? false : !permission.condition.conditional;
+            if (inExile && permission.condition.conditional) {
+                const StaticCondition &gate = permission.condition;
+                gateOk = gate.hasSVarCheck && !gate.hasSecondSVarCheck && !gate.hasThirdSVarCheck &&
+                         !gate.hasPresence && gate.named.isEmpty() && gate.phases.isEmpty() && gate.isSupported() &&
+                         CountExpr::parseAmount(gate.svarName, svars).isSupported();
+            }
+            plain = plain && permission.isSupported() && permission.who == PlayPermissionStatic::Who::You && gateOk &&
+                    permission.limit == 0 && !permission.laterTurn && !permission.topOnly &&
+                    !permission.zone.isEmpty() &&
+                    (effectZone.isEmpty() || effectZone == QLatin1String("Battlefield") || inExile);
             if (!plain) {
                 refuse(spec, QStringLiteral("grants:staticAbilities.MayPlay"));
                 for (const QString &reason : permission.reasons) {
@@ -468,6 +482,33 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                     }
                     continue;
                 }
+                if (!spec.statics.contains(name)) {
+                    spec.statics.append(name);
+                }
+                continue;
+            }
+        }
+        // `Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ N | AddToughness$ M` ("Equipped creature gets
+        // +N/+M"): the granted Equipment's own pump, read from the buff by the P/T pass with the holder as the line's
+        // source. Only plain integers on the permanent it is attached to are read; a gate, a count, another key or
+        // another selector stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Equipped") &&
+            (line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness")))) {
+            bool plain = true;
+            for (const auto &param : line.params) {
+                const QString &key = param.first;
+                if (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
+                    bool ok = false;
+                    param.second.trimmed().toInt(&ok);
+                    plain = plain && ok;
+                } else if (key == QLatin1String("Affected")) {
+                    plain = plain && param.second.trimmed() == QLatin1String("Creature");
+                } else if (!isIgnoredParam(key) && key != QLatin1String("AffectedDefined")) {
+                    plain = false;
+                }
+            }
+            if (plain) {
                 if (!spec.statics.contains(name)) {
                     spec.statics.append(name);
                 }
@@ -773,6 +814,30 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
             untap.value(QStringLiteral("ValidStepTurnToController")) == QLatin1String("You") &&
             untap.value(QStringLiteral("Layer")) == QLatin1String("CantHappen")) {
             spec.untapHeldCounter = m.captured(1);
+            return;
+        }
+    }
+    // "If this creature would deal combat damage to a player, prevent that damage" and run a body in its place
+    // (Sokrates: its controller and that player each draw half that many cards). The line is the creature's own
+    // (`ValidSource$ Card.Self`), read by the same DamageDone body reader a printed line goes through; the server holds
+    // it on the buff and offers it as the creature's line until the buff ends.
+    {
+        const QMap<QString, QString> damage = lineParams(svars, name, "Event", "DamageDone");
+        if (!damage.isEmpty()) {
+            CardFace face;
+            face.svars = svars;
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            const ReplacementSpec read = ReplacementSpec::parse(face, line);
+            if (damage.value(QStringLiteral("ValidSource")) == QLatin1String("Card.Self") &&
+                damage.value(QStringLiteral("ValidTarget")) == QLatin1String("Player") &&
+                damage.value(QStringLiteral("IsCombat")) == QLatin1String("True") &&
+                damage.value(QStringLiteral("Prevent")) == QLatin1String("True") &&
+                read.kind == ReplacementSpec::DamageBodyLine &&
+                read.damageBody.api == ReplacementSpec::DamageBody::Chain && read.bodySupported(face)) {
+                spec.damageDrawReplacements.append(name);
+            } else {
+                refuse(spec, QStringLiteral("grants:Replacements"));
+            }
             return;
         }
     }
@@ -1241,12 +1306,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         }
     }
 
-    // A keyword or activated-ability grant on the same line is one effect with the removal: the removal applies
-    // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
-    // and static abilities granted by the same line would have to outlast the removal through another reader, and a
-    // leaving replacement would contradict it: those stay manual.
-    if (spec.removeAllAbilities &&
-        (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
+    // A keyword, activated-ability or static grant on the same line is one effect with the removal: the removal applies
+    // first and the grant after it (grantedSurvives reads the buff as the same line), so all ride the buff; each
+    // buff reader passes the buff's removeAllAbilities. Triggers granted by the same line would have to outlast the
+    // removal through another reader, and a leaving replacement would contradict it: those stay manual.
+    if (spec.removeAllAbilities && (!spec.triggers.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 

@@ -425,7 +425,7 @@ TEST_F(DisguiseWardTest, TurningACloakedPermanentFaceDownByHandAgainGivesNoWard)
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
-TEST_F(DisguiseWardTest, AnonymousWardOfferRefusesCleanlyWhenSourceLeavesBeforeResolve)
+TEST_F(DisguiseWardTest, AnonymousWardStillAsksWhenItsSourceLeftBeforeResolve)
 {
     startGame();
     Server_Card *first = place(players[1], "Test Disguiser", ZoneNames::TABLE);
@@ -435,10 +435,16 @@ TEST_F(DisguiseWardTest, AnonymousWardOfferRefusesCleanlyWhenSourceLeavesBeforeR
     ASSERT_EQ(offers(players[1]).size(), 1);
     Server_Card *offer1 = offers(players[1])[0];
     ASSERT_EQ(moveCmd(players[1], {first}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_NE(resolveCmd(players[1], offer1), Response::RespOk);
+    // The trigger is independent of its source (CR 113.7a): the Ward {2} it had is still asked for.
+    ASSERT_EQ(resolveCmd(players[1], offer1), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+    EXPECT_TRUE(pending->spec.text.contains("a face-down card")) << pending->spec.text.toStdString();
 }
 
-TEST_F(DisguiseWardTest, AnonymousWardOfferHandlesSourceTurningFaceUpBeforeResolve)
+TEST_F(DisguiseWardTest, AnonymousWardStillAsksWhenItsSourceTurnedFaceUpBeforeResolve)
 {
     startGame();
     Server_Card *second = place(players[1], "Test Disguiser", ZoneNames::TABLE);
@@ -456,9 +462,10 @@ TEST_F(DisguiseWardTest, AnonymousWardOfferHandlesSourceTurningFaceUpBeforeResol
         ASSERT_EQ(send(players[1], flip), Response::RespOk);
         ASSERT_FALSE(second->getFaceDown());
     }
-    // Turning a Disguise permanent face-up drops its face-down Ward {2}; the Ward branch refuses cleanly.
-    EXPECT_NE(resolveCmd(players[1], offer2), Response::RespOk);
-    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    // Turning it face up drops its Ward {2}, but the trigger already on the stack keeps the cost it had.
+    ASSERT_EQ(resolveCmd(players[1], offer2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
 }
 
 } // namespace
