@@ -1129,6 +1129,9 @@ struct ReplacementSpec
         /// keywords it gains and `staticAbilities$` SVars of its own face it keeps.
         QStringList animateKeywords;
         QStringList animateStatics;
+        /// The body then makes a reflexive trigger (`DB$ ImmediateTrigger | Execute$ <SVar>`, Pharika's Spawn): the
+        /// name of the link's SVar. The card's own line only; the server puts the offer on the stack after it enters.
+        QString immediateSvar;
     } rememberedCounters;
 
     /**

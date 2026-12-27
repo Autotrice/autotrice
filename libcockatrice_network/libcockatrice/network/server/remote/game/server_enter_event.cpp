@@ -6,6 +6,7 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/replacement_body.h"
 #include "effects/replacement_order.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -4499,12 +4500,48 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     return;
                 }
             }
+            // `... | SubAbility$ <ImmediateTrigger>` (Pharika's Spawn): the reflexive trigger is planned now, so an
+            // Execute$ chain the planner cannot read refuses before anything changes, and put on the stack once the
+            // card is on the battlefield with its counters (CR 603.12).
+            QList<std::shared_ptr<PlannedEffect>> reflexive;
+            if (!read.immediateSvar.isEmpty()) {
+                EffectPlanContext outer;
+                outer.game = game;
+                outer.caster = controller;
+                outer.library = &library;
+                outer.spell = card;
+                outer.sourcePermanent = card;
+                outer.svars = &lineFace.svars;
+                outer.players = live;
+                outer.ask = [](const PromptSpec &, QStringList &) { return false; };
+                rules::ReplacementSpec tailSpec;
+                tailSpec.runChain = rules::ReplacementSpec::RunChain{QStringLiteral("SubAbility"),
+                                                                     rules::ScriptAbility::parse(lineFace.svars.value(
+                                                                         read.immediateSvar)),
+                                                                     false};
+                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, lineFace, tailSpec};
+                request.enforceAllowList = false;
+                const QString reason = effecthandlers::planReplacementBody(request, reflexive);
+                if (!reason.isEmpty() || reflexive.isEmpty()) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {reason.isEmpty() ? QStringLiteral("its reflexive trigger is not readable")
+                                                         : reason,
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+            }
             for (const QString &counterType : read.counterTypes) {
                 const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
                                                                        baseAmount, controller, enteringSet);
                 effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
+            QList<ResolveUndoStep> discarded;
+            for (const std::shared_ptr<PlannedEffect> &effect : reflexive) {
+                effect->execute(ges, undoSteps ? *undoSteps : discarded);
+            }
         };
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
