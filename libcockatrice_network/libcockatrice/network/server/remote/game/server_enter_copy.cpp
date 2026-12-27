@@ -2201,17 +2201,14 @@ void EnterPromptQueue::clearRefusedPlans()
 int EnterPromptQueue::nextToAsk(const Server_Game *game) const
 {
     // An active player who has just left still has a seat to count from (CR 800.4m).
-    const QList<int> seats =
-        game->getSeatOrder().contains(game->getActivePlayer()) ? game->getSeatOrder() : game->getSeatHistory();
-    const int active = int(seats.indexOf(game->getActivePlayer()));
+    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&](const Entry &entry) {
         const Server_Card *card = presentCard(game, entry);
-        const int seat = card ? int(seats.indexOf(card->getZone()->getPlayer()->getPlayerId())) : -1;
-        if (seat < 0 || active < 0) {
-            return 0;
-        }
-        const int count = int(seats.size());
-        return ((game->isTurnOrderReversed() ? active - seat : seat - active) + count) % count;
+        const int id = card && card->getZone() && card->getZone()->getPlayer()
+                           ? card->getZone()->getPlayer()->getPlayerId()
+                           : -1;
+        const qsizetype at = seats.indexOf(id);
+        return at < 0 ? 0 : int(at);
     };
     const auto inProgress = [](const Entry &entry) { return entry.cardAnswerRecord > 0 || entry.promptAnswered; };
     int best = -1;

@@ -8629,15 +8629,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // order (Opponent: each opponent in turn until one pays).
                 // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
                 // player who has conceded is skipped, so the next live player in turn order is asked first.
-                QList<int> seats = game->getSeatOrder();
-                if (game->isTurnOrderReversed()) {
-                    std::reverse(seats.begin(), seats.end());
-                }
-                for (Server_Player *p : std::as_const(players)) {
-                    if (!seats.contains(p->getPlayerId())) {
-                        seats.append(p->getPlayerId());
-                    }
-                }
+                const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
                 QList<Server_Player *> named = players;
                 if (unless.payer == rules::UnlessSpec::Payer::Defined) {
                     const QString earlierRefusal = definedRefusal;
@@ -8662,9 +8654,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
-                const int start = qMax(0, int(seats.indexOf(game->getActivePlayer())));
-                for (int i = 0; i < seats.size(); ++i) {
-                    const int id = seats.at((start + i) % seats.size());
+                for (int id : seats) {
                     for (Server_Player *p : std::as_const(named)) {
                         if (p->getPlayerId() == id) {
                             payers.append(p);

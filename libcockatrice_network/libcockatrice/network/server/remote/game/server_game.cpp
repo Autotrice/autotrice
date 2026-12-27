@@ -8402,6 +8402,82 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
 }
 } // namespace
 
+namespace
+{
+/// Whether @p id is a player still in the game (not conceded).
+bool livePlayerId(const QMap<int, Server_AbstractPlayer *> &players, int id)
+{
+    const Server_AbstractPlayer *p = players.value(id, nullptr);
+    return p && !p->getConceded();
+}
+} // namespace
+
+QList<int> Server_Game::liveSeatOrder() const
+{
+    if (seatOrder.isEmpty()) {
+        return {};
+    }
+    const QMap<int, Server_AbstractPlayer *> players = getPlayers();
+    QList<int> seats;
+    for (int id : seatOrder) {
+        if (livePlayerId(players, id)) {
+            seats.append(id);
+        }
+    }
+    // A live player without a seat follows the seated ones by id, as nextTurn() does.
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        if (it.value() && !it.value()->getConceded() && !seats.contains(it.key())) {
+            seats.append(it.key());
+        }
+    }
+    return seats;
+}
+
+QList<int> Server_Game::seatsFrom(int fromId, int step) const
+{
+    if (seatOrder.isEmpty() || (step != SEAT_STEP_LEFT && step != SEAT_STEP_RIGHT)) {
+        return {};
+    }
+    const QMap<int, Server_AbstractPlayer *> players = getPlayers();
+    // The seat history still places a player who just left (CR 800.4m); otherwise the seat order does.
+    QList<int> base = seatOrder;
+    if (!base.contains(fromId) && seatHistory.contains(fromId)) {
+        base = seatHistory;
+    }
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        if (it.value() && !it.value()->getConceded() && !base.contains(it.key())) {
+            base.append(it.key());
+        }
+    }
+    const qsizetype count = base.size();
+    const qsizetype anchor = base.indexOf(fromId);
+    if (count == 0 || anchor < 0) {
+        return {};
+    }
+    const bool anchorLive = livePlayerId(players, fromId);
+    QList<int> out;
+    for (qsizetype offset = anchorLive ? 0 : 1; offset < count + (anchorLive ? 0 : 1); ++offset) {
+        const qsizetype at = ((anchor + step * offset) % count + count) % count;
+        const int id = base.at(at);
+        if (livePlayerId(players, id)) {
+            out.append(id);
+        }
+    }
+    return out;
+}
+
+int Server_Game::nextSeatFrom(int fromId, int step) const
+{
+    const QList<int> seats = seatsFrom(fromId, step);
+    if (seats.isEmpty()) {
+        return -1;
+    }
+    if (seats.first() == fromId) {
+        return seats.size() > 1 ? seats.at(1) : -1;
+    }
+    return seats.first();
+}
+
 void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
