@@ -1510,16 +1510,48 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 remembered->amount.reset();
             }
         } else if (link.api == QLatin1String("ChoosePlayer")) {
-            // t8-1051: "choose an opponent" inside a body: the body's controller picks one of the live opponents (no
-            // prompt when only one is left); a later GainControl reads it as `NewController$ ChosenPlayer`.
-            QList<Server_Player *> choosable;
-            for (Server_Player *p : players) {
-                if (p != controller && !p->getConceded()) {
-                    choosable.append(p);
+            // t8-1051: "choose a player" inside a body: the body's controller picks one of the live players
+            // `Choices$` names (no prompt when only one is left); a later GainControl reads it as
+            // `NewController$ ChosenPlayer`. review-B3: the list is read by the shared player reader, as the
+            // resolver's ChoosePlayer reads it; a form it refuses stays manual, never a shorter list.
+            // review-B3 follow-up: every other key the resolver's ChoosePlayer reads is honoured here or refuses the
+            // body, never dropped. ChoiceTitle$ is the prompt's text; Secretly$ changes nothing (the prompt is private
+            // to the chooser); RememberChosen$ True keeps the pick for a later `IsRemembered` read. A random pick, a
+            // branch spliced in after the pick or when nobody can be picked, a gate on the pick and a chooser other
+            // than the body's controller are not planned in a body.
+            if (const QString chooser = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+                chooser != QLatin1String("You")) {
+                return refuse(request, link.api,
+                              QStringLiteral("a player choice made by %1 inside a replacement can't be asked here; "
+                                             "resolve it by hand")
+                                  .arg(chooser));
+            }
+            for (const QString &key : {QStringLiteral("Random"), QStringLiteral("ChooseSubAbility"),
+                                       QStringLiteral("CantChooseSubAbility")}) {
+                if (link.has(key)) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("a player choice with %1$ inside a replacement isn't planned; resolve "
+                                                 "it by hand")
+                                      .arg(key));
                 }
             }
+            for (const auto &[key, value] : link.params) {
+                Q_UNUSED(value);
+                if (key.startsWith(QLatin1String("Condition"))) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("a player choice gated by %1$ inside a replacement isn't planned; "
+                                                 "resolve it by hand")
+                                      .arg(key));
+                }
+            }
+            QList<Server_Player *> choosable;
+            if (const QString reason = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Choices")).trimmed()), ctx, choosable);
+                !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
+            }
             if (choosable.isEmpty()) {
-                return refuse(request, link.api, QStringLiteral("there is no opponent to choose"));
+                return refuse(request, link.api, QStringLiteral("there is no player to choose"));
             }
             Server_Player *picked = choosable.size() == 1 ? choosable.first() : nullptr;
             if (!picked) {
@@ -1528,7 +1560,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 prompt.responderId = controller->getPlayerId();
                 prompt.min = 1;
                 prompt.max = 1;
-                prompt.text = QStringLiteral("Choose an opponent");
+                prompt.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
                 for (Server_Player *p : choosable) {
                     prompt.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                            QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
@@ -1548,10 +1580,16 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     }
                 }
                 if (!picked) {
-                    return refuse(request, link.api, QStringLiteral("no opponent was chosen; resolve it by hand"));
+                    return refuse(request, link.api, QStringLiteral("no player was chosen; resolve it by hand"));
                 }
             }
             ctx.chosenPlayer = picked;
+            if (ctx.remembered && link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+                // The resolver's RememberChosen$: the pick joins this resolve's remembered players, read by the
+                // shared player reader (`Choices$ Player.IsRemembered`, `Defined$ Remembered`).
+                ctx.remembered->players.append(picked);
+                ctx.remembered->playersProduced = true;
+            }
             if (request.spec.events & rules::ReplacementSpec::TransformEvent) {
                 // t8-1052: "as it transforms, choose an opponent" is remembered on the permanent ("the chosen
                 // player", read later by its triggers); undo clears it.

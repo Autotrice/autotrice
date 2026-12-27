@@ -1,8 +1,8 @@
 # Registration and password-reset e-mail
 
 Servatrice sends activation and password-reset codes with its own SMTP client (`[smtp]` in `servatrice.ini`).
-For commander.tasogare.moe it sends through Google Workspace, from a dedicated account,
-`autotriceregistration@tasogare.moe`. Its password never goes in git.
+commander.tasogare.moe sends through Google Workspace from a dedicated account, `autotriceregistration@tasogare.moe`.
+Its password never goes in git.
 
 ## One-time setup
 
@@ -10,16 +10,16 @@ For commander.tasogare.moe it sends through Google Workspace, from a dedicated a
 
 1. Admin console → Directory → Users → Add new user: `autotriceregistration@tasogare.moe`.
 2. Sign in as that user once. Turn on 2-Step Verification (Google Account → Security).
-3. Still signed in as that user: Google Account → Security → App passwords. Create one named `autotrice`.
-   Google shows it once, as 16 letters; it goes into the server config in step 3.
-   If "App passwords" is missing, allow it for the organisation: Admin console → Security → Authentication →
-   2-step verification, and make sure the user isn't in a "security key only" policy.
+3. Still as that user: Google Account → Security → App passwords. Create one named `autotrice`. Google shows it once,
+   as 16 letters; it goes into the server config in step 3.
+   If "App passwords" is missing, allow it for the organisation (Admin console → Security → Authentication →
+   2-step verification) and check the user isn't in a "security key only" policy.
 
-Gmail lets one account send about 2,000 messages a day, far more than registrations need.
+Gmail sends about 2,000 messages a day per account.
 
 ### 2. DNS (Cloudflare, zone tasogare.moe)
 
-SPF (`v=spf1 include:_spf.google.com ~all`) and Google DKIM (`google._domainkey`) are already in place. Add DMARC:
+SPF (`v=spf1 include:_spf.google.com ~all`) and Google DKIM (`google._domainkey`) are in place. Add DMARC:
 
 | Type | Name     | Content                                                   |
 | ---- | -------- | --------------------------------------------------------- |
@@ -29,7 +29,7 @@ SPF (`v=spf1 include:_spf.google.com ~all`) and Google DKIM (`google._domainkey`
 
 ### 3. Server config (on the host, not in git)
 
-In the `servatrice.ini` the live container reads, set the `[smtp]` section:
+In the `servatrice.ini` the live container reads, set:
 
 ```ini
 [smtp]
@@ -43,17 +43,15 @@ email=autotriceregistration@tasogare.moe
 name="Autotrice"
 ```
 
-`connection=tcp` on port 587 upgrades to TLS (STARTTLS) on its own. Copy `subject` and `body` from
-`servatrice/servatrice.ini.example`, along with `[forgotpassword]` `subject`/`body`. Then make the file readable
-only by its owner: `chmod 600 servatrice.ini`.
+`connection=tcp` on port 587 upgrades to TLS (STARTTLS) by itself. Copy `subject` and `body` from
+`servatrice/servatrice.ini.example`, and `[forgotpassword]` `subject`/`body` too. Then `chmod 600 servatrice.ini`.
 
-Sending only starts when the server has something to send:
+The server sends:
 - activation codes when `registration/requireemailactivation=true` (the default);
 - reset codes when `forgotpassword/enable=true`.
 
-Email and email activation are required to register by default, so a server that leaves those keys unset
-sends activation codes as soon as this config is in place. Set `registration/requireemail=false` and
-`registration/requireemailactivation=false` to allow sign-ups without an email.
+`registration/requireemail` and `registration/requireemailactivation` both default to true, so activation codes go
+out as soon as this config is in place. Set both to `false` to allow sign-ups without an email.
 
 ### 4. Test on staging first
 

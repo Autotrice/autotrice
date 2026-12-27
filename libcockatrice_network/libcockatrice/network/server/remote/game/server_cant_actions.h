@@ -25,6 +25,21 @@ int drawLimit(const Server_Player *player);
 /// True while @p player draws from the bottom of their library (a DrawFromBottom static names them).
 bool drawsFromBottom(const Server_Player *player);
 
+/// The ways a permanent leaves the battlefield that a `Mode$ CantSacrifice` / `Mode$ CantExile` static can stop.
+enum class CantLeaveAction
+{
+    Sacrifice, ///< `Mode$ CantSacrifice` (and an Animate's granted line of it)
+    Exile,     ///< `Mode$ CantExile`
+};
+
+/// True while @p card may be moved by @p action: for a cost (@p forCost) or by an effect, caused by @p causePlayer's
+/// spell or ability (a triggered one when @p causeTriggered). The one check canSacrifice and canExile wrap.
+bool canLeave(const Server_Card *card,
+              CantLeaveAction action,
+              bool forCost,
+              Server_Player *causePlayer = nullptr,
+              bool causeTriggered = false);
+
 /// True while @p card can't be sacrificed: for a cost (@p forCost) or by an effect. @p causePlayer is the player
 /// whose spell or ability causes the sacrifice (null when unknown); a `ValidCause$ SpellAbility.OppCtrl` static only
 /// stops one they control as an opponent of the static's controller, and an unknown cause is never allowed.

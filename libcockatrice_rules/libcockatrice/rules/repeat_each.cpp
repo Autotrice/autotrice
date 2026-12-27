@@ -1369,8 +1369,43 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
 
 } // namespace
 
-RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
+namespace
 {
+
+/// A GainControl whose `Choices$` names the iteration player's cards (`Creature.RememberedPlayerCtrl`, Seize the
+/// Spotlight) is "the caster chooses one of that player's permanents, then takes it". The take has no pool of its own,
+/// so the SVar is split into the pick the ChooseCard link already makes for the iteration player's cards (mandatory,
+/// asked of the caster, nothing when the player has none) and a GainControl of the card it chose.
+QMap<QString, QString> withGainControlPicksSplit(const QMap<QString, QString> &svars)
+{
+    QMap<QString, QString> out = svars;
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        const ScriptAbility sub = ScriptAbility::parse(it.value());
+        if (!sub.isValid() || sub.api != QLatin1String("GainControl") || !sub.has(QStringLiteral("Choices")) ||
+            sub.has(QStringLiteral("ValidTgts")) || sub.has(QStringLiteral("Defined")) ||
+            !sub.param(QStringLiteral("Choices")).contains(QLatin1String("RememberedPlayerCtrl"))) {
+            continue;
+        }
+        const QString pickName = it.key() + QStringLiteral("__Pick");
+        QString take = QStringLiteral("DB$ GainControl | Defined$ ChosenCard");
+        for (const auto &[key, value] : sub.params) {
+            if (key != QLatin1String("Choices")) {
+                take += QStringLiteral(" | %1$ %2").arg(key, value);
+            }
+        }
+        out.insert(pickName, take);
+        QString pick = QStringLiteral("DB$ ChooseCard | Defined$ You | Choices$ %1 | Mandatory$ True | SubAbility$ %2")
+                           .arg(sub.param(QStringLiteral("Choices")).trimmed(), pickName);
+        out.insert(it.key(), pick);
+    }
+    return out;
+}
+
+} // namespace
+
+RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QString, QString> &originalSvars)
+{
+    const QMap<QString, QString> svars = withGainControlPicksSplit(originalSvars);
     RepeatEachPlan plan;
     QStringList &r = plan.reasons;
     if (!link.isValid() || link.api != QLatin1String("RepeatEach")) {
