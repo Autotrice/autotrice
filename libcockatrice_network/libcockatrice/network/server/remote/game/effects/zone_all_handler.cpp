@@ -841,7 +841,9 @@ public:
         // Q2a: Forge's `<reference>.sameName` compares a candidate with the reference card, not with the candidate's
         // own base: rewrite it to the shares-name test that names that reference.
         QString selectorText = valid.isEmpty() ? QStringLiteral("Card") : valid;
+        // `Self` on a Targeted base is the target itself, not the source: the plain base says so.
         selectorText.replace(QLatin1String("TargetedCard.Self"), QLatin1String("Targeted"));
+        selectorText.replace(QLatin1String("Targeted.Self"), QLatin1String("Targeted"));
         selectorText.replace(QLatin1String("TargetedCard.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
         selectorText.replace(QLatin1String("Targeted.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
         selectorText.replace(QLatin1String("TriggeredCard.sameName"),
@@ -973,6 +975,7 @@ public:
             rules::CardFacts facts = serverrules::factsOf(
                 *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+            effectsupport::applyCurrentName(facts, *ctx.library, card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             // `OwnedBy Player.NotedFor<name>`: the players the game noted under each name, plus those an earlier link
@@ -1068,8 +1071,7 @@ public:
                     for (const SelectorAlt &alt : alts) {
                         const rules::Match selfMatch = alt.selector.matches(facts);
                         if (selfMatch == rules::Match::Unknown) {
-                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                                .arg(nameOf(card), valid);
+                            return effectsupport::sweepUnknownReason(card, valid);
                         }
                         if (selfMatch != rules::Match::Yes) {
                             continue;
@@ -1091,8 +1093,7 @@ public:
                             const rules::CardFacts hostFacts = fillCardFacts(hostPlayer, host, hostOwner);
                             const rules::Match hostMatch = alt.hostSelector.matches(hostFacts);
                             if (hostMatch == rules::Match::Unknown) {
-                                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                                    .arg(nameOf(card), valid);
+                                return effectsupport::sweepUnknownReason(card, valid);
                             }
                             if (hostMatch != rules::Match::Yes) {
                                 continue;

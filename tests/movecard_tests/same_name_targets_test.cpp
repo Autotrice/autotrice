@@ -1,10 +1,13 @@
 /** @file same_name_targets_test.cpp
  *  @brief "Target permanent and all others with the same name": the target sits on a TargetOnly link ahead of the
- *         DestroyAll or ChangeZoneAll. A face-down target has no name, so only it is affected (CR 708.2).
- *         Made-up cards in the shape of Maelstrom Pulse, Echoing Ruin and Echoing Truth.
+ *         DestroyAll or ChangeZoneAll. A face-down target has no name, so only it is affected (CR 708.2); a copy has
+ *         the copied card's name and a transformed card that of the face that is up. Made-up cards in the shape of
+ *         Maelstrom Pulse, Echoing Ruin, Echoing Truth, Declaration in Stone and Detention Sphere.
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -95,6 +98,17 @@ const char *kScripts[][2] = {
               "A:SP$ TargetOnly | ValidTgts$ Permanent.nonLand | SubAbility$ DBChangeZoneAll\n"
               "SVar:DBChangeZoneAll:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Hand | ChangeType$ "
               "TargetedCard.Self,Permanent.NotDefinedTargeted+sharesNameWith Targeted\n"},
+    {"stone", "Name:Test Stone\nManaCost:1 W\nTypes:Sorcery\n"
+              "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBExile\n"
+              "SVar:DBExile:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | Defined$ "
+              "TargetedController | ChangeType$ "
+              "TargetedCard.Self,Creature.NotDefinedTargeted+sharesNameWith Targeted\n"},
+    {"sphere", "Name:Test Sphere\nManaCost:1 W U\nTypes:Sorcery\n"
+               "A:SP$ TargetOnly | ValidTgts$ Permanent.nonLand | SubAbility$ DBChangeZoneAll\n"
+               "SVar:DBChangeZoneAll:DB$ ChangeZoneAll | ChangeType$ Targeted.Self,Targeted.sameName | "
+               "Origin$ Battlefield | Destination$ Exile\n"},
+    {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+                 "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"bounce", "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
                "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -107,11 +121,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pulse", "Test Ruin", "Test Truth", "Test Bounce"}) {
+    for (const char *name : {"Test Pulse", "Test Ruin", "Test Truth", "Test Stone", "Test Sphere", "Test Bounce"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Bear", "Test Wall", "Test Rock", "Test Gem", "Test Meadow"}) {
+        for (const char *name : {"Test Bear", "Test Wall", "Test Rock", "Test Gem", "Test Meadow", "Test Villager"}) {
             deck.addCard(name, "main");
         }
     }
@@ -437,6 +451,118 @@ TEST_F(SameNameTargetsTest, RuinDestroysArtifactsWithTheTargetsName)
     EXPECT_EQ(where(mine), QString(ZoneNames::GRAVE));
     EXPECT_EQ(where(gem), QString(ZoneNames::TABLE));
     EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
+}
+
+/// The spells that take every permanent with the target's name. Test Stone looks only at the target's controller, so
+/// these tests keep every card on one side.
+const char *kSpells[] = {"Test Pulse", "Test Truth", "Test Stone", "Test Sphere"};
+
+class SameNameSpellsTest : public SameNameTargetsTest, public ::testing::WithParamInterface<const char *>
+{
+};
+
+TEST_P(SameNameSpellsTest, ACopySharesTheCopiedCardsName)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *copy = put(players[1], "Test Villager", ZoneNames::TABLE);
+    Server_Card *otherCopy = put(players[1], "Test Wall", ZoneNames::TABLE);
+    Server_Card *villager = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_TRUE(target && copy && otherCopy && villager);
+    copy->setCopyOf("Test Bear");
+    otherCopy->setCopyOf("Test Gem");
+    Server_Card *spell = aim(players[0], GetParam(), target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_NE(where(target), QString(ZoneNames::TABLE));
+    EXPECT_NE(where(copy), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(otherCopy), QString(ZoneNames::TABLE)) << "a copy of something else neither goes nor refuses";
+    EXPECT_EQ(where(villager), QString(ZoneNames::TABLE)) << "the copy's own printed name doesn't count";
+}
+
+TEST_P(SameNameSpellsTest, ACopyAsTheTargetTakesTheCopiedCards)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Villager", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *villager = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_TRUE(target && bear && villager);
+    target->setCopyOf("Test Bear");
+    Server_Card *spell = aim(players[0], GetParam(), target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_NE(where(target), QString(ZoneNames::TABLE));
+    EXPECT_NE(where(bear), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(villager), QString(ZoneNames::TABLE));
+}
+
+// The face-down target itself still goes: `Targeted.Self` is the target, not the spell.
+TEST_P(SameNameSpellsTest, AFaceDownTargetGoesAlone)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *copy = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_TRUE(target && bear && copy);
+    target->setFaceDown(true);
+    copy->setCopyOf("Test Bear");
+    Server_Card *spell = aim(players[0], GetParam(), target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_NE(where(target), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(copy), QString(ZoneNames::TABLE));
+}
+
+// CR 712.8: a transformed permanent has only the name of the face that is up.
+TEST_P(SameNameSpellsTest, AFrontFaceTargetLeavesTransformedOnes)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Villager", ZoneNames::TABLE);
+    Server_Card *front = put(players[1], "Test Villager", ZoneNames::TABLE);
+    Server_Card *wolf = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_TRUE(target && front && wolf);
+    wolf->setActiveFace("Test Wolf");
+    Server_Card *spell = aim(players[0], GetParam(), target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_NE(where(target), QString(ZoneNames::TABLE));
+    EXPECT_NE(where(front), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(wolf), QString(ZoneNames::TABLE));
+}
+
+TEST_P(SameNameSpellsTest, ATransformedTargetTakesOnlyTransformedOnes)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Villager", ZoneNames::TABLE);
+    Server_Card *wolf = put(players[1], "Test Villager", ZoneNames::TABLE);
+    Server_Card *front = put(players[1], "Test Villager", ZoneNames::TABLE);
+    ASSERT_TRUE(target && wolf && front);
+    target->setActiveFace("Test Wolf");
+    wolf->setActiveFace("Test Wolf");
+    Server_Card *spell = aim(players[0], GetParam(), target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_NE(where(target), QString(ZoneNames::TABLE));
+    EXPECT_NE(where(wolf), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(front), QString(ZoneNames::TABLE));
+}
+
+INSTANTIATE_TEST_SUITE_P(Spells, SameNameSpellsTest, ::testing::ValuesIn(kSpells));
+
+// The players read this text, so it names no script words.
+TEST_F(SameNameTargetsTest, TheRefusalIsInPlainWords)
+{
+    startGame();
+    const Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    for (const char *valid : {"TargetedCard.Self,Permanent.NotDefinedTargeted+sharesNameWith Targeted",
+                              "Targeted.Self,Targeted.sameName"}) {
+        const QString reason = effectsupport::sweepUnknownReason(bear, valid);
+        EXPECT_TRUE(reason.contains("Test Bear"));
+        EXPECT_TRUE(reason.contains("same name as the target"));
+        EXPECT_FALSE(reason.contains("Targeted"));
+    }
 }
 
 } // namespace

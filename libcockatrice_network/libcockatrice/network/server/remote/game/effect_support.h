@@ -71,9 +71,22 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
 
-/// The names of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative to the base word the
-/// script writes, such as `TargetedCard.sameName`). A face-down card has no name and adds none (CR 708.2), a name an
-/// effect gives a permanent replaces its own, and a copy has the copied card's name (CR 707.2).
+/// The name @p card has right now: the one an effect gives it, else the copied card's for a copy (CR 707.2), else that
+/// of the face that is up for a transformed or modal double-faced permanent (CR 712.8), else its own. Empty for a
+/// face-down card, which has no name (CR 708.2).
+QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Gives @p facts, a face-up permanent's, the name currentNameOf reads. factsOf leaves a copy's name unknown and keeps
+/// the front face's name after a transform; a sweep comparing names needs the current one. Other zones are left alone.
+void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Why a sweep over @p valid stops when it can't judge @p card. One that compares names with the target says so in
+/// plain words, without the script text.
+QString sweepUnknownReason(const Server_Card *card, const QString &valid);
+
+/// The current names (currentNameOf) of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative
+/// to the base word the script writes, such as `TargetedCard.sameName`). A face-down card adds none. Known only when
+/// every face-up card's name is.
 rules::CardFacts::NameRef
 nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known);
 
