@@ -12,6 +12,8 @@
 #include "server_top_card_statics.h"
 
 #include <QMap>
+#include <QSet>
+#include <algorithm>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -28,6 +30,14 @@
 
 namespace
 {
+/// One static @p receiver has from another permanent (BoardEvalCache::grantedStatics keeps the board's list of them).
+struct GrantedOnBoard
+{
+    const Server_Player *player;
+    const Server_Card *receiver;
+    GrantedStatic line;
+};
+
 /// J2d: the grant sits on a `RemoveAllAbilities$` line, which removes first and grants after ("loses all abilities and
 /// has ..."), so the grant outlives that line's own removal.
 bool lineRemovesAbilities(const ContinuousStatic &line)
@@ -44,6 +54,22 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
         .arg(line.player ? line.player->getPlayerId() : -1)
         .arg(line.source->getId())
         .arg(svar, line.effect ? QStringLiteral("@%1").arg(line.effect->timestamp) : QString());
+}
+
+/// Whether @p selector tests nothing that depends on the card's keywords: only its type and the plain relations below.
+/// Any other property counts as one that may (`withFlying`, `CanEnchantSource`, "has no abilities").
+bool ignoresKeywords(const rules::ValidSelector &selector)
+{
+    static const QSet<QString> plain = {"YouCtrl", "OppCtrl", "YouDontCtrl", "YouOwn",  "OppOwn", "YouDontOwn", "Self",
+                                        "Other",   "token",   "nonToken",    "nonLand", "tapped", "untapped"};
+    const QStringList alternatives = selector.source.split(QLatin1Char(','));
+    return std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &alternative) {
+        const qsizetype dot = alternative.indexOf(QLatin1Char('.'));
+        const QStringList props = dot < 0 ? QStringList() : alternative.mid(dot + 1).split(QLatin1Char('+'));
+        return !alternative.trimmed().isEmpty() && std::all_of(props.cbegin(), props.cend(), [](const QString &prop) {
+            return plain.contains(prop.trimmed());
+        });
+    });
 }
 
 /// Whether the activation gate of @p line (`IsPresent$`, `CheckSVar$`, `PlayerTurn$` ...) holds for the permanent that
@@ -113,8 +139,11 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
                                      bool keywordsIncomplete) const
 {
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
-    rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
-                                                  line.source->getParentCard() == card, line.source);
+    // The current keywords come from walks like this one, so they are only worked out for a selector that may read
+    // them: otherwise the goad, keyword and removal reads start each other again at every step (#4319).
+    rules::CardFacts facts =
+        serverrules::factsOf(library, card, youControl, line.source == card, line.source->getParentCard() == card,
+                             line.source, keywords || !ignoresKeywords(affected));
     // COMBAT-SELECTOR-PROPS: a keyword grant's Affected$ may name the source's combat relations
     // (blockingSource / blockedBySource); the walk's own board is the one they are read from.
     if (game) {
@@ -152,7 +181,8 @@ StaticGrants::StaticGrants(Server_Game *_game,
                            bool _combatLines,
                            bool _playLines,
                            bool _panharmoniconLines,
-                           bool _replacementLines)
+                           bool _replacementLines,
+                           const QString &onlyKey)
     : game(_game), library(_library), combatLines(_combatLines), playLines(_playLines),
       panharmoniconLines(_panharmoniconLines), replacementLines(_replacementLines)
 {
@@ -178,6 +208,9 @@ StaticGrants::StaticGrants(Server_Game *_game,
                                 line.has(QStringLiteral("AddReplacementEffects"));
             if (!grants || line.has(QStringLiteral("Station"))) {
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
+            }
+            if (!onlyKey.isEmpty() && !rules::staticMayCarry(*face, line, onlyKey)) {
+                continue;
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
             const bool keep = replacementLines     ? grant.replacementStatics
@@ -343,7 +376,7 @@ QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
     return result;
 }
 
-void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine)
+void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine, const QString &onlyKey)
 {
     // TOP-CARD-GATE: an AddAbility$ / AddTrigger$ line with `TopCardOfLibraryIs$` applies only while the top card of
     // its controller's library matches (Mul Daya Channelers). Every grant reader walks through here, so one gate
@@ -453,22 +486,39 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // receiver and its controller the receiver's, while its names and SVars come from the grantor's face. It may
     // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
     if (const Server_CardZone *own = card->getZone();
-        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor)) {
-        const StaticGrants grants(game, library);
-        if (!grants.empty()) {
-            for (const Server_Player *player : players) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                if (!table) {
-                    continue;
-                }
-                for (const Server_Card *receiver : table->getCards()) {
-                    const QList<GrantedStatic> granted = grants.of(receiver);
-                    for (const GrantedStatic &entry : granted) {
-                        visit(
-                            {player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain, entry.timestamp});
+        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor) &&
+        (onlyKey.isEmpty() || !StaticGrants(game, library, false, false, false, false, false, onlyKey).empty())) {
+        // The list is the same whichever card is walked, and working it out reads the facts of every receiver, so a
+        // BoardEvalScope keeps one per walk state (the state decides what those facts answer).
+        const int walkFlags = cache ? serverrules::factsWalkFlags() : -1;
+        auto granted =
+            walkFlags >= 0
+                ? std::static_pointer_cast<const QList<GrantedOnBoard>>(cache->grantedStatics.value(walkFlags))
+                : std::shared_ptr<const QList<GrantedOnBoard>>();
+        if (!granted) {
+            auto built = std::make_shared<QList<GrantedOnBoard>>();
+            const StaticGrants grants(game, library);
+            if (!grants.empty()) {
+                for (const Server_Player *player : players) {
+                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                    if (!table) {
+                        continue;
+                    }
+                    for (const Server_Card *receiver : table->getCards()) {
+                        for (const GrantedStatic &entry : grants.of(receiver)) {
+                            built->append({player, receiver, entry});
+                        }
                     }
                 }
             }
+            granted = built;
+            if (walkFlags >= 0) {
+                cache->grantedStatics.insert(walkFlags, granted);
+            }
+        }
+        for (const GrantedOnBoard &entry : *granted) {
+            visit({entry.player, entry.receiver, entry.line.face, &entry.line.ability, nullptr, entry.line.uncertain,
+                   entry.line.timestamp});
         }
     }
     // EffectZone$ Graveyard / Exile / Command / Stack: a card hosted there whose static says it works from that

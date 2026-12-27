@@ -8752,8 +8752,8 @@ bool chooserNamesOnePlayer(const QString &who)
         return false;
     }
     // One opponent at the table: the server asks the caster which one when several are left (chooserOrAsk). The
-    // PlayerSpec form is a set (all opponents), so it is read here instead.
-    if (form == QLatin1String("Opponent") || form == QLatin1String("Player.Opponent")) {
+    // PlayerSpec form is a set (all opponents), so it is read here instead (review-G1: any every-opponent word).
+    if (PlayerSpec::parse(form).isOpponentsOnly()) {
         return true;
     }
     // The server reads Forge's spelling of the attacked player as the trigger's defending player.

@@ -90,9 +90,9 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
     return out ? QString() : QStringLiteral("can't tell who chooses (%1); resolve it by hand").arg(who);
 }
 
-/// B2: like chooserFor, but `Chooser$ Opponent` / `Player.Opponent` names one opponent of the caster: the only live
-/// one, or the one the caster picks when there are several. @p pending is set when that question is still unanswered:
-/// the caller must stop at once and return an empty string (the resolver reports the question).
+/// B2: like chooserFor, but `Chooser$ Opponent` (any PlayerSpec::isOpponentsOnly word) names one opponent of the
+/// caster: the only live one, or the one the caster picks when there are several. @p pending is set when that question
+/// is still unanswered: the caller must stop at once and return an empty string (the resolver reports the question).
 inline QString chooserOrAsk(const rules::ScriptAbility &link,
                             const EffectPlanContext &ctx,
                             Server_Player *owner,
@@ -101,7 +101,7 @@ inline QString chooserOrAsk(const rules::ScriptAbility &link,
 {
     pending = false;
     const QString who = link.param(QStringLiteral("Chooser")).trimmed();
-    if ((who != QLatin1String("Opponent") && who != QLatin1String("Player.Opponent")) ||
+    if (!rules::PlayerSpec::parse(who).isOpponentsOnly() ||
         who == link.param(QStringLiteral("DefinedPlayer")).trimmed()) {
         return chooserFor(link, ctx, owner, out);
     }

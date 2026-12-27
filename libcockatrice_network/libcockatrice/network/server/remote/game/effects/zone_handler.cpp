@@ -2822,10 +2822,10 @@ public:
                               (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
         // B2: another chooser (`You` or `Opponent`) searches the named player's library; planSearchBy narrows the
         // shapes.
-        const bool ownSearch = !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
-                               (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
-                                spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Opponent") ||
-                                spec.chooser == QLatin1String("Player.Opponent"));
+        const bool ownSearch =
+            !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
+            (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
+             spec.chooser == QLatin1String("You") || rules::PlayerSpec::parse(spec.chooser).isOpponentsOnly());
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
         // T8-908: `Chooser$ TargetedController` is read the same way: the targeted card's controller answers the "may"
         // before the plan (server_card_effects.cpp), so the move itself needs no chooser.
@@ -2840,8 +2840,8 @@ public:
         const bool targetedSearch =
             playerPick && origin == QLatin1String(ZoneNames::DECK) &&
             (spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Targeted") ||
-             spec.chooser == QLatin1String("TargetedPlayer") || spec.chooser == QLatin1String("Opponent") ||
-             spec.chooser == QLatin1String("Player.Opponent"));
+             spec.chooser == QLatin1String("TargetedPlayer") ||
+             rules::PlayerSpec::parse(spec.chooser).isOpponentsOnly());
         // R1b: a battlefield pick (Glorious Protector) or a hand pick (Brain Maggot) into exile carries the link.
         const bool hostPick = (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::HAND)) &&
                               destination == QLatin1String(ZoneNames::EXILE);
