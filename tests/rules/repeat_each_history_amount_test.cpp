@@ -127,7 +127,8 @@ namespace
 {
 
 /// Molten Psyche's shape: shuffle hand away, draw the remembered amount, damage by the drawn count, plus @p extra.
-rules::RepeatEachPlan psycheLike(const QString &next, bool otherDrawFirst = false)
+rules::RepeatEachPlan psycheLike(const QString &next, bool otherDrawFirst = false,
+                                 const QString &suffix = QString())
 {
     QMap<QString, QString> svars{{"A", "DB$ ChangeZoneAll | Defined$ Player.IsRemembered | Origin$ Hand | Destination$ "
                                        "Library | LibraryPosition$ -1 | Shuffle$ True | "
@@ -141,7 +142,7 @@ rules::RepeatEachPlan psycheLike(const QString &next, bool otherDrawFirst = fals
                                  {"Z", "DB$ Cleanup | ClearRemembered$ True"},
                                  {"D", "DB$ Draw | NumCards$ 1 | Defined$ Player.Opponent | SubAbility$ Z"},
                                  {"X", "Remembered$Amount"},
-                                 {"Y", "PlayerCountRemembered$CardsDrawn"}};
+                                 {"Y", "PlayerCountRemembered$CardsDrawn" + suffix}};
     return rules::RepeatEachPlan::parse(
         rules::ScriptAbility::parse("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ A"), svars);
 }
@@ -162,4 +163,10 @@ TEST(RepeatEachHistoryAmount, ADrawOfAnotherPlayerAfterTheDamageStaysRefused)
 TEST(RepeatEachHistoryAmount, ADrawOfAnotherPlayerBeforeTheDamageStaysRefused)
 {
     EXPECT_FALSE(psycheLike("Z", true).isSupported());
+}
+
+TEST(RepeatEachHistoryAmount, ASuffixedCardsDrawnCountStaysRefusedAfterThePassDraw)
+{
+    const auto plan = psycheLike("Z", false, "/Twice");
+    EXPECT_FALSE(plan.isSupported());
 }

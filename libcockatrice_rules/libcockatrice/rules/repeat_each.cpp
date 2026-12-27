@@ -2028,7 +2028,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     amount.condition = condition;
                     if (amount.count && !condition && amount.round.isEmpty() && amount.key == QLatin1String("NumDmg") &&
                         sub.api == QLatin1String("DealDamage") &&
-                        amount.stat.startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
+                        amount.stat == QLatin1String("TargetedPlayer$CardsDrawn")) {
                         for (const ScriptAbility &earlier : std::as_const(plan.chain)) {
                             amount.afterPassDraw = amount.afterPassDraw || drawKeepsHistoryCount(earlier, svars);
                         }
@@ -2179,8 +2179,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // plain move between hand and library (the shuffle that gives the draw its count) writes nothing of it.
                 const bool noDrawHistory =
                     amount.afterPassDraw &&
-                    (drawKeepsHistoryCount(sub, svars) || sub.api == QLatin1String("ChangeZoneAll") ||
-                     sub.api == QLatin1String("ChangeZone") || sub.api == QLatin1String("Discard"));
+                    (drawKeepsHistoryCount(sub, svars) || sub.api == QLatin1String("ChangeZoneAll"));
                 if (i < amount.link && !noDrawHistory) {
                     beforeAmount.add(sub);
                 }

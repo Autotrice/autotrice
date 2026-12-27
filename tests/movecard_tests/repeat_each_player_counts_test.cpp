@@ -1026,3 +1026,23 @@ TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithAOneCardLibraryRedraw
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
     expectLife(40, 40 - 3, 40 - 3);
 }
+
+// An empty library with a hand: the shuffle refills it and the draw is attempted and made, counting the cards drawn.
+TEST_F(RepeatEachPlayerCountsTest, MoltenPsycheOpponentWithAnEmptyLibraryRedrawsItsHandAndCountsIt)
+{
+    if (realScript(kRealScripts[2]).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = psyche(3, 2);
+    trimLibrary(players[2], 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), 2);
+    expectLife(40, 40 - 3, 40 - 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    expectLife(40, 40, 40);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND), 2);
+    EXPECT_EQ(count(players[2], ZoneNames::DECK), 0);
+}

@@ -15572,7 +15572,7 @@ QString runResolveSegment(SegmentContext &seg,
             // pass's own included) added to the turn history.
             EffectPlanContext damageAmountContext = handlerContext;
             int drawnThisPass = 0;
-            if (link.param(QStringLiteral("NumDmg")).trimmed().startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
+            if (link.param(QStringLiteral("NumDmg")).trimmed() == QLatin1String("TargetedPlayer$CardsDrawn")) {
                 const auto here = repeatPass.constFind(linkIndex);
                 if (here != repeatPass.constEnd()) {
                     Server_Player *drawer = seg.repeatPassPlayers.value(here->first).value(here->second, nullptr);
@@ -15594,7 +15594,14 @@ QString runResolveSegment(SegmentContext &seg,
                                 requested += each.amount;
                             }
                         }
-                        drawnThisPass = qMax(drawnThisPass, requested);
+                        // A library still short after the refill yields only the cards it holds: the library and the
+                        // hand that was shuffled into it.
+                        const auto sizeOf = [&](const QString &zone) {
+                            const Server_CardZone *z = drawer->getZones().value(zone);
+                            return z ? int(z->getCards().size()) : 0;
+                        };
+                        const int available = sizeOf(ZoneNames::DECK) + sizeOf(ZoneNames::HAND);
+                        drawnThisPass = qMax(drawnThisPass, qMin(requested, available));
                     }
                 }
             }
