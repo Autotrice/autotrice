@@ -218,7 +218,7 @@ struct ChooseNumberSpec
     /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
-    bool chooserRemembered = false;          ///< the script named the chooser as a remembered player
+    bool chooserRemembered = false; ///< the script named the chooser as a remembered player
     /// A single player the shared player resolver names (`Defined$ EnchantedController`); the server finds them when
     /// the choice is made and they answer. Empty for the caster or a RepeatEach pass player.
     QString chooserDefined;
@@ -302,7 +302,8 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
 
 /**
  * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
- * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads. Other
+ * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads, or one of the
+ * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Other
  * `ETBReplacement:Other` lines (a player, a number, a card) are not this spec's: @ref present stays false for them.
  */
 struct EtbChooseSpec
@@ -337,6 +338,10 @@ struct EtbChooseSpec
     /// `DB$ ChooseDirection | Defined$ You`: the controller picks left or right as the permanent enters and it keeps
     /// it (Pramikon, Sky Rampart). Stored on the permanent as "Left" / "Right" (the same slot as the parity).
     bool directionChoice = false;
+    /// `DB$ GenericChoice | Choices$ <SVar,...> | SetChosenMode$ True` whose branches are `DB$ Nothing`: the controller
+    /// picks one of these names as the permanent enters and it keeps it as its chosen mode (`ChosenMode<Name>`, the
+    /// Siege cycles). Empty for the other choices.
+    QStringList modeSvars;
     /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
     /// controller may pay and, when @ref payLifeMax names one, that amount.
     bool payLife = false;

@@ -1746,17 +1746,19 @@ struct DestructionSave
 };
 
 /// Reads every replacement that would save @p card from destruction. @p allowRegenerate is false for a destruction
-/// that says "can't be regenerated": that stops regeneration only, never Umbra armor.
+/// that says "can't be regenerated": that stops regeneration only, never Umbra armor. @p byEffect is false for lethal
+/// damage and deathtouch: a shield counter only replaces destruction by an effect (CR 122.1c).
 DestructionSave destructionSave(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Player *controller,
                                 const Server_Card *card,
-                                bool allowRegenerate)
+                                bool allowRegenerate,
+                                bool byEffect = true)
 {
     DestructionSave save;
     const QList<Server_Card *> umbras = umbraArmorAuras(library, card);
     const bool regenerate = allowRegenerate && wouldRegenerate(game, library, controller, card);
-    const bool shielded = card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    const bool shielded = byEffect && card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
     if (umbras.size() + (regenerate ? 1 : 0) + (shielded ? 1 : 0) > 1) {
         save.kind = DestructionSave::Ambiguous;
         save.reason =
@@ -3169,6 +3171,15 @@ QString equalToughnessReason(const rules::CardScriptLibrary &library,
         have = true;
     }
     return {};
+}
+
+/// Whether @p link needs a target the player must draw, by a number the card states (@p min as targetRange read it). A
+/// computed `TargetMin$` may be worked out wrongly, so a refusal over one stays an automation gap.
+bool needsDrawnTarget(const rules::ScriptAbility &link, int min)
+{
+    bool plain = false;
+    link.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed().toInt(&plain);
+    return plain && min > 0;
 }
 
 /// CR 608.2b: every target the spell had has left (its arrows went with it), so nothing is left to act on.
@@ -8288,6 +8299,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
+                        prompts.missingTargets = earlyArrows.isEmpty() && card->getVanishedTargets() == 0 &&
+                                                 needsDrawnTarget(prev, earlyMin);
                         return;
                     }
                     if (earlyTargets.size() == 1) {
@@ -9185,7 +9198,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (!refusal.isEmpty()) {
         noteRefusedRemember(game, library, card, faceName);
     }
-    if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
+    const bool missingTargets = cursor && cursor->missingTargets; // the player draws them and resolves again: no gap
+    if (!refusal.isEmpty() && !missingTargets && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
                           QStringLiteral("resolve"));
     }
@@ -10492,11 +10506,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 std::sort(arrows.begin(), arrows.end(),
                           [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
                 QList<QList<Server_Arrow *>> assigned(ranges.size());
+                // The resolve only waits for the player to draw a required target. Not when every target is optional
+                // (drawing none was legal), nor when the server should have offered the pick itself (an offered
+                // trigger's or a chosen mode's Counter link): those refusals are gaps.
+                const bool waitsForArrow =
+                    arrows.isEmpty() && !pickContext &&
+                    std::any_of(ranges.cbegin(), ranges.cend(), [&supportedLinks](const LinkRange &range) {
+                        return needsDrawnTarget(supportedLinks.at(range.index), range.min);
+                    });
                 if (ranges.size() == 1) {
                     const LinkRange &range = ranges.first();
                     if (const QString reason =
                             arrowCountReason(card, supportedLinks.at(range.index), range.min, range.max, arrows.size());
                         !reason.isEmpty()) {
+                        prompts.missingTargets = waitsForArrow;
                         return reason;
                     }
                     assigned[0] = arrows;
@@ -10510,6 +10533,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         allFixed = allFixed && range.min == range.max;
                     }
                     if (arrows.isEmpty() && sumMax > 0) {
+                        prompts.missingTargets = waitsForArrow;
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
@@ -16231,7 +16255,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
-                               destructionSave(game, library, damageController.value(creature), creature, true);
+                               destructionSave(game, library, damageController.value(creature), creature, true, false);
                            save.kind == DestructionSave::Ambiguous) {
                     return save.reason;
                 } else if (save.kind == DestructionSave::Umbra) {
@@ -16240,11 +16264,6 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     regenerateSteps.append(
                         umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
-                } else if (save.kind == DestructionSave::Shield) {
-                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
-                        return twice;
-                    }
-                    regenerateSteps.append(shieldStep(creature, damageController.value(creature)));
                 } else if (save.kind == DestructionSave::Regenerate) {
                     if (const QString twice = leavePlanner.claimSave(creature, false, true); !twice.isEmpty()) {
                         return twice;
@@ -19906,17 +19925,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({m.card, QStringLiteral("it is indestructible")});
             continue;
         }
-        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true);
+        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true, false);
         if (save.kind == DestructionSave::Ambiguous) {
             flags.append({m.card, save.reason});
             continue;
         }
         if (save.kind == DestructionSave::Regenerate) {
             regenerated.append(m);
-            continue;
-        }
-        if (save.kind == DestructionSave::Shield) {
-            flags.append({m.card, QStringLiteral("it has a shield counter; adjust by hand")});
             continue;
         }
         if (save.kind == DestructionSave::Umbra) {

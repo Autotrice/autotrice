@@ -801,6 +801,14 @@ bool damageCantBePrevented(Server_Game *game,
                            bool combat,
                            const Server_Card *victimCard = nullptr);
 
+/// CR 122.1c: whether a shield counter on @p victimCard prevents the noncombat damage @p source (null for unknown)
+/// deals to it now. The caller takes one counter off for the whole damage event.
+bool shieldCounterPrevents(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *source,
+                           int sourceControllerId,
+                           const Server_Card *victimCard);
+
 /// CANT-PREVENT: the card whose "prevent that damage and make tokens" line applies to this combat damage although it
 /// can't be prevented, or null. What the tokens line still does isn't read, so the damage is left to the players.
 /// ("Prevent that damage and put counters" lines are read: replacedDamageAmount puts them without preventing.)
@@ -1033,6 +1041,11 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// (`ControlledBy TriggeredDefendingPlayer`), and the trigger's own event player (`ControlledBy TriggeredPlayer`).
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
+
+/// The players of @p players still in the game, in seat order (`Server_Game::getSeatOrder()`, which a shuffle or a
+/// reseat changes while the player ids stay). A live player without a seat comes last, by id, as in nextTurn().
+/// A reversed turn order doesn't change where players sit, so it isn't read here.
+QList<Server_Player *> playersInSeatOrder(const Server_Game *game, const QList<Server_Player *> &players);
 
 /// The seat after @p caster's in `Server_Game::getSeatOrder()` among @p players (conceded seats skipped), the player
 /// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.

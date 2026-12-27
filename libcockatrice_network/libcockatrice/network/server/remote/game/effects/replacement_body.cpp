@@ -1150,7 +1150,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                     !reason.isEmpty()) {
                     return reason;
                 }
-                if (request.outer.markDamaged) {
+                // A shield counter prevents the damage when it is dealt (usePreventShields), so none is planned.
+                if (request.outer.markDamaged &&
+                    !effectsupport::shieldCounterPrevents(request.outer.game, *request.outer.library, request.source,
+                                                          sourceController, victimCard)) {
                     request.outer.markDamaged(victimCard, rememberedAmount);
                 }
                 out.append(std::make_shared<BodyEffect>(
@@ -1199,7 +1202,11 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 return reason;
             }
             // The creature joins the resolve's lethal-damage pass, planned before this effect runs.
-            if (request.outer.markDamaged) {
+            // A shield counter prevents the damage when it is dealt (usePreventShields), so none is planned.
+            if (request.outer.markDamaged &&
+                !(request.outer.library &&
+                  effectsupport::shieldCounterPrevents(request.outer.game, *request.outer.library, request.source,
+                                                       request.controller->getPlayerId(), victimCard))) {
                 request.outer.markDamaged(victimCard, cardAmount);
             }
             out.append(std::make_shared<BodyEffect>(

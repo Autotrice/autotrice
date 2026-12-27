@@ -929,6 +929,37 @@ TEST_F(ChooseTest, EntersChoiceSpecReadsOnlyTheSupportedShape)
     EXPECT_FALSE(EtbChooseSpec::parseLine("ETBReplacement:Copy:A", face).present);
 }
 
+// #4337: "As this enters, choose <one of these names>" keeps only the name.
+TEST_F(ChooseTest, EntersNamedModeSpecReadsOnlyTheSupportedShape)
+{
+    using rules::EtbChooseSpec;
+    rules::CardFace face;
+    face.svars.insert("North", "DB$ Nothing | SpellDescription$ North");
+    face.svars.insert("South", "DB$ Nothing | SpellDescription$ South");
+    face.svars.insert("Gain", "DB$ GainLife | Defined$ You | LifeAmount$ 1");
+    const auto read = [&face](const char *choice) {
+        face.svars.insert("Pick", choice);
+        return EtbChooseSpec::parseLine("ETBReplacement:Other:Pick", face);
+    };
+    const EtbChooseSpec plain = read("DB$ GenericChoice | Choices$ North,South | Defined$ You | SetChosenMode$ True | "
+                                     "ShowChoice$ ExceptSelf | AILogic$ North | SpellDescription$ choose");
+    EXPECT_TRUE(plain.isReadable());
+    EXPECT_EQ(plain.modeSvars, QStringList({"North", "South"}));
+    EXPECT_TRUE(plain.branchSvars.isEmpty());
+    // Another chooser, a branch that does something, a missing branch, one choice, an unread key: by hand.
+    for (const char *odd : {"DB$ GenericChoice | Choices$ North,South | Defined$ Opponent | SetChosenMode$ True",
+                            "DB$ GenericChoice | Choices$ North,Gain | SetChosenMode$ True",
+                            "DB$ GenericChoice | Choices$ North,Missing | SetChosenMode$ True",
+                            "DB$ GenericChoice | Choices$ North | SetChosenMode$ True",
+                            "DB$ GenericChoice | Choices$ North,South | SetChosenMode$ True | AtRandom$ True"}) {
+        const EtbChooseSpec spec = read(odd);
+        EXPECT_TRUE(spec.present) << odd;
+        EXPECT_FALSE(spec.isReadable()) << odd;
+    }
+    // Without SetChosenMode$ nothing is kept as a mode: not this form.
+    EXPECT_FALSE(read("DB$ GenericChoice | Choices$ North,South").present);
+}
+
 TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
 {
     QTemporaryDir dir;

@@ -492,6 +492,44 @@ TEST_F(FightKeywordsTest, EachDamageIntoAFlameCounterCreatureIsOneDamageEvent)
     EXPECT_EQ(plusCounters(phantom), 3);
 }
 
+TEST_F(FightKeywordsTest, AShieldCounterPreventsTheDamageOfAFight)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *leech = put(players[2], "Test Leech"); // 2/2, Lifelink
+    const auto shields = [&] { return bear->getCounter(bear->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("shield"), 2));
+    const int before = life(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(duel(bear, leech, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(onTable(players[1], bear)) << "2 damage to the 2/2, prevented (CR 122.1c)";
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(shields(), 1);
+    EXPECT_EQ(life(players[2]), before) << "no damage was dealt, so no lifelink";
+    EXPECT_FALSE(onTable(players[2], leech)) << "the bear still dealt its 2";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(shields(), 2);
+}
+
+TEST_F(FightKeywordsTest, OneShieldCounterPreventsAllOfAnEachDamageEvent)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(onTable(players[2], golem)) << "3 damage twice to the 4/4, all prevented";
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(shields(), 1) << "two damagers, one event, one counter";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(shields(), 2);
+}
+
 TEST_F(FightKeywordsTest, ExcessRedirectNeedsItsCondition)
 {
     startGame();

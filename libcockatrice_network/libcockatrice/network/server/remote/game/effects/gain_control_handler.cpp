@@ -604,7 +604,8 @@ public:
 
     /// GAINCONTROL-DIRECTION: every matching permanent goes to the player whose next player (in the chosen direction)
     /// controls it. GAINCONTROL-OWNER: it goes to its owner. All of them are picked from the board as it is now, so
-    /// the changes happen as one. Seats go left in player id order (the unreversed turn order).
+    /// the changes happen as one. For a direction the seats go left (the unreversed turn order), and a
+    /// player who has left the game is skipped.
     QString planAll(const rules::ControlSpec &spec, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         if (!ctx.library || !ctx.caster) {
@@ -681,8 +682,13 @@ public:
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
         QList<Server_Player *> seats = ctx.players;
-        std::sort(seats.begin(), seats.end(),
-                  [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+        if (!massTake && !spec.toOwner && !spec.randomPlayer) {
+            seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
+        } else {
+            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
+                return a->getPlayerId() < b->getPlayerId();
+            });
+        }
         // The taker sits on the side opposite the chosen direction: Left (step +1) takes from the seat before the
         // holder, Right (step -1) from the seat after it (ControlGainVariantEffect). `size - step` is that seat offset.
         const int towardTaker =

@@ -936,11 +936,10 @@ QString effectiveChosenDirection(Context &ctx, const Server_Card *source)
 }
 
 /// `DefenderNotNearestToYouInChosenDirection$`: whether @p attack goes at a player other than the nearest opponent of
-/// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Seats run in player-id order and
-/// a player who has left the game is skipped; left is the next seat and right the one before, as Forge and
-/// ChooseDirection's other readers take it. A source with no direction chosen bars nothing. Only a player or a
-/// planeswalker is judged: the restriction names no battle, so an attack on a battle is never barred, whoever controls
-/// or protects it.
+/// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Players are taken in seat
+/// order and one who has left the game is skipped; left is the next seat, as the turn order passes to the left. A
+/// source with no direction chosen bars nothing. Only a player or a planeswalker is judged: the restriction names no
+/// battle, so an attack on a battle is never barred, whoever controls or protects it.
 bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Server_Card *source)
 {
     const QString chosen = effectiveChosenDirection(ctx, source);
@@ -954,12 +953,8 @@ bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Se
             return false;
         }
     }
-    QList<const Server_Player *> seats;
-    for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
-        seats.append(player);
-    }
-    std::sort(seats.begin(), seats.end(),
-              [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+    const QList<Server_Player *> seats =
+        effectsupport::playersInSeatOrder(ctx.game, serverrules::livePlayers(ctx.game));
     int from = -1;
     for (int i = 0; i < seats.size(); ++i) {
         if (seats[i]->getPlayerId() == attack.attackerPlayerId) {
