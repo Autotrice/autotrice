@@ -376,6 +376,29 @@ bool branchWordsFramed(const QString &text, bool overPlayers)
     return overPlayers ? playerPassWords(text) : iterationCardWords(text);
 }
 
+/// Whether the SVar `name`, or any SVar a parameter of it names (a SubAbility, Execute or StaticAbilities line, and
+/// the chain each of those carries on), says `Remembered`. Follows every named SVar once, so a nested line is read.
+bool svarChainMentionsRemembered(const QMap<QString, QString> &svars, const QString &name)
+{
+    QSet<QString> visited;
+    QStringList pending{name.trimmed()};
+    while (!pending.isEmpty()) {
+        const QString at = pending.takeLast();
+        if (at.isEmpty() || visited.contains(at) || !svars.contains(at)) {
+            continue;
+        }
+        visited.insert(at);
+        const QString text = svars.value(at);
+        if (text.contains(QLatin1String("Remembered"))) {
+            return true;
+        }
+        for (const auto &[key, value] : ScriptAbility::parse(text).params) {
+            pending.append(value.trimmed());
+        }
+    }
+    return false;
+}
+
 /// Selector words that read the chain's remembered set as it is (`IsRemembered` / `!IsRemembered`), without asking
 /// for the iteration card. With `UseImprinted$` the pass leaves that set alone, so the read is the same in every pass.
 bool readsRealRememberedSet(const QString &value)
@@ -1812,12 +1835,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                  (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("RememberObjects") &&
                   value.trimmed() == QLatin1String("You")));
             if (passRemembersPlayers && !supportedPassRemembersRead &&
-                (value.contains(QLatin1String("Remembered")) ||
-                 svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
+                (value.contains(QLatin1String("Remembered")) || svarChainMentionsRemembered(svars, value))) {
                 // t8-978: one chokepoint. Remembered names {pass player, caster} here; only the supported shapes
                 // above read it that way, so every other read (a key, or the SVar it names: a Branch condition, an
-                // Execute/SubAbility/StaticAbilities line) stays manual. This sits ahead of every branch that would
-                // otherwise accept a Remembered word.
+                // Execute/SubAbility/StaticAbilities line, or any line that chain carries on to) stays manual. This
+                // sits ahead of every branch that would otherwise accept a Remembered word.
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
                 // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in

@@ -115,6 +115,23 @@ TEST(RepeatEachPassRemembersPlayers, AnExecuteOrSubAbilityKeyWhoseSVarReadsRemem
     }
 }
 
+// The chain a named line carries on (its own SubAbility, or a line it names in turn) is read too: a nested Remembered
+// read does not escape the check.
+TEST(RepeatEachPassRemembersPlayers, ANestedChainUnderAnExecuteOrStaticOrBranchLineReadingRememberedStaysRefused)
+{
+    for (const QString &line :
+         {QStringLiteral("DB$ ImmediateTrigger | Execute$ Line"), QStringLiteral("DB$ Effect | StaticAbilities$ Line"),
+          QStringLiteral("DB$ Branch | BranchConditionSVar$ Cond | TrueSubAbility$ Line")}) {
+        const QMap<QString, QString> svars{{"DBNote", kNote},
+                                           {"DBBody", line},
+                                           {"Cond", "Count$Valid Creature.YouCtrl"},
+                                           {"Line", "DB$ Draw | Defined$ You | SubAbility$ DBA"},
+                                           {"DBA", "DB$ Draw | Defined$ Remembered"}};
+        EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars).isSupported())
+            << line.toStdString();
+    }
+}
+
 // Runs the same checkSupport the coverage generator (forge_coverage_test.cpp) uses on the real script: Master of
 // Ceremonies has no unsupported ability, so it is not a sole-blocker row. Skipped without FORGE_CARDSFOLDER.
 TEST(RepeatEachPassRemembersPlayers, RealMasterOfCeremoniesScriptHasNoUnsupportedAbility)
