@@ -5404,8 +5404,9 @@ void checkChain(const CardFace &face,
                 // A token can't change a count of the source alone (Reads::selfOnly), so the link that disturbs it is
                 // the first earlier one that is not a Token.
                 const bool notTheToken = gate.reads.selfOnly && !flow.earlierNotToken.isEmpty();
-                reasons.append(QStringLiteral("condition:after-") +
-                               (notTheToken ? flow.earlierNotToken : afterBoard ? flow.board : flow.earlier));
+                reasons.append(QStringLiteral("condition:after-") + (notTheToken  ? flow.earlierNotToken
+                                                                     : afterBoard ? flow.board
+                                                                                  : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
                 // read the moved target where it now is (CR 608.2h). It stays manual.
