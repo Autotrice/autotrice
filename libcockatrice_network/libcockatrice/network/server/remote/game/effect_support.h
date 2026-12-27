@@ -479,16 +479,18 @@ inline QString replacementRefusal(const EffectPlanContext &ctx,
 }
 
 /// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
-/// changes @p event for @p card (null = any card). @p closing is the ending of the sentence ("send the damage by
-/// hand"). Records no gap: the caller does. Empty when nothing blocks.
+/// changes @p event for @p card (null = any card). The sentence reads "<card> changes @p what; @p closing", e.g. what
+/// "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
+/// blocks.
 inline QString replacementRefusal(const rules::CardScriptLibrary &library,
                                   const QList<Server_Player *> &players,
                                   int event,
                                   const Server_Card *card,
+                                  const QString &what,
                                   const QString &closing)
 {
     const Server_Card *replacer = blockingReplacer(library, players, event, card);
-    return replacer ? QStringLiteral("%1 changes how this happens; %2").arg(effecthandlers::nameOf(replacer), closing)
+    return replacer ? QStringLiteral("%1 changes %2; %3").arg(effecthandlers::nameOf(replacer), what, closing)
                     : QString();
 }
 

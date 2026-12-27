@@ -2520,10 +2520,11 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // t8-542: Infect and Wither damage to a creature lands as -1/-1 counters; a counter replacement the
         // server can't apply is refused before anything changes, as a fight does.
         if (sourceKeywords.contains(QStringLiteral("Infect")) || sourceKeywords.contains(QStringLiteral("Wither"))) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent)) {
-                refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer)),
-                       targetPid, target->getId());
+            const QString blocked = effectsupport::replacementRefusal(
+                library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent, nullptr,
+                QStringLiteral("how counters are put"), QStringLiteral("send the damage by hand"));
+            if (!blocked.isEmpty()) {
+                refuse(blocked, targetPid, target->getId());
                 return false;
             }
         }
@@ -2881,10 +2882,11 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         // #2992: a counter line the server can't apply to the poison counters keeps the damage by hand.
         if (infect || toxic > 0) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent)) {
-                refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer)),
-                       pid, cid);
+            const QString blocked = effectsupport::replacementRefusal(
+                library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent, nullptr,
+                QStringLiteral("how counters are put"), QStringLiteral("send the damage by hand"));
+            if (!blocked.isEmpty()) {
+                refuse(blocked, pid, cid);
                 continue;
             }
         }
@@ -3748,9 +3750,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
     if (!problem.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), QStringLiteral("Combat damage"), {}, {},
-                          problem, QStringLiteral("combat"));
-        return problem;
+        return gaplog::refuseResolve(game, QStringLiteral("Combat damage"), {}, problem,
+                                     QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
     }
     if (cursor.needed.valid) {
         if (game->getPendingResolve()) {
@@ -3822,16 +3823,12 @@ QString CombatResolver::deal(Server_Player *dealer,
                     int toxic = 0;
                     putsCounters = infect || !toxicOf(keywords, toxic) || toxic > 0;
                 }
-                const Server_Card *replacer =
-                    putsCounters
-                        ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
-                                                          rules::ReplacementSpec::AddCounterEvent, redirect.holder)
-                        : nullptr;
-                if (replacer) {
-                    return QStringLiteral("%1 changes how counters are put; send the damage by hand")
-                        .arg(nameOf(replacer));
-                }
-                return {};
+                return putsCounters
+                           ? effectsupport::replacementRefusal(library, serverrules::livePlayers(game),
+                                                               rules::ReplacementSpec::AddCounterEvent, redirect.holder,
+                                                               QStringLiteral("how counters are put"),
+                                                               QStringLiteral("send the damage by hand"))
+                           : QString();
             },
             redirects);
         if (!refused.isEmpty()) {
@@ -3934,9 +3931,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             const auto refuse = [&](const QString &reason) {
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), hit.holder->getName(), {},
-                                  QStringLiteral("DamageDone"), reason, QStringLiteral("combat"));
-                return reason;
+                return gaplog::refuseResolve(game, hit.holder->getName(), QStringLiteral("DamageDone"), reason,
+                                             QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
             };
             using Body = rules::ReplacementSpec::DamageBody;
             if (hit.body.api == Body::Redirect || hit.body.api == Body::Chain) {
@@ -4023,10 +4019,11 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             for (Server_Player *p : body.targets) {
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            library, players, rules::ReplacementSpec::AddCounterEvent, hit.holder)) {
-                        return refuse(QStringLiteral("%1 changes how counters are put; send the damage by hand")
-                                          .arg(nameOf(replacer)));
+                    const QString blocked = effectsupport::replacementRefusal(
+                        library, players, rules::ReplacementSpec::AddCounterEvent, hit.holder,
+                        QStringLiteral("how counters are put"), QStringLiteral("send the damage by hand"));
+                    if (!blocked.isEmpty()) {
+                        return refuse(blocked);
                     }
                     continue; // the holder gets the counters
                 }
@@ -4034,10 +4031,11 @@ QString CombatResolver::deal(Server_Player *dealer,
                     if (!p->hasLifeCounter()) {
                         return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
                     }
-                    if (const Server_Card *replacer =
-                            effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::LifeGainEvent)) {
-                        return refuse(QStringLiteral("%1 changes how life is gained; send the damage by hand")
-                                          .arg(nameOf(replacer)));
+                    const QString blocked = effectsupport::replacementRefusal(
+                        library, players, rules::ReplacementSpec::LifeGainEvent, nullptr,
+                        QStringLiteral("how life is gained"), QStringLiteral("send the damage by hand"));
+                    if (!blocked.isEmpty()) {
+                        return refuse(blocked);
                     }
                     continue;
                 }
@@ -4544,8 +4542,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                         const QString why =
                             QStringLiteral("%1 changes how counters are put; renown is left to the players")
                                 .arg(nameOf(replacer));
-                        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(replacer), {},
-                                          QStringLiteral("Renown"), why, QStringLiteral("combat"));
+                        gaplog::refuseResolve(game, nameOf(replacer), QStringLiteral("Renown"), why,
+                                              QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
                         summary += QStringLiteral("; ") + why;
                     } else {
                         const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
@@ -4791,8 +4789,8 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     }
     Event_GameLogNotice notice;
     if (!reason.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), QStringLiteral("Combat damage"), {}, {},
-                          reason, QStringLiteral("combat"));
+        gaplog::refuseResolve(game, QStringLiteral("Combat damage"), {}, reason,
+                              QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
         notice.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
         notice.set_reason(reason.toStdString());
         ges.enqueueGameEvent(notice, dealerId);
