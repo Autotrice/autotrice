@@ -4962,9 +4962,13 @@ private:
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
-            // t8-941: `ControlledBy TriggeredPlayer` (Omen Machine): the trigger's player holding the exiled card.
+            // t8-941: `ControlledBy TriggeredPlayer` (Omen Machine): true when the player holding the exiled card (the
+            // controller the filter asks about) is the trigger's player. The holder's id is the one compared with the
+            // trigger's player inside applyTriggeredTargetFacts, so a card in another player's exile never matches.
             if (origin == QLatin1String(ZoneNames::EXILE)) {
-                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holderOf(card)->getPlayerId());
+                if (const Server_Player *holder = holderOf(card)) {
+                    effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
+                }
             }
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             facts.selectorRefs = selectorRefs.selectorRefs;
