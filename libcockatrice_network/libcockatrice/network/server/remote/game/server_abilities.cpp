@@ -832,6 +832,23 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
                        false);
     }
+    {
+        // t8-1042: `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
+        int millCost = 0;
+        for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
+            if (part.kind == QLatin1String("Mill") && !part.amountIsX) {
+                millCost += part.amount;
+            }
+        }
+        const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
+        if (millCost > 0 && (!deck || deck->getCards().size() < millCost)) {
+            return refused(result,
+                           QStringLiteral("%1 can't be activated: your library has fewer than %2 cards to mill")
+                               .arg(source->getName())
+                               .arg(millCost),
+                           false);
+        }
+    }
     const int epoch = player->getGame()->getTurnEpoch();
     int activationLimit = restriction.limit;
     if (!restriction.limitText.isEmpty()) {
