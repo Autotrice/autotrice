@@ -209,9 +209,17 @@ const char *kScripts[][2] = {
                "SVar:X:1\n"},
 };
 
-std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false, bool altCards = false)
+std::string makeDeck(int unscripted = 0,
+                     bool split = false,
+                     bool includeWalker = false,
+                     bool altCards = false,
+                     bool altTitles = false)
 {
     DeckList deck;
+    if (altTitles) {
+        deck.addCard("Test Jewel", "main"); // Test Gem under another title
+        deck.addCard("Test Jewel", "main");
+    }
     if (altCards) {
         for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May"}) {
             deck.addCard(name, "main");
@@ -286,6 +294,7 @@ protected:
     bool splitCard = false;     ///< a split card and a tutor for instants in every deck
     bool includeWalker = false; ///< a planeswalker and a planeswalker-to-battlefield tutor in every deck
     bool altCards = false;      ///< the DestAltSVar cards in every deck
+    bool altTitles = false;     ///< Test Gem printed as "Test Jewel" in every deck
 
     void SetUp() override
     {
@@ -338,7 +347,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker, altCards));
+            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker, altCards, altTitles));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -1291,6 +1300,45 @@ TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles
     EXPECT_TRUE(hasShuffle(done));
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk); // #1830: the shuffle is undone
     EXPECT_EQ(library(players[0]).size(), before.size());
+}
+
+// #4302: a card under an alternate title still has its real name, so it doesn't differ from the card's other printings.
+TEST_F(LibrarySearchTest, DifferentNamesReadsAnAlternateTitleAsTheRealName)
+{
+    server.library.addEdition("1 C Test Gem @Some Artist ${\"flavorName\": \"Test Jewel\"}\n");
+    altTitles = true;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Different Names");
+    const int before = library(players[0]).size();
+    const auto indexOf = [](const Event_PromptRequest &request, const std::string &label) {
+        for (int i = 0; i < request.prompt().options_size(); ++i) {
+            if (request.prompt().options(i).label() == label) {
+                return i;
+            }
+        }
+        ADD_FAILURE() << "not offered: " << label;
+        return 0;
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    GameEventStorage refused;
+    EXPECT_NE(answer(players[0], first.prompt().prompt_id(),
+                     {unsigned(indexOf(first, "Test Jewel")), unsigned(indexOf(first, "Test Gem"))}, refused),
+              Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), before);
+    EXPECT_FALSE(hasShuffle(refused));
+
+    // Two truly different cards are taken.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk);
+    const Event_PromptRequest second = requestOf(again);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], second.prompt().prompt_id(),
+                     {unsigned(indexOf(second, "Test Jewel")), unsigned(indexOf(second, "Test Idol"))}, done),
+              Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), before - 2);
+    EXPECT_TRUE(hasShuffle(done));
 }
 
 TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
