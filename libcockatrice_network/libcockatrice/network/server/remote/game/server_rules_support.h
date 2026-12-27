@@ -17,6 +17,8 @@
 class GameEventStorage;
 class CombatState;
 class Server_Card;
+class Server_ArrowTarget;
+class Server_CardZone;
 struct DepartedEventCard;
 class Server_Game;
 class Server_Player;
@@ -558,6 +560,15 @@ std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+
+/// CR 608.2b: @p target of the stack object @p spell has left (its arrow went with it): counts it in the spell's
+/// vanished targets and remembers what it was, call before the move so the card is still in its zone. The facts decide
+/// which link of a multi-link spell it can excuse (a link's shortfall is excused only by its own vanished targets).
+/// @p leftZone is the zone @p target left when it is already out of it.
+void noteTargetVanished(Server_Game *game,
+                        Server_Card *spell,
+                        Server_ArrowTarget *target,
+                        const Server_CardZone *leftZone = nullptr);
 
 } // namespace serverrules
 
