@@ -127,8 +127,7 @@ namespace
 {
 
 /// Molten Psyche's shape: shuffle hand away, draw the remembered amount, damage by the drawn count, plus @p extra.
-rules::RepeatEachPlan psycheLike(const QString &next, bool otherDrawFirst = false,
-                                 const QString &suffix = QString())
+rules::RepeatEachPlan psycheLike(const QString &next, bool otherDrawFirst = false, const QString &suffix = QString())
 {
     QMap<QString, QString> svars{{"A", "DB$ ChangeZoneAll | Defined$ Player.IsRemembered | Origin$ Hand | Destination$ "
                                        "Library | LibraryPosition$ -1 | Shuffle$ True | "

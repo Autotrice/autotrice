@@ -2177,9 +2177,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
                 // Only a draw writes the draws counted this turn: the pass's own Draw is read by the resolver, and a
                 // plain move between hand and library (the shuffle that gives the draw its count) writes nothing of it.
-                const bool noDrawHistory =
-                    amount.afterPassDraw &&
-                    (drawKeepsHistoryCount(sub, svars) || sub.api == QLatin1String("ChangeZoneAll"));
+                const bool noDrawHistory = amount.afterPassDraw && (drawKeepsHistoryCount(sub, svars) ||
+                                                                    sub.api == QLatin1String("ChangeZoneAll"));
                 if (i < amount.link && !noDrawHistory) {
                     beforeAmount.add(sub);
                 }
