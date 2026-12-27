@@ -125,6 +125,26 @@ const char *kScripts[][2] = {
      "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
      "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
      "2\n"},
+    // Manifest's default source is the caster's top card, taken before the clash reveals the caster's library.
+    {"manifestclash",
+     "Name:Test Manifest Clash\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Manifest | SubAbility$ DBClash\n"
+     "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
+     "2\n"},
+    // Cloak naming the top card of a library through the selector the manifest handler reads.
+    {"cloakclash",
+     "Name:Test Cloak Clash\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Defined$ ValidLibrary "
+     "Card.TopLibrary+ControlledBy You | SubAbility$ DBClash\n"
+     "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
+     "2\n"},
+    // Connive draws from the conniver's controller's library before the clash.
+    {"conniveclash",
+     "Name:Test Connive Clash\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl | "
+     "SubAbility$ DBClash\n"
+     "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
+     "2\n"},
     // Gravebane Zombie's line: dying puts it on top of its owner's library instead.
     {"gravebane",
      "Name:Test Gravebane\nManaCost:3 B\nTypes:Creature Zombie\nPT:3/2\n"
@@ -151,7 +171,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Lapse Clash", "Test Rearrange Clash", "Test Strangle Clash", "Test Gravebane", "Test Goat"}) {
+         {"Test Lapse Clash", "Test Rearrange Clash", "Test Strangle Clash", "Test Gravebane", "Test Goat",
+          "Test Manifest Clash", "Test Cloak Clash", "Test Connive Clash"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -455,6 +476,56 @@ TEST_F(ClashTopTest, ClashAfterPlainDestroyStillClashes)
     EXPECT_TRUE(answerAll());
     EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::GRAVE));
     EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+// Forge ManifestEffect: with no Defined$ the caster manifests their top card (the Goat) before the clash reveals the
+// caster's library, so the clash must not be planned from the Goat. The spell stays manual.
+TEST_F(ClashTopTest, ClashAfterManifestNeverRevealsTheManifestedCard)
+{
+    startGame();
+    stackTop(players[0], {"Test Goat", "Forest"});
+    stackTop(players[1], {"Forest"});
+    CAST(spell, "Test Manifest Clash", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    const bool clashAsked = answerAll();
+    // At develop the Goat was manifested and the clash still revealed it (the caster gained 3).
+    EXPECT_FALSE(clashAsked) << "the clash read the library before the manifest ran";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    const Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    ASSERT_FALSE(deck->getCards().isEmpty());
+    EXPECT_EQ(deck->getCards().first()->getName(), QStringLiteral("Test Goat")) << "a refusal changes nothing";
+}
+
+// Cloak's `Defined$ ValidLibrary Card.TopLibrary+ControlledBy You` names the same top card: also manual.
+TEST_F(ClashTopTest, ClashAfterCloakOfTheTopCardStaysManual)
+{
+    startGame();
+    stackTop(players[0], {"Test Goat", "Forest"});
+    stackTop(players[1], {"Forest"});
+    CAST(spell, "Test Cloak Clash", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    const bool clashAsked = answerAll();
+    EXPECT_FALSE(clashAsked) << "the clash read the library before the cloak ran";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// Connive draws the caster's top card (the Goat) before the clash: the clash would reveal the Forest below it.
+TEST_F(ClashTopTest, ClashAfterConniveStaysManual)
+{
+    startGame();
+    stackTop(players[0], {"Test Goat", "Forest"});
+    stackTop(players[1], {"Forest"});
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Connive Clash", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, players[0], bear, ZoneNames::TABLE), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    const bool clashAsked = answerAll();
+    EXPECT_FALSE(clashAsked) << "the clash read the library before the connive drew";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 } // namespace

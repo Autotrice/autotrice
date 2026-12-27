@@ -44,6 +44,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -97,14 +98,25 @@ inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int ca
 /// it will meet, so it is refused rather than guessed. Besides the library APIs, any link whose destination is a
 /// library counts (Memory Lapse's `Counter | Destination$ TopOfLibrary`, a `ChangeZone | LibraryPosition$ 0`): its
 /// Destination$ / DestinationZone$ word names the library (Library, TopOfLibrary, BottomOfLibrary,
-/// ShuffleIntoLibrary), whatever its API.
+/// ShuffleIntoLibrary), whatever its API. So does any link naming the top card of a library the way the manifest
+/// handler reads it (`Defined$ ValidLibrary Card.TopLibrary+ControlledBy P`, PlayerSpec::topOfLibraryPlayer), whatever
+/// its API. The APIs whose default source is the top of a library (Manifest, ManifestDread and Cloak with no Defined$)
+/// or that draw (Connive, Recruit, Learn) or reveal and bottom it (Ripple) are listed, as the script carries no word.
 inline bool changesLibraryTop(const rules::ScriptAbility &link)
 {
-    static const QSet<QString> apis = {"Draw",    "Mill", "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
-                                       "Shuffle", "Scry", "Surveil", "Cascade",  "Discover",   "Explore",
-                                       "Seek",    "Play", "Clash",   "Repeat",   "RepeatEach", "RearrangeTopOfLibrary"};
+    static const QSet<QString> apis = {
+        "Draw",     "Mill",          "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
+        "Shuffle",  "Scry",          "Surveil", "Cascade",  "Discover",   "Explore",
+        "Seek",     "Play",          "Clash",   "Repeat",   "RepeatEach", "RearrangeTopOfLibrary",
+        "Manifest", "ManifestDread", "Cloak",   "Connive",  "Recruit",    "Learn",
+        "Ripple"};
     if (apis.contains(link.api) || link.has(QStringLiteral("LibraryPosition"))) {
         return true;
+    }
+    for (const auto &param : link.params) {
+        if (!rules::PlayerSpec::topOfLibraryPlayer(param.second).isEmpty()) {
+            return true;
+        }
     }
     const QString library = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
     for (const char *key : {"Destination", "DestinationZone"}) {
@@ -149,7 +161,7 @@ inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScr
     serverrules::ensureReplacementIndex(*cache);
     if (cache->replacementEventsMask & rules::ReplacementSpec::MoveEvent) {
         for (const serverrules::BoardEvalCache::ReplacementRef &ref : cache->cardsWithReplacements) {
-            if (!(ref.events & rules::ReplacementSpec::MoveEvent) || ref.zone.isEmpty()) {
+            if (!ref.card || !(ref.events & rules::ReplacementSpec::MoveEvent) || ref.zone.isEmpty()) {
                 continue; // effects are read below
             }
             const rules::CardFace *printed = serverrules::textBoxFaceOf(library, ref.card);
@@ -168,7 +180,7 @@ inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScr
     }
     for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::HAND, ZoneNames::STACK}) {
-            const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
+            const Server_CardZone *zone = player ? player->getZones().value(zoneName, nullptr) : nullptr;
             for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
                 if (printed && !printed->replacements.isEmpty() && toLibrary(*printed, printed->replacements)) {
