@@ -141,8 +141,9 @@ const char *kExtraScripts[][2] = {
     {"bodythenopp", "Name:Test Body Then Opp\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1 | "
                     "SubAbility$ DBOpp\nSVar:DBOpp:DB$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True\n"},
     {"onedraw", "Name:Test One Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
-    {"mayuptorem", "Name:Test May Upto Remember\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
-                   "OptionalDecider$ True | Upto$ True | RememberDrawn$ True\n"},
+    {"mayuptorem",
+     "Name:Test May Upto Remember\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
+     "OptionalDecider$ True | Upto$ True | RememberDrawn$ True\n"},
     {"mayupto2", "Name:Test May Upto Two\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
                  "OptionalDecider$ True | Upto$ True\n"},
     {"familiar", "Name:Test Familiar\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\n"
@@ -153,9 +154,9 @@ const char *kExtraScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents", "Test Gain Body",
-          "Test Remember Body", "Test Body Then Opp", "Test May Upto Two", "Test May Upto Remember", "Test Familiar", "Test One Draw"}) {
+    for (const char *name : {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents",
+                             "Test Gain Body", "Test Remember Body", "Test Body Then Opp", "Test May Upto Two",
+                             "Test May Upto Remember", "Test Familiar", "Test One Draw"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -403,8 +404,8 @@ TEST_F(DrawBodyTest, RememberedDrawAsksEveryMayThenEveryHowMany)
     Server_Card *spell = put(players[0], "Test May Upto Remember", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
-    const QList<std::pair<int, PromptSpec::Kind>> expected = {{0, PromptSpec::Confirm}, {1, PromptSpec::Confirm},
-                                                              {2, PromptSpec::Confirm}, {0, PromptSpec::PickMode},
+    const QList<std::pair<int, PromptSpec::Kind>> expected = {{0, PromptSpec::Confirm},  {1, PromptSpec::Confirm},
+                                                              {2, PromptSpec::Confirm},  {0, PromptSpec::PickMode},
                                                               {1, PromptSpec::PickMode}, {2, PromptSpec::PickMode}};
     int asked = 0;
     while (const PendingResolve *prompt = game->getPendingResolve()) {
