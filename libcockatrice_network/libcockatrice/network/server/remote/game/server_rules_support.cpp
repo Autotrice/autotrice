@@ -5113,6 +5113,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
                                         needKeywords, true, sourceZoneChanges);
+    facts.identity = quintptr(card); // lets a recorded snapshot (the declared attackers) be matched to its card
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
