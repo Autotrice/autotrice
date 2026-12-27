@@ -242,17 +242,10 @@ private:
                 if (ctx.libraryBodyRan) {
                     ctx.libraryBodyRan->insert(p);
                 }
-                const rules::CardFace *bodyFace =
-                    ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
-                static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
-                for (const QString &svar : bodyFace ? bodyFace->svars.values() : QList<QString>()) {
-                    if (!svar.contains(otherPlayers)) {
-                        continue;
-                    }
-                    for (auto *participant : ctx.game->getPlayers()) {
-                        if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
-                            st.touched.insert(any);
-                        }
+                // This path doesn't read whose libraries the body uses: every player's counts as touched.
+                for (auto *participant : ctx.game->getPlayers()) {
+                    if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
+                        st.touched.insert(any);
                     }
                 }
             } else if (st.remember && outcome.draws > 0) {

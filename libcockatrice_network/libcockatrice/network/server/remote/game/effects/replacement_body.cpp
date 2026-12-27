@@ -902,7 +902,8 @@ QString planChainDraw(const ReplacementBodyRequest &request,
                       const QList<Server_Player *> &named,
                       int amount,
                       ChainLibraryUse &use,
-                      QList<std::shared_ptr<PlannedEffect>> &out)
+                      QList<std::shared_ptr<PlannedEffect>> &out,
+                      bool remember = false)
 {
     if (!ctx.library) {
         return QStringLiteral("this draw can't be checked for replacements; draw by hand");
@@ -946,6 +947,19 @@ QString planChainDraw(const ReplacementBodyRequest &request,
         const auto addDraw = [&](Server_Player *who, int draws) {
             if (draws <= 0) {
                 return;
+            }
+            if (remember && ctx.remembered) {
+                // RememberDrawn$: the top cards this draw takes, after the ones the plan already takes off.
+                const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
+                const int start =
+                    (request.libraryTakenBefore ? request.libraryTakenBefore->value(who)
+                                                : (ctx.plannedDrawn ? int(ctx.plannedDrawn->value(who).size()) : 0)) +
+                    use.drawn.value(who) + use.milled.value(who);
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                for (int i = start; i < std::min(size, start + draws); ++i) {
+                    ctx.remembered->cards.append(deck->getCards().at(i));
+                }
+                ctx.remembered->produced = true;
             }
             out.append(std::make_shared<BodyEffect>(
                 request.outer.game, std::make_shared<DrawBodyEffect>(QList<Server_Player *>{who}, draws)));
@@ -1299,7 +1313,7 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         }
     } else {
         // #2054: the draw goes through the draw gate (CR 614.5), not straight to the library.
-        return planChainDraw(request, ctx, named, amount, use, out);
+        return planChainDraw(request, ctx, named, amount, use, out, link.has(QStringLiteral("RememberDrawn")));
     }
     return {};
 }

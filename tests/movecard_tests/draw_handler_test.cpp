@@ -36,6 +36,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -127,10 +129,31 @@ const char *kScripts[][2] = {
                   "SVar:OppDraws:DB$ Draw | Defined$ Opponent | NumCards$ 1\n"},
 };
 
+const char *kExtraScripts[][2] = {
+    {"gainbody", "Name:Test Gain Body\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
+                 "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"remembody", "Name:Test Remember Body\nManaCost:1 U\nTypes:Enchantment\n"
+                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Mem\n"
+                  "SVar:Mem:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBLife\n"
+                  "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$RememberedSize\n"},
+    {"bodythenopp", "Name:Test Body Then Opp\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1 | "
+                    "SubAbility$ DBOpp\nSVar:DBOpp:DB$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True\n"},
+    {"onedraw", "Name:Test One Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"mayupto2", "Name:Test May Upto Two\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
+                 "OptionalDecider$ True | Upto$ True\n"},
+    {"familiar", "Name:Test Familiar\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ FamDraw | "
+                 "Optional$ True\nSVar:FamDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents"}) {
+    for (const char *name :
+         {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents", "Test Gain Body",
+          "Test Remember Body", "Test Body Then Opp", "Test May Upto Two", "Test Familiar", "Test One Draw"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -155,6 +178,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kExtraScripts) {
             server.library.addScript(path, text);
         }
         server.library.addTokenScript("c_a_treasure_sac", "Name:Treasure Token\nTypes:Artifact Treasure\n"
@@ -395,6 +421,68 @@ TEST_F(DrawBodyTest, LaterDrawLinkSeesWhatAnEarlierLinksBodyTook)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
+}
+
+// A replacement body that never names another player still blocks a later RememberDrawn read of any library: the
+// resolver can't tell whose library a body used, so every library counts as touched.
+TEST_F(DrawBodyTest, BodyBlocksALaterRememberedDrawOfAnyLibrary)
+{
+    startGame();
+    put(players[0], "Test Gain Body");
+    Server_Card *spell = put(players[0], "Test Body Then Opp", ZoneNames::STACK);
+    const int hand1 = size(players[1], ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
+}
+
+// A body's Draw with RememberDrawn$ remembers the cards it draws: the next body link counts them.
+TEST_F(DrawBodyTest, BodyDrawRemembersWhatItDraws)
+{
+    startGame();
+    put(players[0], "Test Remember Body");
+    Server_Card *spell = put(players[0], "Test One Draw", ZoneNames::STACK);
+    const int hand1 = size(players[1], ZoneNames::HAND);
+    const int hand2 = size(players[2], ZoneNames::HAND);
+    const int life0 = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1 + 1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2 + 1);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life0 + 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life0);
+}
+
+// The first drawer's replacement question comes before the second drawer's own questions.
+TEST_F(DrawBodyTest, ReplacementQuestionComesBeforeTheNextDrawersQuestions)
+{
+    startGame();
+    put(players[0], "Test Familiar");
+    Server_Card *spell = put(players[0], "Test May Upto Two", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    int lastSeat = 0;
+    int asked = 0;
+    while (const PendingResolve *prompt = game->getPendingResolve()) {
+        ASSERT_LT(asked, 20);
+        const int seat = seatOf(players, prompt->spec.responderId);
+        ASSERT_GE(seat, 0);
+        EXPECT_GE(seat, lastSeat) << "question " << asked << " went back to an earlier drawer";
+        lastSeat = seat;
+        Command_PromptResponse answer;
+        answer.set_prompt_id(prompt->promptId);
+        answer.add_option(0);
+        GameEventStorage answerEvents;
+        ASSERT_EQ(players[seat]->cmdPromptResponse(answer, rc, answerEvents), Response::RespOk);
+        answerEvents.sendToGame(game);
+        ++asked;
+    }
+    EXPECT_GE(asked, 3);
+    EXPECT_GE(lastSeat, 1);
 }
 
 } // namespace
