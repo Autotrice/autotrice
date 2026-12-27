@@ -2065,15 +2065,24 @@ QString confirmCombat(Server_Game *game,
     }
     // Attackers tap as they are declared, except those with vigilance (and those already tapped).
     game->clearTriggerEvents();
-    for (const CombatAttack &attack : state.getAttacks()) {
-        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
-        // declared, so it doesn't.
-        if (!card || attack.enteredAttacking || card->getTapped() ||
-            hasKeyword(library, card, QStringLiteral("Vigilance")) || attackDoesntTap(game, library, card)) {
-            continue;
+    // They tap together (CR 508.1f), and a tap can change what the next read says ("as long as this is untapped"), so
+    // all are judged first, on the board before any tap, in one scope that ends before the first one.
+    QList<Server_Card *> tapping;
+    {
+        const serverrules::BoardEvalScope evalScope(game, library);
+        for (const CombatAttack &attack : state.getAttacks()) {
+            Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+            // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
+            // declared, so it doesn't.
+            if (!card || attack.enteredAttacking || card->getTapped() ||
+                hasKeyword(library, card, QStringLiteral("Vigilance")) || attackDoesntTap(game, library, card)) {
+                continue;
+            }
+            tapping.append(card);
         }
-        state.addTappedByDeclare(playerId, attack.attackerCardId);
+    }
+    for (Server_Card *card : std::as_const(tapping)) {
+        state.addTappedByDeclare(playerId, card->getId());
         // It became tapped: "whenever ~ becomes tapped".
         mutators::setCardTapped(player, ges, card, true, true);
     }

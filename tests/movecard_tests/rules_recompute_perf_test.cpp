@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -248,6 +249,8 @@ const char *kScripts[][2] = {
     {"test_goad_lender", "Name:Test Goad Lender\nManaCost:2 R\nTypes:Enchantment\n"
                          "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Urge\n"
                          "SVar:Urge:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
+    {"test_captain", "Name:Test Captain\nManaCost:2 W\nTypes:Creature Human\nPT:2/2\nK:Haste\n"
+                     "S:Mode$ AttackVigilance | ValidCard$ Creature.YouCtrl+Other | IsPresent$ Card.Self+untapped\n"},
     {"test_lost_lender", "Name:Test Lost Lender\nManaCost:2 R\nTypes:Enchantment\n"
                          "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Nowhere\n"},
 };
@@ -538,6 +541,31 @@ protected:
         Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
         ASSERT_NE(siege, nullptr);
         siege->setChosenMode(QStringLiteral("Temur"));
+    }
+
+    /// #4319: @p attacker of player 0 attacks player 1.
+    Response::ResponseCode declareAttack(const Server_Card *attacker)
+    {
+        GameCommand command;
+        auto *declare = command.MutableExtension(Command_DeclareAttacker::ext);
+        declare->set_card_id(attacker->getId());
+        declare->set_defender_player_id(players[1]->getPlayerId());
+        declare->set_defender_card_id(-1);
+        return send(players[0], command);
+    }
+
+    Response::ResponseCode confirmAttackers()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::ATTACKERS);
+        return send(players[0], command);
+    }
+
+    void beginDeclareAttackers()
+    {
+        game->setActivePlayer(players[0]->getPlayerId());
+        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
     }
 
     quint64 factsBuiltByRecompute()
@@ -2247,16 +2275,9 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticStaysCheapOnABigBoard)
     EXPECT_LT(recompute, kRecomputeLimit);
     EXPECT_EQ(attacker->getPT(), QStringLiteral("3/2"));
 
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
-    ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
-    GameCommand command;
-    auto *declare = command.MutableExtension(Command_DeclareAttacker::ext);
-    declare->set_card_id(attacker->getId());
-    declare->set_defender_player_id(players[1]->getPlayerId());
-    declare->set_defender_card_id(-1);
+    ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
     const quint64 before = serverrules::factsBuiltCount();
-    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    ASSERT_EQ(declareAttack(attacker), Response::RespOk);
     const quint64 declared = serverrules::factsBuiltCount() - before;
     EXPECT_TRUE(attacker->getAttacking());
     EXPECT_LT(declared, kCommandLimit);
@@ -2268,6 +2289,54 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticStaysCheapOnABigBoard)
     EXPECT_LT(full, kCommandLimit);
     std::cerr << "[PERF] GrantedStaticStaysCheapOnABigBoard: facts built: recompute=" << recompute
               << ", declare attacker=" << declared << ", recompute with goad and removal=" << full << "\n";
+}
+
+// #4319: confirming the attack judges every attacker in one scope, so ten of them don't each read the board again.
+TEST_F(RulesRecomputePerfTest, ConfirmingTenAttackersStaysCheapOnABigBoard)
+{
+    constexpr quint64 kCommandLimit = 20000;
+    Server_Card *last = nullptr;
+    populateSiegeBoard(last);
+    ASSERT_NE(last, nullptr);
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(makeCard(players[0], QStringLiteral("Test Bear")), nullptr);
+    }
+    QList<Server_Card *> attackers;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            attackers.append(card);
+        }
+    }
+    ASSERT_EQ(attackers.size(), 10);
+    factsBuiltByRecompute(); // the Siege's haste and trample reach the new ones
+    ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+    for (const Server_Card *attacker : std::as_const(attackers)) {
+        ASSERT_EQ(declareAttack(attacker), Response::RespOk);
+    }
+    const quint64 before = serverrules::factsBuiltCount();
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    const quint64 confirmed = serverrules::factsBuiltCount() - before;
+    for (const Server_Card *attacker : std::as_const(attackers)) {
+        EXPECT_TRUE(attacker->getTapped());
+    }
+    EXPECT_LT(confirmed, kCommandLimit);
+    std::cerr << "[PERF] ConfirmingTenAttackersStaysCheapOnABigBoard: facts built: confirm=" << confirmed << "\n";
+}
+
+// CR 508.1f: attackers tap together, so one that taps first doesn't switch off its static for the others.
+TEST_F(RulesRecomputePerfTest, AttackersAreJudgedBeforeAnyOfThemTaps)
+{
+    Server_Card *captain = makeCard(players[0], QStringLiteral("Test Captain"));
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Haste Banner")), nullptr);
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(captain && bear);
+    factsBuiltByRecompute();
+    ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+    ASSERT_EQ(declareAttack(captain), Response::RespOk);
+    ASSERT_EQ(declareAttack(bear), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    EXPECT_TRUE(captain->getTapped());
+    EXPECT_FALSE(bear->getTapped()) << "the Captain was untapped when both were declared";
 }
 
 } // namespace
