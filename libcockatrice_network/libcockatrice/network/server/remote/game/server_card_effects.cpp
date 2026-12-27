@@ -14620,7 +14620,6 @@ QString runResolveSegment(SegmentContext &seg,
                     return drawPlan.refusalReason;
                 }
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
-                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 const auto planDrawBy = [&](Server_Player *who, int amount) {
                     libraryLedger.noteDrawn(who, amount);
                     Step drawStep{Step::Draw, {who}, amount};
