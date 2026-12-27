@@ -27,6 +27,7 @@
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
+#include "game/effects/library_ledger.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -2567,6 +2568,43 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    // MANA-SPENT-TRIGGER (`Mode$ SpellAbilityCast`): the cost of an activated ability on the stack was paid. Only the
+    // spent-mana triggers read this event; never for a mana ability (CR 605.3b).
+    if (spell && spell->isOfferedAbility()) {
+        if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
+            !spell->getSpentFrom().known) {
+            return;
+        }
+        Server_Card *source = spell->getOfferedTriggerSource();
+        const int index = spell->getOfferedAbility();
+        rules::ScriptAbility line;
+        const rules::CardFace *face = nullptr;
+        if (index == rules::kGrantedAbilityOffer) {
+            const GrantedAbilityLine granted = grantedAbilityLineOf(*library, spell);
+            face = granted.face;
+            line = granted.line;
+        } else if (source && index >= 0) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, source);
+            if (choice) {
+                face = &choice.script->faces[choice.face];
+                rules::AttachSpec::activatedAbility(*face, index, line);
+            }
+        }
+        if (!face || !line.isValid() || rules::isManaAbility(*face, line)) {
+            return;
+        }
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::SpellCast;
+        event.spellPaidEvent = true;
+        event.abilityPaidEvent = true;
+        event.subject = spell;
+        event.name = spell->getName();
+        event.controllerId = caster->getPlayerId();
+        event.turnPlayerId = getActivePlayer();
+        event.spell.spentFrom = spell->getSpentFrom();
+        noteTriggerEvent(event);
+        return;
+    }
     const QString &origin = spell ? spell->getCastFromZone() : QString();
     // The same spells the cast event covers (see noteSpellTargeted).
     if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
@@ -2665,15 +2703,20 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!automateCardEffects || !c || !library || c->isOfferedTrigger() || c->getFaceDown()) {
+    if (!automateCardEffects || !c || !library || c->isOfferedTrigger()) {
         return;
     }
+    // CR 708.2: a face-down permanent is sacrificed all the same ("whenever a player sacrifices a permanent" fires),
+    // but it carries no name or printed identity into the event.
+    const bool faceDown = c->getFaceDown();
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::Sacrificed;
     event.subject = card;
-    event.name = c->getName();
-    event.activeFace = c->getActiveFace();
-    event.providerId = c->getProviderId();
+    if (!faceDown) {
+        event.name = c->getName();
+        event.activeFace = c->getActiveFace();
+        event.providerId = c->getProviderId();
+    }
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = controllerId; // the sacrificer, who controls it
     event.ownerId = -1;
@@ -2686,7 +2729,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     noteTriggerEvent(event);
 }
 
-void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced)
+void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
@@ -2695,7 +2738,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     // TAPPED-LAND-FOR-MANA: a land tapped for mana is recorded for `Player.TappedLandForManaThisTurn` (Desolation).
     if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
         if (const rules::CardFace *face = serverrules::printedFaceOf(*library, c);
-            face && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
+            face && !nonManaAbility && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
             editTurnHistory().tappedLandForMana.insert(playerId);
         }
     }
@@ -2707,7 +2750,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     event.activeFace = c->getActiveFace();
     event.providerId = c->getProviderId();
     event.controllerId = playerId;
-    event.produced = produced;
+    event.produced = nonManaAbility ? produced + QLatin1Char('*') : produced;
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
@@ -7792,20 +7835,19 @@ void Server_Game::runEndStepHooks()
     int loseLife = 0;
     if (automateCardEffects) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            const effectsupport::DrawReplacementPlan plan =
-                effectsupport::planDrawReplacement(this, *library, monarch, 1, {}, effectsupport::DrawBodies::Allow);
-            if (plan.refusedBy) {
-                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.refusedBy->getName(), {},
-                                  plan.gapApi, plan.refusalReason, QStringLiteral("monarch"));
+            const effectsupport::OutsideDraw plan = effectsupport::planDrawOutside(this, *library, monarch, {});
+            if (plan.kind == effectsupport::OutsideDraw::Refused) {
+                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.cardName, {}, plan.api,
+                                  plan.reason, QStringLiteral("monarch"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_name("Monarch draw");
-                notice.set_reason(plan.refusalReason.toStdString());
+                notice.set_reason(plan.reason.toStdString());
                 ges.enqueueGameEvent(notice, rules->monarchId);
                 ges.sendToGame(this);
                 return;
             }
-            if (!plan.outcomes.isEmpty()) {
+            if (plan.kind == effectsupport::OutsideDraw::OnStack) {
                 // CY2: a replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
                 effecthandlers::offerMonarchEndStepDraw(this, monarch, ges);
                 ges.sendToGame(this);

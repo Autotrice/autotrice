@@ -6,6 +6,7 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/replacement_body.h"
 #include "effects/replacement_order.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -1189,37 +1190,6 @@ effectsupport::OrderResult<TapOrderState> runTapOrder(const TapOrderState &start
         [](const TapOrderLine &line) { return line.key; });
 }
 
-void addCounterDelta(GameEventStorage &ges,
-                     Server_Player *controller,
-                     Server_CardZone *table,
-                     Server_Card *card,
-                     const QString &counterType,
-                     int delta,
-                     QList<ResolveUndoStep> *undoSteps = nullptr)
-{
-    if (delta <= 0) {
-        return;
-    }
-    const int before = card->getCounter(card->counterIdForType(counterType));
-    if (undoSteps) {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = controller->getPlayerId();
-        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta,
-                                           &step)) {
-            undoSteps->append(step);
-            if (controller->getGame()) {
-                serverrules::invalidateActiveEvalCache(controller->getGame());
-            }
-        }
-    } else if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
-                                              before + delta)) {
-        if (controller->getGame()) {
-            serverrules::invalidateActiveEvalCache(controller->getGame());
-        }
-    }
-}
-
 /// S2a2: the amount a `PutCounter | ETB$ True` enter line puts, read from the count expressions against what the
 /// Effect knows: the cards it remembers and the number it was given (`SetChosenNumber$`).
 std::optional<int> enterCounterAmount(const serverrules::EffectReplacementSource &source,
@@ -1590,6 +1560,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.impended = item.card->isImpended();
         facts.warpedKnown = true;
         facts.warped = item.card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = item.card->isWebSlinged();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1720,6 +1692,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.impended = card->isImpended();
     facts.warpedKnown = true;
     facts.warped = card->isWarped();
+    facts.webSlingedKnown = true;
+    facts.webSlinged = card->isWebSlinged();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
@@ -2163,6 +2137,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                      [](const TypeSource &a, const TypeSource &b) { return a.timestamp < b.timestamp; });
 
     QList<serverrules::TypeGrantStep> grantSteps;
+    // The grants but this card's own `AddType$ ChosenType` line (see below): what decides whether it keeps its
+    // abilities.
+    QList<serverrules::TypeGrantStep> otherSteps;
     const QStringList baseTypes = result.facts.types;
     const bool baseChangeling = result.facts.changeling;
     if (!result.facts.typesKnown) {
@@ -2305,11 +2282,24 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
+            // "As this land enters, choose a basic land type ... this land is the chosen type" (Multiversal Passage):
+            // the land is the chosen type because of the choice its as-enters replacement makes, so any self-affecting
+            // chosen-type grant (AffectedDefined$ Self) is kept out of the later steps that gate the replacement
+            // itself, so it does not take the replacement away (its mana abilities are read by the mana code, CR
+            // 305.7). A grant on another card (an Aura's AffectedDefined$ Enchanted) is not the card's own and is kept.
+            const bool grantsItself =
+                ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+            if (!(ts.isSelf && grant.chosenType && grantsItself)) {
+                otherSteps.append(grantSteps.last());
+            }
             result.facts.types = baseTypes;
             bool loses = false;
             serverrules::applyTypeGrants(result.facts.types, grantSteps, &loses);
             result.facts.changeling = serverrules::changelingAfter(result.facts.types, baseChangeling, grantSteps);
-            result.losesIntrinsic = loses;
+            QStringList othersOnly = baseTypes;
+            bool othersLose = false;
+            serverrules::applyTypeGrants(othersOnly, otherSteps, &othersLose);
+            result.losesIntrinsic = othersLose;
             if (recheckSkippedTypeLines(skippedLines, result.facts.types, result.facts.changeling,
                                         result.typesUncertain, result.intrinsicLossUncertain) &&
                 result.uncertaintyReason.isEmpty()) {
@@ -2943,6 +2933,13 @@ const rules::ReplacementSpec::EnterTapped *selfTapCondition(const rules::Replace
 {
     if (spec.kind == rules::ReplacementSpec::SelfEntersTapped) {
         return &spec.enterTapped;
+    }
+    // "As it enters, choose a type. Then you may pay N life; if you don't, it enters tapped" (Multiversal Passage).
+    if (spec.kind == rules::ReplacementSpec::EnterPromptLine && spec.enterPrompt.tapUnlessPayLife > 0 &&
+        spec.enterPrompt.reasons.isEmpty()) {
+        scratch.mode = rules::ReplacementSpec::EnterTapped::UnlessPayLife;
+        scratch.payLife = spec.enterPrompt.tapUnlessPayLife;
+        return &scratch;
     }
     if (spec.kind == rules::ReplacementSpec::SelfEntersWithCounters && spec.rememberedCounters.tapAfter) {
         scratch.mode = spec.rememberedCounters.tapCheckSvar.isEmpty()
@@ -4175,8 +4172,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             const int landing = effectsupport::replacedCounterCount(
                 library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
                 startLoyalty, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card,
-                            enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing, undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card,
+                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing,
+                                        undoSteps);
         }
     }
 
@@ -4399,7 +4397,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     plan.usedLines.insert(key);
                     const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
                                                                            baseAmount, controller, enteringSet);
-                    addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
                     applied = true;
                 }
                 if (applied) {
@@ -4458,7 +4456,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 const int amount =
                     effectsupport::replacedCounterCount(library, live, card, controller, spec.enterTapped.counterType,
                                                         spec.enterTapped.counterCount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, spec.enterTapped.counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType, amount,
+                                            undoSteps);
             }
         }
 
@@ -4486,6 +4485,27 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
             int baseAmount = read.counterNum;
+            if (read.counterReturnedMv) {
+                // WEB-SLINGING: the mana value of the creature returned as the cast's cost, as it was (CR 608.2h).
+                const auto &returned = card->getPaidReturned();
+                bool known = returned.has_value() && !returned->isEmpty();
+                baseAmount = 0;
+                for (const rules::CardFacts &facts : returned.value_or(QList<rules::CardFacts>())) {
+                    known = known && facts.cmcKnown;
+                    baseAmount += facts.cmc;
+                }
+                if (!known) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("the returned creature's mana value is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+                if (baseAmount <= 0) {
+                    return;
+                }
+            }
             if (!read.counterExpr.isEmpty()) {
                 EffectPlanContext ctx;
                 ctx.game = game;
@@ -4505,12 +4525,47 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     return;
                 }
             }
+            // `... | SubAbility$ <ImmediateTrigger>` (Pharika's Spawn): the reflexive trigger is planned now, so an
+            // Execute$ chain the planner cannot read refuses before anything changes, and put on the stack once the
+            // card is on the battlefield with its counters (CR 603.12).
+            QList<std::shared_ptr<PlannedEffect>> reflexive;
+            if (!read.immediateSvar.isEmpty()) {
+                EffectPlanContext outer;
+                outer.game = game;
+                outer.caster = controller;
+                outer.library = &library;
+                outer.spell = card;
+                outer.sourcePermanent = card;
+                outer.svars = &lineFace.svars;
+                outer.players = live;
+                outer.ask = [](const PromptSpec &, QStringList &) { return false; };
+                rules::ReplacementSpec tailSpec;
+                tailSpec.runChain = rules::ReplacementSpec::RunChain{
+                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(lineFace.svars.value(read.immediateSvar)),
+                    false};
+                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, lineFace, tailSpec};
+                request.enforceAllowList = false;
+                const QString reason = effecthandlers::planReplacementBody(request, reflexive);
+                if (!reason.isEmpty() || reflexive.isEmpty()) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(
+                        game, controller, card,
+                        {reason.isEmpty() ? QStringLiteral("its reflexive trigger is not readable") : reason,
+                         QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                        ges);
+                    return;
+                }
+            }
             for (const QString &counterType : read.counterTypes) {
                 const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
                                                                        baseAmount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
+            QList<ResolveUndoStep> discarded;
+            for (const std::shared_ptr<PlannedEffect> &effect : reflexive) {
+                effect->execute(ges, undoSteps ? *undoSteps : discarded);
+            }
         };
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
@@ -5542,7 +5597,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     const int amount = effectsupport::replacedCounterCount(
                         library, serverrules::livePlayers(game), card, controller, type,
                         branch.param(QStringLiteral("CounterNum")).trimmed().toInt(), controller, enteringSet);
-                    addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 }
             }
         }
@@ -5561,7 +5616,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 const int amount = effectsupport::replacedCounterCount(
                     library, serverrules::livePlayers(game), card, controller, type,
                     revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 continue;
             }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
@@ -5623,7 +5678,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             const int amount =
                 effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,
                                                     devoured * dev.perCreature, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
         }
 
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);

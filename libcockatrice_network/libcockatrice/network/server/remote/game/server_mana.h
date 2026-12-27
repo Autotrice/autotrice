@@ -172,6 +172,7 @@ struct ManaRecord
     bool surgeRecorded = false;     ///< PayCost: the payment marked the spell surged; undoing it clears the mark
     bool impendRecorded = false;    ///< PayCost: the payment marked the spell impended; undoing it clears the mark
     bool bestowRecorded = false;    ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
+    bool webSlingRecorded = false;  ///< PayCost: the payment marked the spell web-slinged; undoing it clears the mark
     bool warpRecorded = false;      ///< PayCost: the payment marked the spell warped; undoing it clears the mark
     bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
     bool dashRecorded = false;      ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
@@ -210,6 +211,8 @@ struct ManaRecord
     /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
     /// returns the card to hand, while it is still there plotted.
     bool plotRecorded = false;
+    /// PLOT-ZONE: the plotted card came off the top of the library; undoing puts it back there instead of to hand.
+    bool plotFromLibrary = false;
     /// PayCost (COMPANION): the payment was the {3} for putting companion `cardId` into the payer's hand from the
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
     bool companionRecorded = false;
@@ -608,6 +611,7 @@ struct CostPayResult
     bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
     bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
     bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
+    bool webSlingCharged = false;  ///< altCharged, and the alternative cost is a Web-slinging cost
     bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
     bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
     bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost

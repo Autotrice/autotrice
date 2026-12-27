@@ -45,6 +45,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <unordered_map>
@@ -64,28 +65,7 @@ bool onBattlefield(const Server_Card *card)
 
 QString affectedZoneWordOf(const QString &zoneName)
 {
-    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zoneName == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zoneName == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zoneName == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {}; // a sideboard and anything else no Continuous line names
+    return rules::forgeWordOf(zoneName); // a sideboard and anything else no Continuous line names is empty
 }
 
 QList<Server_Card *> permanentsOf(const Server_Player *player)
@@ -3481,6 +3461,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.impended = card->isImpended();
         facts.warpedKnown = true;
         facts.warped = card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -5131,6 +5113,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
                                         needKeywords, true, sourceZoneChanges);
+    facts.identity = quintptr(card); // lets a recorded snapshot (the declared attackers) be matched to its card
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
@@ -5329,6 +5312,35 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
+    // MANA-SPENT-COMMANDER (CR 903.3, 205.3m): the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
+    // on the stack, so factsOf names no owner) and `sharesCreatureTypeWith Commander` (the creature types of the
+    // creature cards among them). Left unknown unless the spell's controller is known.
+    if (const auto *caster = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK)
+                                 ? qobject_cast<const Server_Player *>(card->getZone()->getPlayer())
+                                 : nullptr) {
+        if (caster->ownsCommander(card)) {
+            spell.card.ownerKnown = true;
+            spell.card.youOwn = true;
+        }
+        rules::CardFacts::CreatureTypeRef &ref = spell.card.commanderTypeRef;
+        ref.known = true;
+        for (const Server_Card *commander : caster->getCommanders()) {
+            const rules::CardFacts facts = factsOf(library, commander, false);
+            if (!facts.typesKnown || facts.typesMutable) {
+                ref.known = false;
+                continue;
+            }
+            if (!facts.types.contains(QStringLiteral("Creature"))) {
+                continue; // only a creature card's types can be shared (CR 205.3m)
+            }
+            ref.changeling = ref.changeling || facts.changeling;
+            for (const QString &type : facts.types) {
+                if (!ref.types.contains(type)) {
+                    ref.types.append(type);
+                }
+            }
+        }
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
     if (!face) {
         return spell;

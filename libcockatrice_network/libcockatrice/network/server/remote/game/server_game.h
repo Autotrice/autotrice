@@ -274,6 +274,7 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
+    bool resolvingTriggered = false; ///< the effect resolving now is a triggered ability's
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -818,6 +819,15 @@ public:
     {
         resolvingControllerId = playerId;
     }
+    /// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: true while a triggered ability's effect resolves.
+    bool isResolvingTriggered() const
+    {
+        return resolvingTriggered;
+    }
+    void setResolvingTriggered(bool triggered)
+    {
+        resolvingTriggered = triggered;
+    }
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
     {
@@ -996,7 +1006,9 @@ public:
     }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
-    void noteTappedForMana(QObject *card, int playerId, const QString &produced);
+    /// @p nonManaAbility: a stack-resolved Mana effect of a non-mana ability added it (ManaAdded `!ManaAbility`); the
+    /// event's letters then end with '*'.
+    void noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility = false);
     /// Remembers that the player @p playerId became the target of a spell or ability @p sourceCard on a stack that
     /// @p sourceControllerId controls (BecomesTarget with `ValidTarget$ You`). Nothing when automation is off.
     void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);

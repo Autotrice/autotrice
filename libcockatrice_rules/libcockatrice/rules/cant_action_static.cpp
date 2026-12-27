@@ -191,10 +191,12 @@ CantDiscardStatic CantDiscardStatic::parse(const ScriptAbility &ability)
 CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
 {
     CantSacrificeStatic out;
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("CantSacrifice")) {
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (ability.api != QLatin1String("CantSacrifice") && ability.api != QLatin1String("CantExile"))) {
         return out;
     }
     out.present = true;
+    out.exile = ability.api == QLatin1String("CantExile");
     static const QSet<QString> allowed = {"ValidCard", "ValidCause", "ForCost", "ActiveZones"};
     noteUnknownParams(ability, allowed, out.reasons);
 
@@ -235,6 +237,9 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
                 if (out.cause == Cause::Any) {
                     out.cause = Cause::ForCost;
                 }
+            } else if (cause == QLatin1String("Triggered.YouCtrl")) {
+                // A triggered ability its controller controls: judged against the causing ability, never a cost.
+                out.causeTriggered = true;
             } else if (cause == QLatin1String("SpellAbility.OppCtrl")) {
                 // Only a spell or ability an opponent controls: judged against the causing player, not a cost kind.
                 out.causeOpponent = true;
@@ -242,6 +247,17 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
                 out.reasons.append(QStringLiteral("cause:") + cause);
             }
         }
+    }
+    if (out.causeTriggered && (out.cause == Cause::ForCost || out.causeOpponent)) {
+        out.reasons.append(QStringLiteral("cause:Triggered.YouCtrl+cost")); // a trigger never pays a cost
+    }
+    // The triggered-ability form is read only with ForCost$ False (the server asks it before an effect moves).
+    if (out.causeTriggered && out.cause != Cause::NotCost) {
+        out.reasons.append(QStringLiteral("cause:Triggered.YouCtrl+ForCost"));
+    }
+    // CantExile is read only as the triggered-ability form: a permanent exiled by any other cause is not checked.
+    if (out.exile && !out.causeTriggered) {
+        out.reasons.append(QStringLiteral("cause:CantExile"));
     }
 
     out.condition = StaticCondition::parseParams(ability);

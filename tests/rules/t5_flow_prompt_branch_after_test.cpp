@@ -172,6 +172,9 @@ TEST(FlowPromptBranchAfter, BranchReadsThatEarlierLinksWriteStayManual)
     // A counter the earlier link just added is read when the Branch is planned, before it was added.
     QMap<QString, QString> counters = unguardableBranchSvars(QStringLiteral("Count$CardCounters.POINT"));
     counters.insert(QStringLiteral("Later"), kBranch);
+    // t8-1008: a plain Optional$ arm is now planned after a pause, so this arm also targets, which keeps it manual.
+    counters.insert(QStringLiteral("TrueArm"),
+                    QStringLiteral("DB$ GainLife | Optional$ True | ValidTgts$ Player | LifeAmount$ 1"));
     expectReason(reasonsOf(QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ POINT | CounterNum$ 1 | "
                                           "SubAbility$ Later"),
                            counters),

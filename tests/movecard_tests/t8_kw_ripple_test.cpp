@@ -7,6 +7,7 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -513,4 +514,19 @@ TEST_F(RippleTest, EveryCastSpellIsOnTheStackBeforeAnyRippleTrigger)
     EXPECT_LT(lastSpell, firstTrigger) << "CR 603.3: the triggers go on above both cast spells";
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(library(p), before);
+}
+
+TEST(ReadAmountTest, PlainIntegerFallbackAndUnreadable)
+{
+    const EffectPlanContext ctx;
+    const auto link = rules::ScriptAbility::parse(QStringLiteral("DB$ Ripple | Multiplier$ 3 | Amount$ X"));
+    const auto plain = effectsupport::readAmount(link, QStringLiteral("Multiplier"), ctx);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ(plain->value, 3);
+    EXPECT_FALSE(plain->computed);
+    const auto fallback = effectsupport::readAmount(link, QStringLiteral("Missing"), ctx, QStringLiteral("2"));
+    ASSERT_TRUE(fallback.has_value());
+    EXPECT_EQ(fallback->value, 2);
+    // X with no script to work it out is unknown, never 0.
+    EXPECT_FALSE(effectsupport::readAmount(link, QStringLiteral("Amount"), ctx).has_value());
 }

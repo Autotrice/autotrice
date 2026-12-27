@@ -9,6 +9,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_rules_support.h"
 #include "link_condition_gate.h"
+#include "resolve_step.h"
 
 #include <QList>
 #include <QMap>
@@ -558,9 +559,6 @@ inline bool earlierLinkWrites(const QList<rules::ScriptAbility> &links, int inde
     return false;
 }
 
-/// Reads a link's condition against the live board. Built at planning, called when the step runs.
-using Reader = std::function<Verdict(GameEventStorage &ges)>;
-
 /// REFLEX-BOUND: what a guarded step found when it was reached; empty until then.
 using VerdictCell = std::shared_ptr<std::optional<Verdict>>;
 
@@ -642,9 +640,6 @@ inline Reader armReader(const std::shared_ptr<BranchGate> &gate, bool trueArm)
         return (verdict == Verdict::Run) == trueArm ? Verdict::Run : Verdict::Skip;
     };
 }
-
-/// Reads an amount when a step runs: false when it can't be read.
-using AmountReader = std::function<bool(GameEventStorage &ges, int &out)>;
 
 /// The context a guard measures with when its step runs: everything the planning context knew about who is resolving
 /// what, and nothing it predicted (no planned tokens, counters, damage or departures).
