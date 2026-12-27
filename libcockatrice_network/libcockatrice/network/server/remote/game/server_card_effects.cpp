@@ -747,8 +747,10 @@ inline QString planTokenArm(PlanArmContext &arm,
         if (ownerHasTokens) {
             ++createStepCount;
             if (imprintTokens) {
-                // A later link reading `Imprinted` is planned after the pause, on the real tokens.
+                // A later link reading `Imprinted` is planned after the pause, on the real tokens. The group makes
+                // them this resolve's imprinted cards, not the source permanent's earlier ones.
                 state.tokenImprintPending = true;
+                remembered.pendingImprintGroups.append(step.tokenGroup);
             }
         }
         steps.append(step);
@@ -12418,6 +12420,7 @@ QString runResolveSegment(SegmentContext &seg,
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
+        QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
         effecthandlers::ChainLibraryUse chainUse;
@@ -12438,6 +12441,7 @@ QString runResolveSegment(SegmentContext &seg,
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
+        remembered.pendingImprintGroups = armSnapshot->pendingImprintGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
         libraryShuffled = armSnapshot->libraryShuffled;
         chainUse = armSnapshot->chainUse;
@@ -13665,6 +13669,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
+                                              remembered.pendingImprintGroups,
                                               tokenImprintPending,
                                               libraryShuffled,
                                               chainUse,
@@ -13868,8 +13873,10 @@ QString runResolveSegment(SegmentContext &seg,
             // Only the first segment does this; a resumed one reads the board after earlier links ran and keeps
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
-                (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending) &&
-                readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
+                (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending ||
+                 !remembered.pendingImprintGroups.isEmpty()) &&
+                readsPendingTokenMemory(linkGates.at(linkIndex),
+                                        tokenImprintPending || !remembered.pendingImprintGroups.isEmpty())) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;
@@ -14636,7 +14643,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (tokenImprintPending && readsImprinted(link)) {
+        if ((tokenImprintPending || !remembered.pendingImprintGroups.isEmpty()) && readsImprinted(link)) {
             // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,
             // and this link is planned before that. The pause above is where they become readable; without one (an
             // ImmediateTrigger offer, a RepeatEach pass, a chain with a Branch) the reader would silently find none
@@ -17536,6 +17543,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenProduced = remembered.chosenProduced;
         resume->remembered.imprintedProduced = remembered.imprintedProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
+        resume->remembered.pendingImprintGroups = remembered.pendingImprintGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
         resume->remembered.chosenNumber = remembered.chosenNumber;
@@ -17762,6 +17770,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
     seg.remembered.imprintedProduced = st.remembered.imprintedProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
+    seg.remembered.pendingImprintGroups = st.remembered.pendingImprintGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
@@ -17818,6 +17827,20 @@ QString resumeSegment(Server_Game *game,
         }
         seg.remembered.pendingTokenGroups.clear();
         seg.remembered.produced = true;
+    }
+    if (!seg.remembered.pendingImprintGroups.isEmpty()) {
+        // IMPRINT-TOKENS: the tokens an earlier Token/CopyPermanent link of this resolve imprinted exist now. A later
+        // link of this resolve reads them as this resolve's imprinted cards, not every card the source kept from
+        // earlier resolves.
+        for (int group : seg.remembered.pendingImprintGroups) {
+            for (Server_Card *token : seg.tokenGroupCards.value(group)) {
+                if (!seg.remembered.imprinted.contains(token)) {
+                    seg.remembered.imprinted.append(token);
+                }
+            }
+        }
+        seg.remembered.pendingImprintGroups.clear();
+        seg.remembered.imprintedProduced = true;
     }
 
     cursor = PromptCursor(answers);

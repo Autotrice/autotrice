@@ -1346,16 +1346,9 @@ public:
                 }
                 cards = ctx.remembered->chosen;
             } else if (form == QLatin1String("Imprinted")) {
-                // What the links before this one imprinted, beside what the source already had.
-                if (ctx.sourcePermanent) {
-                    cards = ctx.sourcePermanent->getImprintedCards();
-                }
-                if (ctx.remembered) {
-                    for (Server_Card *card : ctx.remembered->imprinted) {
-                        if (!cards.contains(card)) {
-                            cards.append(card);
-                        }
-                    }
+                // This resolve's imprinted set while it has one, else what the source permanent keeps.
+                if (const auto imprinted = definedresolver::imprintedSet(ctx)) {
+                    cards = *imprinted;
                 }
             } else if (defined.kind == rules::DefinedSpec::Remembered && defined.selector.source.isEmpty()) {
                 // Remembered, RememberedCard: what an earlier link of this resolve remembered

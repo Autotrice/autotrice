@@ -223,29 +223,25 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             const bool chosen = gate.defined.kind == Kind::ChosenCard;
-            if (chosen && ctx.remembered && ctx.remembered->chosenProduced) {
-                out.append(ctx.remembered->chosen);
-                return {};
-            }
-            if (!ctx.sourcePermanent) {
-                // t8-1060: a spell has no permanent to keep them, but an earlier look of this resolve that imprinted
-                // (possibly nothing) holds the set in the resolve's memory.
-                if (!chosen && ctx.remembered &&
-                    (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
-                    out.append(ctx.remembered->imprinted);
+            if (chosen) {
+                if (ctx.remembered && ctx.remembered->chosenProduced) {
+                    out.append(ctx.remembered->chosen);
                     return {};
                 }
-                return manual;
-            }
-            out.append(chosen ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards());
-            if (!chosen && ctx.remembered) {
-                for (Server_Card *card : ctx.remembered->imprinted) {
-                    if (!out.contains(card)) {
-                        out.append(card);
-                    }
+                if (!ctx.sourcePermanent) {
+                    return manual;
                 }
+                out.append(ctx.sourcePermanent->getChosenCards());
+                return {};
             }
-            return {};
+            // t8-1060 / IMPRINT-TOKENS: a spell has no permanent to keep them, but an earlier look or ImprintTokens$
+            // link of this resolve that imprinted (possibly nothing) holds the set in the resolve's memory; otherwise
+            // the source permanent's full set.
+            if (const auto imprinted = definedresolver::imprintedSet(ctx)) {
+                out.append(*imprinted);
+                return {};
+            }
+            return manual;
         }
         case Kind::TopOfLibrary: {
             // ZO1: the top card of the caster's library as the link resolves; none when it is empty (the count is 0).
@@ -800,12 +796,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             facts.isRemembered = true;
         }
         if (ctx.remembered) {
-            // `IsImprinted` / `SharesCMCWith Imprinted`: what this resolve imprinted (a DigUntil, or the card a
-            // RepeatEach pass is on) beside what the source keeps, as definedCards reads `Imprinted`.
-            QList<Server_Card *> imprinted = ctx.remembered->imprinted;
-            if (ctx.sourcePermanent) {
-                imprinted += ctx.sourcePermanent->getImprintedCards();
-            }
+            // `IsImprinted` / `SharesCMCWith Imprinted`: this resolve's imprinted set while it has one, else the cards
+            // the source permanent keeps, as definedCards reads `Imprinted`.
+            const QList<Server_Card *> imprinted =
+                definedresolver::imprintedSet(ctx).value_or(QList<Server_Card *>());
             facts.imprintedKnown = true;
             facts.isImprinted = imprinted.contains(card);
             rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;

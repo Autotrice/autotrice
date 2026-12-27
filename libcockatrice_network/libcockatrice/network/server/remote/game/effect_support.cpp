@@ -1359,34 +1359,51 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
-    if (source) {
-        // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An
-        // ability token carries no imprint of its own: read its source permanent, and stay manual when that is gone.
-        const Server_Card *imprintSource = ctx.sourcePermanent                             ? ctx.sourcePermanent
-                                           : (ctx.spell && !ctx.spell->isOfferedTrigger()) ? ctx.spell
-                                                                                           : nullptr;
-        if (imprintSource) {
-            board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
-            // A card the source imprinted while it sits on the stack (a cast `ImprintPlayed$`) has no owner zone:
-            // read the owner the card carries, so `OwnedBy` over it is known. One fact per card, in order.
-            if (board.imprinted && board.imprinted->size() == imprintSource->getImprintedCards().size()) {
-                for (int i = 0; i < board.imprinted->size(); ++i) {
-                    rules::CardFacts &facts = (*board.imprinted)[i];
-                    const Server_Card *card = imprintSource->getImprintedCards().at(i);
-                    if (facts.ownerId < 0 && card) {
-                        if (const Server_Player *owner =
-                                cardOwner(ctx.game, card,
-                                          qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer()
-                                                                                        : nullptr))) {
-                            facts.ownerId = owner->getPlayerId();
-                        }
-                    }
+    // The cards imprinted on the source (`Count$ImprintedSize`, `Imprinted$CardManaCost`), read as facts. An ability
+    // token carries no imprint of its own: read its source permanent. While this resolve has imprinted (a look's
+    // `Imprint` or the tokens its `ImprintTokens$` link made) those cards alone; a later resolve reads the source
+    // permanent's full set.
+    const Server_Card *imprintSource = ctx.sourcePermanent                             ? ctx.sourcePermanent
+                                       : (ctx.spell && !ctx.spell->isOfferedTrigger()) ? ctx.spell
+                                                                                       : nullptr;
+    const std::optional<QList<Server_Card *>> imprintedCards =
+        definedresolver::imprintedSet(ctx, const_cast<Server_Card *>(imprintSource));
+    if (imprintSource || (imprintedCards && !imprintedCards->isEmpty())) {
+        QList<rules::CardFacts> factsList;
+        for (const Server_Card *card : imprintedCards.value_or(QList<Server_Card *>())) {
+            rules::CardFacts facts =
+                imprintSource ? serverrules::factsOf(library, card, false, false, false, imprintSource)
+                              : serverrules::factsOf(library, card,
+                                                     card->getZone() && card->getZone()->getPlayer() == ctx.caster);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            facts.ownerKnown = true;
+            facts.youOwn = ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            // A card read while it sits on the stack (a cast `ImprintPlayed$`) has no owner zone: read the owner the
+            // card carries, so `OwnedBy` over it is known.
+            if (facts.ownerId < 0) {
+                if (const Server_Player *owner = cardOwner(
+                        ctx.game, card,
+                        qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                    facts.ownerId = owner->getPlayerId();
                 }
             }
-            // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
-            // manual.
-            board.devoured = imprintSource->getDevoured();
+            if (ctx.remembered) {
+                applyRememberedRef(facts, library, ctx.remembered);
+            }
+            factsList.append(facts);
         }
+        board.imprinted = factsList;
+    }
+    if (source && imprintSource) {
+        // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
+        // manual.
+        board.devoured = imprintSource->getDevoured();
+    }
+    if (source) {
         // ExiledWith$: the cards the source's ability exiled with it, from the EXILED-WITH records. Only gathered for
         // an expression that reads them, since it scans every effect static.
         if (listExiledWith) {
@@ -1920,32 +1937,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.remembered = list;
         // The stored memory keeps its players with its cards; they are part of the set's size too.
         board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
-    }
-    // Imprinted$...: the cards an earlier link of this resolve imprinted (a spell has no permanent to keep them on).
-    if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
-        QList<rules::CardFacts> list = board.imprinted.value_or(QList<rules::CardFacts>());
-        for (const Server_Card *card : ctx.remembered->imprinted) {
-            // The source permanent already keeps a card an earlier link imprinted: it is read once, not twice.
-            if (ctx.sourcePermanent &&
-                ctx.sourcePermanent->getImprintedCards().contains(const_cast<Server_Card *>(card))) {
-                continue;
-            }
-            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
-            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
-            if (facts.ownerId < 0) {
-                // A spell on the stack has no owner zone: read the owner the card carries (`OwnedBy` over the cards
-                // an earlier link imprinted, as a cast puts them there).
-                if (const Server_Player *owner = cardOwner(
-                        ctx.game, card,
-                        qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
-                    facts.ownerId = owner->getPlayerId();
-                }
-            }
-            // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
-            applyRememberedRef(facts, library, ctx.remembered);
-            list.append(facts);
-        }
-        board.imprinted = list;
     }
     // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
     // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.
