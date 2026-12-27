@@ -1,6 +1,7 @@
 /** @file t8_1041_caged_sun_secondary_manaadded_test.cpp
- *  @brief t8-1041: Caged Sun's second ManaAdded trigger (ValidSA SpellAbility.!ManaAbility) stops refusing the card: t8-1041: Caged Sun's second ManaAdded trigger (ValidSA SpellAbility.!ManaAbility) stops refusing the card
- *         Uses made-up scripts only.
+ *  @brief t8-1041: Caged Sun's second ManaAdded trigger (ValidSA SpellAbility.!ManaAbility) stops refusing the card:
+ * t8-1041: Caged Sun's second ManaAdded trigger (ValidSA SpellAbility.!ManaAbility) stops refusing the card Uses
+ * made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -19,12 +20,12 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -37,7 +38,6 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // RNG_Abstract *rng is defined once for the grouped movecard suite by movecard_rng.cpp.
 
@@ -96,11 +96,13 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mountain", "Name:Test Mountain\nManaCost:\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R\n"},
     {"sun", "Name:Test Sun\nManaCost:6\nTypes:Artifact\n"
-"T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | Player$ You | "
-"Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
-"T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | Player$ You | "
-"Execute$ TrigMana | TriggerZones$ Battlefield | Secondary$ True\n"
-"SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"},
+            "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+            "Player$ You | "
+            "Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
+            "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | "
+            "Player$ You | "
+            "Execute$ TrigMana | TriggerZones$ Battlefield | Secondary$ True\n"
+            "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -234,9 +236,10 @@ namespace
 {
 rules::TriggerSpec specOf(bool isStatic)
 {
-    return rules::TriggerSpec::parse(rules::ScriptAbility::parse(QStringLiteral(
-        "Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | "
-        "Player$ You | Execute$ TrigMana | TriggerZones$ Battlefield | ") +
+    return rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral(
+            "Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | "
+            "Player$ You | Execute$ TrigMana | TriggerZones$ Battlefield | ") +
         (isStatic ? QStringLiteral("Static$ True") : QStringLiteral("Secondary$ True"))));
 }
 } // namespace

@@ -7640,10 +7640,10 @@ void checkTrigger(const CardFace &face,
         }
         // A non-static `ValidSA$ SpellAbility.!ManaAbility` ManaAdded twin never fires for a mana ability (Caged Sun's
         // second trigger): inert, so manaBonusOf not reading it is no reason.
-        const bool inertTwin = trigger.api == QLatin1String("ManaAdded") &&
-                               trigger.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") &&
-                               trigger.param(QStringLiteral("ValidSA")).trimmed() ==
-                                   QLatin1String("SpellAbility.!ManaAbility");
+        const bool inertTwin =
+            trigger.api == QLatin1String("ManaAdded") &&
+            trigger.param(QStringLiteral("Static")).trimmed() != QLatin1String("True") &&
+            trigger.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("SpellAbility.!ManaAbility");
         if (!bonus && inertTwin) {
             return;
         }
