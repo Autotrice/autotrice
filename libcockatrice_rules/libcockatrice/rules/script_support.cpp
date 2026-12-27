@@ -5401,15 +5401,30 @@ void checkChain(const CardFace &face,
                   // t8-1039: the resolver pauses before this move, so its gate is read on the board the earlier links
                   // left (a remembered read still needs a producer: condition:Remembered-without-producer below)
                   (asksExiledCardMove(ability) && (!remembered || flow.remembers)))) {
-                // The label names the first earlier write that conflicts. For a gate on the source alone, name the
-                // first non-Token link only when the writes without the Token conflict; otherwise the Token is it.
-                linkfacts::Writes withoutToken = flow.writes;
-                withoutToken.tokens = linkfacts::Facts();
-                const bool notTheToken = gate.reads.selfOnly && !flow.earlierNotToken.isEmpty() &&
-                                         linkfacts::conflicts(gate.reads, withoutToken);
-                reasons.append(QStringLiteral("condition:after-") + (notTheToken  ? flow.earlierNotToken
-                                                                     : afterBoard ? flow.board
-                                                                                  : flow.earlier));
+                // The label names the first earlier link whose own writes conflict. For a gate on the source alone,
+                // a non-Token link is named only if its writes conflict with the gate; otherwise the Token is it.
+                QString notTheToken;
+                if (gate.reads.selfOnly) {
+                    for (const ScriptAbility &earlierLink : flow.links) {
+                        if (earlierLink.api == QLatin1String("Token") ||
+                            earlierLink.api == QLatin1String("TargetOnly") ||
+                            earlierLink.api == QLatin1String("ChoosePlayer") ||
+                            earlierLink.api == QLatin1String("Cleanup") ||
+                            earlierLink.api == QLatin1String("DamageResolve") ||
+                            earlierLink.api == QLatin1String("Nothing")) {
+                            continue;
+                        }
+                        linkfacts::Writes own;
+                        own.add(earlierLink);
+                        if (linkfacts::conflicts(gate.reads, own)) {
+                            notTheToken = earlierLink.api.toLower();
+                            break;
+                        }
+                    }
+                }
+                reasons.append(QStringLiteral("condition:after-") + (!notTheToken.isEmpty() ? notTheToken
+                                                                     : afterBoard           ? flow.board
+                                                                                            : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
                 // read the moved target where it now is (CR 608.2h). It stays manual.

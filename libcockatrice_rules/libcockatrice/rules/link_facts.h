@@ -129,8 +129,8 @@ inline Facts selectorFacts(const QString &selector);
 /// What the earlier links of a chain write.
 struct Writes
 {
-    Facts general;       ///< disturbs every read
-    Facts others;        ///< disturbs reads of anything but the chain's own targets (they only moved those)
+    Facts general; ///< disturbs every read
+    Facts others;  ///< disturbs reads of anything but the chain's own targets (they only moved those)
     /// New permanents a Token link puts onto the battlefield. They disturb every read.
     Facts tokens;
     int targetLinks = 0; ///< links that choose targets: with more than one, "the target" is ambiguous
@@ -595,7 +595,9 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     }
     // With more than one targeting link, "the target" may be a card another link moved or changed.
     if (reads.onTargeted && writes.targetLinks <= 1) {
-        return overlaps(reads.facts, writes.general);
+        Facts targeted = writes.general;
+        targeted.add(writes.tokens); // a Token link stays a conflict for a "that creature" gate too
+        return overlaps(reads.facts, targeted);
     }
     Facts all = writes.general;
     all.add(writes.others);

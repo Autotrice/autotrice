@@ -11,9 +11,12 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+using namespace rules;
 
 namespace
 {
@@ -57,6 +60,14 @@ const char *kScripts[][2] = {
      "Name:Test Spawner2\nManaCost:1\nTypes:Sorcery\n"
      "A:SP$ Token | TokenScript$ w_1_1_soldier | RememberTokens$ True | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Permanent+YouCtrl\n"},
+    {"drawputgate",
+     "Name:Test Drawputgate\nManaCost:no cost\nTypes:Artifact\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBPut\n"
+     "SVar:DBPut:DB$ PutCounter | CounterType$ BLOODLINE | CounterNum$ 1 | SubAbility$ DBRem\n"
+     "SVar:DBRem:DB$ Sacrifice | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | SacValid$ Self | "
+     "Optional$ True\n"},
     {"selfgate2", "Name:Test Selfgate Two\nManaCost:no cost\nTypes:Artifact\n"
                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
                   "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBRem\n"
@@ -122,7 +133,29 @@ TEST_F(T81050ConditionAfterTokenTest, ABoardCountAfterATokenStaysRefused)
     EXPECT_TRUE(reasons.contains(QStringLiteral("condition:after-token"))) << reasons.join(' ').toStdString();
 }
 
-TEST_F(T81050ConditionAfterTokenTest, ARememberedTokenGateStaysManual)
+TEST_F(T81050ConditionAfterTokenTest, ATokenStillConflictsWithAThatCreatureGate)
+{
+    // No real Forge card has a Token link followed by a "that creature" gate, so that shape is not newly allowed:
+    // the token's Members write disturbs a gate that reads the chain's own target, as every earlier write does.
+    linkfacts::Writes writes;
+    writes.add(ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ w_1_1_soldier")));
+    linkfacts::Reads reads;
+    reads.facts.bits = linkfacts::Members;
+    reads.onTargeted = true;
+    EXPECT_TRUE(linkfacts::conflicts(reads, writes));
+    reads.onTargeted = false;
+    EXPECT_TRUE(linkfacts::conflicts(reads, writes));
+}
+
+TEST_F(T81050ConditionAfterTokenTest, TheLabelNamesTheFirstLinkThatConflictsNotAnUnrelatedDraw)
+{
+    // Token -> Draw -> PutCounter -> Self counter gate: Draw writes only Hand and Library, so PutCounter is named.
+    const QStringList reasons = reasonsOf(server, "Test Drawputgate");
+    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-draw"))) << reasons.join(' ').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("condition:after-putcounter"))) << reasons.join(' ').toStdString();
+}
+
+TEST_F(T81050ConditionAfterTokenTest, ARememberedTokenGateStaysRefusedAfterToken)
 {
     const QStringList reasons = reasonsOf(server, "Test Spawner2");
     EXPECT_TRUE(reasons.contains(QStringLiteral("condition:after-token"))) << reasons.join(' ').toStdString();
