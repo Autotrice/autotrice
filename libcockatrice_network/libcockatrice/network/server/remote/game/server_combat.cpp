@@ -2128,6 +2128,7 @@ bool combatDamageOf(Server_Game *game,
     return ok;
 }
 
+/// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
 {
     Server_Player *player = findLivePlayer(game, playerId);

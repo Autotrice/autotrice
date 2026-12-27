@@ -1114,8 +1114,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     {
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-            const bool standing = creaturedamage::lethalDamageReached(d.damage, d.toughness) &&
-                                  serverrules::isIndestructible(library, d.card);
+            const bool standing =
+                creaturedamage::lethalDamageReached(d.damage, d.toughness) && serverrules::isIndestructible(library, d.card);
             state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);

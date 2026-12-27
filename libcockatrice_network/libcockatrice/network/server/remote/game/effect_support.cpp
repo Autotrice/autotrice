@@ -7529,11 +7529,11 @@ namespace effectsupport
 
 QString stackKindOf(const Server_Card *card)
 {
+    if (card->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
+        return QStringLiteral("Activated");
+    }
     if (card->isOfferedTrigger()) {
         return QStringLiteral("Triggered");
-    }
-    if (card->isOfferedAbility()) {
-        return QStringLiteral("Activated");
     }
     return QStringLiteral("Spell");
 }

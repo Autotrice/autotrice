@@ -2523,7 +2523,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         scratch.abilities.append(link);
         bool chosenShield = false;
         bool amountShield = false;
-        bool targetShield = false;      // t8-459: a once-only shield on the link's target
+        bool targetShield = false; // t8-459: a once-only shield on the link's target
         bool splitToRemembered = false; // t8-919: the line sends part of the damage to the link's remembered target
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
@@ -2705,9 +2705,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             spec.replacements.append(name);
-            splitToRemembered =
-                splitToRemembered || (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
-                                      parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
+            splitToRemembered = splitToRemembered ||
+                                (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
+                                 parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
             chosenShield = chosenShield || parsed.prevention.chosenSource;
             amountShield = amountShield || parsed.prevention.shieldAmount > 0;
         }
