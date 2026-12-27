@@ -604,7 +604,7 @@ QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *h
     // Two components with one name would share every count kept by line index.
     for (int i = 0; i <= host->getMergedCards().size(); ++i) {
         const Server_Card *component = host->mergedComponent(i);
-        if (component && component->getName() == spell->getName()) {
+        if (component && library.realName(component->getName()) == library.realName(spell->getName())) {
             return QStringLiteral("two cards of the same name can't be merged");
         }
     }
@@ -2330,7 +2330,7 @@ void appendCardName(const rules::CardScriptLibrary &library,
         allKnown = false;
         return;
     }
-    const QString full = c->getName();
+    const QString full = library.realName(c->getName());
     if (!out.names.contains(full)) {
         out.names.append(full);
     }
@@ -3398,7 +3398,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.name = effectName;
             } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
                 facts.nameKnown = true;
-                facts.name = card->getName();
+                facts.name = library.realName(card->getName()); // a printing's alternate title is not another card
                 facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
             }
             // The script facts are those of the card's own script: the name an effect gives it is never looked up.

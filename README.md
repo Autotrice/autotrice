@@ -30,7 +30,7 @@ flowchart LR
     Web["autotrice-web (Client)"] <-->|"WebSocket + Protobuf"| Proto["libcockatrice_protocol"]
     Proto <--> Serv["Servatrice (servatrice/ + libcockatrice_network/.../game/)"]
     Serv <--> Rules["libcockatrice_rules (Pure parser & support gates)"]
-    Forge["Forge cardsfolder + tokenscripts (runtime)"] --> Rules
+    Forge["Forge cardsfolder + tokenscripts + editions (runtime)"] --> Rules
 ```
 
 - **[Code Walkthrough](docs/code-walkthrough.md)** — Guided tour of the codebase, class/file map, effect pipeline, resolve pause/prompts, static evaluation & `BoardEvalCache`, and test suites.
@@ -53,7 +53,7 @@ Clone a shallow sparse checkout (~25 MB, ~34.5k card scripts + 864 token scripts
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git forge-cards
-cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts
+cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts forge-gui/res/editions
 ```
 
 Point Servatrice at those directories in `servatrice.ini` (see [servatrice/servatrice.ini.example](servatrice/servatrice.ini.example)):
@@ -62,7 +62,21 @@ Point Servatrice at those directories in `servatrice.ini` (see [servatrice/serva
 [game]
 forge_cardsfolder=/path/to/forge-cards/forge-gui/res/cardsfolder
 forge_tokenscripts=/path/to/forge-cards/forge-gui/res/tokenscripts
+forge_editions=/path/to/forge-cards/forge-gui/res/editions
 ```
+
+The last two are optional: by default the server looks for `tokenscripts` and `editions` beside the cardsfolder.
+
+In Docker, mount all three folders, since the container sees only what is mounted:
+
+```yaml
+    volumes:
+      - /path/to/forge-cards/forge-gui/res/cardsfolder:/etc/servatrice/forge-cardsfolder:ro
+      - /path/to/forge-cards/forge-gui/res/tokenscripts:/etc/servatrice/tokenscripts:ro
+      - /path/to/forge-cards/forge-gui/res/editions:/etc/servatrice/editions:ro
+```
+
+With `forge_cardsfolder=/etc/servatrice/forge-cardsfolder`, the other two are found without a setting.
 
 ## Building, Running & Testing
 

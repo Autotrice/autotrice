@@ -71,7 +71,9 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
 /// the names of the cards this resolve remembered. Known only once the memory produced something; a face-down card
 /// shares no name and is skipped.
-void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
+void applyRememberedRef(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        const RememberedCards *remembered);
 
 /// The name @p card has right now: the one an effect gives it, else the copied card's for a copy (CR 707.2), else that
 /// of the face that is up for a transformed or modal double-faced permanent (CR 712.8), else its own. Empty for a

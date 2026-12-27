@@ -137,7 +137,9 @@ QList<ReplacementHolder> liveReplacementLines(const QList<Server_Player *> &play
     return out;
 }
 
-void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered)
+void applyRememberedRef(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        const RememberedCards *remembered)
 {
     if (!remembered || !remembered->produced) {
         return; // no memory: sharesNameWith Remembered stays Unknown, never "every card"
@@ -147,7 +149,7 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
         if (!card || card->getFaceDown()) {
             continue; // CR 708.2: a face-down card has no name
         }
-        const QString name = card->getName();
+        const QString name = currentNameOf(library, card); // a remembered copy has the copied card's name (CR 707.2)
         if (!name.isEmpty() && !facts.rememberedRef.names.names.contains(name)) {
             facts.rememberedRef.names.names.append(name);
         }
@@ -164,7 +166,7 @@ QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card
         return effectName;
     }
     if (!card->getCopyOf().isEmpty()) {
-        return card->getCopyOf();
+        return library.realName(card->getCopyOf()); // the copied printing may carry an alternate title
     }
     if (!card->getActiveFace().isEmpty() && serverrules::onBattlefield(card)) {
         // The face name is client-supplied: only a face of this very script counts. A split card (a Room) keeps its
@@ -177,7 +179,7 @@ QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card
             return script->faces[face].name;
         }
     }
-    return card->getName();
+    return library.realName(card->getName());
 }
 
 void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1938,7 +1940,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
             // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
-            applyRememberedRef(facts, ctx.remembered);
+            applyRememberedRef(facts, library, ctx.remembered);
             list.append(facts);
         }
         board.imprinted = list;

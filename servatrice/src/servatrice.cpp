@@ -358,6 +358,19 @@ bool Servatrice::initServer()
         } else {
             qWarning() << "No Forge token scripts found, spells that create tokens stay manual:" << tokensFolder;
         }
+        // The edition files beside them say which alternate titles a card was printed with ("Sisters of the Undead" is
+        // Olivia, Crimson Bride). Without them only the names in the card scripts themselves are known.
+        QString editionsFolder = settingsCache->value("game/forge_editions").toString();
+        if (editionsFolder.isEmpty()) {
+            editionsFolder = QDir::cleanPath(QDir(cardsFolder).absoluteFilePath(QStringLiteral("../editions")));
+        }
+        // An empty folder counts as missing: Docker creates one when the mounted folder isn't there.
+        if (const int editions = library->indexEditions(editionsFolder); editions > 0) {
+            qDebug() << "Forge edition files:" << editions << "from" << editionsFolder;
+        } else {
+            qWarning() << "No Forge edition files found, cards listed under an alternate title stay manual:"
+                       << editionsFolder;
+        }
         // Commander Party pieces that carry an automation script are indexed like tokens, under
         // their own keys, so a party emblem resolves its script through the same lookup.
         for (const rules::party::PartyRulesetDef &ruleset : rules::party::rulesets()) {

@@ -2779,6 +2779,76 @@ TEST(CardScriptLibrary, JoinedNameUsesCopyFaceFromForAnUnnamedBackFace)
     EXPECT_EQ(own.script->faces[0].name, "Test Return");
 }
 
+// #4302: a printing's alternate title reaches the card's script.
+TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
+{
+    CardScriptLibrary library;
+    library.addScript("bride", "Name:Test Bride\nManaCost:4 B R\nTypes:Legendary Creature Vampire\nPT:3/4\n");
+    library.addScript("groom", "Name:Test Groom\nManaCost:2 W B\nTypes:Creature Vampire\nPT:4/4\n"
+                               "AlternateMode:DoubleFaced\nALTERNATE\nName:Test Coffin\nTypes:Artifact\n");
+    library.addScript("a-bride", "Name:A-Test Bride\nManaCost:3 B R\nTypes:Legendary Creature Vampire\nPT:3/3\n");
+    library.addScript("hunter", "Name:Test Hunter\nVariant:UniversesWithin:FlavorName:Test Stalker\nManaCost:1 B\n"
+                                "Types:Creature Human\nPT:2/2\n");
+    EXPECT_FALSE(library.find("Test Sisters"));
+    library.addEdition("[cards]\n"
+                       "12 R Test Hunter @Some Artist\n"
+                       "343 M Test Bride @Some Artist ${\"flavorName\": \"Test Sisters\"}\n"
+                       "341★ R Test Groom @Some Artist ${\"flavorName\": \"Test Count // Test Casket\"}\n"
+                       "5 C Test Bride @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
+                       "6 C Test Hunter @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
+                       "7 C Test Hunter @Some Artist ${\"flavorName\": \"Test Bride\"}\n"
+                       "9 M Test Bride @Some Artist ${\"flavorName\": \"Test Normal First\"}\n"
+                       "10 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Normal First\"}\n"
+                       "11 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Alchemy First\"}\n"
+                       "12 M Test Bride @Some Artist ${\"flavorName\": \"Test Alchemy First\"}\n"
+                       "13 M Test Bride @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "14 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "15 M Test Hunter @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "8 C Test Missing @Some Artist ${\"flavorName\": \"Test Nobody\"}\n");
+    const auto nameOf = [&library](const char *name) {
+        const auto lookup = library.find(name);
+        return lookup && lookup.face >= 0 ? lookup.script->faces[lookup.face].name : QString();
+    };
+    EXPECT_EQ(nameOf("test sisters"), "Test Bride");
+    EXPECT_EQ(nameOf("Test Stalker"), "Test Hunter"); // from the script's own Variant line
+    EXPECT_EQ(nameOf("Test Count // Test Casket"), "Test Groom");
+    EXPECT_EQ(nameOf("Test Count"), "Test Groom");
+    EXPECT_EQ(nameOf("Test Casket"), "Test Coffin");
+    EXPECT_EQ(nameOf("Test Bride"), "Test Bride");        // a card's own name always wins
+    EXPECT_FALSE(library.find("Test Shared"));            // two cards share it
+    EXPECT_EQ(nameOf("Test Normal First"), "Test Bride"); // shared only with its rebalanced version
+    EXPECT_EQ(nameOf("Test Alchemy First"), "Test Bride");
+    EXPECT_FALSE(library.find("Test Three"));
+    EXPECT_FALSE(library.find("Test Nobody"));
+    EXPECT_EQ(library.realName("Test Sisters"), "Test Bride");
+    EXPECT_EQ(library.realName("Test Bride"), "Test Bride");
+    EXPECT_EQ(library.realName("Test Shared"), "Test Shared");
+}
+
+// A script with an alternate name on each face is also found by the two joined.
+TEST(CardScriptLibrary, AlternateNamesOfBothFacesAlsoWorkJoined)
+{
+    CardScriptLibrary library;
+    library.addScript("lab", "Name:Test Laboratory\nVariant:UniversesWithin:FlavorName:Test Workshop\nManaCost:2\n"
+                             "Types:Artifact\nAlternateMode:DoubleFaced\nALTERNATE\nName:Test Mirror World\n"
+                             "Variant:UniversesWithin:FlavorName:Test Mystery\nTypes:Land\n");
+    library.addScript("split", "Name:Test Left\nVariant:UniversesWithin:FlavorName:Test Port\nManaCost:R\n"
+                               "Types:Instant\nAlternateMode:Split\nALTERNATE\nName:Test Right\n"
+                               "Variant:UniversesWithin:FlavorName:Test Starboard\nManaCost:G\nTypes:Instant\n");
+    const auto expectFace = [&library](const char *name, int face, const char *realName) {
+        const auto lookup = library.find(name);
+        ASSERT_TRUE(lookup) << name;
+        EXPECT_EQ(lookup.face, face) << name;
+        EXPECT_EQ(library.realName(name), realName) << name;
+    };
+    expectFace("Test Workshop // Test Mystery", 0, "Test Laboratory");
+    expectFace("Test Workshop", 0, "Test Laboratory");
+    expectFace("Test Mystery", 1, "Test Mirror World");
+    expectFace("Test Port // Test Starboard", -1, "Test Left // Test Right");
+    expectFace("Test Port", 0, "Test Left");
+    expectFace("Test Starboard", 1, "Test Right");
+}
+
 TEST(CardScriptLibrary, JoinedNameNeverReplacesASplitCardOrAnotherCard)
 {
     CardScriptLibrary library;
