@@ -12,6 +12,8 @@
 #include "server_top_card_statics.h"
 
 #include <QMap>
+#include <QSet>
+#include <algorithm>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -52,6 +54,22 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
         .arg(line.player ? line.player->getPlayerId() : -1)
         .arg(line.source->getId())
         .arg(svar, line.effect ? QStringLiteral("@%1").arg(line.effect->timestamp) : QString());
+}
+
+/// Whether @p selector tests nothing that depends on the card's keywords: only its type and the plain relations below.
+/// Any other property counts as one that may (`withFlying`, `CanEnchantSource`, "has no abilities").
+bool ignoresKeywords(const rules::ValidSelector &selector)
+{
+    static const QSet<QString> plain = {"YouCtrl", "OppCtrl", "YouDontCtrl", "YouOwn",  "OppOwn", "YouDontOwn", "Self",
+                                        "Other",   "token",   "nonToken",    "nonLand", "tapped", "untapped"};
+    const QStringList alternatives = selector.source.split(QLatin1Char(','));
+    return std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &alternative) {
+        const qsizetype dot = alternative.indexOf(QLatin1Char('.'));
+        const QStringList props = dot < 0 ? QStringList() : alternative.mid(dot + 1).split(QLatin1Char('+'));
+        return !alternative.trimmed().isEmpty() && std::all_of(props.cbegin(), props.cend(), [](const QString &prop) {
+            return plain.contains(prop.trimmed());
+        });
+    });
 }
 
 /// Whether the activation gate of @p line (`IsPresent$`, `CheckSVar$`, `PlayerTurn$` ...) holds for the permanent that
@@ -121,8 +139,11 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
                                      bool keywordsIncomplete) const
 {
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
-    rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
-                                                  line.source->getParentCard() == card, line.source);
+    // The current keywords come from walks like this one, so they are only worked out for a selector that may read
+    // them: otherwise the goad, keyword and removal reads start each other again at every step (#4319).
+    rules::CardFacts facts =
+        serverrules::factsOf(library, card, youControl, line.source == card, line.source->getParentCard() == card,
+                             line.source, keywords || !ignoresKeywords(affected));
     // COMBAT-SELECTOR-PROPS: a keyword grant's Affected$ may name the source's combat relations
     // (blockingSource / blockedBySource); the walk's own board is the one they are read from.
     if (game) {
