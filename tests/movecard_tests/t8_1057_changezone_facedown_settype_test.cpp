@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -19,6 +20,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -242,6 +244,25 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+    static Response::ResponseCode tapForMana(Server_Player *player, Server_Card *card)
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdTapForMana(cmd, rc, ges);
+    }
+
+    static int pool(Server_Player *player, const QString &name)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
 };
 
 TEST_F(T81057Test, ReturnsFaceDownAsAForestLandWithNoCreatureType)
@@ -259,6 +280,21 @@ TEST_F(T81057Test, ReturnsFaceDownAsAForestLandWithNoCreatureType)
     EXPECT_TRUE(types.contains(QStringLiteral("Forest")));
     EXPECT_FALSE(types.contains(QStringLiteral("Creature")));
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(T81057Test, ReturnedFaceDownForestTapsForG)
+{
+    startGame();
+    Server_Card *offer = die("Test Land Returner");
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *entered = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    ASSERT_TRUE(entered->getFaceDown());
+    ASSERT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(tapForMana(players[0], entered), Response::RespOk);
+    EXPECT_TRUE(entered->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1) << "the Forest subtype's intrinsic ability adds {G}";
 }
 
 TEST_F(T81057Test, UndoRestoresTheGraveyardCard)
