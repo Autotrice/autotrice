@@ -180,6 +180,65 @@ const QSet<QString> &enterFollowUpApis()
     return apis;
 }
 
+/// What an entering body's follow-up chain may not carry beyond what bodyFollowUpReason judges. The enter batch seeds
+/// only the entering card as Remembered: there is no earlier link of this resolve whose number, announced count or
+/// target a reflexive trigger could carry, so the keys that read one (`TriggerAmount$`, `RememberSVarAmount$`,
+/// `RememberEach$`, `Announce$`/`AnnounceMax$`) and a `RememberObjects$` other than the remembered card are refused.
+/// The conditions (`ConditionDefined$`/`Present$`/`Compare$`/`Zone$`) read the entering card and stay read. One
+/// reflexive trigger only: a second `ImmediateTrigger` reached over `SubAbility$` or `Execute$` is refused, because the
+/// planner's order for two offers on enter is not pinned. Returns a reason, empty when the chain is fine.
+QString enterChainReason(const QMap<QString, QString> &svars, const QString &first)
+{
+    static const QStringList unread = {"TriggerAmount", "RememberSVarAmount", "RememberEach",
+                                       "Announce",      "AnnounceMax",       "RememberDiscarded"};
+    QSet<QString> seen;
+    QStringList queue = {first.trimmed()};
+    int triggers = 0;
+    while (!queue.isEmpty()) {
+        const QString name = queue.takeFirst();
+        if (name.isEmpty() || seen.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        const ScriptAbility link = ScriptAbility::parse(svars.value(name));
+        if (!link.isValid()) {
+            continue;
+        }
+        if (link.api == QLatin1String("ImmediateTrigger")) {
+            if (++triggers > 1) {
+                return QStringLiteral("enterFollowUp.ImmediateTrigger.twice");
+            }
+            for (const QString &key : unread) {
+                if (link.has(key)) {
+                    return QStringLiteral("enterFollowUp.ImmediateTrigger.") + key;
+                }
+            }
+            const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
+            if (!remember.isEmpty() && remember != QLatin1String("Remembered") &&
+                remember != QLatin1String("RememberedCard")) {
+                return QStringLiteral("enterFollowUp.ImmediateTrigger.RememberObjects");
+            }
+            // The reflexive trigger resolves apart from this one and keeps no remembered cards of its own: an
+            // Execute chain that reads `Remembered` needs `RememberObjects$ Remembered` to carry the entering card.
+            if (remember.isEmpty()) {
+                QSet<QString> walked;
+                QString exec = link.param(QStringLiteral("Execute")).trimmed();
+                while (!exec.isEmpty() && !walked.contains(exec)) {
+                    walked.insert(exec);
+                    const QString text = svars.value(exec);
+                    if (text.contains(QLatin1String("Remembered"))) {
+                        return QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered");
+                    }
+                    exec = ScriptAbility::parse(text).param(QStringLiteral("SubAbility")).trimmed();
+                }
+            }
+            queue.append(link.param(QStringLiteral("Execute")).trimmed());
+        }
+        queue.append(link.param(QStringLiteral("SubAbility")).trimmed());
+    }
+    return {};
+}
+
 /// Reads the follow-up links an entering body's `SubAbility$` names, the ones the enter batch can apply itself: a
 /// `DB$ Tap | ETB$ True` (optionally gated by `ConditionCheckSVar$`/`ConditionSVarCompare$`), a `DB$ Animate |
 /// Defined$ Self | Duration$ Permanent` that only grants keywords or `staticAbilities$`, and the self-exile tail of a
@@ -268,7 +327,9 @@ bool parseEnterFollowUp(const CardFace &face,
     }
     // The rest of the chain: the server plans it through planReplacementBody as the card enters, and refuses when it
     // cannot. An Effect's line would read the links on the Effect's face, so only the card's own line has one.
-    if (!selfIsCard || !bodyFollowUpReason(replacementBodySvars(face.svars), svar, enterFollowUpApis()).isEmpty()) {
+    const QMap<QString, QString> bodySvars = replacementBodySvars(face.svars);
+    if (!selfIsCard || !bodyFollowUpReason(bodySvars, svar, enterFollowUpApis()).isEmpty() ||
+        !enterChainReason(bodySvars, svar).isEmpty()) {
         return false;
     }
     out.followUpSvar = svar.trimmed();
@@ -6296,11 +6357,17 @@ bool ReplacementSpec::matchesMove(const QString &origin, const QString &destinat
     return ok(origins, origin) && ok(destinations, destination);
 }
 
+QString replacementBodyText(QString text)
+{
+    text.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
+    text.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+    return text;
+}
+
 QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars)
 {
     for (QString &value : svars) {
-        value.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-        value.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+        value = replacementBodyText(value);
     }
     return svars;
 }

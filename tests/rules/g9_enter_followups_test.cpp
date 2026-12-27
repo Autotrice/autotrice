@@ -126,3 +126,89 @@ TEST(G9EnterFollowUps, OthersLineWithoutFollowUpIsRead)
     EXPECT_TRUE(s.isApplied());
     EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
 }
+
+// ---- The reflexive trigger's keys on the enter path. The enter batch seeds only the entering card as Remembered, so
+// the keys that read a number, an announced count or another link's objects are refused at the parse gate, and the
+// ones that read the entering card are pinned as read. ----
+
+namespace
+{
+bool triggerRead(const QString &triggerLine)
+{
+    return readAsEnteringCounters(parse(face(kSelfMoved, reflexBody(triggerLine))));
+}
+} // namespace
+
+TEST(G9EnterFollowUps, TriggerConditionsOnTheEnteringCardAreRead)
+{
+    EXPECT_TRUE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Self | ConditionPresent$ "
+                            "Creature.counters_GE1_P1P1 | ConditionCompare$ GE1"));
+    EXPECT_TRUE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionPresent$ Creature.YouCtrl | "
+                            "ConditionZone$ Battlefield | ConditionCompare$ GE2"));
+    EXPECT_TRUE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Remembered | "
+                            "ConditionPresent$ Creature | ConditionCompare$ GE1"));
+}
+
+TEST(G9EnterFollowUps, TriggerConditionWithUnreadFormIsRefused)
+{
+    // A condition the trigger check itself cannot read stays refused on the enter path.
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Self | ConditionPresent$ "
+                             "Creature | ConditionCompare$ Bogus"));
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | ConditionDefined$ Targeted | "
+                             "ConditionPresent$ Creature | ConditionCompare$ GE1"));
+}
+
+TEST(G9EnterFollowUps, RememberObjectsOfTheEnteringCardIsRead)
+{
+    EXPECT_TRUE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Remembered"));
+}
+
+TEST(G9EnterFollowUps, RememberObjectsOfAnotherLinkIsRefused)
+{
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Targeted"));
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Sacrificed"));
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ TriggeredAttacker"));
+}
+
+TEST(G9EnterFollowUps, NumberKeysAreRefusedOnEnter)
+{
+    // No earlier link of the enter batch remembers a number, so these keys have nothing to read.
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | TriggerAmount$ 2"));
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberSVarAmount$ 2"));
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberObjects$ Remembered | RememberEach$ "
+                             "True"));
+    EXPECT_FALSE(triggerRead("DB$ ImmediateTrigger | Execute$ DBSac | RememberDiscarded$ True"));
+}
+
+TEST(G9EnterFollowUps, AnnounceIsRefusedOnEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | Announce$ NumTimes | "
+                                              "AnnounceMax$ 3 | ConditionCheckSVar$ NumTimes");
+    svars.insert("NumTimes", "Count$xPaid");
+    EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+}
+
+// Two reflexive triggers: the planner's order for two offers on enter is not pinned, so the chain stays manual.
+TEST(G9EnterFollowUps, ImmediateTriggerChainedToImmediateTriggerIsRefused)
+{
+    // Over SubAbility$.
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | SubAbility$ DBTrigger2");
+    svars.insert("DBTrigger2", "DB$ ImmediateTrigger | Execute$ DBSac");
+    EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    // Over Execute$ (the first trigger's body is itself a reflexive trigger).
+    svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBTrigger2");
+    svars.insert("DBTrigger2", "DB$ ImmediateTrigger | Execute$ DBSac");
+    EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+}
+
+// The reflexive trigger resolves apart from the enter batch and keeps no remembered cards: an Execute chain that
+// reads Remembered is read only when the trigger carries the entering card.
+TEST(G9EnterFollowUps, ExecuteReadingRememberedNeedsRememberObjects)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBMark");
+    svars.insert("DBMark", "DB$ PutCounter | Defined$ Remembered | CounterType$ CHARGE | CounterNum$ 1");
+    EXPECT_FALSE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+    svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBMark | RememberObjects$ Remembered");
+    svars.insert("DBMark", "DB$ PutCounter | Defined$ Remembered | CounterType$ CHARGE | CounterNum$ 1");
+    EXPECT_TRUE(readAsEnteringCounters(parse(face(kSelfMoved, svars))));
+}

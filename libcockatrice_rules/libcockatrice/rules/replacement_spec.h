@@ -1422,6 +1422,8 @@ struct ReplacementSpec
 /// which the replacement body planner names `Remembered`, and `ReplacedCardController` is `ReplacedPlayer`. The parser
 /// checks a body's follow-up links against these SVars, and the server plans them from the same.
 QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars);
+/// One SVar text rewritten the way replacementBodySvars does (the single place the two renames live).
+QString replacementBodyText(QString text);
 
 } // namespace rules
 
