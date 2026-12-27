@@ -250,14 +250,30 @@ QStringList reasonsOf(const QString &text)
     return all;
 }
 
-TEST(T81034DanceWithCalamitySupport, TheRealScriptIsSupported)
+TEST(T81034DanceWithCalamitySupport, TheRealScriptIsRefusedForItsUnloopedPlayBranch)
 {
+    // The real script has the shape the resolver always refuses (#4406), so the verdict refuses it for the same reason.
+    // This one reads the card file, so it skips when FORGE_CARDSFOLDER is unset.
     const QString text = danceText();
     if (text.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
     }
     const QStringList reasons = reasonsOf(text);
-    EXPECT_TRUE(reasons.isEmpty()) << "reasons: " << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:choice-play-unlooped"))) << reasons.join(',').toStdString();
+}
+
+TEST(T81034DanceWithCalamitySupport, ANonLoopBranchBesideAnOptionalRepeatStaysRefused)
+{
+    // #4406: the resolver expands only the picked branch, so picking the non-loop one beside the optional Repeat is
+    // always refused at resolve (RespContextError). The checker must refuse the same shape, with no card file needed.
+    const QString text = QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBRepeat,DBGain | Defined$ You\n"
+        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"
+        "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+        "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ "
+        "Exile\n");
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:choice-play-unlooped"))) << reasons.join(',').toStdString();
 }
 
 TEST(T81034DanceWithCalamitySupport, ARepeatInAChoiceThatRemembersNothingStaysRefused)
@@ -498,6 +514,5 @@ TEST(T81034DanceWithCalamitySupport, AChoiceWithTwoOptionalRepeatBranchesStaysRe
     const QStringList reasons = reasonsOf(text);
     EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:choice-two-loops"))) << reasons.join(',').toStdString();
 }
-
 
 } // namespace

@@ -6236,6 +6236,12 @@ void checkChain(const CardFace &face,
                     if (optionalRepeatBranchCount(ability, face.svars) > 1) {
                         reasons.append(QStringLiteral("repeat:choice-two-loops"));
                     }
+                    // #4406: the resolver expands only the picked branch, so picking a sibling that is not a loop
+                    // always ends in RespContextError (the loop's remembered set is not there to read). Refuse the
+                    // shape here too, so the verdict and the resolver agree.
+                    if (modes.size() > optionalRepeatBranchCount(ability, face.svars)) {
+                        reasons.append(QStringLiteral("repeat:choice-play-unlooped"));
+                    }
                     // Only the choice that opens the chain, or follows a Shuffle that does, is followed link by link.
                     // `flow.earlier == shuffle` is what keeps Dance plain: its choice is link 2, so flow.headLink is
                     // false. It is safe because plainBeforeLink is true only after an exempt head Shuffle
