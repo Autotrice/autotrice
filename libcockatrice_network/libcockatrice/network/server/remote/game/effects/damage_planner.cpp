@@ -14,6 +14,7 @@
 #include "replacement_body.h"
 
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -123,6 +124,60 @@ QString DamagePlanner::toPlayers(const QList<Server_Player *> &to, int amount)
 bool DamagePlanner::divide(const QList<Target> &targets, int total, QList<int> &split)
 {
     return divideAmong(targets, total, QStringLiteral("damage"), split);
+}
+
+CombatApplied DamagePlanner::applyCombatAssignment(const CombatAssignment &a,
+                                                   GameEventStorage &ges,
+                                                   QList<ResolveUndoStep> &undoSteps)
+{
+    CombatApplied result;
+    if (!a.victim || a.amount <= 0) {
+        return result;
+    }
+    result.dealt = a.amount;
+    if (Server_Card *target = a.victimCard) {
+        if (a.asCounters) {
+            // CR 120.3d: Infect and Wither damage is -1/-1 counters, put through the counter replacements.
+            const QString kind = QStringLiteral("M1M1");
+            const int landing =
+                effectsupport::replacedCounterCount(library, players, target, a.victim, kind, a.amount, a.controller);
+            Server_CardZone *table = a.victim->getZones().value(ZoneNames::TABLE);
+            ResolveUndoStep counterStep;
+            counterStep.kind = ResolveUndoStep::CardCounter;
+            counterStep.playerId = a.victim->getPlayerId();
+            const int before = target->getCounter(target->counterIdForType(kind));
+            if (table && landing > 0 &&
+                mutators::setCardCounterByType(ges, a.victim->getPlayerId(), table, target, kind, before + landing,
+                                               &counterStep)) {
+                undoSteps.append(counterStep);
+            }
+        } else {
+            const int before = target->getDamage();
+            // Like the combat loop today, marked damage has no undo step of its own: it is cleared with the unit.
+            mutators::setCardDamage(a.victim, ges, target->getId(), before + a.amount);
+            result.marked = target->getDamage() - before;
+        }
+        result.lethal = a.deathtouch;
+        combatDamaged.append({target, a.victim, result.marked, a.deathtouch});
+    } else {
+        ResolveUndoStep step;
+        if (a.poison) {
+            const int landing = effectsupport::replacedPlayerCounterCount(
+                library, players, a.victim, QStringLiteral("poison"), a.amount, a.controller);
+            effectsupport::putPoisonCounters(ges, a.victim, landing, undoSteps);
+        } else {
+            // S5c: combat damage, so `IsDamage$ True` life-loss replacements apply.
+            mutators::changeLife(a.victim, ges, -a.amount, &step, true);
+            undoSteps.append(step);
+        }
+    }
+    if (a.lifelink && a.controller) {
+        ResolveUndoStep gain;
+        mutators::changeLife(a.controller, ges, result.dealt, &gain);
+        undoSteps.append(gain);
+        result.lifeGained = result.dealt;
+    }
+    return result;
 }
 
 void DamagePlanner::beginLink(const rules::ScriptAbility &link)
