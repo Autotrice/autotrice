@@ -1616,8 +1616,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     plan.clearRememberedBeforeLoop =
         link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True");
     if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
-        (!plan.clearRememberedBeforeLoop ||
-         plan.over != Over::Players ||
+        (!plan.clearRememberedBeforeLoop || plan.over != Over::Players ||
          (link.kind == QLatin1String("DB") && !plan.fromNoted && !plan.fromImprintedOwners) ||
          (!plan.fromNoted && !plan.fromImprintedOwners && players != QLatin1String("Player") &&
           players != QLatin1String("Opponent") && players != QLatin1String("Player.Opponent") &&
@@ -1805,7 +1804,22 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 params.append({key, value});
                 continue;
             }
-            if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
+            const bool supportedPassRemembersRead =
+                passRemembersPlayers &&
+                (((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
+                  (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
+                     value.trimmed() == QLatin1String("Remembered") ||
+                 (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("RememberObjects") &&
+                  value.trimmed() == QLatin1String("You")));
+            if (passRemembersPlayers && !supportedPassRemembersRead &&
+                (value.contains(QLatin1String("Remembered")) ||
+                 svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
+                // t8-978: one chokepoint. Remembered names {pass player, caster} here; only the supported shapes
+                // above read it that way, so every other read (a key, or the SVar it names: a Branch condition, an
+                // Execute/SubAbility/StaticAbilities line) stays manual. This sits ahead of every branch that would
+                // otherwise accept a Remembered word.
+                r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
+            } else if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
                 // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in
                 // place; branch_spec checks the expression itself. The name may say Remembered (NumRememberedCard)
                 // without being a value of the iteration.
@@ -1827,18 +1841,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        ((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
                        value.trimmed() == QLatin1String("Remembered")) {
-                // t8-978: this and the passRemembersPlayers rules below sit ahead of every branch after them that accepts
-                // a `Remembered` read (the card and chooser branches), so none of them can plan a read of the pass
-                // player-plus-caster set.
-                // t8-978: left as written: the resolver reads every player the pass remembered (see above).
+                // t8-978: this and the passRemembersPlayers rules below sit ahead of every branch after them that
+                // accepts a `Remembered` read (the card and chooser branches), so none of them can plan a read of the
+                // pass player-plus-caster set. t8-978: left as written: the resolver reads every player the pass
+                // remembered (see above).
             } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
                        key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {
                 // t8-978: the caster joins the pass's remembered players; the pass forgets them at its end.
-            } else if (passRemembersPlayers && (value.contains(QLatin1String("Remembered")) ||
-                                                svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
-                // t8-978: Remembered names {pass player, caster} here; only the Token owner / Draw target read it
-                // that way, so any other read of it stays manual.
-                r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
                 // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.

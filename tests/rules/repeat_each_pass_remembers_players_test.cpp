@@ -90,6 +90,31 @@ TEST(RepeatEachPassRemembersPlayers, AnSVarAmountReadingRememberedStaysRefused)
     EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars).isSupported());
 }
 
+TEST(RepeatEachPassRemembersPlayers, ABranchConditionSVarReadingRememberedStaysRefused)
+{
+    // The Branch's condition SVar is evaluated with the pass frame in place, so a Remembered word in it reads the
+    // pass player plus the caster: the same refusal as every other read.
+    const QMap<QString, QString> svars{{"DBNote", kNote},
+                                       {"DBBody",
+                                        "DB$ Branch | BranchConditionSVar$ Cond | BranchConditionSVarCompare$ GE1 | "
+                                        "TrueSubAbility$ DBDraw"},
+                                       {"DBDraw", "DB$ Draw | Defined$ Remembered"},
+                                       {"Cond", "Count$Valid Creature.RememberedPlayerCtrl"}};
+    EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars).isSupported());
+}
+
+TEST(RepeatEachPassRemembersPlayers, AnExecuteOrSubAbilityKeyWhoseSVarReadsRememberedStaysRefused)
+{
+    for (const QString &line :
+         {QStringLiteral("DB$ ImmediateTrigger | Execute$ Line"), QStringLiteral("DB$ FlipACoin | WinSubAbility$ Line"),
+          QStringLiteral("DB$ Effect | StaticAbilities$ Line")}) {
+        const QMap<QString, QString> svars{
+            {"DBNote", kNote}, {"DBBody", line}, {"Line", "DB$ Draw | Defined$ Remembered"}};
+        EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars).isSupported())
+            << line.toStdString();
+    }
+}
+
 // Runs the same checkSupport the coverage generator (forge_coverage_test.cpp) uses on the real script: Master of
 // Ceremonies has no unsupported ability, so it is not a sole-blocker row. Skipped without FORGE_CARDSFOLDER.
 TEST(RepeatEachPassRemembersPlayers, RealMasterOfCeremoniesScriptHasNoUnsupportedAbility)
