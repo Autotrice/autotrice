@@ -118,8 +118,8 @@ struct TriggerScope
     bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
-    /// the trigger is an AttackersDeclared one whose AttackedTarget$ compares the attacked player's life with an SVar
-    bool hasAttackedLifeComparison = false;
+    /// an AttackersDeclared trigger's own AttackedTarget$ `life<op><SVar>` properties (as written)
+    QStringList attackedLifeProps;
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =

@@ -3,7 +3,6 @@
 #include "script_support.h"
 
 #include "alt_cast_spec.h"
-#include "play_permission_static.h"
 #include "animate_spec.h"
 #include "attach_spec.h"
 #include "begin_phase_skip.h"
@@ -37,6 +36,7 @@
 #include "optional_attack_cost.h"
 #include "panharmonicon_static.h"
 #include "paused_pick.h"
+#include "play_permission_static.h"
 #include "player_spec.h"
 #include "protection_spec.h"
 #include "pt_static.h"
@@ -1501,10 +1501,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
-    scope.hasAttackedLifeComparison = (spec.event == TriggerSpec::Event::AttackersDeclared ||
-                                       spec.event == TriggerSpec::Event::AttackersDeclaredOneTarget) &&
-                                      spec.attacks.declaredBatch && !spec.attacks.attacked.lifeProps().isEmpty() &&
-                                      spec.attacks.unsupported.isEmpty();
+    if ((spec.event == TriggerSpec::Event::AttackersDeclared ||
+         spec.event == TriggerSpec::Event::AttackersDeclaredOneTarget) &&
+        spec.attacks.declaredBatch && spec.attacks.unsupported.isEmpty()) {
+        scope.attackedLifeProps = spec.attacks.attacked.lifeProps();
+    }
     // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
@@ -5561,10 +5562,12 @@ void checkChain(const CardFace &face,
             // stable when no earlier link writes life; a change made in response is covered by that live re-read.
             const auto attackedLifeStable = [&flow, &triggerScope](const QString &text) {
                 static const QRegularExpression form(QStringLiteral(
-                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasPropertylife(GE|GT|LE|LT)[A-Za-z_]\\w*$"));
+                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasProperty(life(?:GE|GT|LE|LT)[A-Za-z_]\\w*)$"));
                 linkfacts::Reads lifeRead;
                 lifeRead.facts.bits = linkfacts::Life;
-                return triggerScope.hasAttackedLifeComparison && form.match(text.trimmed()).hasMatch() &&
+                // The condition must restate one of this trigger's own AttackedTarget$ life comparisons.
+                const QRegularExpressionMatch m = form.match(text.trimmed());
+                return m.hasMatch() && triggerScope.attackedLifeProps.contains(m.captured(1)) &&
                        !linkfacts::conflicts(lifeRead, flow.writes);
             };
             const auto stable = [&](const QString &text) {

@@ -566,6 +566,20 @@ TEST_F(T8947BreenaTest, AnotherLiveReadConditionStaysRefused)
     EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
 }
 
+// The live read belongs to this trigger's own comparison: a condition on a different life property stays refused.
+TEST_F(T8947BreenaTest, AConditionOnAnotherLifeComparisonStaysRefused)
+{
+    QString text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTX"),
+                 QStringLiteral("ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeLTX"));
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+    text = QString::fromLatin1(kBreena);
+    text.replace(QStringLiteral("ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTX"),
+                 QStringLiteral("ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTY"));
+    text += QStringLiteral("\nSVar:Y:PlayerCountOpponents$LowestLifeTotal");
+    EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
+}
+
 // Breena leaves play with the trigger on the stack: the attacked player's life is still higher, and the draw and
 // counters still happen (the counters go on the remaining creature).
 TEST_F(T8947BreenaTest, BreenaLeavingPlayInResponseStillResolves)
