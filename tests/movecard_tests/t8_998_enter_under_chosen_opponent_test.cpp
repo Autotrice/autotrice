@@ -11,6 +11,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_enter_event.h"
 #include "game/server_game.h"
 #include "game/server_mutators.h"
@@ -555,6 +556,16 @@ TEST_F(EnterUnderChosenTest, TheRealXantchaEntersUnderTheChosenOpponentAndStaysO
     ASSERT_NE(xantcha, nullptr);
     EXPECT_EQ(onTable(players[0], "Xantcha, Sleeper Agent"), nullptr);
     EXPECT_EQ(xantcha->getOwnerPlayerId(), players[0]->getPlayerId());
+    // Entered under player 2, owned by player 0: it can't attack its owner but can attack the other opponent.
+    auto attackOn = [&](int defender) {
+        CombatAttack a;
+        a.attackerPlayerId = players[2]->getPlayerId();
+        a.attackerCardId = xantcha->getId();
+        a.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {a}, false);
+    };
+    EXPECT_EQ(attackOn(players[0]->getPlayerId()).size(), 1) << "can't attack its owner";
+    EXPECT_TRUE(attackOn(players[1]->getPlayerId()).isEmpty()) << "can still attack another player";
 }
 
 TEST_F(EnterUnderChosenTest, AMoveThatSkipsEveryCallerCheckIsRefusedInTheSharedMove)
@@ -722,7 +733,8 @@ int namedOnAnyTable(Server_Player *const *players, int count, const char *name)
 
 namespace
 {
-/// Casts Test Cloner (its enters trigger copies a permanent) and aims the offered trigger at @p target, then resolves it.
+/// Casts Test Cloner (its enters trigger copies a permanent) and aims the offered trigger at @p target, then resolves
+/// it.
 void copyTriggerAt(Server_Game *game, Server_Player *caster, Server_Card *target, Server_Player *targetOwner)
 {
     // Not put(): the copy trigger is offered from the move's events.
@@ -1000,9 +1012,8 @@ TEST_F(EnterUnderChosenTest, ARefusedLibraryMoveOntoTheBattlefieldReportsFailure
     const qsizetype before = deck->getCards().size();
     GameEventStorage ges;
     int landed = 0;
-    EXPECT_FALSE(librarymoves::moveLibraryCard(players[0], players[0], ges, abbyId,
-                                                 players[0]->getZones().value(ZoneNames::TABLE), 0, false, false,
-                                                 &landed));
+    EXPECT_FALSE(librarymoves::moveLibraryCard(
+        players[0], players[0], ges, abbyId, players[0]->getZones().value(ZoneNames::TABLE), 0, false, false, &landed));
     EXPECT_EQ(landed, -1);
     EXPECT_EQ(deck->getCards().size(), before);
     EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 0);
