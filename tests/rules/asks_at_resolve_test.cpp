@@ -76,7 +76,7 @@ QList<ScriptAbility> variants(const QString &api)
     QList<ScriptAbility> out;
     // A Discard always names a Mode$ in Forge's cardsfolder; TgtChoose is the form that asks.
     const QString base = api == QLatin1String("Discard") ? QStringLiteral("DB$ Discard | Mode$ TgtChoose")
-                                                          : QStringLiteral("DB$ %1").arg(api);
+                                                         : QStringLiteral("DB$ %1").arg(api);
     out.append(ScriptAbility::parse(base));
     out.append(ScriptAbility::parse(base + QStringLiteral(" | Optional$ True")));
     out.append(ScriptAbility::parse(base + QStringLiteral(" | UnlessCost$ 2")));
@@ -192,7 +192,8 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
         "OptionalPrompt$ Select any number of Aura cards | Origin$ Graveyard | Destination$ Battlefield",
         "DB$ ChangeZone | ChooseFromDefined$ Targeted.cmcLE4 | OptionalPrompt$ Put one onto the battlefield? | "
         "Optional$ True | Origin$ Graveyard | Destination$ Battlefield | Hidden$ True | ChangeNum$ 1",
-        "DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChooseFromDefined$ ReplacedCards.Land | "
+        "DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChooseFromDefined$ "
+        "ReplacedCards.Land | "
         "ChangeNum$ 1",
     };
     for (const QString &text : asking) {
