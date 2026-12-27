@@ -732,7 +732,10 @@ public:
     /// Slot of a card in the global order, bottom to top, or -1.
     int globalStackIndexOf(int playerId, int cardId) const;
     const QList<StackRef> &getStackOrder() const;
-    /// Emits one Event_StackChanged into ges if the order changed since the last flush.
+    /// OPPONENT-RESOLVES: per entry of the stack order, the opponent who may resolve it too (-1: none), see
+    /// serverrules::opponentWhoMayResolve.
+    [[nodiscard]] QList<int> stackResolvers() const;
+    /// Emits one Event_StackChanged into ges if the order, or who may resolve an entry, changed since the last flush.
     void flushRulesState(GameEventStorage &ges);
     /// Same, for changes outside a command: sends straight to the game.
     void flushRulesState();

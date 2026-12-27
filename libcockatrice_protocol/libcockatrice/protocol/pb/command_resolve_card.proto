@@ -22,4 +22,13 @@ message Command_ResolveCard {
     // static-run and ability offers never merge; nothing merges past the server's member limit. Nothing merges unless
     // the player asks. Sends OFFERS_MERGED, or RESOLVE_REFUSED when there is nothing to merge. count is ignored.
     optional bool merge = 4;
+    // The player whose stack the card is on; absent or -1 means the sender's own. Another player's card is accepted
+    // only for a trigger offer that names the sender as its StackEntry.resolver_player_id. It then resolves exactly as
+    // if its controller had sent this (questions go to whoever has to answer them, and the undo entry is the
+    // controller's). face_name is ignored and merge is refused. Refused while any question is open.
+    optional sint32 player_id = 5 [default = -1];
+    // The offer_count the sender sees (1 for an offer that is not grouped). When it is no longer that, somebody else
+    // resolved a member meanwhile: nothing resolves and RespContextError is returned. Required to resolve another
+    // player's grouped offer; optional otherwise. Two players who press Resolve together then resolve once.
+    optional uint32 expected_offer_count = 6;
 }

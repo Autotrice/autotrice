@@ -734,6 +734,20 @@ QList<QPointer<Server_Card>> memoryKeepersOf(Server_Game *game,
                                              const Server_Card *card,
                                              const QString &faceName = {},
                                              bool takenOff = false);
+
+/// OPPONENT-RESOLVES: the one opponent of @p controller that the trigger offer @p offer on their stack is about, who
+/// may resolve it as well as they can; -1 when there is none or the server can't tell. This is the only place that
+/// decides it, for the resolve command and for what clients are told (StackEntry.resolver_player_id).
+///
+/// The player is read from the trigger's event (a `Triggered*` player word), never from the board or the card's name:
+/// whoever decides something first (`OptionalDecider$`, or the first link's `UnlessPayer$` or `Chooser$`), else the
+/// player the first link acts on (`DefinedPlayer$` / `Defined$`). Every one of those words must name that same player.
+/// A chain that takes a target stays the controller's, because they have to choose it. So does a trigger the server
+/// builds from something other than a printed or granted trigger line (Ward, Sagas, reflexive and delayed ones).
+int opponentWhoMayResolve(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Player *controller,
+                          Server_Card *offer);
 } // namespace serverrules
 
 namespace creaturedamage

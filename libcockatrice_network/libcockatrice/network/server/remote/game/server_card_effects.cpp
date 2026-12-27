@@ -5256,6 +5256,88 @@ QList<QPointer<Server_Card>> serverrules::memoryKeepersOf(Server_Game *game,
     return keepers;
 }
 
+int serverrules::opponentWhoMayResolve(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const Server_Player *controller,
+                                       Server_Card *offer)
+{
+    if (!offer->isOfferedTrigger() || offer->isOfferedAbility() || offer->getFaceDown()) {
+        return -1;
+    }
+    const rules::CardFace *face = nullptr;
+    rules::ScriptAbility trigger = offeredRoot(game, library, offer, {}, face);
+    const int index = offer->getOfferedTrigger();
+    if (face && index == rules::kGrantedTriggerOffer) {
+        trigger = grantedTriggerLineOf(*face, offer->getOfferedTriggerSvar().trimmed());
+    } else if (!face || index < 0 || index >= face->triggers.size()) {
+        return -1;
+    }
+    const auto linkAt = [face](const rules::ScriptAbility &from, const QString &key) {
+        const QString svar = from.param(key).trimmed();
+        return face->svars.contains(svar) ? rules::ScriptAbility::parse(face->svars.value(svar))
+                                          : rules::ScriptAbility();
+    };
+    const rules::ScriptAbility first = linkAt(trigger, QStringLiteral("Execute"));
+    if (!first.isValid()) {
+        return -1;
+    }
+    constexpr int maxLinks = 32; // a script whose links form a loop
+    rules::ScriptAbility link = first;
+    for (int i = 0; link.isValid(); ++i) {
+        if (i == maxLinks || link.has(QStringLiteral("ValidTgts"))) {
+            return -1;
+        }
+        link = linkAt(link, QStringLiteral("SubAbility"));
+    }
+
+    QStringList words;
+    const auto addWord = [&words](const rules::ScriptAbility &line, const QString &key) {
+        if (line.has(key)) {
+            words.append(line.param(key).trimmed());
+        }
+    };
+    addWord(trigger, QStringLiteral("OptionalDecider"));
+    if (first.has(QStringLiteral("UnlessCost"))) {
+        words.append(first.param(QStringLiteral("UnlessPayer")).trimmed()); // none written: nobody we can name
+    }
+    addWord(first, QStringLiteral("Chooser"));
+    if (words.isEmpty()) {
+        addWord(first, first.has(QStringLiteral("DefinedPlayer")) ? QStringLiteral("DefinedPlayer")
+                                                                  : QStringLiteral("Defined"));
+    }
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.library = &library;
+    ctx.caster = const_cast<Server_Player *>(controller);
+    ctx.spell = offer;
+    ctx.players = livePlayers(game);
+    int found = -1;
+    for (const QString &word : words) {
+        const rules::PlayerSpec spec = rules::PlayerSpec::parse(word);
+        QList<Server_Player *> named;
+        if (!spec.usesTriggered() || !definedresolver::resolvePlayers(spec, ctx, named).isEmpty() ||
+            named.size() != 1 || named.first() == controller ||
+            (found != -1 && named.first()->getPlayerId() != found)) {
+            return -1;
+        }
+        found = named.first()->getPlayerId();
+    }
+    // A grouped offer may hold events about different players: every member's players must be the current one's.
+    const TriggerEventRecord &now = offer->getOfferedEvent();
+    const auto samePlayers = [&now](const OfferedMember &member) {
+        const TriggerEventRecord &other = member.event;
+        return other.player == now.player && other.activator == now.activator && other.owner == now.owner &&
+               other.cardController == now.cardController && other.defendingPlayer == now.defendingPlayer &&
+               other.attackerController == now.attackerController && other.damagedPlayer == now.damagedPlayer &&
+               other.damagedCard == now.damagedCard && other.damageSourceController == now.damageSourceController &&
+               other.blockerController == now.blockerController && other.causeController == now.causeController &&
+               other.eventTargetPlayers == now.eventTargetPlayers && other.attacker == now.attacker &&
+               other.votedSame == now.votedSame && other.votedDiff == now.votedDiff;
+    };
+    const QList<OfferedMember> &queue = offer->getOfferedQueue();
+    return std::all_of(queue.cbegin(), queue.cend(), samePlayers) ? found : -1;
+}
+
 namespace
 {
 /// Whether a `SetPower$` / `SetToughness$` static on a battlefield might be setting @p subject's base P/T (layer 7b),

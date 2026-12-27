@@ -2761,6 +2761,10 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.has_expected_offer_count() && int(cmd.expected_offer_count()) != card->getOfferCount()) {
+        return Response::RespContextError; // OPPONENT-RESOLVES: the sender's click came after somebody else's
+    }
+
     if (cmd.merge()) {
         // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
         return mergeOfferGroup(card, *library, ges);

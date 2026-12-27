@@ -8,6 +8,7 @@
 /// sagaLoreWatchOpen alone) is apart from the effects and the moments: undoing one that left those alone, such as an
 /// arrow, must not put back what they were then. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
+///   publishedStackResolvers (what clients were last told, not what is so),
 ///   nextMomentId, lastCombatSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such as a kept mana
 ///   record or a control effect an undo made again, has its number, so a number must not come twice), gapRecorderPtr,
 ///   gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo), resolveDepth,
