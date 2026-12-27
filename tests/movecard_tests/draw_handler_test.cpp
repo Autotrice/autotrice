@@ -501,12 +501,31 @@ TEST_F(DrawBodyTest, LaterDrawLinkSeesWhatAnEarlierLinksBodyTook)
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
 }
 
-// A replacement body that never names another player still blocks a later RememberDrawn read of any library: the
-// resolver can't tell whose library a body used, so every library counts as touched.
-TEST_F(DrawBodyTest, BodyBlocksALaterRememberedDrawOfAnyLibrary)
+// #4441: a body that uses no library leaves a later RememberDrawn draw alone.
+TEST_F(DrawBodyTest, BodyWithoutALibraryAllowsALaterRememberedDraw)
 {
     startGame();
     put(players[0], "Test Gain Body");
+    Server_Card *spell = put(players[0], "Test Body Then Opp", ZoneNames::STACK);
+    const int hands[3] = {size(players[0], ZoneNames::HAND), size(players[1], ZoneNames::HAND),
+                          size(players[2], ZoneNames::HAND)};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hands[0]);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hands[1] + 1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), hands[2] + 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    for (int seat = 0; seat < 3; ++seat) {
+        EXPECT_EQ(size(players[seat], ZoneNames::HAND), hands[seat]) << seat;
+    }
+}
+
+// The body draws from the libraries the next link remembers cards of: their tops aren't known, so it is refused.
+TEST_F(DrawBodyTest, BodyBlocksALaterRememberedDrawOfTheLibraryItUsed)
+{
+    startGame();
+    put(players[0], "Test Opponents");
     Server_Card *spell = put(players[0], "Test Body Then Opp", ZoneNames::STACK);
     const int hand1 = size(players[1], ZoneNames::HAND);
     GameEventStorage ges;

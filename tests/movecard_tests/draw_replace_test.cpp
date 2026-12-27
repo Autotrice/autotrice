@@ -161,6 +161,11 @@ const char *kScripts[][2] = {
               "NotFirstCardInDrawStep$ True\n"
               "SVar:RepYouDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bell", "Name:Test Bell\nManaCost:3\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1\n"},
+    // #4433: Underrealm Lich's shape.
+    {"lich", "Name:Test Lich\nManaCost:3 B G\nTypes:Creature Zombie\nPT:4/3\n"
+             "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBDig\n"
+             "SVar:DBDig:DB$ Dig | DigNum$ 3 | ChangeNum$ 1 | ChangeValid$ Card | DestinationZone2$ Graveyard | "
+             "NoReveal$ True\n"},
     {"rembell", "Name:Test Remember Bell\nManaCost:3\nTypes:Sorcery\n"
                 "A:SP$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
@@ -187,7 +192,7 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
-    for (const char *name : {"Test Thief", "Test Bell", "Test Remember Bell"}) {
+    for (const char *name : {"Test Thief", "Test Bell", "Test Remember Bell", "Test Lich"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Lesson", "side");
@@ -1276,4 +1281,51 @@ TEST_F(DrawReplaceTest, ARememberedReplacedDrawCountsOnceForTheNextLink)
     EXPECT_FALSE(concedeAsk(ges).has_prompt());
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 2);
     EXPECT_EQ(size(players[0], ZoneNames::DECK), 0);
+}
+
+// #4433: Temple Bell with Underrealm Lich, in both player orders: the holder looks at three cards of their own library
+// and the other player draws, since neither uses the other's library.
+TEST_F(DrawReplaceTest, ADigBodyRunsBesideAnotherPlayersDraw)
+{
+    for (const int seat : {0, 1}) {
+        SCOPED_TRACE(seat);
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Player *holder = players[seat];
+        Server_Player *other = players[1 - seat];
+        put(holder, "Test Lich");
+        Server_Card *bell = put(players[0], "Test Bell", ZoneNames::STACK);
+        const int hand = size(holder, ZoneNames::HAND);
+        const int deck = size(holder, ZoneNames::DECK);
+        const int grave = size(holder, ZoneNames::GRAVE);
+        const int otherHand = size(other, ZoneNames::HAND);
+        const int otherDeck = size(other, ZoneNames::DECK);
+
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], bell, ges), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        EXPECT_EQ(pending->spec.responderId, holder->getPlayerId());
+        EXPECT_EQ(pending->spec.options.size(), 3);
+        Command_PromptResponse take;
+        take.set_prompt_id(pending->promptId);
+        take.add_option(0);
+        GameEventStorage done;
+        ASSERT_EQ(holder->cmdPromptResponse(take, rc, done), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(size(holder, ZoneNames::HAND), hand + 1);
+        EXPECT_EQ(size(holder, ZoneNames::DECK), deck - 3);
+        EXPECT_EQ(size(holder, ZoneNames::GRAVE), grave + 2 + (seat == 0 ? 1 : 0)); // the Bell is player 0's sorcery
+        EXPECT_EQ(size(other, ZoneNames::HAND), otherHand + 1);
+        EXPECT_EQ(size(other, ZoneNames::DECK), otherDeck - 1);
+
+        GameEventStorage undone;
+        ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+        EXPECT_EQ(size(holder, ZoneNames::HAND), hand);
+        EXPECT_EQ(size(holder, ZoneNames::DECK), deck);
+        EXPECT_EQ(size(holder, ZoneNames::GRAVE), grave);
+        EXPECT_EQ(size(other, ZoneNames::HAND), otherHand);
+        EXPECT_EQ(size(other, ZoneNames::DECK), otherDeck);
+    }
 }

@@ -326,8 +326,8 @@ struct EffectPlanContext
     const QHash<const Server_Player *, int> *libraryTaken = nullptr;
     /// Players whose draw a replacement body of an earlier link replaced: their libraries can't be read ahead.
     QSet<const Server_Player *> *libraryBodyRan = nullptr;
-    /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
-    /// replaced player's and the body controller's, or every player's when the body names other players.
+    /// Libraries a replacement body of an earlier link may have used, so their tops can't be remembered: the ones its
+    /// links use, or every player's when the server can't tell (ChainLibraryUse::used).
     QSet<const Server_Player *> *libraryTouched = nullptr;
     /// B4: the ledger that owns the four pointers above (they point into it); null where no plan keeps one.
     LibraryLedger *libraryPlan = nullptr;
@@ -477,6 +477,12 @@ public:
     /// Whether plan() acts on every entry of EffectPlanContext::targets. A family that doesn't is refused when its
     /// link has several arrows, because it would act on the first one only.
     [[nodiscard]] virtual bool multipleTargets() const
+    {
+        return false;
+    }
+    /// Whether @p link, run in the body of a replaced draw, leaves every library as it is. A family that doesn't say so
+    /// counts as using all of them, unless replacement_body.cpp reads the link's API itself.
+    [[nodiscard]] virtual bool leavesLibrariesAlone(const rules::ScriptAbility &) const
     {
         return false;
     }

@@ -989,6 +989,7 @@ QString planChainDraw(const ReplacementBodyRequest &request,
             out.append(std::make_shared<BodyEffect>(
                 request.outer.game, std::make_shared<DrawBodyEffect>(QList<Server_Player *>{who}, draws)));
             use.drawn[who] += draws;
+            use.used.insert(who);
         };
         if (plan.outcomes.isEmpty()) {
             addDraw(p, plan.draws);
@@ -1361,6 +1362,45 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
     return {};
 }
 
+/// #4441: whose libraries @p link of a body uses. A form this doesn't read uses every player's. A Draw is left out: who
+/// draws is known only once its own replacements are read, so it is noted where it is planned.
+QSet<const Server_Player *> librariesUsedBy(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
+{
+    static const QSet<QString> noLibrary = {"Cleanup",    "GainLife",   "PutCounter", "RemoveCounter",
+                                            "HealDamage", "DealDamage", "Token",      "Discard",
+                                            "WinsGame",   "LosesGame",  "Draw"};
+    static const QSet<QString> ownLibrary = {"Mill", "Dig", "DigUntil"};
+    static const QSet<QString> awayFromLibrary = {"Hand", "Exile", "Battlefield"};
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
+    if (noLibrary.contains(link.api) || (handler && handler->leavesLibrariesAlone(link))) {
+        return {};
+    }
+    QSet<const Server_Player *> used;
+    if (ownLibrary.contains(link.api) && !link.has(QStringLiteral("DefinedPlayer")) && ctx.definedPlayers) {
+        for (const Server_Player *p :
+             ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed())) {
+            used.insert(p);
+        }
+    } else if (link.api == QLatin1String("ChangeZone") &&
+               awayFromLibrary.contains(link.param(QStringLiteral("Destination")).trimmed())) {
+        // A move to the graveyard is left out: a replacement may put the card into its owner's library.
+        const QString origin = link.param(QStringLiteral("Origin")).trimmed();
+        if (!origin.isEmpty() && origin != QLatin1String("All") && !origin.contains(QLatin1String("Library"))) {
+            return {};
+        }
+        if (origin == QLatin1String("Library") && ctx.caster &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary")) {
+            used.insert(ctx.caster); // the top card of the body controller's library (Asmodeus)
+        }
+    }
+    if (used.isEmpty()) {
+        for (const Server_Player *p : ctx.players) {
+            used.insert(p);
+        }
+    }
+    return used;
+}
+
 } // namespace
 
 QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::shared_ptr<PlannedEffect>> &out)
@@ -1582,6 +1622,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             link = rules::ScriptAbility::parse(request.face.svars.value(chosen));
             continue;
         }
+        // Read before the link is planned: planning it may change what its `Defined$` names.
+        const QSet<const Server_Player *> libraries = librariesUsedBy(link, ctx);
+        chainUse.used.unite(libraries);
         if (link.api == QLatin1String("Cleanup")) {
             // Forge's bookkeeping tail: the memory it clears is plan-local, so the server only forgets it here.
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
@@ -2086,12 +2129,16 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 bodyLibraryTaken[p] = (request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned) +
                                       chainUse.drawn.value(p) + chainUse.milled.value(p);
             }
-            if ((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil")) &&
-                (request.libraryChangedBefore || request.libraryTouchedLater)) {
-                return refuse(request, link.api,
-                              QStringLiteral("%1 would look at a library another part of this resolve also changes; "
-                                             "resolve it by hand")
-                                  .arg(link.api));
+            if (link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil")) {
+                if (request.libraryChangedBefore || request.libraryTouchedLater ||
+                    chainUse.usedByOtherDraws.intersects(libraries)) {
+                    return refuse(
+                        request, link.api,
+                        QStringLiteral("%1 would look at a library another part of this resolve also changes; "
+                                       "resolve it by hand")
+                            .arg(link.api));
+                }
+                chainUse.dug.unite(libraries);
             }
             EffectPlan plan;
             const QString reason = handler->plan(link, ctx, plan);
