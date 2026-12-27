@@ -111,8 +111,7 @@ TEST(RepeatEachOwnParams, RepeatOptionalMessageAloneIsText)
     EXPECT_FALSE(cardLoop.isSupported());
     EXPECT_TRUE(reasonContains(cardLoop.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer")))
         << cardLoop.reasons.join(",").toStdString();
-    const RepeatEachPlan bogus =
-        planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ Bogus"));
+    const RepeatEachPlan bogus = planFor(QStringLiteral("RepeatPlayers$ Player | RepeatOptionalForEachPlayer$ Bogus"));
     EXPECT_FALSE(bogus.isSupported());
     EXPECT_TRUE(reasonContains(bogus.reasons, QStringLiteral("param:RepeatEach.RepeatOptionalForEachPlayer:Bogus")))
         << bogus.reasons.join(",").toStdString();
@@ -149,15 +148,22 @@ TEST(RepeatEachOwnParams, RepeatPlayersFormsOutsideTheTwoGroupsStayManual)
     // Forge reads RepeatPlayers through its generic defined-player reader; the resolver here repeats over the
     // table's players (Player), the caster's opponents (Opponent), the caster (You) and the few forms of the next test
     // only, so every other form names a set the rules layer can't hand it. `LTX` needs the face's X, missing here.
-    // (The targeted forms are read since #3799.)
-    for (const char *form :
-         {"RememberedController", "ImprintedController", "ImprintedOwner", ".Chosen",
-          "Player.HasCardsInHand_Card_LTX", "OppNonRememberedController", "TriggeredAttackedTarget"}) {
+    // (The targeted forms are read since #3799, the imprinted cards' owners since #4321.)
+    for (const char *form : {"RememberedController", "ImprintedController", ".Chosen", "Player.HasCardsInHand_Card_LTX",
+                             "OppNonRememberedController", "TriggeredAttackedTarget"}) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));
         EXPECT_FALSE(plan.isSupported()) << form;
         EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatPlayers:")))
             << form << ": " << plan.reasons.join(",").toStdString();
     }
+}
+
+TEST(RepeatEachOwnParams, ImprintedOwnerWaitsForTheImprintingLinks)
+{
+    const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ ImprintedOwner"));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.deferred);
+    EXPECT_TRUE(plan.fromImprintedOwners);
 }
 
 TEST(RepeatEachOwnParams, AlliesOtherDefendersLostLifeAndYourTeamAreRead)
@@ -167,7 +173,7 @@ TEST(RepeatEachOwnParams, AlliesOtherDefendersLostLifeAndYourTeamAreRead)
         {"OppNonTriggeredDefender", RepeatEachPlan::Who::OpponentsExceptDefender},
         {"Opponent.LostLifeThisTurn", RepeatEachPlan::Who::Spec},
         {"Player.YourTeam", RepeatEachPlan::Who::You}, // no teams: the caster alone
-        {"NonOpponent", RepeatEachPlan::Who::You}, // Organ Harvest: no teams, the caster alone
+        {"NonOpponent", RepeatEachPlan::Who::You},     // Organ Harvest: no teams, the caster alone
     };
     for (const auto &[form, who] : forms) {
         const RepeatEachPlan plan = planFor(QStringLiteral("RepeatPlayers$ %1").arg(QString::fromLatin1(form)));

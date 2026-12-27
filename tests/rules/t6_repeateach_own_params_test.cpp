@@ -101,10 +101,9 @@ TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
 {
     // Each names a different loop set or asks the RepeatEach itself to target: the resolver has no pass list for it.
     for (const char *header :
-         {"RepeatPlayers$ ImprintedOwner", "RepeatPlayers$ RememberedController",
-          "RepeatPlayers$ .Chosen", "RepeatPlayers$ OppNonRememberedController",
-          "RepeatPlayers$ Player.HasCardsInHand_Card_LTX", "RepeatPlayers$ TriggeredAttackedTarget",
-          "RepeatTypesFrom$ Card", "RepeatCards$ Creature | Zone$ Ante",
+         {"RepeatPlayers$ ImprintedController", "RepeatPlayers$ RememberedController", "RepeatPlayers$ .Chosen",
+          "RepeatPlayers$ OppNonRememberedController", "RepeatPlayers$ Player.HasCardsInHand_Card_LTX",
+          "RepeatPlayers$ TriggeredAttackedTarget", "RepeatTypesFrom$ Card", "RepeatCards$ Creature | Zone$ Ante",
           "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl", "RepeatPlayers$ Player | RepeatTargeted$ True",
           "RepeatCards$ Creature | AmountFromVotes$ True", "RepeatPlayers$ Player | NextTurnForEachPlayer$ True"}) {
         const RepeatEachPlan plan = planFor(QString::fromLatin1(header));

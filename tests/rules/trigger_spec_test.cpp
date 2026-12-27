@@ -333,6 +333,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
+    // #4282 added Championed, #4297 the ExcessDamage spelling of DamageDone.
     // #4136 added DamagePreventedOnce. #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep.
     // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
     // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
@@ -354,6 +355,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "BecomesSaddled",
                                                 "BecomesTarget",
                                                 "Blocks",
+                                                "Championed",
                                                 "ChangesController",
                                                 "ChangesZone",
                                                 "ChangesZoneAll",
@@ -455,6 +457,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "BecomesTargetOnce",
                                                "BlockersDeclared",
                                                "Blocks",
+                                               "Championed",
                                                "ChangesController",
                                                "ChangesZone",
                                                "ChangesZoneAll",
@@ -485,6 +488,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "Discover",
                                                "Drawn",
                                                "DungeonCompleted",
+                                               "ExcessDamage",
                                                "Exerted",
                                                "Exiled",
                                                "Exploited",
