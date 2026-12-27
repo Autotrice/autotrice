@@ -1037,8 +1037,12 @@ private:
 class EnterAttackingDefenderEffect : public PlannedEffect
 {
 public:
-    EnterAttackingDefenderEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, int _defenderPlayerId)
-        : game(_game), card(_card), owner(_owner), defenderPlayerId(_defenderPlayerId)
+    EnterAttackingDefenderEffect(Server_Game *_game,
+                                 Server_Card *_card,
+                                 Server_Player *_owner,
+                                 int _defenderPlayerId,
+                                 int _defenderCardId = -1)
+        : game(_game), card(_card), owner(_owner), defenderPlayerId(_defenderPlayerId), defenderCardId(_defenderCardId)
     {
     }
 
@@ -1047,7 +1051,7 @@ public:
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
             return;
         }
-        combat::enterAttacking(game, ges, owner, card, defenderPlayerId, -1);
+        combat::enterAttacking(game, ges, owner, card, defenderPlayerId, defenderCardId);
     }
 
 private:
@@ -1055,6 +1059,7 @@ private:
     Server_Card *card;
     Server_Player *owner;
     int defenderPlayerId;
+    int defenderCardId;
 };
 
 /// CollectEvidence cost (`MinTotalCMC$` on a graveyard exile pick): the cards were exiled as collecting evidence
@@ -1174,6 +1179,86 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
         if (!keys.isEmpty()) {
             defenderPlayerId = keys.first().mid(1).toInt();
         }
+    }
+    return {};
+}
+
+/// `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Zara, Renegade Recruiter): the
+/// creature enters attacking the trigger's defending player or a planeswalker they control (rule 508.4).
+bool attackingDefenderOrPlaneswalker(const rules::ScriptAbility &link)
+{
+    // Same spelling the support check reads (rules/effects/zone.cpp attackingReasons).
+    return link.param(QStringLiteral("Attacking")).trimmed() ==
+           QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+}
+
+/// Who the creature this link puts onto the battlefield attacks for `Attacking$ DefendingPlayer & Valid
+/// Planeswalker.ControlledBy DefendingPlayer`: the defending player of the trigger being resolved, or one of their
+/// planeswalkers; the creature's controller (@p chooser) picks when the defender controls any. @p pending is set when
+/// the question is unanswered (return an empty string at once, like chooseAttackDefender).
+QString chooseDefenderOrPlaneswalker(
+    const EffectPlanContext &ctx, Server_Player *chooser, int &defenderPlayerId, int &defenderCardId, bool &pending)
+{
+    defenderPlayerId = -1;
+    defenderCardId = -1;
+    pending = false;
+    if (!ctx.game->getCombat().isActive()) {
+        return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+    }
+    const int defender =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+    Server_Player *defending = nullptr;
+    for (Server_Player *p : ctx.players) {
+        if (p->getPlayerId() == defender) {
+            defending = p;
+        }
+    }
+    if (!defending || !chooser || chooser->getPlayerId() != ctx.game->getActivePlayer()) {
+        return QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
+    }
+    Server_CardZone *table = defending->getZones().value(ZoneNames::TABLE, nullptr);
+    QList<Server_Card *> walkers;
+    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        if (!ctx.library) {
+            return QStringLiteral("can't read the defender's permanents; resolve the attack by hand");
+        }
+        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false, false, nullptr, false);
+        if (!facts.typesKnown) {
+            return QStringLiteral("can't tell which permanents are planeswalkers; resolve the attack by hand");
+        }
+        if (facts.types.contains(QStringLiteral("Planeswalker"))) {
+            walkers.append(card);
+        }
+    }
+    defenderPlayerId = defender;
+    if (walkers.isEmpty()) {
+        return {};
+    }
+    PromptSpec spec;
+    spec.kind = PromptSpec::PickMode;
+    spec.text = QStringLiteral("Choose what this creature attacks");
+    if (chooser != ctx.caster) {
+        spec.responderId = chooser->getPlayerId();
+    }
+    spec.min = 1;
+    spec.max = 1;
+    PromptOption player;
+    player.key = QStringLiteral("p%1").arg(defender);
+    player.label = QString::fromStdString(defending->getUserInfo()->name());
+    spec.options.append(player);
+    for (Server_Card *walker : walkers) {
+        PromptOption option;
+        option.key = QStringLiteral("c%1").arg(walker->getId());
+        option.label = nameOf(walker);
+        spec.options.append(option);
+    }
+    QStringList keys;
+    if (!ctx.ask(spec, keys)) {
+        pending = true;
+        return {};
+    }
+    if (!keys.isEmpty() && keys.first().startsWith(QLatin1Char('c'))) {
+        defenderCardId = keys.first().mid(1).toInt();
     }
     return {};
 }
@@ -2448,7 +2533,8 @@ public:
         const QString attackingValue = link.param(QStringLiteral("Attacking")).trimmed();
         const bool attackingTriggeredDefender = attackingValue == QLatin1String("TriggeredDefender");
         const bool attackingTriggeredTarget = attackingValue == QLatin1String("TriggeredTarget");
-        if (attackingTriggeredDefender || attackingTriggeredTarget) {
+        const bool attackingDefenderOrPw = attackingDefenderOrPlaneswalker(link);
+        if (attackingTriggeredDefender || attackingTriggeredTarget || attackingDefenderOrPw) {
             unsupported.removeAll(QStringLiteral("zone-param:Attacking"));
         }
         // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.
@@ -3201,6 +3287,12 @@ public:
             (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination)) ||
             (attackingTriggeredTarget && ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
              destination == QLatin1String(ZoneNames::TABLE));
+        if (attackingDefenderOrPw &&
+            !(picking && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
+              origin == QLatin1String(ZoneNames::HAND))) {
+            return QStringLiteral("Attacking$ naming the defending player or a planeswalker is only resolved for a "
+                                  "hand pick onto the battlefield");
+        }
         if ((spec.attacking || attackingTriggeredDefender || attackingTriggeredTarget) && !attackingSupported) {
             return QStringLiteral("Attacking$ is only resolved for a card entering the battlefield from a hand or "
                                   "graveyard pick, a plain return from a graveyard, or a "
@@ -5448,9 +5540,22 @@ private:
         const bool attackingTriggeredDefender =
             link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender");
         int attackDefenderPlayerId = -1;
-        if ((spec.attacking || attackingTriggeredDefender) && destination == QLatin1String(ZoneNames::TABLE) &&
-            !chosen.isEmpty()) {
-            if (attackingTriggeredDefender) {
+        int attackDefenderCardId = -1;
+        const bool attackingDefenderOrPw = attackingDefenderOrPlaneswalker(link);
+        if ((spec.attacking || attackingTriggeredDefender || attackingDefenderOrPw) &&
+            destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
+            if (attackingDefenderOrPw) {
+                bool pending = false;
+                if (const QString reason = chooseDefenderOrPlaneswalker(
+                        ctx, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId, attackDefenderCardId,
+                        pending);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (pending) {
+                    return {}; // the resolver reports the question
+                }
+            } else if (attackingTriggeredDefender) {
                 const int defender =
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
                 if (defender < 0) {
@@ -5607,7 +5712,8 @@ private:
         if (attackDefenderPlayerId >= 0) {
             for (Server_Card *card : chosen) {
                 out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
-                    ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
+                    ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId,
+                    attackDefenderCardId));
             }
         }
         if (blockAttackerPlayerId >= 0) {
