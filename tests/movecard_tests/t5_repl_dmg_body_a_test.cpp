@@ -493,8 +493,8 @@ TEST_F(DamageRunChainTest, DrawBodiesOfOneCombatStepShareTheLibrary)
         put(players[0], "Test Maniac");
         Server_Card *first = put(players[0], "Test Bear");
         Server_Card *second = put(players[0], "Test Bear");
-        first->setPT("1/1");
-        second->setPT("1/1");
+        typePt(first, "1/1");
+        typePt(second, "1/1");
         GameEventStorage setup;
         ASSERT_EQ(players[0]->drawCards(setup, size(players[0], ZoneNames::DECK) - left), Response::RespOk);
         const int hand = size(players[0], ZoneNames::HAND);
