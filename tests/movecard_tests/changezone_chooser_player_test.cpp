@@ -135,6 +135,17 @@ const char *kScripts[][2] = {
      "SVar:DBLand:DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | "
      "ChangeType$ Land.IsRemembered+ControlledBy TriggeredPlayer | ChangeNum$ 1 | "
      "DefinedPlayer$ TriggeredPlayer | Chooser$ TriggeredPlayer | Hidden$ True | Mandatory$ True\n"},
+    {"breach",
+     "Name:Test Breach\nManaCost:5 W W\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Permanent | Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | "
+     "SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | Triggers$ TrigUpkeep | RememberObjects$ Remembered | Duration$ Permanent | "
+     "ForgetOnMoved$ Exile | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:TrigUpkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ BreachReturn | "
+     "TriggerZones$ Command\n"
+     "SVar:BreachReturn:DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Card.IsRemembered | "
+     "DefinedPlayer$ TriggeredPlayer | Mandatory$ True | ForgetChanged$ True | Hidden$ True\n"},
     {"topdeck", "Name:Test Topdeck\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Card | "
                 "ChangeNum$ 2 | Reorder$ True | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
@@ -154,6 +165,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Elf", "main");
     deck.addCard("Test Omen", "main");
+    deck.addCard("Test Breach", "main");
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Forest", "main");
     }
@@ -698,4 +710,56 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerExilePickShapesAreChecked)
     EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Card.IsRemembered | "
                          "DefinedPlayer$ Opponent | Mandatory$ True | Hidden$ True")
                      .isEmpty());
+}
+
+// t8-941 (Dimensional Breach): the exiled permanents come back one at a time, each at its owner's upkeep, and only that
+// player is asked.
+TEST_F(ChangezoneChooserPlayerTest, BreachReturnsOneOwnedCardAtEachPlayersUpkeep)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    put(players[1], "Test Forest");
+    put(players[1], "Test Forest");
+    Server_Card *spell = put(players[0], "Test Breach", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
+    ASSERT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 2);
+    ASSERT_EQ(count(players[1], ZoneNames::EXILE, "Test Forest"), 2);
+
+    // Player B's upkeep: B returns one of their own exiled cards; A's exiled cards stay put.
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(1); // upkeep
+    Server_Card *trigger = nullptr;
+    Server_Player *holder = nullptr;
+    for (Server_Player *each : {players[0], players[1]}) {
+        const QList<Server_Card *> stack = zone(each, ZoneNames::STACK)->getCards();
+        if (!stack.isEmpty()) {
+            trigger = stack.first();
+            holder = each;
+        }
+    }
+    ASSERT_NE(trigger, nullptr) << "the Effect-held upkeep trigger went on the stack";
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(holder, trigger, ges), Response::RespOk);
+    Event_PromptRequest request = requestOf(ges);
+    int guard = 0;
+    while (request.prompt().options_size() > 0 && guard++ < 3) {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        GameEventStorage wrong;
+        EXPECT_NE(players[0]->cmdPromptResponse(reply, rc, wrong), Response::RespOk) << "the other player isn't asked";
+        GameEventStorage done;
+        ASSERT_EQ(players[1]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+        request = requestOf(done);
+    }
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Forest"), 1) << "one card, to its owner";
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Forest"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 2) << "the other player's cards stay exiled";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
 }
