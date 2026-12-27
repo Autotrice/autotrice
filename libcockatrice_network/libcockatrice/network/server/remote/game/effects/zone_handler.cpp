@@ -1196,8 +1196,11 @@ bool attackingDefenderOrPlaneswalker(const rules::ScriptAbility &link)
 /// Planeswalker.ControlledBy DefendingPlayer`: the defending player of the trigger being resolved, or one of their
 /// planeswalkers; the creature's controller (@p chooser) picks when the defender controls any. @p pending is set when
 /// the question is unanswered (return an empty string at once, like chooseAttackDefender).
-QString chooseDefenderOrPlaneswalker(
-    const EffectPlanContext &ctx, Server_Player *chooser, int &defenderPlayerId, int &defenderCardId, bool &pending)
+QString chooseDefenderOrPlaneswalker(const EffectPlanContext &ctx,
+                                     Server_Player *chooser,
+                                     int &defenderPlayerId,
+                                     int &defenderCardId,
+                                     bool &pending)
 {
     defenderPlayerId = -1;
     defenderCardId = -1;
@@ -1205,8 +1208,7 @@ QString chooseDefenderOrPlaneswalker(
     if (!ctx.game->getCombat().isActive()) {
         return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
     }
-    const int defender =
-        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+    const int defender = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
     Server_Player *defending = nullptr;
     for (Server_Player *p : ctx.players) {
         if (p->getPlayerId() == defender) {
@@ -5546,9 +5548,9 @@ private:
             destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
             if (attackingDefenderOrPw) {
                 bool pending = false;
-                if (const QString reason = chooseDefenderOrPlaneswalker(
-                        ctx, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId, attackDefenderCardId,
-                        pending);
+                if (const QString reason =
+                        chooseDefenderOrPlaneswalker(ctx, spec.gainControl ? ctx.caster : caster,
+                                                     attackDefenderPlayerId, attackDefenderCardId, pending);
                     !reason.isEmpty()) {
                     return reason;
                 }

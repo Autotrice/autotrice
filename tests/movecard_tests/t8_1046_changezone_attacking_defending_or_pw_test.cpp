@@ -1,6 +1,7 @@
 /** @file t8_1046_changezone_attacking_defending_or_pw_test.cpp
- *  @brief t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara, Renegade Recruiter + 2): t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara, Renegade Recruiter + 2)
- *         Uses made-up scripts only.
+ *  @brief t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara, Renegade
+ * Recruiter + 2): t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara,
+ * Renegade Recruiter + 2) Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -20,22 +21,22 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -246,7 +247,6 @@ protected:
         return {};
     }
 };
-
 
 class AttackingDefendingOrPwTest : public T81046ChangezoneAttackingDefendingOrPwTest
 {
