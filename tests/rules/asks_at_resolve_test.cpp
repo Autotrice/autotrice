@@ -1,7 +1,8 @@
 // G6-L1: rules::asksAtResolve, the link fact built on plainBeforePause plus Optional$ / UnlessCost$ / Charm /
-// GenericChoice, and rules::voteWaitsFor, which replaced #4251's seven-API whitelist (neverAsksAtResolveTime). The
-// switch is behaviour-neutral: voteWaitsFor gives the old whitelist's answer for every API the whitelist named and
-// every API plainBeforePause lists, and the APIs where asksAtResolve alone would answer differently are pinned here.
+// GenericChoice and a chosen Discard / Sacrifice / ChangeZone pick (CR 608.2c), and rules::voteWaitsFor, which replaced
+// #4251's seven-API whitelist. The switch is behaviour-neutral: voteWaitsFor gives the old whitelist's answer for every
+// API the whitelist named and every API plainBeforePause lists, and the APIs where asksAtResolve alone would answer
+// differently are pinned here.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -62,7 +63,7 @@ const QStringList kPlain = {
 const QStringList kNeither = {"Charm",    "GenericChoice", "Vote",   "FlipACoin",
                               "RollDice", "ChooseNumber",  "Repeat", "NoSuchApi"};
 
-/// #4251's whitelist exactly as it was (server_card_effects.cpp, neverAsksAtResolveTime), negated: the oracle.
+/// #4251's whitelist exactly as it was (the deleted server_card_effects.cpp helper), negated: the oracle.
 bool oldAsks(const ScriptAbility &earlier)
 {
     return !(kWhitelist.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
@@ -103,7 +104,8 @@ TEST(AsksAtResolve, FactReadsPlainBeforePauseAndModifiers)
 {
     for (const QString &api : kPlain) {
         const auto v = variants(api);
-        EXPECT_FALSE(asksAtResolve(v.at(0))) << api.toStdString();
+        // A bare Discard names no Mode$ Hand / Random, so someone picks the cards: see ChosenPicksAskAtResolve.
+        EXPECT_EQ(asksAtResolve(v.at(0)), api == QLatin1String("Discard")) << api.toStdString();
         for (int i = 1; i < v.size(); ++i) {
             EXPECT_TRUE(asksAtResolve(v.at(i))) << describe(v.at(i)).toStdString();
         }
@@ -145,12 +147,47 @@ TEST(AsksAtResolve, DifferencesFromOldWhitelistArePinned)
     }
     QStringList expected = {"BlankLine", "Planeswalk", "ChaosEnsues"}; // quiet to the whitelist, not plain
     for (const QString &api : kPlain) {
-        if (!QStringList{"GainLife", "LoseLife", "Draw", "Cleanup"}.contains(api)) {
+        // A bare Discard is a chosen pick, so both ask; the rest of plain runs straight through.
+        if (!QStringList{"GainLife", "LoseLife", "Draw", "Cleanup", "Discard"}.contains(api)) {
             expected << api; // plain, but the whitelist made the vote wait for it
         }
     }
     differ.sort();
     expected.sort();
     EXPECT_EQ(differ, expected) << differ.join(' ').toStdString();
-    EXPECT_EQ(expected.size(), 39);
+    EXPECT_EQ(expected.size(), 38);
+}
+
+/// CR 608.2c: a Discard, Sacrifice or ChangeZone whose cards are chosen when it resolves asks its question then, though
+/// it runs straight through a pause (plainBeforePause). One that asks nobody (a whole hand, a literal random discard,
+/// the source itself, a defined card moved) stays quiet.
+TEST(AsksAtResolve, ChosenPicksAskAtResolve)
+{
+    const QStringList asking = {
+        "DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose",
+        "DB$ Discard | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealYouChoose",
+        "DB$ Sacrifice | Defined$ Player | SacValid$ Creature",
+        "DB$ Sacrifice | Defined$ You | SacValid$ Permanent | Amount$ 2",
+        "DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1",
+        "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | Hidden$ True",
+        "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | Hidden$ True | Chooser$ Opponent",
+    };
+    for (const QString &text : asking) {
+        const ScriptAbility link = ScriptAbility::parse(text);
+        EXPECT_TRUE(asksAtResolve(link)) << text.toStdString();
+        EXPECT_TRUE(voteWaitsFor(link)) << text.toStdString(); // the vote waited for these before, and still does
+    }
+    const QStringList quiet = {
+        "DB$ Discard | Defined$ You | Mode$ Hand",
+        "DB$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ Random",
+        "DB$ Sacrifice | SacValid$ Self",
+        "DB$ Sacrifice | Defined$ You | SacValid$ Creature | Random$ True | Amount$ 1",
+        "DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand",
+        "DB$ ChangeZone | Defined$ Targeted | Origin$ Battlefield | Destination$ Exile",
+    };
+    for (const QString &text : quiet) {
+        const ScriptAbility link = ScriptAbility::parse(text);
+        EXPECT_FALSE(asksAtResolve(link)) << text.toStdString();
+        EXPECT_TRUE(voteWaitsFor(link)) << text.toStdString(); // unchanged: the vote still waits (old whitelist)
+    }
 }

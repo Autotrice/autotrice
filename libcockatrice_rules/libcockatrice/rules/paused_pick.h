@@ -87,37 +87,6 @@ inline bool plainInOptionalPass(const QString &api)
     return api == QLatin1String("Dig") || plainBeforePause(api);
 }
 
-/// G6-L1: whether @p link may ask a question when the chain runs instead of running straight through. plainBeforePause
-/// is the one list of links that run straight through; a "may" (`Optional$`), an `UnlessCost$`, a Charm or a
-/// GenericChoice asks whatever its API. An API missing from plainBeforePause counts as asking, the safe default.
-/// @p svars is the face's SVar map when the caller has it. The fact does not read it yet: a `Defined$ ChosenX` Dig asks
-/// only when X > 0, but it is treated as asking, the conservative answer.
-inline bool asksAtResolve(const ScriptAbility &link, [[maybe_unused]] const QMap<QString, QString> *svars = nullptr)
-{
-    return !plainBeforePause(link.api) || link.has(QStringLiteral("Optional")) ||
-           link.has(QStringLiteral("UnlessCost")) || link.api == QLatin1String("Charm") ||
-           link.api == QLatin1String("GenericChoice");
-}
-
-/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
-/// may ask its question when the chain runs. This is asksAtResolve, except where it disagrees with the answer #4251's
-/// whitelist gave; those keep the old answer until a behaviour slice decides each one with a test:
-/// - BlankLine, Planeswalk and ChaosEnsues are not plainBeforePause, but the vote does not wait for them (unless they
-///   carry Optional$ or UnlessCost$).
-/// - Every plainBeforePause API other than GainLife, LoseLife, Draw and Cleanup (a Dig, ChangeZone, Discard,
-///   Sacrifice, Scry, Surveil, ChooseCard ... pick) runs straight through, but the vote still waits for it.
-inline bool voteWaitsFor(const ScriptAbility &earlier, const QMap<QString, QString> *svars = nullptr)
-{
-    static const QSet<QString> quietThoughNotPlain = {QStringLiteral("BlankLine"), QStringLiteral("Planeswalk"),
-                                                      QStringLiteral("ChaosEnsues")};
-    static const QSet<QString> quietPlain = {QStringLiteral("GainLife"), QStringLiteral("LoseLife"),
-                                             QStringLiteral("Draw"), QStringLiteral("Cleanup")};
-    if (quietThoughNotPlain.contains(earlier.api)) {
-        return earlier.has(QStringLiteral("Optional")) || earlier.has(QStringLiteral("UnlessCost"));
-    }
-    return asksAtResolve(earlier, svars) || !quietPlain.contains(earlier.api);
-}
-
 /// #2900: `RepeatOptional$ True`: after each pass the caster is asked whether to run another. The resolver plans one
 /// pass and pauses at the Repeat's marker, so the question comes after the pass has run.
 inline bool isOptionalRepeat(const ScriptAbility &link)
@@ -314,6 +283,53 @@ inline bool unpromptedPick(const ScriptAbility &ability)
     // A missing Defined$ is the effect's controller (Forge's default), as in the resolver.
     const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
     return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
+}
+
+/// G6-L1: an `Optional$` ("may") or an `UnlessCost$` asks its question when the step runs, whatever the link's API.
+inline bool asksByModifier(const ScriptAbility &link)
+{
+    return link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost"));
+}
+
+/// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard or
+/// Sacrifice that is not unpromptedPick (a whole hand, a literal random discard, the source itself) nor a
+/// randomSacrificeAsksNobody draw, or a ChangeZone pick (`ChangeType$`, `Hidden$` or `Chooser$`). It runs straight
+/// through a pause (plainBeforePause), yet asks its question when its step runs.
+inline bool chosenPickAtResolve(const ScriptAbility &link)
+{
+    if (link.api == QLatin1String("Discard") || link.api == QLatin1String("Sacrifice")) {
+        return !unpromptedPick(link) && !randomSacrificeAsksNobody(link);
+    }
+    return link.api == QLatin1String("ChangeZone") &&
+           (link.has(QStringLiteral("ChangeType")) || link.has(QStringLiteral("Hidden")) ||
+            link.has(QStringLiteral("Chooser")));
+}
+
+/// G6-L1: whether @p link may ask a question when the chain runs instead of running straight through. plainBeforePause
+/// is the list of links that run straight through; a chosen Discard / Sacrifice / ChangeZone pick
+/// (chosenPickAtResolve), a "may" or an `UnlessCost$` (asksByModifier), a Charm or a GenericChoice asks whatever its
+/// API. An API missing from plainBeforePause counts as asking, the safe default.
+inline bool asksAtResolve(const ScriptAbility &link)
+{
+    return !plainBeforePause(link.api) || asksByModifier(link) || chosenPickAtResolve(link) ||
+           link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice");
+}
+
+/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
+/// may ask its question when the chain runs. It keeps #4251's answer: the vote waits for every link except seven quiet
+/// APIs, and for those only when asksByModifier. That list is kept here, apart from asksAtResolve, because the two
+/// disagree until a behaviour slice decides each case with a test:
+/// - BlankLine, Planeswalk and ChaosEnsues are not plainBeforePause (asksAtResolve says they ask), but the vote
+///   does not wait for them.
+/// - Every plainBeforePause API other than GainLife, LoseLife, Draw and Cleanup that asksAtResolve calls quiet (a
+///   Destroy, a Dig, a defined ChangeZone, a whole-hand Discard, Scry, Surveil, ChooseCard ...) still makes the vote
+///   wait.
+inline bool voteWaitsFor(const ScriptAbility &earlier)
+{
+    static const QSet<QString> quiet = {
+        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
+        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
+    return !quiet.contains(earlier.api) || asksByModifier(earlier);
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /

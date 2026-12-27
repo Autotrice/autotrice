@@ -5243,11 +5243,9 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
 }
 
 /// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain may ask its question when the
-/// chain runs (rules::voteWaitsFor, built on rules::asksAtResolve), so the vote has to be asked after it, not while
-/// the chain is planned. Card and player votes and EachVote$ passes keep asking at plan time.
-bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link,
-                                 const QList<rules::ScriptAbility> &chain,
-                                 const QMap<QString, QString> *svars)
+/// chain runs (rules::voteWaitsFor), so the vote has to be asked after it, not while the chain is planned. Card and
+/// player votes and EachVote$ passes keep asking at plan time.
+bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
         link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote")) ||
@@ -5255,7 +5253,7 @@ bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link,
         return false;
     }
     return std::any_of(chain.cbegin(), chain.cend(),
-                       [svars](const rules::ScriptAbility &earlier) { return rules::voteWaitsFor(earlier, svars); });
+                       [](const rules::ScriptAbility &earlier) { return rules::voteWaitsFor(earlier); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
@@ -7569,7 +7567,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                minigames::expand(
                    link, face, library, caster, players, chain, ask,
                    [&](const auto &b) { expandLink(state, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
-    } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain, &face.svars)) {
+    } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain)) {
         // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
         // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
         // vote's own sub-links follow it there). Nothing is asked or written now.
