@@ -3242,7 +3242,11 @@ bool pausableChain(const rules::CardFace &face,
                  !key.isEmpty(); ++i) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
-                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksExiledCardMove(inPass))) {
+                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksExiledCardMove(inPass) &&
+                     // t8-1039b: Tainted Pact's pass remembers the imprinted card (Bookkeeping) and stores the
+                     // library check (StoreSVar); both run straight through, so the pass still pauses at its move
+                     !(asksInPass &&
+                       (inPass.api == QLatin1String("Bookkeeping") || inPass.api == QLatin1String("StoreSVar"))))) {
                     return false;
                 }
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
