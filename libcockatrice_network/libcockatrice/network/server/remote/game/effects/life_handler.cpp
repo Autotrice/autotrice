@@ -621,8 +621,8 @@ private:
                 return refuse(why);
             }
         }
-        out.effects.append(std::make_shared<SetLifeEffect>(chosen, totals, ctx.game,
-                                                                    ctx.caster ? ctx.caster->getPlayerId() : -1));
+        out.effects.append(
+            std::make_shared<SetLifeEffect>(chosen, totals, ctx.game, ctx.caster ? ctx.caster->getPlayerId() : -1));
         return {};
     }
 
