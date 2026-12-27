@@ -320,6 +320,18 @@ attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
     // resolves for a targeted graveyard return, so any other origin stays manual here.
     const bool triggeredTarget = triggeredTargetOk && attacking == QLatin1String("TriggeredTarget") &&
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+    // t8-1046: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Zara, Renegade
+    // Recruiter): the creature enters attacking the trigger's defending player or a planeswalker they control, chosen
+    // by its controller. Read only where the trigger supplies a defending player, and only for a hand pick onto the
+    // battlefield (zone_handler planChosen).
+    if (triggeredDefenderOk && attacking == attackingDefenderOrPlaneswalkerForm()) {
+        const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+        if (origin == QLatin1String("Hand") &&
+            ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield")) {
+            return {};
+        }
+        return {QStringLiteral("param:ChangeZone.Attacking")};
+    }
     const bool fromTrigger = triggeredDefender || triggeredTarget;
     if ((!fromTrigger && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
         ((fromTrigger || attacking == QLatin1String("True")) &&
