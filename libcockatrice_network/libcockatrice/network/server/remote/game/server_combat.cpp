@@ -2236,7 +2236,9 @@ bool toxicOf(const QStringList &keywords, int &total)
     return true;
 }
 
-void fillTotals(Plan &plan, const QMap<int, int> &toxicOwed = {})
+/// The players' totals of @p plan. @p dealt is what each assignment really deals (dealtAmounts()); an assignment past
+/// its end deals its own amount.
+void fillTotals(Plan &plan, const QMap<int, int> &toxicOwed = {}, const QList<int> &dealt = {})
 {
     struct Total
     {
@@ -2245,24 +2247,26 @@ void fillTotals(Plan &plan, const QMap<int, int> &toxicOwed = {})
         QList<Plan::CommanderDamage> commander;
     };
     QMap<int, Total> totals;
-    for (const CombatAssignment &a : plan.assignment()) {
+    for (int i = 0; i < plan.assignment_size(); ++i) {
+        const CombatAssignment &a = plan.assignment(i);
+        const int amount = dealt.value(i, a.amount());
         if (a.lifelink()) {
-            totals[a.source_player_id()].life += a.amount();
+            totals[a.source_player_id()].life += amount;
         }
         if (a.target_card_id() != -1) {
             continue; // damage to a creature: no player total changes
         }
         Total &victim = totals[a.target_player_id()];
         if (a.poison()) {
-            victim.poison += a.amount();
+            victim.poison += amount;
         } else {
-            victim.life -= a.amount();
+            victim.life -= amount;
         }
         if (a.commander()) {
             Plan::CommanderDamage damage;
             damage.set_source_player_id(a.source_player_id());
             damage.set_source_card_id(a.source_card_id());
-            damage.set_amount(a.amount());
+            damage.set_amount(amount);
             victim.commander.append(damage);
         }
     }
@@ -2280,6 +2284,17 @@ void fillTotals(Plan &plan, const QMap<int, int> &toxicOwed = {})
     }
 }
 
+/// The name of what an assignment damages.
+QString victimNameOf(Server_Game *game, const CombatAssignment &a)
+{
+    if (a.target_card_id() != -1) {
+        const Server_Card *card = tableCard(game, a.target_player_id(), a.target_card_id());
+        return card ? nameOf(card) : QStringLiteral("a creature");
+    }
+    auto *victim = qobject_cast<Server_Player *>(game->getPlayers().value(a.target_player_id(), nullptr));
+    return victim ? victim->getPlayerName() : QStringLiteral("a player");
+}
+
 QString describe(Server_Game *game, const Plan &plan)
 {
     QStringList parts;
@@ -2288,14 +2303,7 @@ QString describe(Server_Game *game, const Plan &plan)
             continue;
         }
         const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
-        QString target;
-        if (a.target_card_id() != -1) {
-            const Server_Card *card = tableCard(game, a.target_player_id(), a.target_card_id());
-            target = card ? nameOf(card) : QStringLiteral("a creature");
-        } else {
-            auto *victim = qobject_cast<Server_Player *>(game->getPlayers().value(a.target_player_id(), nullptr));
-            target = victim ? victim->getPlayerName() : QStringLiteral("a player");
-        }
+        const QString target = victimNameOf(game, a);
         parts.append(QStringLiteral("%1 deals %2%3 to %4")
                          .arg(source ? nameOf(source) : QStringLiteral("a creature"))
                          .arg(a.amount())
@@ -2395,6 +2403,65 @@ QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_
     return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
 }
 
+bool stoppedOutright(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const Server_Card *source,
+                     int sourceControllerId,
+                     Server_Player *victim,
+                     Server_Card *victimCard,
+                     int amount);
+
+/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
+/// precedes the deal is re-checked, or the preview works out what a deal would do). Puts back what it found.
+struct CombatStepGuard
+{
+    Server_Game *g;
+    bool before;
+    explicit CombatStepGuard(Server_Game *_g) : g(_g), before(_g->inCombatDamageStep())
+    {
+        g->setCombatDamageStep(true);
+    }
+    ~CombatStepGuard()
+    {
+        g->setCombatDamageStep(before);
+    }
+};
+
+/// What each assignment of @p plan deals once the permanents' damage lines (Gisela, Furnace of Rath), Effects and
+/// shields have changed it, in the order deal() applies them. For the preview only: nothing is used up, and the
+/// assignments keep their own amounts because they are what a deal is sent. A redirect or a replaced body is not worked
+/// out here.
+QList<int> dealtAmounts(Server_Game *game, const rules::CardScriptLibrary &library, const Plan &plan)
+{
+    const gaplog::QuietProbe quiet;
+    const CombatStepGuard combatStepGuard(game); // shields that stop only combat damage count too
+    QList<int> out;
+    QMap<QPair<int, int>, int> shieldTaken; // (player id, card id or -1) -> shield earlier assignments took
+    for (const CombatAssignment &a : plan.assignment()) {
+        out.append(a.amount());
+        Server_Player *victim = findLivePlayer(game, a.target_player_id());
+        const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+        Server_Card *victimCard =
+            a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+        if (a.amount() <= 0 || !victim || !source || (a.target_card_id() != -1 && !victimCard)) {
+            continue;
+        }
+        if (stoppedOutright(game, library, source, a.source_player_id(), victim, victimCard, a.amount())) {
+            out.last() = 0;
+            continue;
+        }
+        int &taken = shieldTaken[{a.target_player_id(), a.target_card_id()}];
+        const int shield = qMax(0, game->preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
+        int used = 0;
+        int counters = 0;
+        out.last() =
+            effectsupport::replacedDamageAmount(game, library, source, a.source_player_id(), victim, victimCard,
+                                                a.amount(), true, nullptr, nullptr, &counters, nullptr, shield, &used);
+        taken += used;
+    }
+    return out;
+}
+
 } // namespace
 
 void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDamagePlan &out) const
@@ -2427,7 +2494,23 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             refused |= issue.severity() == Plan::Issue::REFUSED;
         }
         out.set_can_deal(!refused);
-        fillTotals(out, toxicOwed);
+        QList<int> dealt;
+        if (cmd.preview()) {
+            // The totals say what will happen, so they count what other cards do to the damage (#4188, #4189).
+            dealt = dealtAmounts(game, library, out);
+            for (int i = 0; i < dealt.size(); ++i) {
+                const CombatAssignment &a = out.assignment(i);
+                if (dealt[i] != a.amount()) {
+                    addIssue(out, Plan::Issue::INFO, a.source_player_id(), a.source_card_id(),
+                             QStringLiteral("other effects change %1's %2 damage to %3 to %4")
+                                 .arg(nameOf(tableCard(game, a.source_player_id(), a.source_card_id())))
+                                 .arg(a.amount())
+                                 .arg(victimNameOf(game, a))
+                                 .arg(dealt[i]));
+                }
+            }
+        }
+        fillTotals(out, toxicOwed, dealt);
     };
 
     if (state.getDamageStep() >= 2) {
@@ -3688,24 +3771,6 @@ QString CombatResolver::askFreeDivision(int responderId,
     return {};
 }
 
-namespace
-{
-/// A `CombatDamage$ True` prevention shield counts only while combat damage is dealt (and while the question that
-/// precedes the deal is re-checked).
-struct CombatStepGuard
-{
-    Server_Game *g;
-    explicit CombatStepGuard(Server_Game *_g) : g(_g)
-    {
-        g->setCombatDamageStep(true);
-    }
-    ~CombatStepGuard()
-    {
-        g->setCombatDamageStep(false);
-    }
-};
-} // namespace
-
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -4310,6 +4375,15 @@ QString CombatResolver::deal(Server_Player *dealer,
                     game->notePlayerDamagePrevented(victim->getPlayerId(), stoppedByLines); // Mode$ DamagePreventedOnce
                 }
                 preventedTotal += stoppedByLines;
+            }
+            if (countersOwed == 0 && amount != a.amount() && amount + stoppedByLines + shieldUsed != a.amount()) {
+                // Doubled, added to or lowered, not only prevented (told at the end): the log line gives the amount
+                // before the change.
+                summary += QStringLiteral("; other effects change %1's %2 damage to %3 to %4")
+                               .arg(nameOf(source))
+                               .arg(a.amount())
+                               .arg(victimCard ? nameOf(victimCard) : victim->getPlayerName())
+                               .arg(amount);
             }
             if (amount <= 0) {
                 continue;

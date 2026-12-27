@@ -1522,7 +1522,7 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         }
         if (plan.chosenCopyName.isEmpty() && item.card && !item.card->getName().isEmpty()) {
             facts.nameKnown = true;
-            facts.name = item.card->getName();
+            facts.name = library.realName(item.card->getName());
         }
     } else if (plan.token) {
         facts.cmcKnown = true;
@@ -1673,7 +1673,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.name = effectName;
         } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
             facts.nameKnown = true;
-            facts.name = card->getName();
+            facts.name = library.realName(card->getName());
         }
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;

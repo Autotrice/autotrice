@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -29,6 +30,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <tuple>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -112,12 +114,24 @@ const char *kScripts[][2] = {
                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
                    "SubAbility$ DBSecond\n"
                    "SVar:DBSecond:DB$ SacrificeAll | ValidCards$ Creature\n"},
+    // The Maelstrom Pulse shape: the target and every other permanent with its name.
+    {"pulse", "Name:Test Pulse\nManaCost:1 B G\nTypes:Sorcery\n"
+              "A:SP$ TargetOnly | ValidTgts$ Permanent.nonLand | SubAbility$ DestroyAll\n"
+              "SVar:DestroyAll:DB$ DestroyAll | ValidCards$ TargetedCard.Self,Permanent.NotDefinedTargeted+"
+              "sharesNameWith Targeted\n"},
+    {"study", "Name:Test Study\nVariant:UniversesWithin:FlavorName:Test Harmonics\nManaCost:2 U\n"
+              "Types:Enchantment\n"},
     {"aura", "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant creature\n"},
 };
 
-std::string makeDeck()
+std::string makeDeck(bool alternateTitles)
 {
     DeckList deck;
+    for (int i = 0; alternateTitles && i < 4; ++i) {
+        for (const char *name : {"Test Pulse", "Test Study", "Test Harmonics"}) {
+            deck.addCard(name, "main");
+        }
+    }
     for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
                              "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
                              "Test Exile Then Sacrifice", "Test Enchantment Bear"}) {
@@ -145,6 +159,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    bool alternateTitles = false; ///< puts the same-name cards into the decks
 
     void SetUp() override
     {
@@ -197,7 +212,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(alternateTitles));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -256,6 +271,76 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
+
+// #4302: a card printed under an alternate title has the same name as every other printing, whichever is targeted.
+TEST_F(ZoneAllTest, SameNameReachesCopiesPrintedUnderAnAlternateTitle)
+{
+    alternateTitles = true;
+    startGame();
+    for (const char *targetTitle : {"Test Harmonics", "Test Study"}) {
+        SCOPED_TRACE(targetTitle);
+        Server_Card *target = put(players[1], targetTitle, ZoneNames::TABLE);
+        put(players[2], "Test Harmonics", ZoneNames::TABLE);
+        put(players[2], "Test Study", ZoneNames::TABLE);
+        Server_Card *other = put(players[2], "Test Enchantment", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Pulse", ZoneNames::STACK);
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(players[1]->getPlayerId());
+        arrow.set_target_zone(ZoneNames::TABLE);
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+        ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+        EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, targetTitle), 0);
+        EXPECT_EQ(countNamed(players[2], ZoneNames::TABLE, "Test Harmonics"), 0);
+        EXPECT_EQ(countNamed(players[2], ZoneNames::TABLE, "Test Study"), 0);
+        EXPECT_TRUE(players[2]->getZones().value(ZoneNames::TABLE)->getCards().contains(other));
+    }
+}
+
+/// (title of the card, title of the printing the copy copied, whether the copy is the target)
+class AlternateTitleCopyTest : public ZoneAllTest,
+                               public ::testing::WithParamInterface<std::tuple<const char *, const char *, bool>>
+{
+};
+
+// A copy of a card printed under an alternate title has the real card's name too, as the target and as another card.
+TEST_P(AlternateTitleCopyTest, SharesTheRealCardsName)
+{
+    const auto [title, copiedTitle, targetTheCopy] = GetParam();
+    alternateTitles = true;
+    startGame();
+    Server_Card *card = put(players[1], title, ZoneNames::TABLE);
+    Server_Card *copy = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pulse", ZoneNames::STACK);
+    ASSERT_TRUE(card && copy && bear && spell);
+    copy->setCopyOf(copiedTitle);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[targetTheCopy ? 2 : 1]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(targetTheCopy ? copy->getId() : card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1) << "the copy's own printed name doesn't count";
+}
+
+INSTANTIATE_TEST_SUITE_P(BothDirections,
+                         AlternateTitleCopyTest,
+                         ::testing::Combine(::testing::Values("Test Harmonics", "Test Study"),
+                                            ::testing::Values("Test Harmonics", "Test Study"),
+                                            ::testing::Bool()));
 
 TEST_F(ZoneAllTest, SupportCheck)
 {

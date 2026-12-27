@@ -542,7 +542,7 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
                 return unknown; // CR 707.2: a copy's name is the copied one, which isn't read here
             }
             if (!card->getFaceDown()) {
-                names.append(card->getName());
+                names.append(ctx.library->realName(card->getName()));
             }
         }
         return {};
@@ -569,7 +569,7 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
                 return unknown; // CR 707.2: a copy's name is the copied one, which isn't read here
             }
             if (match == rules::Match::Yes && !card->getFaceDown()) {
-                names.append(card->getName());
+                names.append(ctx.library->realName(card->getName()));
             }
         }
     }
@@ -964,8 +964,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
                     facts.sourceChosenName = ctx.sourcePermanent->getChosenName();
                 }
             }
-            effectsupport::applyRememberedRef(facts, ctx.remembered); // `Remembered.sameName`
-            if (references && !references->contains(card->getName())) {
+            effectsupport::applyRememberedRef(facts, *ctx.library, ctx.remembered); // `Remembered.sameName`
+            if (references && !references->contains(ctx.library->realName(card->getName()))) {
                 continue;
             }
             const rules::Match m = selector.matches(facts);
@@ -1140,10 +1140,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
             if (spec.differentNames) {
                 QSet<QString> names;
                 for (const Server_Card *picked : chosenCards) {
-                    if (names.contains(picked->getName())) {
+                    const QString name = ctx.library->realName(picked->getName());
+                    if (names.contains(name)) {
                         return QStringLiteral("the chosen cards must all have different names");
                     }
-                    names.insert(picked->getName());
+                    names.insert(name);
                 }
             }
             if (constrained) {

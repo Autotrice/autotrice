@@ -298,10 +298,11 @@ void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone
             lookup.script->faces.value(qMax(0, lookup.face))
                 .types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
                 .contains(QStringLiteral("Creature"))) {
-            if (!copies.contains(card->getName())) {
-                order.append(card->getName());
+            const QString name = library->realName(card->getName());
+            if (!copies.contains(name)) {
+                order.append(name);
             }
-            ++copies[card->getName()];
+            ++copies[name];
         }
     }
     if (sbZone) {
