@@ -18,6 +18,7 @@
 
 class GameEventStorage;
 class Response_ValidTargets;
+class LibraryLedger;
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -317,6 +318,8 @@ struct EffectPlanContext
     /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
     /// replaced player's and the body controller's, or every player's when the body names other players.
     QSet<const Server_Player *> *libraryTouched = nullptr;
+    /// B4: the ledger that owns the four pointers above (they point into it); null where no plan keeps one.
+    LibraryLedger *libraryPlan = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.

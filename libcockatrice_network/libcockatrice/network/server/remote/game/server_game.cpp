@@ -27,6 +27,7 @@
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
+#include "game/effects/library_ledger.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -7834,20 +7835,19 @@ void Server_Game::runEndStepHooks()
     int loseLife = 0;
     if (automateCardEffects) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            const effectsupport::DrawReplacementPlan plan =
-                effectsupport::planDrawReplacement(this, *library, monarch, 1, {}, effectsupport::DrawBodies::Allow);
-            if (plan.refusedBy) {
-                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.refusedBy->getName(), {},
-                                  plan.gapApi, plan.refusalReason, QStringLiteral("monarch"));
+            const effectsupport::OutsideDraw plan = effectsupport::planDrawOutside(this, *library, monarch, {});
+            if (plan.kind == effectsupport::OutsideDraw::Refused) {
+                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.cardName, {}, plan.api,
+                                  plan.reason, QStringLiteral("monarch"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_name("Monarch draw");
-                notice.set_reason(plan.refusalReason.toStdString());
+                notice.set_reason(plan.reason.toStdString());
                 ges.enqueueGameEvent(notice, rules->monarchId);
                 ges.sendToGame(this);
                 return;
             }
-            if (!plan.outcomes.isEmpty()) {
+            if (plan.kind == effectsupport::OutsideDraw::OnStack) {
                 // CY2: a replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
                 effecthandlers::offerMonarchEndStepDraw(this, monarch, ges);
                 ges.sendToGame(this);
