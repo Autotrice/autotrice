@@ -126,7 +126,7 @@ TEST(T8CostPartsTriggerCost, CollectEvidenceTakesACountedAmount)
     }
     EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>", counted));
     // An X nothing defines stays manual.
-    expectManual(kEnters, "CollectEvidence<X>");
+    EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>"));
 }
 
 TEST(T8CostPartsTriggerCost, RememberedPicksStayManual)
