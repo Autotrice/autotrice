@@ -2886,7 +2886,8 @@ rules::Match yesOrNo(bool value)
 }
 
 /// Whether the filters of @p spec, on @p holder and controlled by @p p, certainly leave the event alone. A damage line
-/// has its own readers: here it is only ruled out when it is about its own card and that isn't @p affected.
+/// is asked about each hit; when the caller names none it is only ruled out when it is about its own card and that
+/// isn't @p affected.
 bool filtersRuleOut(const rules::CardScriptLibrary &library,
                     const rules::ReplacementSpec &spec,
                     const Server_Player *p,
@@ -2897,7 +2898,12 @@ bool filtersRuleOut(const rules::CardScriptLibrary &library,
                     const EventSubject &subject)
 {
     if (spec.events & rules::ReplacementSpec::DamageEvent) {
-        return spec.selfOnly && (holderZone.isEmpty() || affected != holder);
+        if (subject.damage.isEmpty()) {
+            return spec.selfOnly && (holderZone.isEmpty() || affected != holder);
+        }
+        return std::all_of(subject.damage.cbegin(), subject.damage.cend(), [&](const DamageParties &hit) {
+            return damageLineRuledOut(library, spec, p, holder, holderZone, hit);
+        });
     }
     rules::LineEvent event;
     event.phases = subject.phases;
@@ -3022,7 +3028,9 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (appliesDamageAmount && (spec.events & events) && preventsIntoCounters(spec, r) &&
-                    countersEvenIfUnpreventable(r) && someDamageUnpreventable()) {
+                    countersEvenIfUnpreventable(r) &&
+                    (subject.damage.isEmpty() || !ruledOut(spec, p, permanent, battlefield)) &&
+                    someDamageUnpreventable()) {
                     return permanent;
                 }
                 if ((events & rules::ReplacementSpec::CounterEvent) &&
@@ -3046,7 +3054,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                     (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
                                               spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
-                                              spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
+                                              (spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine &&
+                                               !subject.appliesCounterRemoval))) ||
                     // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
                     (redirectsBlock &&
@@ -3263,6 +3272,45 @@ EventGateResult gateResult(Server_Game *game,
     return out;
 }
 } // namespace
+
+bool damageLineRuledOut(const rules::CardScriptLibrary &library,
+                        const rules::ReplacementSpec &spec,
+                        const Server_Player *controller,
+                        const Server_Card *holder,
+                        const QString &holderZone,
+                        const DamageParties &hit)
+{
+    const auto on = [](const Server_Card *card, const char *zoneName) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        return zone && zone->getName() == QLatin1String(zoneName);
+    };
+    // An Effect's card is not on the battlefield, so it is no card the words can be about.
+    const Server_Card *self = holderZone.isEmpty() ? nullptr : holder;
+    const auto facts = [&](const Server_Card *card, bool yours) {
+        return serverrules::factsOf(library, card, yours, card == self, self && self->getParentCard() == card, self);
+    };
+    rules::LineEvent event;
+    event.combat = hit.combat;
+    std::function<rules::CardFacts()> victim;
+    if (!hit.victim) {
+        event.subject = rules::LineEvent::Subject::Unnamed;
+    } else if (!hit.victimCard) {
+        event.subject = rules::LineEvent::Subject::Player;
+        event.subjectIsYours = yesOrNo(hit.victim == controller);
+    } else {
+        event.subjectIsHolder = yesOrNo(hit.victimCard == self);
+        if (on(hit.victimCard, ZoneNames::TABLE) && !hit.victimCard->getFaceDown()) {
+            victim = [&]() { return facts(hit.victimCard, hit.victim == controller); };
+        }
+    }
+    // A source that left deals its damage as it last was, which isn't read here, so no line is ruled out by it.
+    std::function<rules::CardFacts()> source;
+    if ((on(hit.source, ZoneNames::TABLE) || on(hit.source, ZoneNames::STACK)) && !hit.source->getFaceDown() &&
+        !hit.source->isOfferedTrigger()) {
+        source = [&]() { return facts(hit.source, controller && hit.sourceControllerId == controller->getPlayerId()); };
+    }
+    return spec.filters.matches(holderZone, event, victim, source) == rules::Match::No;
+}
 
 EventGateResult eventGate(Server_Game *game,
                           const rules::CardScriptLibrary &library,

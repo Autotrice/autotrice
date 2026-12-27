@@ -546,8 +546,21 @@ public:
         if (fighters[0].card == fighters[1].card) {
             return QStringLiteral("a creature can't fight itself; resolve it by hand");
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+        QList<effectsupport::DamageParties> hits;
+        for (int i = 0; i < 2; ++i) {
+            if (powers[i] > 0) {
+                hits.append({fighters[i].card, fighters[i].controller->getPlayerId(), fighters[1 - i].controller,
+                             fighters[1 - i].card});
+            }
+        }
+        effectsupport::EventSubject damage = effectsupport::EventSubject::ofDamage(hits);
+        damage.appliesCounterRemoval = true; // below
+        const Server_Card *replacer =
+            hits.isEmpty()
+                ? nullptr // no damage is dealt
+                : effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent,
+                                                  nullptr, {}, {}, true, false, nullptr, damage);
+        if (replacer) {
             return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
         }
         for (int i = 0; i < 2; ++i) {

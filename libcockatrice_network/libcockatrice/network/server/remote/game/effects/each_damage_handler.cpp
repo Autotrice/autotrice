@@ -438,8 +438,19 @@ public:
         if (hits.isEmpty()) {
             return {};
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+        QList<effectsupport::DamageParties> parties;
+        for (const Hit &hit : hits) {
+            const Server_Player *victim = hit.player;
+            if (hit.card && hit.card->getZone()) {
+                victim = qobject_cast<Server_Player *>(hit.card->getZone()->getPlayer());
+            }
+            parties.append({hit.source, hit.sourceControllerId, victim, hit.card});
+        }
+        effectsupport::EventSubject damage = effectsupport::EventSubject::ofDamage(parties);
+        damage.appliesCounterRemoval = true; // below
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr,
+                                                {}, {}, true, false, nullptr, damage)) {
             return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(nameOf(replacer));
         }
         // PHANTOM: "prevent that damage and remove a +1/+1 counter instead": one damage event per recipient, however
