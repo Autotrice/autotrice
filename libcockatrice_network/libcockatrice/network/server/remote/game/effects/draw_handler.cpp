@@ -1,0 +1,454 @@
+// Draw: the resolve side, for every form. The support side is libcockatrice/rules/effects/draw.cpp (the draw
+// replacements are read by effectsupport::planDrawReplacement).
+//
+// Each drawer is planned in order, and each one's questions are asked in that order: its OptionalDecider "may draw",
+// then its Upto "how many", then the questions its draw replacements ask (an optional body, a skipped draw, a body's
+// own prompts). A plain draw is the resolver's own Draw step (late amounts, guards and the undo are the resolver's);
+// RememberDrawn$ and replaced draws are planned effects that draw like any draw (RememberedDrawEffect). A replaced
+// draw runs the body's effects, a replaced draw remembers nothing, and a plain draw from a library a body may have
+// changed is refused when its cards are remembered, since the top of that library is no longer known. What earlier
+// links and earlier replacement bodies of the chain already took off a library is read from the ledger and
+// EffectPlanContext::chainUse, so the draw check sees the hand and library they leave.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../defined_resolver.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_gap_recorder.h"
+#include "../server_mutators.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
+#include "library_ledger.h"
+#include "replacement_body.h"
+
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::nameOf;
+
+namespace
+{
+
+/// Draw with RememberDrawn$: the same draw, undo step and Drawn events as the resolver's own.
+class RememberedDrawEffect : public PlannedEffect
+{
+public:
+    RememberedDrawEffect(QList<Server_Player *> _players,
+                         QList<int> _amounts,
+                         QList<int> _lifeLosses,
+                         bool _reveal = false)
+        : players(std::move(_players)), amounts(std::move(_amounts)), lifeLosses(std::move(_lifeLosses)),
+          reveal(_reveal)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (int i = 0; i < players.size(); ++i) {
+            Server_Player *p = players.at(i);
+            const int amount = amounts.value(i);
+            const int loseLife = lifeLosses.value(i);
+            const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+            if (!hand) {
+                continue;
+            }
+            if (amount > 0) {
+                QSet<int> before;
+                for (const Server_Card *c : hand->getCards()) {
+                    before.insert(c->getId());
+                }
+                p->drawCards(ges, amount);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Draw;
+                step.playerId = p->getPlayerId();
+                for (const Server_Card *c : hand->getCards()) {
+                    if (!before.contains(c->getId())) {
+                        step.drawnCardIds.append(c->getId());
+                    }
+                }
+                if (!step.drawnCardIds.isEmpty()) {
+                    undoSteps.append(step);
+                    p->noteDrawEvents(step.drawnCardIds.size());
+                    if (reveal) {
+                        effectsupport::noteRevealedDraw(ges, p, step.drawnCardIds);
+                    }
+                }
+            }
+            if (loseLife > 0) {
+                ResolveUndoStep lifeStep;
+                mutators::changeLife(p, ges, -loseLife, &lifeStep);
+                if (lifeStep.lifeDelta != 0) {
+                    undoSteps.append(lifeStep);
+                }
+            }
+        }
+    }
+
+private:
+    QList<Server_Player *> players;
+    QList<int> amounts;
+    QList<int> lifeLosses;
+    bool reveal = false; ///< DRAW-REVEAL: the drawn cards are shown to everyone
+};
+
+class DrawHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("Draw");
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Draw")};
+    }
+
+    bool multipleTargets() const override
+    {
+        return true; // "you and target opponent each draw"
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        QList<Server_Player *> affected;
+        if (!drawsAbstainers(link)) {
+            // Every targeted player draws ("you and target opponent each draw" for TargetedAndYou).
+            if (const QString why = definedresolver::affectedPlayers(link, ctx, affected); !why.isEmpty()) {
+                return why;
+            }
+            if (ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedAndYou") &&
+                ctx.caster && ctx.caster != ctx.targetPlayer) {
+                affected.prepend(ctx.caster);
+            }
+        } else {
+            // "each opponent who didn't": the opponents who own none of the remembered cards.
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.definedPlayers) {
+                return QStringLiteral("this draws by what was remembered, which the server doesn't have; "
+                                      "resolve it by hand");
+            }
+            affected = ctx.definedPlayers(QStringLiteral("Opponent"));
+            for (const Server_Card *card : ctx.remembered->cards) {
+                // The cards have not moved yet (or are on their owner's battlefield), so the zone names the owner.
+                if (card && card->getZone()) {
+                    affected.removeAll(card->getZone()->getPlayer());
+                }
+            }
+        }
+        return planDraw(link, ctx, out, affected);
+    }
+
+    // A Draw never records a step of its own: the resolver's Draw step and RememberedDrawEffect carry their own undo.
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override {}
+
+private:
+    static bool drawsAbstainers(const rules::ScriptAbility &link)
+    {
+        return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
+    }
+
+    /// One drawer that really draws: what it draws, and the effects its replacements plan (none for a plain draw).
+    struct Drawer
+    {
+        Server_Player *who = nullptr;
+        int draws = 0;
+        int loseLife = 0;
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        bool plain = true;
+    };
+
+    /// What the drawers planned so far changed: shared by every drawer of one link.
+    struct DrawState
+    {
+        const rules::ScriptAbility &link;
+        const EffectPlanContext &ctx;
+        bool remember = false; ///< RememberDrawn$: the cards that are really drawn are remembered
+        bool reveal = false;   ///< DRAW-REVEAL: the drawn cards are shown to everyone
+        QHash<const Server_Player *, int> taken; ///< cards each library has given up, as planned by this link
+        QSet<const Server_Player *> ownTouched;
+        QSet<const Server_Player *> &touched; ///< libraries a planned body may have changed, earlier links included
+
+        DrawState(const rules::ScriptAbility &_link, const EffectPlanContext &_ctx)
+            : link(_link), ctx(_ctx), remember(_ctx.remembered && _link.has(QStringLiteral("RememberDrawn"))),
+              reveal(_link.has(QStringLiteral("Reveal"))),
+              touched(_ctx.libraryTouched ? *_ctx.libraryTouched : ownTouched)
+        {
+        }
+
+        QString refuse(const QString &reason) const
+        {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+
+        void rememberDrawn(const Server_Player *who, int count)
+        {
+            const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
+            const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0;
+            const int start = earlier + taken.value(who);
+            const int size = deck ? int(deck->getCards().size()) : 0;
+            for (int i = start; i < qMin(size, start + count); ++i) {
+                ctx.remembered->cards.append(deck->getCards().at(i));
+            }
+            taken[who] += qMax(0, qMin(count, size - start));
+        }
+    };
+
+    /// Plans @p drawer's replaced draw (C1-10): its outcomes in order, each drawer's cards, then its life loss.
+    /// @p index counts the drawers planned before it, @p later is whether more drawers follow. Sets @p pending when a
+    /// question is still open.
+    static QString planReplaced(DrawState &st,
+                                Drawer &drawer,
+                                const effectsupport::DrawReplacementPlan &drawPlan,
+                                bool changedBefore,
+                                bool later,
+                                bool &pending)
+    {
+        const EffectPlanContext &ctx = st.ctx;
+        Server_Player *p = drawer.who;
+        EffectPlanContext drawCtx = ctx;
+        drawCtx.libraryChangedBefore = ctx.libraryChangedBefore || changedBefore;
+        drawCtx.libraryTouchedLater = ctx.libraryTouchedLater || later;
+        const auto open = std::make_shared<bool>(false);
+        if (ctx.ask) {
+            const auto askOuter = ctx.ask;
+            // Planned effects may keep this closure, so the flag lives as long as they do.
+            drawCtx.ask = [open, askOuter](const PromptSpec &spec, QStringList &keys) {
+                const bool answered = askOuter(spec, keys);
+                *open = *open || !answered;
+                return answered;
+            };
+        }
+        for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
+            const Server_Player *drawnFor = outcome.drawer ? outcome.drawer : p;
+            if (outcome.body) {
+                st.touched.insert(p);
+                st.touched.insert(outcome.bodyController);
+                if (ctx.libraryBodyRan) {
+                    ctx.libraryBodyRan->insert(p);
+                }
+                const rules::CardFace *bodyFace = ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
+                static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
+                for (const QString &svar : bodyFace ? bodyFace->svars.values() : QList<QString>()) {
+                    if (!svar.contains(otherPlayers)) {
+                        continue;
+                    }
+                    for (auto *participant : ctx.game->getPlayers()) {
+                        if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
+                            st.touched.insert(any);
+                        }
+                    }
+                }
+            } else if (st.remember && outcome.draws > 0) {
+                if (st.touched.contains(drawnFor)) {
+                    return st.refuse(QStringLiteral("a draw replacement changes this draw in a way the server "
+                                                    "can't follow here; draw by hand"));
+                }
+                st.rememberDrawn(drawnFor, outcome.draws);
+            }
+        }
+        const bool reveal = st.reveal;
+        const bool remember = st.remember;
+        const QString reason = effecthandlers::planDrawOutcomes(
+            drawCtx, p, drawPlan,
+            [reveal, remember, &ctx](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
+                if (!remember && ctx.libraryPlan) {
+                    ctx.libraryPlan->noteDrawn(who, count);
+                }
+                return std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{who}, QList<int>{count},
+                                                              QList<int>{0}, reveal);
+            },
+            drawer.effects);
+        pending = pending || *open;
+        return reason;
+    }
+
+    /// The questions of one drawer: OptionalDecider "may draw", then Upto "how many". @p amount is how many it
+    /// draws; @p skip is set when it draws nothing at all (declined, or picked 0). Returns false (with @p result set,
+    /// empty when the question is open) when the plan stops here.
+    static bool askDrawer(const DrawState &st, Server_Player *p, int numCards, int &amount, bool &skip, QString &result)
+    {
+        const EffectPlanContext &ctx = st.ctx;
+        const rules::ScriptAbility &link = st.link;
+        const QString decider = link.param(QStringLiteral("OptionalDecider")).trimmed();
+        const bool upto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
+        amount = numCards;
+        skip = false;
+        if ((!decider.isEmpty() || upto) && !ctx.ask) {
+            result = st.refuse(QStringLiteral("this draw is up to a player the server can't ask; draw by hand"));
+            return false;
+        }
+        // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
+        if (!decider.isEmpty()) {
+            if (decider == QLatin1String("Opponent") && p == ctx.caster) {
+                result = st.refuse(QStringLiteral("this draw is up to an opponent, but you would draw; draw by hand"));
+                return false;
+            }
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = p->getPlayerId();
+            may.text = QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(ctx.spell));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ctx.ask(may, mayKeys)) {
+                result = {}; // the resolver reports the question and plans again with the answer
+                return false;
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                skip = true; // declined: this player draws nothing, no step
+                return true;
+            }
+        }
+        // DRAW-UPTO: `Upto$ True` lets the drawer pick 0..NumCards; one who picks 0 draws nothing (no step, nothing
+        // remembered).
+        if (upto) {
+            PromptSpec howMany;
+            howMany.kind = PromptSpec::PickMode;
+            howMany.min = 1;
+            howMany.max = 1;
+            howMany.responderId = p->getPlayerId();
+            howMany.text = QStringLiteral("Draw up to %1 cards for %2").arg(numCards).arg(nameOf(ctx.spell));
+            for (int n = 0; n <= numCards; ++n) {
+                howMany.options.append({QString::number(n), QString::number(n)});
+            }
+            QStringList howKeys;
+            if (!ctx.ask(howMany, howKeys)) {
+                result = {};
+                return false;
+            }
+            bool howOk = false;
+            const int picked = howKeys.value(0).toInt(&howOk);
+            if (!howOk || picked < 0 || picked > numCards) {
+                result = st.refuse(QStringLiteral("the number chosen is not on offer; draw by hand"));
+                return false;
+            }
+            amount = picked;
+            skip = picked == 0; // draws nothing: no step, nothing to undo
+        }
+        return true;
+    }
+
+    static QString planDraw(const rules::ScriptAbility &link,
+                            const EffectPlanContext &ctx,
+                            EffectPlan &out,
+                            const QList<Server_Player *> &candidates)
+    {
+        int numCards = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &numCards, QStringLiteral("1"))) {
+            return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
+        }
+        numCards = qMax(0, numCards); // "A minus B" below zero draws nothing
+        DrawState st(link, ctx);
+        QList<Drawer> drawers;
+        bool anyBody = false;
+        // Drawer by drawer: its "may draw", its "how many", then its replacements' questions.
+        for (qsizetype i = 0; i < candidates.size(); ++i) {
+            Server_Player *p = candidates.at(i);
+            int amount = 0;
+            bool skip = false;
+            QString stop;
+            if (!askDrawer(st, p, numCards, amount, skip, stop)) {
+                return stop;
+            }
+            if (skip) {
+                continue;
+            }
+            // Earlier links' cards, and the cards replacement bodies planned earlier draw and mill (#2054), are still
+            // in the library here, but count as drawn or gone for this one.
+            effectsupport::DrawCheckContext check;
+            if (ctx.libraryPlan) {
+                check = ctx.libraryPlan->checkFor(p, ctx.chainUse ? ctx.chainUse->drawn.value(p) : 0,
+                                                  ctx.chainUse ? ctx.chainUse->milled.value(p) : 0);
+            }
+            check.isCycling = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                              ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+                              ctx.spell->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
+            const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
+                ctx.game, *ctx.library, p, amount, check, effectsupport::DrawBodies::Allow);
+            if (drawPlan.refusedBy) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
+                                  drawPlan.refusalReason, QStringLiteral("resolve"));
+                return drawPlan.refusalReason;
+            }
+            Drawer drawer;
+            drawer.who = p;
+            drawer.draws = drawPlan.draws;
+            drawer.loseLife = drawPlan.loseLife;
+            if (drawPlan.outcomes.isEmpty()) {
+                if (st.remember && drawPlan.draws > 0 && st.touched.contains(p)) {
+                    return st.refuse(QStringLiteral("a draw replacement changed a library earlier in this effect; "
+                                                    "draw by hand"));
+                }
+                if (st.remember) {
+                    st.rememberDrawn(p, drawPlan.draws);
+                } else if (ctx.libraryPlan) {
+                    ctx.libraryPlan->noteDrawn(p, drawPlan.draws);
+                }
+            } else {
+                anyBody = true;
+                drawer.plain = false;
+                bool pending = false;
+                if (const QString reason =
+                        planReplaced(st, drawer, drawPlan, !drawers.isEmpty(), i + 1 < candidates.size(), pending);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (pending) {
+                    return {}; // the resolver reports the question and plans again with the answer
+                }
+            }
+            drawers.append(drawer);
+        }
+        if (st.remember) {
+            ctx.remembered->produced = true; // "nobody drew" still remembers an empty set
+        }
+        if (!anyBody && !st.remember) {
+            // A plain draw is the resolver's own step, so a late amount or guard applies to it.
+            for (const Drawer &drawer : drawers) {
+                resolvearms::Step drawStep{resolvearms::Step::Draw, {drawer.who}, drawer.draws};
+                drawStep.reveal = st.reveal;
+                out.steps.append(drawStep);
+                if (drawer.loseLife > 0) {
+                    resolvearms::Step lossStep{resolvearms::Step::Life, {drawer.who}, -drawer.loseLife};
+                    lossStep.noLossCause = true;
+                    out.steps.append(lossStep);
+                }
+            }
+            return {};
+        }
+        for (const Drawer &drawer : drawers) {
+            if (drawer.plain) {
+                out.effects.append(std::make_shared<RememberedDrawEffect>(
+                    QList<Server_Player *>{drawer.who}, QList<int>{drawer.draws}, QList<int>{drawer.loseLife},
+                    st.reveal));
+                continue;
+            }
+            out.effects.append(drawer.effects);
+            if (drawer.loseLife > 0) {
+                out.effects.append(std::make_shared<RememberedDrawEffect>(
+                    QList<Server_Player *>{drawer.who}, QList<int>{0}, QList<int>{drawer.loseLife}, st.reveal));
+            }
+        }
+        return {};
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeDrawHandler()
+{
+    return std::make_shared<DrawHandler>();
+}

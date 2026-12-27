@@ -128,6 +128,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());
+    add(effecthandlers::makeDrawHandler());
     add(effecthandlers::makeLifeEndHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeExchangePowerHandler());

@@ -19,6 +19,10 @@
 class GameEventStorage;
 class Response_ValidTargets;
 class LibraryLedger;
+namespace effecthandlers
+{
+struct ChainLibraryUse;
+} // namespace effecthandlers
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -320,6 +324,9 @@ struct EffectPlanContext
     QSet<const Server_Player *> *libraryTouched = nullptr;
     /// B4: the ledger that owns the four pointers above (they point into it); null where no plan keeps one.
     LibraryLedger *libraryPlan = nullptr;
+    /// #2054: what the Draw and Mill links of replacement bodies already planned in this resolve take, per player. A
+    /// draw adds to it and its draw check reads it; null where no plan keeps one.
+    effecthandlers::ChainLibraryUse *chainUse = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
@@ -841,6 +848,8 @@ std::shared_ptr<const EffectHandler> makeAttackEnlistHandler();
 QList<Server_Card *>
 enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *controller, const Server_Card *attacker);
 std::shared_ptr<const EffectHandler> makePlayHandler();
+/// DRAW (effects/draw_handler.cpp): Draw.
+std::shared_ptr<const EffectHandler> makeDrawHandler();
 /// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
 std::shared_ptr<const EffectHandler> makeLifeEndHandler();
 

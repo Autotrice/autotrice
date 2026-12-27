@@ -165,6 +165,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_numcards_test
     defender_hand_draw_test
     draw_params_test
+    draw_handler_test
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test

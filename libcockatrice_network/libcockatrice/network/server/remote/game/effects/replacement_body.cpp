@@ -1983,12 +1983,13 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     std::make_shared<DiscardBodyEffect>(outer.game, who, picked, controller->getPlayerId())));
             }
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
-                   (link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
-                    link.api == QLatin1String("Draw") || link.api == QLatin1String("PutCounter") ||
-                    link.api == QLatin1String("RemoveCounter") || link.api == QLatin1String("DealDamage") ||
-                    link.api == QLatin1String("HealDamage")) &&
-                   (!plain || !plain->handles(link))) {
-            // t5b: the links the resolver runs itself have no handler family to plan them.
+                   link.api == QLatin1String("Draw") ||
+                   ((link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
+                     link.api == QLatin1String("PutCounter") || link.api == QLatin1String("RemoveCounter") ||
+                     link.api == QLatin1String("DealDamage") || link.api == QLatin1String("HealDamage")) &&
+                    (!plain || !plain->handles(link)))) {
+            // t5b: the links the resolver runs itself have no handler family to plan them. A body's Draw is planned
+            // here (planChainDraw reads the draw replacements with the body's used lines), not by the Draw handler.
             if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
                 return refuse(request, link.api, reason);
             }
@@ -2064,7 +2065,10 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         return nullptr;
     };
     QList<std::shared_ptr<PlannedEffect>> planned;
-    ChainLibraryUse chainUse; // #2054: what each body's Draw and Mill links take, seen by the bodies after it
+    // #2054: what each body's Draw and Mill links take, seen by the bodies after it (and by the later links of the
+    // resolve when the resolver keeps one).
+    ChainLibraryUse ownChainUse;
+    ChainLibraryUse &chainUse = ctx.chainUse ? *ctx.chainUse : ownChainUse;
     // C1-10: a Dig body reads the real top of the library, so it is only allowed when nothing else (another link of the
     // resolve, or an outcome before or after it in this plan) draws from or changes a library.
     bool libraryUsed = ctx.libraryChangedBefore;

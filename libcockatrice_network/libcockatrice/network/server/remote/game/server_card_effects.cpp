@@ -11806,6 +11806,7 @@ QString runResolveSegment(SegmentContext &seg,
     auto &libraryTouched = libraryLedger.libraryTouched; // libraries a replacement body may have changed
     effecthandlers::ChainLibraryUse chainUse;            // #2054: what replacement bodies' Draw and Mill links take
     handlerContext.libraryPlan = &libraryLedger;
+    handlerContext.chainUse = &chainUse;
     handlerContext.plannedDrawn = &plannedDrawn;
     handlerContext.libraryTaken = &milledSoFar;
     handlerContext.libraryBodyRan = &libraryBodyRan;
