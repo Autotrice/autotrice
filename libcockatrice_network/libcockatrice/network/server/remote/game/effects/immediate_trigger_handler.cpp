@@ -121,6 +121,16 @@ public:
         if (!stack) {
             return;
         }
+        if (requireController) {
+            // `ConditionPresent$ Card.ControlledBy ParentTarget` over Self: read now, after the GainControl link
+            // before this one ran (CR 603.12). The source must sit on the targeted player's battlefield.
+            const auto *source = qobject_cast<Server_Card *>(sourcePermanent.data());
+            Server_CardZone *where = source ? source->getZone() : nullptr;
+            if (!where || where->getName() != QLatin1String(ZoneNames::TABLE) ||
+                where->getPlayer() != requireController.data()) {
+                return; // the control change did not happen: no reflexive trigger
+            }
+        }
         Server_Card *offer = caster->createTokenCard(
             stack, {name, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(), QString(),
             AbilityTokenMark{static_cast<Server_Card *>(sourcePermanent.data()), -1, rules::kImmediateTriggerOffer,
@@ -193,6 +203,7 @@ private:
     QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
     TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
 public:
+    QPointer<Server_Player> requireController; ///< offer only if the source is then controlled by this player
     bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
     QList<int> tokenGroups;    ///< remembered tokens an earlier link makes as the plan runs
 
@@ -477,8 +488,30 @@ public:
             return holds ? 1 : 0;
         };
         QString reason;
-        if (link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-            link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"))) {
+        // `Self` + `Card.ControlledBy ParentTarget` (nothing else on the gate): judged when the offer is made, after
+        // the GainControl link ran, against the player that link targeted.
+        Server_Player *deferredController = nullptr;
+        const bool deferControl = link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Self") &&
+                                  link.param(QStringLiteral("ConditionPresent")).trimmed() ==
+                                      QLatin1String("Card.ControlledBy ParentTarget") &&
+                                  !link.has(QStringLiteral("ConditionCompare")) &&
+                                  !link.has(QStringLiteral("ConditionZone"));
+        if (deferControl) {
+            // The one player the parent link targeted (a player target has no controller of its own).
+            if (ctx.parentTargets.size() == 1) {
+                deferredController = ctx.parentTargets.first().controller ? ctx.parentTargets.first().controller
+                                                                          : ctx.parentTargets.first().player;
+            }
+            if (!deferredController || !ctx.sourcePermanent) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                  QStringLiteral("param:ImmediateTrigger.ConditionPresent"), QStringLiteral("resolve"));
+                return QStringLiteral("this reflexive trigger reads who controls the source, and the player an earlier "
+                                      "link targeted isn't known; resolve it by hand");
+            }
+        }
+        if (!deferControl &&
+            (link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
+            link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone")))) {
             QStringList zones;
             for (const QString &raw : link.param(QStringLiteral("ConditionZone")).split(QLatin1Char(','))) {
                 const QString zone = raw.trimmed();
@@ -823,6 +856,7 @@ public:
                 rememberedAmount, annotation, cards, playerIds, chosen,
                 ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
             effect->carriedKnown = known;
+            effect->requireController = deferredController;
             effect->tokenGroups = carriedGroups;
             out.effects.append(effect);
         };

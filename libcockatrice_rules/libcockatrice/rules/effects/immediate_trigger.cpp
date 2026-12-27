@@ -253,8 +253,13 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
                                who.kind == PlayerSpec::Kind::You;
         }
         // Who controls the source is read while the chain is planned, before an earlier GainControl link has run.
+        // The one shape the handler defers to the moment the offer is made (after that link ran) is exactly
+        // `Self` + `Card.ControlledBy ParentTarget` with no compare or zone; any other control read stays refused.
+        const bool deferredControl = defined == QLatin1String("Self") &&
+                                     present == QLatin1String("Card.ControlledBy ParentTarget") && !hasCondCmp &&
+                                     !hasCondZone;
         const bool controlRead =
-            defined == QLatin1String("Self") && present.contains(QLatin1String("ControlledBy ParentTarget"));
+            !deferredControl && present.contains(QLatin1String("ControlledBy ParentTarget"));
         if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer) || controlRead) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
         }
