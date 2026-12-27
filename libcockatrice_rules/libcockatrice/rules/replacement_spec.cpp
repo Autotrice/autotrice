@@ -369,7 +369,12 @@ bool parseEnterCounterBody(const CardFace &face,
         out.counterNum = literal;
     } else if (face.svars.value(amount).trimmed() == QLatin1String("CastSA>Returned$CardManaCost") ||
                amount == QLatin1String("CastSA>Returned$CardManaCost")) {
-        // WEB-SLINGING: the mana value of the creature returned as the cast's cost, recorded by the server.
+        // WEB-SLINGING: the mana value of the creature returned as the cast's cost, recorded by the server on the
+        // card that was cast. Only the card's own line (@p definedSelf) reads its own cast: on an Effect's line
+        // about a remembered card, `CastSA` is the Effect host's cast, which the server does not record.
+        if (!definedSelf) {
+            return false;
+        }
         out.counterReturnedMv = true;
     } else {
         // A computed amount is read at apply time by the count expressions (the entering card's X and the

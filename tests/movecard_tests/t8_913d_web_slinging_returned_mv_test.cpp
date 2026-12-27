@@ -107,12 +107,19 @@ const char *kScripts[][2] = {
      "ReplaceWith$ AddExtraCounter\n"
      "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
      "SVar:X:CastSA>Collected$Amount\n"},
+    {"loosespider",
+     "Name:Test Loose Spider\nManaCost:1 R G\nTypes:Creature Spider\nPT:4/3\n"
+     "R:Event$ Moved | ValidCard$ Card.Self+wasCast | Destination$ Battlefield | ReplacementResult$ Updated | "
+     "ReplaceWith$ AddExtraCounter\n"
+     "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+     "SVar:X:CastSA>Returned$CardManaCost\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Spider", "main");
+    deck.addCard("Test Loose Spider", "main");
     deck.addCard("Test Triple", "main");
     for (int i = 0; i < 28; ++i) {
         deck.addCard("Test Bear", "main");
@@ -360,6 +367,33 @@ TEST_F(T8913dWebSlingingReturnedMvTest, HardCastSpiderEntersWithoutCounters)
     Server_Card *spider = onTable(p, "Test Spider");
     ASSERT_NE(spider, nullptr);
     EXPECT_EQ(plusCounters(spider), 0);
+}
+
+/// The returned creature's mana value on a line not gated on web-slinging: a cast that returned nothing has no record,
+/// so the server refuses the counters and leaves the entry by hand instead of guessing an amount.
+TEST_F(T8913dWebSlingingReturnedMvTest, UnrecordedReturnedManaValueRefusesTheCounters)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Loose Spider", ZoneNames::HAND), nullptr);
+    Server_Card *spell = put(p, "Test Loose Spider", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_FALSE(spell->getPaidReturned().has_value());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    Server_Card *spider = onTable(p, "Test Loose Spider");
+    ASSERT_NE(spider, nullptr);
+    EXPECT_EQ(plusCounters(spider), 0);
+    bool refused = false;
+    for (const GameEventStorageItem *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+            refused = refused || (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED &&
+                                  QString::fromStdString(notice.reason()).contains("returned creature's mana value"));
+        }
+    }
+    EXPECT_TRUE(refused);
 }
 
 TEST_F(T8913dWebSlingingReturnedMvTest, OtherCastSAReadsStillRefuse)
