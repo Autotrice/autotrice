@@ -66,6 +66,7 @@ QStringList reasonsOf(const QString &name)
 
 const QString afterExplore = QStringLiteral("condition:after-explore");
 const QString afterToken = QStringLiteral("condition:after-token");
+const QString afterPutCounter = QStringLiteral("condition:after-putcounter");
 
 } // namespace
 
@@ -113,9 +114,11 @@ TEST(T8224ConditionGatesAfterApiLinksP6, RealEdgarMarkovsCoffinStaysManualForIts
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     // The real gated RemoveCounter also remembers how many it removed and an unbound link reads that, which the
-    // server's guard refuses (#3522).
+    // server's guard refuses (#3522). The reason names the link that changes the gated counters, not the token before
+    // it (#4312).
     const QStringList reasons = reasonsOf(QStringLiteral("Edgar Markov's Coffin"));
-    EXPECT_TRUE(reasons.contains(afterToken)) << reasons.join(' ').toStdString();
+    EXPECT_TRUE(reasons.contains(afterPutCounter)) << reasons.join(' ').toStdString();
+    EXPECT_FALSE(reasons.contains(afterToken)) << reasons.join(' ').toStdString();
 }
 
 // The control: a gate on the tokens an earlier Token link remembered still waits for them (their groups are only
