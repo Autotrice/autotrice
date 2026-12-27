@@ -3758,6 +3758,8 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             taker = chosen;
         }
     }
+    // The enter was planned above (refused earlier when it could not be), so moveCard() lets this card through.
+    const Server_AbstractPlayer::EnterControlHonoured honoured(taker);
     if (taker != caster) {
         Server_CardZone *takerTable = taker->getZones().value(ZoneNames::TABLE);
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(card)));

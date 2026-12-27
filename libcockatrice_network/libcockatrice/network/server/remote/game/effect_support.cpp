@@ -15,7 +15,6 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
-#include "server_enter_event.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -2121,22 +2120,6 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
                                  int x,
                                  const QString &activeFace)
 {
-    // An "enters under an opponent's control of your choice" card can't be put there by an effect either: refuse
-    // before it moves rather than leave it on the wrong battlefield.
-    if (mover && to->getName() == QLatin1String(ZoneNames::TABLE) &&
-        from->getName() != QLatin1String(ZoneNames::TABLE)) {
-        Server_Game *game = mover->getGame();
-        const rules::CardScriptLibrary *library = game && game->getAutomateCardEffects() && game->getRoom()
-                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                      : nullptr;
-        if (library) {
-            for (const Server_Card *card : cards) {
-                if (EnterBatch::refuseUnhonourableHandEntry(game, *library, mover, card, ges)) {
-                    return Response::RespOk;
-                }
-            }
-        }
-    }
     QList<CardToMove *> moves;
     for (const Server_Card *card : cards) {
         auto *move = new CardToMove;

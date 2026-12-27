@@ -12,6 +12,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_enter_event.h"
 #include "game/server_game.h"
+#include "game/server_mutators.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -127,8 +128,8 @@ const char *kScripts[][2] = {
                    "Destination$ Battlefield | ChangeType$ Creature.Human | ChangeNum$ 1\n"},
 };
 
-const char *kRealCaptive =
-    "Name:Captive Audience\n"
+const char *kTranscribedCaptive =
+    "Name:Test Transcribed Captive\n"
     "ManaCost:5 B R\n"
     "Types:Enchantment\n"
     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | Layer$ Control | "
@@ -148,12 +149,23 @@ const char *kRealCaptive =
     "AI:RemoveDeck:Random\n"
     "DeckHas:Ability$Token\n";
 
+/// The Forge script at @p file ("c/captive_audience.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
+QString forgeScript(const QString &file)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile f(folder + QStringLiteral("/") + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(f.readAll())
+                                                                              : QString();
+}
+
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Abby", "main");
     deck.addCard("Test Captive", "main");
+    deck.addCard("Test Transcribed Captive", "main");
     deck.addCard("Captive Audience", "main");
+    deck.addCard("Xantcha, Sleeper Agent", "main");
     deck.addCard("Test Clone", "main");
     deck.addCard("Test Revive", "main");
     deck.addCard("Test Human Tutor", "main");
@@ -180,14 +192,15 @@ protected:
         rng = &testRng;
         server.library.addScript("abby", QString::fromLatin1(kScripts[0][1]) + QString::fromLatin1(kLine));
         server.library.addScript("captive", QString::fromLatin1(kScripts[1][1]) + QString::fromLatin1(kLine));
-        // The card's own file when the Forge card folder is at hand; the transcription above otherwise.
-        QString realCaptive = QString::fromLatin1(kRealCaptive);
-        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
-        QFile file(folder + QStringLiteral("/c/captive_audience.txt"));
-        if (!folder.isEmpty() && file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            realCaptive = QString::fromUtf8(file.readAll());
+        // The cards' own Forge files, for the tests that read them; those tests skip when FORGE_CARDSFOLDER is unset.
+        server.library.addScript("transcribedcaptive", QString::fromLatin1(kTranscribedCaptive));
+        for (const auto &[file, key] : {std::pair{"c/captive_audience.txt", "realcaptive"},
+                                        std::pair{"x/xantcha_sleeper_agent.txt", "realxantcha"}}) {
+            const QString script = forgeScript(QString::fromLatin1(file));
+            if (!script.isEmpty()) {
+                server.library.addScript(key, script);
+            }
         }
-        server.library.addScript("realcaptive", realCaptive);
         server.library.addScript("clone", kScripts[2][1]);
         server.library.addScript("revive", kScripts[3][1]);
         server.library.addScript("bear", kScripts[4][1]);
@@ -453,8 +466,37 @@ TEST_F(EnterUnderChosenTest, TheChosenPlayerControlsTheUpkeepTrigger)
     EXPECT_TRUE(offered) << "the chosen player's upkeep triggers it";
 }
 
+TEST_F(EnterUnderChosenTest, TheTranscribedCaptiveAudienceUpkeepTriggerBelongsToTheChosenPlayer)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Transcribed Captive", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    answer(1);
+    ASSERT_NE(onTable(players[2], "Test Transcribed Captive"), nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(1);
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger()) << "the owner's upkeep does not trigger it";
+    }
+    game->setActivePlayer(players[2]->getPlayerId());
+    game->setActivePhase(1);
+    int offered = 0;
+    for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offered += card->isOfferedTrigger() ? 1 : 0;
+    }
+    EXPECT_EQ(offered, 1) << "the chosen player's upkeep triggers the Charm, once";
+    for (Server_Card *card : players[1]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger()) << "the other opponent's stack has none";
+    }
+    EXPECT_EQ(onTable(players[2], "Test Transcribed Captive")->getOwnerPlayerId(), players[0]->getPlayerId());
+}
+
 TEST_F(EnterUnderChosenTest, TheRealCaptiveAudienceUpkeepTriggerBelongsToTheChosenPlayer)
 {
+    if (forgeScript(QStringLiteral("c/captive_audience.txt")).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set: the real Captive Audience file was not read";
+    }
     startGame();
     Server_Card *spell = put(players[0], "Captive Audience", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
@@ -477,6 +519,43 @@ TEST_F(EnterUnderChosenTest, TheRealCaptiveAudienceUpkeepTriggerBelongsToTheChos
         EXPECT_FALSE(card->isOfferedTrigger()) << "the other opponent's stack has none";
     }
     EXPECT_EQ(onTable(players[2], "Captive Audience")->getOwnerPlayerId(), players[0]->getPlayerId());
+}
+
+TEST_F(EnterUnderChosenTest, TheRealXantchaEntersUnderTheChosenOpponentAndStaysOwnedByTheCaster)
+{
+    if (forgeScript(QStringLiteral("x/xantcha_sleeper_agent.txt")).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set: the real Xantcha file was not read";
+    }
+    startGame();
+    Server_Card *spell = put(players[0], "Xantcha, Sleeper Agent", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    answer(1);
+    Server_Card *xantcha = onTable(players[2], "Xantcha, Sleeper Agent");
+    ASSERT_NE(xantcha, nullptr);
+    EXPECT_EQ(onTable(players[0], "Xantcha, Sleeper Agent"), nullptr);
+    EXPECT_EQ(xantcha->getOwnerPlayerId(), players[0]->getPlayerId());
+}
+
+TEST_F(EnterUnderChosenTest, AMoveThatSkipsEveryCallerCheckIsRefusedInTheSharedMove)
+{
+    // mutators::moveCard is what every route ends in, so the refusal holds with no guard in the caller.
+    startGame();
+    Server_Card *dead = put(players[0], "Test Abby", ZoneNames::GRAVE);
+    ASSERT_NE(dead, nullptr);
+    CardToMove move;
+    move.set_card_id(dead->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(mutators::moveCard(players[0], ges, players[0]->getZones().value(ZoneNames::GRAVE), {&move},
+                                 players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr);
+    }
+    EXPECT_EQ(dead->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 TEST_F(EnterUnderChosenTest, AnEffectMoveFromTheGraveyardIsRefusedBeforeTheCardMoves)
@@ -572,7 +651,9 @@ TEST_F(EnterUnderChosenTest, AReanimationSpellLeavesTheCardInTheGraveyard)
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
     }
+    uis[0]->notices.clear();
     resolve(players[0], spell);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0) << "the refusal ran";
     for (Server_Player *p : players) {
         EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "never entered under the wrong player";
     }
@@ -585,10 +666,22 @@ TEST_F(EnterUnderChosenTest, ASearchedCardIsRefusedBeforeItEntersUnderTheSearche
     Server_Card *spell = put(players[0], "Test Human Tutor", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    if (pendingId() != 0) {
-        answer(0); // the searcher picks the one Human
+    ASSERT_NE(pendingId(), 0u) << "the searcher is asked which card to take";
+    const auto options = game->getPendingResolve()->spec.options;
+    int abbyOption = -1;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].label == QLatin1String("Test Abby")) {
+            abbyOption = i;
+        }
     }
+    ASSERT_GE(abbyOption, 0) << "Test Abby is on offer";
+    answer(abbyOption);
     EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    bool stillInLibrary = false;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::DECK)->getCards()) {
+        stillInLibrary = stillInLibrary || card->getName() == QLatin1String("Test Abby");
+    }
+    EXPECT_TRUE(stillInLibrary) << "the refused card stays in the library";
     for (Server_Player *p : players) {
         EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "a tutored card must not enter under the wrong player";
     }

@@ -134,6 +134,7 @@ protected:
     bool sideboardLocked;
     bool freeformBattlefield = false;
     bool crossOwnerMoves = false; ///< see CrossOwnerMoves
+    bool enterControlHonoured = false; ///< see EnterControlHonoured
     bool restoringSpell = false;  ///< see RestoringSpell
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
@@ -260,6 +261,29 @@ public:
         }
         CrossOwnerMoves(const CrossOwnerMoves &) = delete;
         CrossOwnerMoves &operator=(const CrossOwnerMoves &) = delete;
+
+    private:
+        Server_AbstractPlayer *player;
+        bool previous;
+    };
+
+    /// While alive, moveCard() lets a card with an "enters under an opponent's control of your choice" line onto the
+    /// battlefield: the resolving permanent spell has planned that enter (EnterBatch::planPreMove) and puts the card on
+    /// the right battlefield itself. Any other move of such a card is refused in moveCard() before it moves.
+    class EnterControlHonoured
+    {
+    public:
+        explicit EnterControlHonoured(Server_AbstractPlayer *_player)
+            : player(_player), previous(_player->enterControlHonoured)
+        {
+            player->enterControlHonoured = true;
+        }
+        ~EnterControlHonoured()
+        {
+            player->enterControlHonoured = previous;
+        }
+        EnterControlHonoured(const EnterControlHonoured &) = delete;
+        EnterControlHonoured &operator=(const EnterControlHonoured &) = delete;
 
     private:
         Server_AbstractPlayer *player;

@@ -964,6 +964,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
 
     std::set<MoveCardStruct> cardsToMove;
     QSet<int> cardIdsToMove;
+    bool refusedEnter = false;
     QHash<const Server_Card *, int> resolvedRows;
     {
         std::optional<serverrules::BoardEvalScope> rowScope;
@@ -987,6 +988,20 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 return Response::RespNameNotFound;
             }
 
+            // The one place every move onto a battlefield passes: a card that must enter under a player chosen as it
+            // enters (CR 614.12) never moves except as a resolving permanent spell that planned the choice. Refused
+            // here, before anything moves, so no route can put it on the wrong player's side.
+            if (!enterControlHonoured && game->getAutomateCardEffects() && targetIsTable &&
+                startzone->getName() != ZoneNames::TABLE) {
+                const rules::CardScriptLibrary *library =
+                    game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+                if (library && EnterBatch::refuseUnhonourableHandEntry(
+                                   game, *library, qobject_cast<Server_Player *>(this), card, ges)) {
+                    refusedEnter = true;
+                    continue;
+                }
+            }
+
             // A card entering face down is a creature with no other type (CR 708.2a): the row must not tell what it is.
             const bool hidesType = yCoord == kAutoTableRow && targetzone->hasCoords() &&
                                    shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone);
@@ -1008,9 +1023,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             cardsToMove.insert(MoveCardStruct{card, position, cardToMove});
         }
     }
-    // In case all moves were filtered out, abort.
+    // In case all moves were filtered out, abort. A refused enter was already reported to the players.
     if (cardsToMove.empty()) {
-        return Response::RespContextError;
+        return refusedEnter ? Response::RespOk : Response::RespContextError;
     }
 
     int xIndex = -1;
@@ -2450,23 +2465,6 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
                 }
                 self->askNextMadness(ges);
                 return result != Response::RespOk ? result : madnessResult;
-            }
-        }
-    }
-
-    // An "enters under an opponent's control of your choice" card can only enter as a resolving spell: moved onto a
-    // battlefield by hand it would stay on the wrong player's side, so it does not move.
-    if (game->getAutomateCardEffects() && targetZone->getName() == ZoneNames::TABLE &&
-        startZone->getName() != ZoneNames::TABLE) {
-        auto *self = qobject_cast<Server_Player *>(this);
-        const rules::CardScriptLibrary *library =
-            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-        if (self && library) {
-            for (const CardToMove *move : cardsToMove) {
-                if (EnterBatch::refuseUnhonourableHandEntry(game, *library, self, startZone->getCard(move->card_id()),
-                                                            ges)) {
-                    return Response::RespOk;
-                }
             }
         }
     }

@@ -4684,8 +4684,10 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
 
         // "Enters under the control of an opponent of your choice" is only honoured where the enter was planned before
-        // the move (a resolving permanent spell). Routes the server can stop first (planPreMove, a hand move) never get
-        // here; this only reports a route it could not, where the card has already entered.
+        // the move (a resolving permanent spell). Server_AbstractPlayer::moveCard refuses every other card move onto a
+        // battlefield and planPreMove refuses every other planned enter (tokens included), so no card reaches this
+        // line unplanned. It is kept for a token made by hand (a manual create-token command), which is not moved or
+        // planned and stays manual: it enters under its creator and the server only says so.
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
             if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
@@ -4749,6 +4751,7 @@ bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
                                              const Server_Card *card,
                                              GameEventStorage &ges)
 {
+    // A face-down card has no abilities (CR 708.2), so it has no such line to honour; an offered trigger is no card.
     if (!game || !mover || !card || card->getFaceDown() || card->isOfferedTrigger()) {
         return false;
     }
@@ -4870,6 +4873,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     }
                     plan.usedLines.insert(controlKey);
                     if (lookahead.losesOwnEtbAbilities()) {
+                        // The line is certainly lost (Humility-style): the card enters under its caster as any
+                        // other permanent would, which is the rules-correct result, so nothing is asked or refused.
                         continue;
                     }
                     if (!item.honoursEnterControl) {
