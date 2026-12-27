@@ -2042,8 +2042,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const bool selfInGraveOrExile = kind == DefinedSpec::Self && originParts.size() == 2 &&
                                     originParts.contains(QStringLiteral("Graveyard")) &&
                                     originParts.contains(QStringLiteral("Exile"));
+    // t8-940: the cards an earlier link imprinted on the source (Queen Kayla bin-Kroog's three picks), listed over
+    // the graveyard and exile; each is moved from whichever of the two holds it, one in neither stays put.
+    const bool imprintedInGraveOrExile = kind == DefinedSpec::Imprinted && originParts.size() == 2 &&
+                                         originParts.contains(QStringLiteral("Graveyard")) &&
+                                         originParts.contains(QStringLiteral("Exile"));
     const bool namedCard = kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
-                           kind == DefinedSpec::ChosenCard || selfInGraveOrExile ||
+                           kind == DefinedSpec::ChosenCard || selfInGraveOrExile || imprintedInGraveOrExile ||
                            (kind == DefinedSpec::Remembered && definedSpec.selector.source.isEmpty() &&
                             definedSpec.selectorErrors.isEmpty());
     static const QSet<QString> namedOriginZones = {"Graveyard", "Exile", "Hand"};
