@@ -500,18 +500,20 @@ QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
             continue;
         }
         ContinuousWalk walk(ctx.game, ctx.library, candidate);
-        walk.forEach([&](const ContinuousStatic &line) {
-            if (!line.ability->has(QStringLiteral("Goad")) || !line.player) {
-                return;
-            }
-            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-            if (!goad.supported() ||
-                (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
-                walk.affects(line, goad.affected) != rules::Match::Yes) {
-                return;
-            }
-            add(candidate->getId(), line.player->getPlayerId());
-        });
+        walk.forEach(
+            [&](const ContinuousStatic &line) {
+                if (!line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                    return;
+                }
+                const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                if (!goad.supported() ||
+                    (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
+                    walk.affects(line, goad.affected) != rules::Match::Yes) {
+                    return;
+                }
+                add(candidate->getId(), line.player->getPlayerId());
+            },
+            QStringLiteral("Goad"));
     }
     return result;
 }

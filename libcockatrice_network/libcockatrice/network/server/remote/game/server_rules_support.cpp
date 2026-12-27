@@ -3253,29 +3253,31 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 if (!goaded && !card->getFaceDown() && exists(card) && boardMayGoad(game, library)) {
                     const GoadFillGuard guard;
                     ContinuousWalk walk(game, library, card);
-                    walk.forEach([&](const ContinuousStatic &line) {
-                        if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
-                            return;
-                        }
-                        const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-                        if (!goad.supported()) {
-                            unreadable = true;
-                            return;
-                        }
-                        if (goad.condition.conditional) {
-                            const rules::Match gate = walk.gate(line, goad.condition);
-                            if (gate != rules::Match::Yes) {
-                                unreadable = unreadable || gate == rules::Match::Unknown;
+                    walk.forEach(
+                        [&](const ContinuousStatic &line) {
+                            if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
                                 return;
                             }
-                        }
-                        const rules::Match affected = walk.affects(line, goad.affected);
-                        if (affected == rules::Match::Yes) {
-                            goaded = true;
-                        } else if (affected == rules::Match::Unknown) {
-                            unreadable = true;
-                        }
-                    });
+                            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                            if (!goad.supported()) {
+                                unreadable = true;
+                                return;
+                            }
+                            if (goad.condition.conditional) {
+                                const rules::Match gate = walk.gate(line, goad.condition);
+                                if (gate != rules::Match::Yes) {
+                                    unreadable = unreadable || gate == rules::Match::Unknown;
+                                    return;
+                                }
+                            }
+                            const rules::Match affected = walk.affects(line, goad.affected);
+                            if (affected == rules::Match::Yes) {
+                                goaded = true;
+                            } else if (affected == rules::Match::Unknown) {
+                                unreadable = true;
+                            }
+                        },
+                        QStringLiteral("Goad"));
                 }
                 facts.combat.goadedKnown = goaded || !unreadable;
                 facts.combat.goaded = goaded;

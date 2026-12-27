@@ -2237,6 +2237,13 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
     ASSERT_NE(putQuiet(players[2], QStringLiteral("Test Remove Flying")), nullptr);
     expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
     expectState(theirs, {"2/1", "not goaded"});
+
+    // Outside a BoardEvalScope nothing is kept, so the goad and keyword reads must not each work out the Siege's grant.
+    const quint64 before = serverrules::factsBuiltCount();
+    expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
+    const quint64 built = serverrules::factsBuiltCount() - before;
+    EXPECT_LT(built, 5000U);
+    std::cerr << "[PERF] GrantedStaticBesideGoadAndKeywordRemoval: facts built: " << built << "\n";
 }
 
 // #4319: a static that may grant a goad, or whose granted line can't be read, keeps the full read.

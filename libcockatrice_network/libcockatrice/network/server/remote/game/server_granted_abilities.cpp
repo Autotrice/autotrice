@@ -160,7 +160,8 @@ StaticGrants::StaticGrants(Server_Game *_game,
                            bool _combatLines,
                            bool _playLines,
                            bool _panharmoniconLines,
-                           bool _replacementLines)
+                           bool _replacementLines,
+                           const QString &onlyKey)
     : game(_game), library(_library), combatLines(_combatLines), playLines(_playLines),
       panharmoniconLines(_panharmoniconLines), replacementLines(_replacementLines)
 {
@@ -186,6 +187,9 @@ StaticGrants::StaticGrants(Server_Game *_game,
                                 line.has(QStringLiteral("AddReplacementEffects"));
             if (!grants || line.has(QStringLiteral("Station"))) {
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
+            }
+            if (!onlyKey.isEmpty() && !rules::staticMayCarry(*face, line, onlyKey)) {
+                continue;
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
             const bool keep = replacementLines     ? grant.replacementStatics
@@ -351,7 +355,7 @@ QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
     return result;
 }
 
-void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine)
+void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine, const QString &onlyKey)
 {
     // TOP-CARD-GATE: an AddAbility$ / AddTrigger$ line with `TopCardOfLibraryIs$` applies only while the top card of
     // its controller's library matches (Mul Daya Channelers). Every grant reader walks through here, so one gate
@@ -461,7 +465,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // receiver and its controller the receiver's, while its names and SVars come from the grantor's face. It may
     // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
     if (const Server_CardZone *own = card->getZone();
-        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor)) {
+        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor) &&
+        (onlyKey.isEmpty() || !StaticGrants(game, library, false, false, false, false, false, onlyKey).empty())) {
         // The list is the same whichever card is walked, and working it out reads the facts of every receiver, so a
         // BoardEvalScope keeps one per walk state (the state decides what those facts answer).
         const int walkFlags = cache ? serverrules::factsWalkFlags() : -1;

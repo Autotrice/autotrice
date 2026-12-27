@@ -97,21 +97,23 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     }
     keywordRemovalWalk = true;
     ContinuousWalk walk(game, library, card);
-    walk.forEach([&](const ContinuousStatic &line) {
-        if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
-            return;
-        }
-        const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
-        if (!removal.supported()) {
-            return; // a line the server can't read is manual: coverage names it
-        }
-        const rules::Match match = walk.affects(line, removal.affected);
-        if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
-            unknown = true;
-        } else if (match == rules::Match::Yes) {
-            removals.append({removal.keywords, line.timestamp});
-        }
-    });
+    walk.forEach(
+        [&](const ContinuousStatic &line) {
+            if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
+                return;
+            }
+            const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
+            if (!removal.supported()) {
+                return; // a line the server can't read is manual: coverage names it
+            }
+            const rules::Match match = walk.affects(line, removal.affected);
+            if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
+                unknown = true;
+            } else if (match == rules::Match::Yes) {
+                removals.append({removal.keywords, line.timestamp});
+            }
+        },
+        QStringLiteral("RemoveKeyword"));
     keywordRemovalWalk = false;
     return removals;
 }
