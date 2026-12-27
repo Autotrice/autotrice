@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QByteArray>
 #include <QString>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 
 class Server_Game;
 class Server_AbstractParticipant;
@@ -122,6 +123,34 @@ void recordGap(const Server_Game *game,
                const QString &detail = {},
                const QString &site = {},
                const QString &triggerMode = {});
+
+/// B1: records a refusal as a gap and hands @p reason back, so a resolver site can `return refuseResolve(...)`. @p kind is
+/// the gap code (`refused:resolve`, `refused:mana`, ...) and @p where the hook tag.
+inline QString refuseResolve(const Server_Game *game,
+                             const QString &cardName,
+                             const QString &api,
+                             const QString &reason,
+                             const QString &kind = QStringLiteral("refused:resolve"),
+                             const QString &where = QStringLiteral("resolve"))
+{
+    recordGap(game, kind, cardName, {}, api, reason, where);
+    return reason;
+}
+
+/// B1 companion: the RESOLVE_REFUSED log notice for a card, to hand to Server_Game::enqueueRefusal. Records nothing.
+inline Event_GameLogNotice resolveRefusedNotice(int cardId,
+                                                const QString &cardName,
+                                                const QString &zoneName,
+                                                const QString &reason)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_id(cardId);
+    notice.set_card_name(cardName.toStdString());
+    notice.set_zone_name(zoneName.toStdString());
+    notice.set_reason(reason.toStdString());
+    return notice;
+}
 
 /// Reads the per-server salt from @p path, creating it (32 random bytes) when it is missing. Empty when the file
 /// cannot be read or written; with no salt, no player key is recorded.

@@ -91,6 +91,31 @@ struct PromptSpec
     QList<PromptOption> options;
 };
 
+/// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the keys.
+inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
+                                  int responderId,
+                                  const QString &question,
+                                  const QString &firstKey,
+                                  const QString &secondKey,
+                                  const QString &firstLabel = QString(),
+                                  const QString &secondLabel = QString())
+{
+    PromptSpec spec;
+    spec.kind = kind;
+    spec.responderId = responderId;
+    spec.text = question;
+    spec.options = {{firstKey, firstLabel.isEmpty() ? firstKey : firstLabel},
+                    {secondKey, secondLabel.isEmpty() ? secondKey : secondLabel}};
+    return spec;
+}
+
+/// B1: a yes/no Confirm prompt (option keys `yes` and `no`).
+inline PromptSpec confirmPrompt(int responderId, const QString &question)
+{
+    return twoOptionPrompt(PromptSpec::Confirm, responderId, question, QStringLiteral("yes"), QStringLiteral("no"),
+                           QStringLiteral("Yes"), QStringLiteral("No"));
+}
+
 /**
  * Feeds stored answers to the resolver. Planning asks the same questions in the same order every
  * time; an answer is accepted only if it still matches the freshly computed options, so a stale
