@@ -385,7 +385,10 @@ TEST_F(TokensEnterBatchTest, WatchersOfSingleTokensTriggerOnceForEach)
     Server_Card *brood = put(players[0], "Test Brood", ZoneNames::STACK);
     ASSERT_NE(brood, nullptr);
     ASSERT_EQ(resolve(players[0], brood), Response::RespOk);
-    EXPECT_EQ(offers(players[0], 0).size(), 3);
+    // Three equal triggers wait in one offer, which resolves once for each.
+    const QList<Server_Card *> gains = offers(players[0], 0);
+    ASSERT_EQ(gains.size(), 1);
+    EXPECT_EQ(gains.first()->getOfferedQueue().size(), 2) << "two more behind the first";
 }
 
 } // namespace
