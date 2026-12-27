@@ -182,13 +182,57 @@ private:
         bool reveal = false;                     ///< DRAW-REVEAL: the drawn cards are shown to everyone
         QHash<const Server_Player *, int> taken; ///< cards this link takes off each library, when no ledger counts them
         QSet<const Server_Player *> ownTouched;
-        QSet<const Server_Player *> &touched; ///< libraries a planned body may have changed, earlier links included
+        QSet<const Server_Player *> &touched; ///< libraries a planned body may have used, earlier links included
+        effecthandlers::ChainLibraryUse ownBodies;
+        effecthandlers::ChainLibraryUse &bodies; ///< what the replacement bodies use; `used` is the current drawer's
+        QSet<const Server_Player *> drawnFrom;   ///< libraries the current drawer's plain draws take cards from
+        QSet<const Server_Player *> usedBefore;  ///< `bodies.used` and `bodies.dug` before the current drawer
+        QSet<const Server_Player *> dugBefore;
 
         DrawState(const rules::ScriptAbility &_link, const EffectPlanContext &_ctx)
             : link(_link), ctx(_ctx), remember(_ctx.remembered && _link.has(QStringLiteral("RememberDrawn"))),
               reveal(_link.has(QStringLiteral("Reveal"))),
-              touched(_ctx.libraryTouched ? *_ctx.libraryTouched : ownTouched)
+              touched(_ctx.libraryTouched ? *_ctx.libraryTouched : ownTouched),
+              bodies(_ctx.chainUse ? *_ctx.chainUse : ownBodies)
         {
+        }
+
+        /// Whether this link is part of a replacement body itself. `bodies.used` has that body's earlier links then,
+        /// whose cards takenFrom() already counts.
+        bool inBody() const
+        {
+            return bool(ctx.bodyDrawCheck);
+        }
+
+        /// #4441: whether a body used @p who's library, so which cards their next draw takes isn't known.
+        bool topUnknown(const Server_Player *who) const
+        {
+            return touched.contains(who) || bodies.used.contains(who) || (!inBody() && usedBefore.contains(who));
+        }
+
+        /// #4433: starts and ends the plan of one drawer, to know which libraries that drawer's draw uses.
+        void beginDrawer()
+        {
+            usedBefore = bodies.used;
+            dugBefore = bodies.dug;
+            bodies.used.clear();
+            drawnFrom.clear();
+        }
+
+        /// Returns why the drawer's draw can't follow the ones before it, or an empty string.
+        QString endDrawer()
+        {
+            const QSet<const Server_Player *> uses = bodies.used + drawnFrom;
+            touched.unite(bodies.used);
+            // Inside a body this link's plain draws are the body's own.
+            bodies.used = usedBefore + (inBody() ? uses : bodies.used);
+            bodies.usedByOtherDraws.unite(uses);
+            // A body's own links may draw what its Dig put back on top; the draw it replaces is judged as a whole.
+            if (!inBody() && uses.intersects(dugBefore)) {
+                return refuse(QStringLiteral("this draw uses a library a draw replacement looked at earlier in this "
+                                             "effect; draw by hand"));
+            }
+            return {};
         }
 
         QString refuse(const QString &reason) const
@@ -211,6 +255,7 @@ private:
             if (count <= 0) {
                 return;
             }
+            drawnFrom.insert(who);
             if (ctx.libraryPlan) {
                 ctx.libraryPlan->noteDrawn(who, count); // EffectPlanContext::libraryTaken reads the ledger
                 return;
@@ -232,12 +277,11 @@ private:
             }
         }
 
-        /// RememberDrawn$: remembers the cards a draw of @p count takes. Call it before noteDrawn(); @p ahead is how
-        /// many cards draws not noted yet take first.
-        void rememberDrawn(const Server_Player *who, int count, int ahead = 0) const
+        /// RememberDrawn$: remembers the cards a draw of @p count takes. Call it before noteDrawn().
+        void rememberDrawn(const Server_Player *who, int count) const
         {
             const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
-            const int start = takenFrom(who) + ahead;
+            const int start = takenFrom(who);
             const int size = deck ? int(deck->getCards().size()) : 0;
             for (int i = start; i < qMin(size, start + count); ++i) {
                 ctx.remembered->cards.append(deck->getCards().at(i));
@@ -268,21 +312,15 @@ private:
         }
     };
 
-    /// Plans @p drawer's replaced draw (C1-10): its outcomes in order, each drawer's cards, then its life loss.
-    /// @p index counts the drawers planned before it, @p later is whether more drawers follow. Sets @p pending when a
-    /// question is still open.
-    static QString planReplaced(DrawState &st,
-                                Drawer &drawer,
-                                const effectsupport::DrawReplacementPlan &drawPlan,
-                                bool changedBefore,
-                                bool later,
-                                bool &pending)
+    /// Plans @p drawer's replaced draw (C1-10): its outcomes in order, each drawer's cards, then its life loss. Sets
+    /// @p pending when a question is still open.
+    static QString
+    planReplaced(DrawState &st, Drawer &drawer, const effectsupport::DrawReplacementPlan &drawPlan, bool &pending)
     {
         const EffectPlanContext &ctx = st.ctx;
         Server_Player *p = drawer.who;
         EffectPlanContext drawCtx = ctx;
-        drawCtx.libraryChangedBefore = ctx.libraryChangedBefore || changedBefore;
-        drawCtx.libraryTouchedLater = ctx.libraryTouchedLater || later;
+        drawCtx.chainUse = &st.bodies;
         const auto open = std::make_shared<bool>(false);
         if (ctx.ask) {
             const auto askOuter = ctx.ask;
@@ -293,31 +331,15 @@ private:
                 return answered;
             };
         }
-        QHash<const Server_Player *, int> ahead; // the draws of the outcomes before this one: noted further down
-        for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
-            const Server_Player *drawnFor = outcome.drawer ? outcome.drawer : p;
-            if (outcome.body) {
-                st.touched.insert(p);
-                st.touched.insert(outcome.bodyController);
-                if (ctx.libraryBodyRan) {
+        if (ctx.libraryBodyRan) {
+            for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
+                if (outcome.body) {
                     ctx.libraryBodyRan->insert(p);
                 }
-                // This path doesn't read whose libraries the body uses: every player's counts as touched.
-                for (auto *participant : ctx.game->getPlayers()) {
-                    if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
-                        st.touched.insert(any);
-                    }
-                }
-            } else if (st.remember && outcome.draws > 0) {
-                if (st.touched.contains(drawnFor)) {
-                    return st.refuse(QStringLiteral("a draw replacement changes this draw in a way the server "
-                                                    "can't follow here; draw by hand"));
-                }
-                st.rememberDrawn(drawnFor, outcome.draws, ahead.value(drawnFor));
-                ahead[drawnFor] += outcome.draws;
             }
         }
         const bool reveal = st.reveal;
+        QString refusal;
         const QString reason = effecthandlers::planDrawOutcomes(
             drawCtx, p, drawPlan,
             [reveal](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
@@ -325,12 +347,21 @@ private:
                                                               QList<int>{0}, reveal);
             },
             drawer.effects,
-            [&st](Server_Player *who, int count) {
+            [&st, &refusal](Server_Player *who, int count) {
+                // Called in outcome order, so the bodies that run before this draw are planned already.
+                if (st.remember && st.topUnknown(who)) {
+                    if (refusal.isEmpty()) {
+                        refusal = st.refuse(QStringLiteral("a draw replacement changes this draw in a way the server "
+                                                           "can't follow here; draw by hand"));
+                    }
+                } else if (st.remember) {
+                    st.rememberDrawn(who, count);
+                }
                 st.noteDrawn(who, count);
                 st.noteEffectDraw(who, count);
             });
         pending = pending || *open;
-        return reason;
+        return reason.isEmpty() ? refusal : reason;
     }
 
     /// The questions of one drawer: OptionalDecider "may draw", then Upto "how many". @p amount is how many it
@@ -464,12 +495,13 @@ private:
                                   drawPlan.refusalReason, QStringLiteral("resolve"));
                 return drawPlan.refusalReason;
             }
+            st.beginDrawer();
             Drawer drawer;
             drawer.who = p;
             drawer.draws = drawPlan.draws;
             drawer.loseLife = drawPlan.loseLife;
             if (drawPlan.outcomes.isEmpty()) {
-                if (st.remember && drawPlan.draws > 0 && st.touched.contains(p)) {
+                if (st.remember && drawPlan.draws > 0 && st.topUnknown(p)) {
                     return st.refuse(QStringLiteral("a draw replacement changed a library earlier in this effect; "
                                                     "draw by hand"));
                 }
@@ -481,14 +513,15 @@ private:
                 anyBody = true;
                 drawer.plain = false;
                 bool pending = false;
-                if (const QString reason =
-                        planReplaced(st, drawer, drawPlan, !drawers.isEmpty(), i + 1 < candidates.size(), pending);
-                    !reason.isEmpty()) {
+                if (const QString reason = planReplaced(st, drawer, drawPlan, pending); !reason.isEmpty()) {
                     return reason;
                 }
                 if (pending) {
                     return {}; // the resolver reports the question and plans again with the answer
                 }
+            }
+            if (const QString reason = st.endDrawer(); !reason.isEmpty()) {
+                return reason;
             }
             drawers.append(drawer);
         }

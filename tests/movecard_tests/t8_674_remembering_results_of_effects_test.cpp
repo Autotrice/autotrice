@@ -131,7 +131,13 @@ const char *kScripts[][2] = {
                "Types:Enchantment\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // A body that names other players, so any library may have been used.
+    // A body that draws from the other players' libraries.
+    {"giver", "Name:Test Giver\n"
+              "ManaCost:W\n"
+              "Types:Enchantment\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBGive\n"
+              "SVar:DBGive:DB$ Draw | Defined$ Opponent | NumCards$ 1\n"},
+    // A body that names other players but uses no library.
     {"tithe", "Name:Test Tithe\n"
               "ManaCost:W\n"
               "Types:Enchantment\n"
@@ -166,8 +172,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Riches", "Test Twice", "Test Scrivener", "Test Healer", "Test Tally", "Test Offer", "Test Tithe"}) {
+    for (const char *name : {"Test Riches", "Test Twice", "Test Scrivener", "Test Healer", "Test Tally", "Test Offer",
+                             "Test Tithe", "Test Giver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -682,14 +688,35 @@ TEST_F(T8674Test, BothDrawsReplacedResolvesWithNothingRemembered)
     EXPECT_EQ(p0->getZones().value(ZoneNames::DECK)->getCards().size(), deck);
 }
 
-TEST_F(T8674Test, OtherPlayersDrawsStayByHandAfterABodyThatNamesThem)
+// The body names the other players but uses nobody's library (#4441).
+TEST_F(T8674Test, OtherPlayersDrawsAreRememberedAfterABodyThatOnlyNamesThem)
 {
     Server_Player *p0 = players[0];
     ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Tithe"), ZoneNames::TABLE), nullptr);
     Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
     ASSERT_NE(spell, nullptr);
-    const int hand = handSize(players[1]);
+    const int hands[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
     const int life = lifeOf(players[1]);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    answerMay(players[1], true);
+    answerMay(players[2], true);
+    EXPECT_EQ(handSize(players[0]), hands[0]);
+    EXPECT_EQ(handSize(players[1]), hands[1] + 1);
+    EXPECT_EQ(handSize(players[2]), hands[2] + 1);
+    EXPECT_EQ(lifeOf(players[1]), life + 1);
+    EXPECT_EQ(reflexivesOnStack(p0), 2);
+}
+
+// The body draws from the libraries the next link would remember cards of.
+TEST_F(T8674Test, OtherPlayersDrawsStayByHandAfterABodyThatDrawsFromTheirLibraries)
+{
+    Server_Player *p0 = players[0];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Giver"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
+    ASSERT_NE(spell, nullptr);
+    const int hands[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
 
     GameEventStorage ges;
     ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
@@ -697,8 +724,44 @@ TEST_F(T8674Test, OtherPlayersDrawsStayByHandAfterABodyThatNamesThem)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage second;
     EXPECT_NE(answerPrompt(players[2], game->getPendingResolve()->promptId, 0, second), Response::RespOk);
-    EXPECT_EQ(handSize(players[1]), hand);
-    EXPECT_EQ(lifeOf(players[1]), life);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(handSize(players[i]), hands[i]) << i;
+    }
+}
+
+// #4441: Explosion of Riches with one player's draw replaced, whichever player that is: the draws before and after it
+// are made and remembered, and undo takes everything back.
+TEST_F(T8674Test, OneReplacedDrawLeavesTheOthersRememberedInEveryPlayerOrder)
+{
+    for (const int seat : {0, 1, 2}) {
+        SCOPED_TRACE(seat);
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Player *p0 = players[0];
+        ASSERT_NE(moveFromDeck(players[seat], QStringLiteral("Test Healer"), ZoneNames::TABLE), nullptr);
+        Server_Card *spell = castNew(p0, QStringLiteral("Test Riches"));
+        ASSERT_NE(spell, nullptr);
+        const int hands[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
+        const int life = lifeOf(players[seat]);
+
+        GameEventStorage ges;
+        ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+        answerMay(players[1], true);
+        answerMay(players[2], true);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(handSize(players[i]), hands[i] + (i == seat ? 0 : 1)) << i;
+        }
+        EXPECT_EQ(lifeOf(players[seat]), life + 1);
+        EXPECT_EQ(reflexivesOnStack(p0), 2);
+
+        ASSERT_EQ(undoResolve(p0), Response::RespOk);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(handSize(players[i]), hands[i]) << i;
+        }
+        EXPECT_EQ(lifeOf(players[seat]), life);
+        EXPECT_EQ(reflexivesOnStack(p0), 0);
+    }
 }
 
 TEST_F(T8674Test, AChainThatReadsTheCountGetsOneTriggerCarryingIt)
