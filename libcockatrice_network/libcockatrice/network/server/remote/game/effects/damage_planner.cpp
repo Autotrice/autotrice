@@ -725,4 +725,104 @@ QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlef
     return damageCardDirect(permanent, battlefield, amount);
 }
 
+QString
+planCombatRedirects(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const QList<CombatHit> &hits,
+                    const std::function<bool(const Server_Player *, const Server_Card *)> &hasRemoval,
+                    const std::function<QString(const CombatHit &, const effectsupport::DamageRedirect &)> &onRedirect,
+                    QMap<int, effectsupport::DamageRedirect> &redirects)
+{
+    QList<int> redirectingEffects; // RX3: once-only Effect lines that send one assignment's damage elsewhere
+    for (const CombatHit &hit : hits) {
+        effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+            game, library, hit.source, hit.controller->getPlayerId(), hit.victim, hit.victimCard, hit.amount, true);
+        QString refused = redirect.refusal;
+        if (refused.isEmpty() && redirect.effectId >= 0) {
+            // RX3: all the damage of the step is one event, so a once-only line two assignments would both hit is the
+            // player's to order.
+            if (redirectingEffects.contains(redirect.effectId)) {
+                refused = QStringLiteral("%1 would redirect the damage of more than one source at once; "
+                                         "send the damage by hand")
+                              .arg(redirect.name);
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.name, {},
+                                  QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
+                                  QStringLiteral("combat"));
+            } else {
+                redirectingEffects.append(redirect.effectId);
+            }
+        }
+        if (refused.isEmpty() && redirect.holder &&
+            (damagecounters::lineActive(library, redirect.holder) ||
+             (hit.victimCard && hasRemoval(hit.victim, hit.victimCard)))) {
+            refused = QStringLiteral("%1 redirects this damage and a counter-removal line also applies; "
+                                     "send the damage by hand")
+                          .arg(redirect.holder->getName());
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.holder->getName(), {},
+                              QStringLiteral("DamageDone"), refused, QStringLiteral("combat"));
+        }
+        if (!refused.isEmpty()) {
+            return refused;
+        }
+        if (redirect.applies()) {
+            const QString refusedHere = onRedirect(hit, redirect);
+            if (!refusedHere.isEmpty()) {
+                return refusedHere;
+            }
+            redirects.insert(hit.index, redirect);
+        }
+    }
+    return {};
+}
+
+QString
+planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits)
+{
+    for (const CombatHit &hit : hits) {
+        int counters = 0;
+        QString reason;
+        effectsupport::replacedDamageAmount(game, library, hit.source, hit.controller->getPlayerId(), hit.victim,
+                                            hit.victimCard, hit.amount, true, nullptr, nullptr, &counters, nullptr, 0,
+                                            nullptr, false, &reason);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        if (const Server_Card *replacer =
+                counters > 0 ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
+                                                               rules::ReplacementSpec::AddCounterEvent, hit.victimCard)
+                             : nullptr) {
+            return QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer));
+        }
+    }
+    return {};
+}
+
+QString planCombatOnceOnly(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits)
+{
+    QList<int> seen;
+    for (const CombatHit &hit : hits) {
+        effectsupport::PreventingEffect once;
+        QString byEffect;
+        if (!effectsupport::effectPreventsDamage(game, library, hit.source, hit.controller->getPlayerId(), hit.victim,
+                                                 hit.victimCard, hit.amount, true, &byEffect, &once) ||
+            (once.effectId < 0 && !once.contested)) {
+            continue;
+        }
+        if (once.contested || seen.contains(once.effectId)) {
+            const QString reason = once.contested
+                                       ? QStringLiteral("%1 and another prevention would both stop this damage; "
+                                                        "send the damage by hand")
+                                             .arg(byEffect)
+                                       : QStringLiteral("%1 would stop the damage of more than one source at once; "
+                                                        "send the damage by hand")
+                                             .arg(byEffect);
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), byEffect, {}, QStringLiteral("DamageDone"),
+                              QStringLiteral("once-effect:order"), QStringLiteral("combat"));
+            return reason;
+        }
+        seen.append(once.effectId);
+    }
+    return {};
+}
+
 } // namespace damageplanner

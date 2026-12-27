@@ -853,6 +853,9 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// `sharesCreatureTypeWith Commander` (CR 205.3m, 903.3): the creature types of the creature cards that are the
+    /// judging player's commanders, any shared subtype counting. Unknown unless a SpellCast event supplies it.
+    CreatureTypeRef commanderTypeRef;
     /// Q1b: one reference set for the shares-<Attr> properties (`sharesCardTypeWith Remembered`, ...): the names
     /// and types of the cards the reference holds. Both stay unknown when the resolve did not supply it, so the
     /// property answers Unknown rather than matching everything.

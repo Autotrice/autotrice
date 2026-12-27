@@ -3340,6 +3340,21 @@ public:
         }
         // ZONE-EXILE-PICK: an untargeted hidden pick from exile (or the command zone). planChosen reads Chooser$ itself
         // (chooserOrAsk); a Chooser$ naming several players stays manual.
+        // t8-941: `DefinedPlayer$ TriggeredPlayer` (Omen Machine, Dimensional Breach): the trigger's player owns the
+        // exile pool and makes the pick (the checker reads only that player, with no other chooser).
+        if (!useDefined && picking && !ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && spec.hidden &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            (spec.chooser.isEmpty() || spec.chooser == QLatin1String("TriggeredPlayer"))) {
+            QList<Server_Card *> moved;
+            const QString reason =
+                effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                    return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
+                });
+            if (reason.isEmpty() && spec.imprint && ctx.remembered) {
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
+            }
+            return reason;
+        }
         if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
             spec.hidden && !link.has(QStringLiteral("DefinedPlayer"))) {
             if (!spec.chooser.isEmpty() && !rules::chooserNamesOnePlayer(spec.chooser)) {
@@ -4952,6 +4967,14 @@ private:
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
+            // t8-941: `ControlledBy TriggeredPlayer` (Omen Machine): true when the player holding the exiled card (the
+            // controller the filter asks about) is the trigger's player. The holder's id is the one compared with the
+            // trigger's player inside applyTriggeredTargetFacts, so a card in another player's exile never matches.
+            if (origin == QLatin1String(ZoneNames::EXILE)) {
+                if (const Server_Player *holder = holderOf(card)) {
+                    effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
+                }
+            }
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             facts.selectorRefs = selectorRefs.selectorRefs;
             for (int i = 0; i < selectors.size(); ++i) {

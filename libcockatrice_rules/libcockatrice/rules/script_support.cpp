@@ -1999,6 +1999,12 @@ bool amountIsComputable(const ScriptAbility &ability,
     if (!keyIsAmount && !readsComputedAmount(ability, key)) {
         return false;
     }
+    // T8-991: a RepeatEach pass's damage that reads the pass player's own `CardsDrawn` (the plan keeps the stat as text
+    // for the resolver, which adds the draws planned earlier in the pass).
+    if (ability.api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg") &&
+        value.trimmed() == QLatin1String("TargetedPlayer$CardsDrawn")) {
+        return true;
+    }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
     if (!expr.isSupported()) {
         return false;

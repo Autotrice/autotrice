@@ -5,6 +5,7 @@
 #include "ability_facts.h"
 #include "animate_spec.h"
 #include "cost.h"
+#include "count_expr.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
@@ -999,7 +1000,15 @@ bool spentTriggerRunnable(const CardFace &face, const QString &svar)
     }
     bool ok = true;
     if (body.has(amountParam)) {
-        body.param(amountParam).trimmed().toInt(&ok);
+        const QString amount = body.param(amountParam).trimmed();
+        amount.toInt(&ok);
+        if (!ok && body.api == QLatin1String("Scry")) {
+            // A Scry may count the commander's casts (Study Hall's `X`): an SVar that reads
+            // `TriggeredCard$CommanderCastFromCommandZone`, nothing computed from any other count.
+            ok = face.svars.contains(amount) &&
+                 face.svars.value(amount).trimmed() == QLatin1String("TriggeredCard$CommanderCastFromCommandZone") &&
+                 CountExpr::parseAmount(amount, face.svars).isSupported();
+        }
     }
     return ok;
 }

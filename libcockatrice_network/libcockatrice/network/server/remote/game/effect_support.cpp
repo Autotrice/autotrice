@@ -684,6 +684,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
+        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+            // CR 903.8: the cast commander's own tax counter, not the sum over a partner pair.
+            const Server_Card *cast = ctx.spell->getOfferedEvent().spellPtr();
+            if (cast && ctx.caster->ownsCommander(cast)) {
+                if (const Server_Counter *tax =
+                        ctx.caster->getCounters().value(ctx.caster->getCommanderTaxCounterId(cast), nullptr)) {
+                    board.triggeredCommanderCasts = tax->getCount() / Server_Player::COMMANDER_TAX_PER_CAST;
+                }
+            }
+        }
         if (ctx.game->getAutomateCardEffects()) {
             board.turnHistory = serverrules::turnHistoryFor(ctx.game);
             board.viewerId = ctx.caster->getPlayerId();
@@ -7226,3 +7236,51 @@ bool budgetPromptByManaValue(PromptSpec &prompt,
 }
 
 } // namespace effectsupport
+
+namespace effecthandlers
+{
+
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps)
+{
+    if (delta <= 0) {
+        return;
+    }
+    // A face-up counter replacement line the server can't read could change how many land: refuse to automate (the
+    // counters are then put by hand) instead of silently applying them. Readable lines were applied by the caller.
+    if (Server_Game *game = controller->getGame()) {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (library && !effectsupport::eventGate(game, *library, serverrules::livePlayers(game),
+                                                 rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                                                 card->getName(), {}, QStringLiteral("enter"))
+                            .allowed()) {
+            return;
+        }
+    }
+    const int before = card->getCounter(card->counterIdForType(counterType));
+    bool changed = false;
+    if (undoSteps) {
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        changed = mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
+                                                 before + delta, &step);
+        if (changed) {
+            undoSteps->append(step);
+        }
+    } else {
+        changed =
+            mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta);
+    }
+    if (changed && controller->getGame()) {
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+    }
+}
+
+} // namespace effecthandlers

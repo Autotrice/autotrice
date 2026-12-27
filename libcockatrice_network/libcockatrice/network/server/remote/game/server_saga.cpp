@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -164,7 +165,7 @@ void enterSaga(Batch &batch,
             effectsupport::replacedCounterCount(*libraryOf(game), serverrules::livePlayers(game), saga, controller,
                                                 QStringLiteral("lore"), 1, controller, enteringWith(game, saga));
         if (amount > 0) {
-            addLoreCounters(controller, saga, amount, *batch.ges);
+            effecthandlers::addCounters(*batch.ges, controller, saga->getZone(), saga, QStringLiteral("lore"), amount);
         }
     }
 }
