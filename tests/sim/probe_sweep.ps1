@@ -5,14 +5,18 @@ and write a summary.
 
   powershell -File tests/sim/probe_sweep.ps1 -Build <build dir> -Picks <card-picks.tsv> -Shapes <card-shapes.tsv> `
       -Cards <FORGE_CARDSFOLDER> -N 30 -Summary <summary.md> [-Known "Urza's Saga|2", "Tree of Perdition"] [-TimeoutSec 60]
+  powershell -File tests/sim/probe_sweep.ps1 -Build <build dir> -Cards <FORGE_CARDSFOLDER> -CardList <file> -Summary <summary.md>
 
 Picks come from card_shape_driver (CARD_PICKS_TSV; the greedy cover, so each pick's first newly covered shape is its
 shape). A card already in the ledger is skipped unless it is a -Known case. -Known entries are "Card" or "Card|lore".
+-CardList <file> (one card name per line, blank lines and #-comments ignored) probes exactly those cards instead of the
+picks; -Picks and -Shapes are then optional. Triggers that never fire are listed in the summary's trigger_silent section.
 #>
 param(
     [Parameter(Mandatory)] [string]$Build,
-    [Parameter(Mandatory)] [string]$Picks,
-    [Parameter(Mandatory)] [string]$Shapes,
+    [string]$Picks = '',
+    [string]$Shapes = '',
+    [string]$CardList = '',
     [Parameter(Mandatory)] [string]$Cards,
     [Parameter(Mandatory)] [string]$Summary,
     [int]$N = 30,
@@ -21,6 +25,8 @@ param(
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 $ErrorActionPreference = 'Stop'
+if (-not $CardList -and (-not $Picks -or -not $Shapes)) { throw 'give -Picks and -Shapes, or -CardList' }
+if ($CardList -and -not (Test-Path $CardList)) { throw "-CardList file not found: $CardList" }
 $sim = Join-Path $Build 'tests\sim\sim_runner.exe'
 $scn = Join-Path $Build 'tests\scenarios\scenario_runner.exe'
 $ledger = Join-Path $Repo 'tests\sim\issues.jsonl'
@@ -56,8 +62,8 @@ if (Test-Path $found) { Get-ChildItem $found -Filter *.json | ForEach-Object { $
 
 # The picks' file column names each card's script (double-faced, split and adventure cards live in a file named after every face).
 $pickFile = @{}
-$hdr = (Get-Content $Picks -Encoding UTF8 -TotalCount 1) -split "`t"
-$fileCol = [array]::IndexOf($hdr, 'file')
+$hdr = if ($Picks) { (Get-Content $Picks -Encoding UTF8 -TotalCount 1) -split "`t" } else { @() }
+$fileCol = if ($Picks) { [array]::IndexOf($hdr, 'file') } else { -1 }
 if ($fileCol -ge 0) {
     foreach ($row in (Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1)) {
         $f = $row -split "`t"
@@ -74,7 +80,17 @@ foreach ($k in $Known) {
     [void]$work.Add([pscustomobject]@{ Card = $p[0]; Lore = $lore; Why = 'known'; File = $pickFile[$p[0]] }); $names[$p[0]] = $true
 }
 $taken = 0
-foreach ($row in (Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1)) {
+$pickRows = if ($CardList) { @() } else { @(Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1) }
+if ($CardList) {
+    # An explicit list: every card is probed, ledger or not.
+    foreach ($line in (Get-Content $CardList -Encoding UTF8)) {
+        $name = $line.Trim()
+        if (-not $name -or $name.StartsWith('#') -or $names.ContainsKey($name)) { continue }
+        [void]$work.Add([pscustomobject]@{ Card = $name; Lore = 0; Why = 'list'; File = $pickFile[$name] })
+        $names[$name] = $true; $taken++
+    }
+}
+foreach ($row in $pickRows) {
     if ($taken -ge $N) { break }
     $f = $row -split "`t"
     $card = $f[1]
@@ -85,7 +101,8 @@ foreach ($row in (Get-Content $Picks -Encoding UTF8 | Select-Object -Skip 1)) {
 
 function Invoke-Probe($card, $policy, $lore, $file) {
     $argList = @('--probe-card', "`"$card`"", '--policy', $policy, '--seed', '1', '--cards', "`"$Cards`"",
-        '--ledger', "`"$ledger`"", '--shapes', "`"$Shapes`"", '--emit-scenario', "`"$found`"")
+        '--ledger', "`"$ledger`"", '--emit-scenario', "`"$found`"")
+    if ($Shapes) { $argList += @('--shapes', "`"$Shapes`"") }
     if ($file) { $argList += @('--probe-file', "`"$file`"") }
     if ($lore -gt 0) { $argList += @('--probe-lore', $lore) }
     $out = [IO.Path]::GetTempFileName()
@@ -110,7 +127,8 @@ $results = @()
 foreach ($w in $work) {
     foreach ($policy in 'first', 'alt') {
         $r = Invoke-Probe $w.Card $policy $w.Lore $w.File
-        $results += [pscustomobject]@{ Card = $w.Card; Policy = $policy; Why = $w.Why; Outcome = $r.outcome; Detail = [string]$r.detail; RewindVotes = [int]$r.rewind_votes }
+        $results += [pscustomobject]@{ Card = $w.Card; Policy = $policy; Why = $w.Why; Outcome = $r.outcome; Detail = [string]$r.detail; RewindVotes = [int]$r.rewind_votes
+            Silent = @($r.triggers_silent | Where-Object { $_ }); Unexercised = @($r.triggers_unexercised | Where-Object { $_ }) }
         Write-Host ("{0,-40} {1,-5} {2}" -f $w.Card, $policy, $r.outcome)
     }
 }
@@ -160,6 +178,18 @@ $rewinds = @($results | Where-Object { $_.RewindVotes -gt 0 })
 if ($rewinds.Count) {
     [void]$sb.AppendLine("Rewind votes approved by the probe (#2863): $(($rewinds | Measure-Object RewindVotes -Sum).Sum) in $($rewinds.Count) probes")
 }
+# A card the probe counts as automated whose trigger never fired after the events the probe can cause (hidden failures).
+$silent = @($results | Where-Object { $_.Silent.Count })
+[void]$sb.AppendLine("## trigger_silent ($($silent.Count) probes)")
+foreach ($r in $silent) {
+    foreach ($d in $r.Silent) {
+        $mode = ($d -split ' ', 2)[0]
+        [void]$sb.AppendLine("- card: $($r.Card) [$($r.Policy)] mode: $mode detail: $d")
+    }
+}
+$unex = @($results | Where-Object { $_.Policy -eq 'first' -and $_.Unexercised.Count } | ForEach-Object { $_.Unexercised } | ForEach-Object { ($_ -split ':')[0] } | Group-Object | Sort-Object Count -Descending)
+[void]$sb.AppendLine("## Trigger modes left unexercised")
+foreach ($g in $unex) { [void]$sb.AppendLine("- $($g.Count) x $($g.Name)") }
 [void]$sb.AppendLine("## Crash / hang / stall")
 foreach ($r in ($results | Where-Object { $_.Outcome -in 'crash', 'hang', 'stall' })) {
     [void]$sb.AppendLine("- $($r.Card) [$($r.Policy)] $($r.Outcome): $($r.Detail)")

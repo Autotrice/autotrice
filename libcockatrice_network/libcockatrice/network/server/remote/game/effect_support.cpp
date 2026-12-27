@@ -3348,6 +3348,12 @@ KeywordDamage keywordDamageOf(const QStringList &sourceKeywords)
             kind.poison = true;
         } else if (name == QLatin1String("Wither")) {
             kind.minusCounters = true;
+        } else if (name == QLatin1String("Lifelink")) {
+            kind.lifelink = true;
+        } else if (name == QLatin1String("Deathtouch")) {
+            kind.deathtouch = true;
+        } else if (name.section(QLatin1Char(' '), 0, 0) == QLatin1String("Protection")) {
+            kind.protection = true;
         }
     }
     return kind;

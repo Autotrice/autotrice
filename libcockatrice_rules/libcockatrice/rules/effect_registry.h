@@ -268,6 +268,16 @@ void registerExchangeTextBoxChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
+/// What a reflexive trigger's `Execute$` chain (and every SVar it names) reads beyond its own links: the objects
+/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...` and kin; a `Cleanup` link only forgets), and
+/// the trigger's own event amount (`TriggerCount$`). checkImmediateTrigger judges `RememberObjects$` against the first;
+/// the enter batch's follow-up gate (replacement_spec.cpp) refuses either when the trigger carries nothing.
+struct ImmediateExecuteReads
+{
+    bool carried = false;      ///< reads the carried objects, in any form
+    bool triggerCount = false; ///< reads `TriggerCount$` (the amount the trigger's own event carries)
+};
+ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);

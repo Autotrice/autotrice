@@ -54,6 +54,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <limits>
@@ -3546,7 +3547,7 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
 
 /// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
 /// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
-/// card of the one event copies and a later entry does not. False when the card must stay manual (a refusal is shown).
+/// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card must stay manual (a refusal is shown).
 static bool applyEffectEnterCopy(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  Server_Player *controller,
@@ -3571,10 +3572,17 @@ static bool applyEffectEnterCopy(Server_Game *game,
             if (matched == rules::Match::No) {
                 continue;
             }
+            // The event uses the Effect up whether the copy is applied here or left to the players (CR 614.5).
+            const auto useUp = [&]() {
+                plan.usedLines.insert(key);
+                if (!plan.retireEffectIds.contains(source.effectId)) {
+                    plan.retireEffectIds.append(source.effectId);
+                }
+            };
             const auto refuse = [&](const QString &reason) {
                 emitPreMoveRefusal(game, controller, card,
                                    {reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")}, ges);
-                plan.usedLines.insert(key);
+                useUp();
                 plan.manualFallback = true;
                 plan.copyManualFallback = true;
                 return false;
@@ -3586,10 +3594,59 @@ static bool applyEffectEnterCopy(Server_Game *game,
                 return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
             }
             const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
+            QString copiedName; // the name to copy: the live card's, or its last-known one when it has left
+            if (!copied && source.rememberedCount == 1) {
+                // The chosen creature left the battlefield: copy its last-known copiable values, which are the ones
+                // the turn history noted when it left (a token that ceased to exist has none and stays refused).
+                const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+                for (const EffectStatic &entry : game->getEffectStatics()) {
+                    if (entry.id != source.effectId || entry.remembered.size() != 1) {
+                        continue;
+                    }
+                    const RememberedObject &object = entry.remembered.first();
+                    const Server_Card *left = object.recorded && object.object.isNull()
+                                                  ? nullptr
+                                                  : serverrules::findCardByObject(game, object.card);
+                    // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
+                    // has left it. Exactly one zone change since it was chosen means it is that same object,
+                    // and the move out of the battlefield is the one the history noted.
+                    if (!left || !history || object.zone != QLatin1String(ZoneNames::TABLE) || object.zoneChanges < 0 ||
+                        left->getZoneChanges() - object.zoneChanges != 1) {
+                        break;
+                    }
+                    for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
+                        if (move->card != reinterpret_cast<quintptr>(left) ||
+                            move->from != QLatin1String(ZoneNames::TABLE)) {
+                            continue;
+                        }
+                        if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
+                            !(move->facts.tokenKnown && move->facts.isToken)) {
+                            copied = left;
+                            copiedName = move->facts.name;
+                        }
+                        break;
+                    }
+                    break; // an Effect's id is unique
+                }
+            }
             if (!copied) {
                 return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
             }
-            const QString blocked = effecthandlers::copyBlockReason(library, copied);
+            if (copiedName.isEmpty()) {
+                copiedName = copied->getName();
+            }
+            QString blocked;
+            if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                blocked = effecthandlers::copyBlockReason(library, copied);
+            } else {
+                // Left the battlefield: judge the same limits on its last-known values (a plain printed card only).
+                const rules::CardFace *leftFace = serverrules::printedFaceOf(library, copied);
+                if (copied->getFaceDown() || !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty() ||
+                    !copied->getActiveFace().isEmpty() || copied->isPrototyped() || !leftFace ||
+                    !leftFace->copyFaceFrom.isEmpty()) {
+                    blocked = QStringLiteral("it is a token, a copy or in another face; copy it by hand");
+                }
+            }
             if (!blocked.isEmpty()) {
                 return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
             }
@@ -3597,12 +3654,9 @@ static bool applyEffectEnterCopy(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters as a copy");
             record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyCloneCopy(card, controller, copied->getName(), ges, record.steps);
+            effecthandlers::applyCloneCopy(card, controller, copiedName, ges, record.steps);
             game->pushResolveRecord(record);
-            plan.usedLines.insert(key);
-            if (!plan.retireEffectIds.contains(source.effectId)) {
-                plan.retireEffectIds.append(source.effectId);
-            }
+            useUp();
             ++plan.copyCount;
             break;
         }
@@ -4525,28 +4579,32 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     return;
                 }
             }
-            // `... | SubAbility$ <ImmediateTrigger>` (Pharika's Spawn): the reflexive trigger is planned now, so an
-            // Execute$ chain the planner cannot read refuses before anything changes, and put on the stack once the
-            // card is on the battlefield with its counters (CR 603.12).
-            QList<std::shared_ptr<PlannedEffect>> reflexive;
-            if (!read.immediateSvar.isEmpty()) {
+            // The rest of the body's chain (`followUpSvar`; Pharika's Spawn's reflexive trigger) is planned now, so a
+            // chain the planner cannot read refuses before anything changes, and runs once the card is on the
+            // battlefield with its counters (CR 603.12). Like a Moved body's follow-ups, it reads the face's SVars
+            // with the replaced card named `Remembered`, which is the entering card.
+            QList<std::shared_ptr<PlannedEffect>> followUps;
+            if (!read.followUpSvar.isEmpty()) {
+                rules::CardFace bodyFace = lineFace;
+                bodyFace.svars = rules::replacementBodySvars(lineFace.svars);
                 EffectPlanContext outer;
                 outer.game = game;
                 outer.caster = controller;
                 outer.library = &library;
                 outer.spell = card;
                 outer.sourcePermanent = card;
-                outer.svars = &lineFace.svars;
+                outer.svars = &bodyFace.svars;
                 outer.players = live;
                 outer.ask = [](const PromptSpec &, QStringList &) { return false; };
                 rules::ReplacementSpec tailSpec;
                 tailSpec.runChain = rules::ReplacementSpec::RunChain{
-                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(lineFace.svars.value(read.immediateSvar)),
+                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(bodyFace.svars.value(read.followUpSvar)),
                     false};
-                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, lineFace, tailSpec};
+                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, bodyFace, tailSpec};
                 request.enforceAllowList = false;
-                const QString reason = effecthandlers::planReplacementBody(request, reflexive);
-                if (!reason.isEmpty() || reflexive.isEmpty()) {
+                request.seededRemembered = {card};
+                const QString reason = effecthandlers::planReplacementBody(request, followUps);
+                if (!reason.isEmpty() || followUps.isEmpty()) {
                     plan.manualFallback = true;
                     emitPreMoveRefusal(
                         game, controller, card,
@@ -4563,7 +4621,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
             QList<ResolveUndoStep> discarded;
-            for (const std::shared_ptr<PlannedEffect> &effect : reflexive) {
+            for (const std::shared_ptr<PlannedEffect> &effect : followUps) {
                 effect->execute(ges, undoSteps ? *undoSteps : discarded);
             }
         };
@@ -5477,6 +5535,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
     }
 
     QList<const Server_Card *> tokensToRefresh;
+    QList<int> effectsToRetire;
     for (int i = 0; i < count; ++i) {
         Server_Card *card = committedCards.at(i);
         Server_Player *controller = controllers.at(i);
@@ -5532,6 +5591,24 @@ void EnterBatch::commitPreMove(Server_Game *game,
             return int(toShow.size());
         };
         revealFromHand(plan.revealCards);
+
+        // t8-958c: a card entering through the pre-move plan (a resolving spell, a created token) is copied by a live
+        // Effect's enter-as-a-copy line here too, because its Entered event is already marked replaced.
+        if (!game->getEffectStatics().isEmpty()) {
+            serverrules::BoardEvalScope evalScope(game, library);
+            const QList<int> retiredBefore = plan.retireEffectIds; // other lines' ids are retired by their own path
+            if (const rules::CardFace *effectFace = serverrules::printedFaceOf(library, card)) {
+                applyEffectEnterCopy(game, library, controller, card, effectFace, plan, ges);
+            }
+            const QList<int> added = plan.retireEffectIds.mid(retiredBefore.size());
+            plan.retireEffectIds = retiredBefore;
+            // Retired once after the whole batch: every matching card of one event is copied.
+            for (int effectId : added) {
+                if (!effectsToRetire.contains(effectId)) {
+                    effectsToRetire.append(effectId);
+                }
+            }
+        }
 
         if (!plan.chosenCopyName.isEmpty()) {
             rules::EtbCopySpec copySpec;
@@ -5705,6 +5782,13 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (plan.token) {
             tokensToRefresh.append(card);
+        }
+    }
+
+    for (int effectId : effectsToRetire) {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
         }
     }
 

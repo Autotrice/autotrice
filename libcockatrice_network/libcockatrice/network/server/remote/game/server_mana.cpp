@@ -6391,7 +6391,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             CostChanges all = costChanges(game, *library, spell, player, noFace, false, PricedFor::Spell, castFacts);
             if (all.modifiers.size() == all.adjustments.size()) {
                 for (int i = 0; i < all.modifiers.size(); ++i) {
-                    if (all.modifiers[i].validSpell.contains(QLatin1String("isCastFaceDown"))) {
+                    if (all.modifiers[i].validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown"))) {
                         changes.modifiers.append(all.modifiers[i]);
                         changes.adjustments.append(all.adjustments[i]);
                     }
