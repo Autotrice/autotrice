@@ -118,15 +118,17 @@ struct TriggerScope
     bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
+    /// an AttackersDeclared trigger's own AttackedTarget$ `life<op><SVar>` properties (as written)
+    QStringList attackedLifeProps;
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
-    bool hasTriggeredAttackers = false; ///< Defined$ TriggeredAttackers: every attacker of a declaration
-    bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
-    bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
-    bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredAttackers = false;   ///< Defined$ TriggeredAttackers: every attacker of a declaration
+    bool hasTriggeredBlockers = false;    ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
+    bool hasTriggeredSources = false;     ///< Defined$ TriggeredSources: every source of a damage batch
+    bool hasTriggeredTargets = false;     ///< Defined$ TriggeredTargets: every thing a damage batch damaged
     bool hasTriggeredTappedCards = false; ///< Defined$ TriggeredSpellAbility>TappedCards: an AbilityCast event
     bool hasTriggeredSpellAbilityTargets =
         false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets

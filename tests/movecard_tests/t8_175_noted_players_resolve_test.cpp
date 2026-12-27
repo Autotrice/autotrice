@@ -17,6 +17,7 @@
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -33,7 +34,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -164,18 +167,54 @@ const char *kScripts[][2] = {
      "SVar:DBSecretsNote:DB$ Bookkeeping | RememberObjects$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | Defined$ Remembered\n"
      "SVar:DBCleanup:DB$ Bookkeeping | Defined$ Player | ClearNotedCardsFor$ Money,Friends,Secrets\n"},
+    // t8-980: Imposing Grandeur's shape.
+    {"grandeur",
+     "Name:Test Grandeur\nManaCost:3 R\nTypes:Sorcery\n"
+     "A:SP$ GenericChoice | TempRemember$ Chooser | Defined$ Player | Choices$ Discard,No | "
+     "SubAbility$ DBGrandWheel\n"
+     "SVar:Discard:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Discard | "
+     "SpellDescription$ Discard your hand\n"
+     "SVar:No:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Keep | SpellDescription$ No\n"
+     "SVar:DBGrandWheel:DB$ RepeatEach | RepeatPlayers$ Player.NotedForDiscard | "
+     "RepeatSubAbility$ DBWheelDiscard | SubAbility$ DBClearNotes\n"
+     "SVar:DBWheelDiscard:DB$ Discard | Mode$ Hand | Defined$ Player.IsRemembered | "
+     "SubAbility$ DBWheelDraw\n"
+     "SVar:DBWheelDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered\n"
+     "SVar:DBClearNotes:DB$ Bookkeeping | ClearNotedCardsFor$ Discard\n"
+     "SVar:X:Count$ValidBattlefield,Command Card.IsCommander+RememberedPlayerOwn$GreatestCardManaCost\n"},
+    // t8-979: Seize the Spotlight's script, verbatim.
+    {"seize",
+     "Name:Test Seize\nManaCost:2 R\nTypes:Sorcery\n"
+     "A:SP$ GenericChoice | Defined$ Opponent | Choices$ Fame,Fortune | TempRemember$ Chooser | ShowChoice$ True | "
+     "SubAbility$ DBFame | SpellDescription$ Each opponent chooses fame or fortune.\n"
+     "SVar:Fame:DB$ Pump | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | SpellDescription$ Fame\n"
+     "SVar:Fortune:DB$ Pump | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
+     "SpellDescription$ Fortune\n"
+     "SVar:DBFame:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFame | RepeatSubAbility$ GainControl | "
+     "SubAbility$ DBFortune | ClearRememberedBeforeLoop$ True\n"
+     "SVar:GainControl:DB$ GainControl | Choices$ Creature.RememberedPlayerCtrl | LoseControl$ EOT | Untap$ True | "
+     "AddKWs$ Haste\n"
+     "SVar:DBFortune:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBDraw | "
+     "ClearRememberedBeforeLoop$ True\n"
+     "SVar:DBDraw:DB$ Draw | SubAbility$ DBTreasure\n"
+     "SVar:DBTreasure:DB$ Token | TokenScript$ c_a_treasure_sac\n"},
+    {"titan", "Name:Test Titan\nManaCost:3 R R\nTypes:Creature Giant\nPT:5/5\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Noter", "Test Clearer", "Test Base Reader", "Test Refuser", "Test Twice",
-                             "Test Fortune Loop", "Test Ceremony", "Test Ceremony Nobody"}) {
+                             "Test Fortune Loop", "Test Ceremony", "Test Ceremony Nobody", "Test Grandeur",
+                             "Test Seize"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
     }
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Titan", "main");
+    }
+    for (int i = 0; i < 27; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -546,4 +585,153 @@ TEST_F(NotedPlayersResolveTest, CeremonyNobodyPicksANameAndNothingHappens)
     }
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
+}
+
+namespace
+{
+const char *kGrandeur =
+    "A:SP$ GenericChoice | TempRemember$ Chooser | Defined$ Player | Choices$ Discard,No | SubAbility$ DBGrandWheel\n"
+    "SVar:Discard:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Discard | "
+    "SpellDescription$ Discard your hand\n"
+    "SVar:No:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Keep | SpellDescription$ No\n"
+    "SVar:DBGrandWheel:DB$ RepeatEach | RepeatPlayers$ Player.NotedForDiscard | RepeatSubAbility$ DBWheelDiscard | "
+    "SubAbility$ DBClearNotes\n"
+    "SVar:DBWheelDiscard:DB$ Discard | Mode$ Hand | Defined$ Player.IsRemembered | SubAbility$ DBWheelDraw\n"
+    "SVar:DBWheelDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered\n"
+    "SVar:DBClearNotes:DB$ Bookkeeping | ClearNotedCardsFor$ Discard\n"
+    "SVar:X:Count$ValidBattlefield,Command Card.IsCommander+RememberedPlayerOwn$GreatestCardManaCost\n";
+} // namespace
+
+TEST(ImposingGrandeurSupportTest, TheWheelLoopIsNoLongerRefused)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Imposing Grandeur\nManaCost:3 R\nTypes:Sorcery\n") + QString::fromLatin1(kGrandeur));
+    QStringList all;
+    for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
+        all.append(a.reasons);
+    }
+    EXPECT_TRUE(all.isEmpty());
+}
+
+TEST_F(NotedPlayersResolveTest, TheDiscardChooserWheelsToTheirCommandersManaValueAndTheOtherKeepsTheirHand)
+{
+    startGame(true);
+    put(players[1], "Test Titan")->setCommander(true);
+    for (int i = 0; i < 3; ++i) {
+        put(players[1], "Test Bear", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 2; ++i) {
+        put(players[2], "Test Bear", ZoneNames::HAND);
+    }
+    Server_Card *spell = put(players[0], "Test Grandeur", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int hand2 = zone(players[2], ZoneNames::HAND)->getCards().size();
+    const int gy1 = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    ASSERT_GT(hand1, 0);
+    ASSERT_NE(hand1, 5);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Everyone chooses in turn order from the caster: 0 = Discard, 1 = No.
+    for (const auto &[who, pick] : {std::pair{players[0], 1u}, std::pair{players[1], 0u}, std::pair{players[2], 1u}}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(game->getPendingResolve()->responderId, who->getPlayerId());
+        GameEventStorage picked;
+        ASSERT_EQ(answer(who, game->getPendingResolve()->promptId, pick, picked), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 5) << "discarded the hand, drew the commander's MV";
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), gy1 + hand1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), hand2);
+    EXPECT_TRUE(noted("Discard").isEmpty()) << "the trailing clear dropped the notes";
+}
+
+TEST_F(NotedPlayersResolveTest, SeizeTheSpotlightCoverageNoLongerRefuses)
+{
+    const rules::CardScript script =
+        rules::CardScript::parse(QStringLiteral("Name:X\nManaCost:2 R\nTypes:Sorcery\n") +
+                                 QString::fromLatin1(kScripts[8][1]).section(QLatin1Char('\n'), 3));
+    QStringList all;
+    for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
+        all.append(a.reasons);
+    }
+    EXPECT_TRUE(all.isEmpty()) << all.join(",").toStdString();
+}
+
+class SeizeTest : public NotedPlayersResolveTest
+{
+protected:
+    void castSeize(unsigned pick1, unsigned pick2)
+    {
+        Server_Card *spell = put(players[0], "Test Seize", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        for (const auto &[who, pick] : {std::pair{players[1], pick1}, std::pair{players[2], pick2}}) {
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(game->getPendingResolve()->responderId, who->getPlayerId());
+            // Further prompts (the gain-control creature pick) answer with the first option.
+            GameEventStorage picked;
+            ASSERT_EQ(answer(who, game->getPendingResolve()->promptId, pick, picked), Response::RespOk);
+        }
+        while (game->getPendingResolve()) {
+            GameEventStorage picked;
+            Server_Player *responder = players[0];
+            for (Server_Player *p : players) {
+                if (p->getPlayerId() == game->getPendingResolve()->responderId) {
+                    responder = p;
+                }
+            }
+            ASSERT_EQ(answer(responder, game->getPendingResolve()->promptId, 0, picked), Response::RespOk);
+        }
+    }
+    int tableCount(Server_Player *p) const
+    {
+        return zone(p, ZoneNames::TABLE)->getCards().size();
+    }
+};
+
+TEST_F(SeizeTest, FameStealsOneCreatureUntappedWithHasteAndFortuneDrawsAndMakesATreasure)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    bear->setTapped(true);
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int table0 = tableCount(players[0]);
+    castSeize(0, 1);
+    EXPECT_EQ(tableCount(players[1]), 1) << "one creature left the fame player";
+    EXPECT_EQ(tableCount(players[0]), table0 + 2) << "stolen creature + one Treasure";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0 + 1) << "fortune draws one";
+    bool found = false;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == QLatin1String("Test Bear")) {
+            found = true;
+            EXPECT_FALSE(c->getTapped());
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST_F(SeizeTest, SecondCastWithTheSameOpponentSwitchingToFortuneStealsNothing)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    castSeize(0, 0);
+    EXPECT_EQ(tableCount(players[1]), 1);
+    const int mine = tableCount(players[0]);
+    castSeize(1, 0);
+    EXPECT_EQ(tableCount(players[1]), 1) << "the earlier Fame note is not counted again";
+    EXPECT_EQ(tableCount(players[0]), mine + 1) << "only the Treasure; the old Fame note does not count";
+}
+
+TEST_F(SeizeTest, FameWithNoCreatureDoesNothing)
+{
+    startGame();
+    const int mine = tableCount(players[0]);
+    castSeize(0, 0);
+    EXPECT_EQ(tableCount(players[0]), mine);
 }

@@ -177,9 +177,17 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// The `Attacking$` value of a Dig or ChangeZone that enters the creature attacking the trigger's defending player or
+/// a planeswalker they control. Rules, support check and server read this one literal.
+QString attackingDefenderOrPlaneswalkerForm();
+
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// t8-1045: an untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
+/// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
+/// server's planChosen both read this one helper.
+bool rememberedGainControlPick(const ScriptAbility &ability);
 /// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);
@@ -206,6 +214,15 @@ bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
 bool isRandomLibraryBottom(const ScriptAbility &ability);
 /// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
 bool asksRememberedExileMove(const ScriptAbility &ability);
+/// t8-1039: a "you may" move of the card an earlier link of the resolve imprinted out of exile (`Defined$ Imprinted |
+/// Origin$ Exile | Optional$ True`, Tainted Pact's "you may put that card into your hand"). Its handler asks once the
+/// earlier steps have shown the card, and its gate is read on the board they left.
+bool asksImprintedExileMove(const ScriptAbility &ability);
+/// Either of the moves above: the resolver pauses before it, so its question names a card that is shown.
+inline bool asksExiledCardMove(const ScriptAbility &ability)
+{
+    return asksRememberedExileMove(ability) || asksImprintedExileMove(ability);
+}
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);

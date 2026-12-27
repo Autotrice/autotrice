@@ -605,6 +605,17 @@ bool asksRememberedExileMove(const ScriptAbility &ability)
            ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
 }
 
+bool asksImprintedExileMove(const ScriptAbility &ability)
+{
+    const QString to = ability.param(QStringLiteral("Destination")).trimmed();
+    return ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted") &&
+           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile") &&
+           ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+           (to == QLatin1String("Hand") || to == QLatin1String("Battlefield") || to == QLatin1String("Graveyard")) &&
+           !ability.has(QStringLiteral("UnlessCost")) && !ability.has(QStringLiteral("OptionalDecider"));
+}
+
 /// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, as in
 /// Archdruid's Charm: "put it onto the battlefield tapped if it's a land card, otherwise into your hand"), to the
 /// battlefield (`Tapped$`) or the hand, gated by `ConditionDefined$ Remembered` / `ConditionPresent$`, and

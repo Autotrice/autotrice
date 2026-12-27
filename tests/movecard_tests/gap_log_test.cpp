@@ -123,6 +123,9 @@ public:
 const char *kRealCards[] = {"s/shahrazad.txt", "w/word_of_command.txt"};
 const char *kRealNames[] = {"Shahrazad", "Word of Command"}; // each still has an unsupported shape
 
+// The second name holds the first, and both hold a card's name.
+const char *kPlayerNames[] = {"Forest Fan", "Forest Fan Two"};
+
 std::string makeDeck()
 {
     DeckList deck;
@@ -151,6 +154,12 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(kPlayerNames[i]);
+            users[i].set_id(i + 1);
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
         const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
         if (folder.isEmpty()) {
             return;
@@ -160,12 +169,6 @@ protected:
             QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
             ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
             server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
-        }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_id(i + 1);
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
         }
     }
 
@@ -304,7 +307,31 @@ TEST_F(GapLogTest, RealCardsRecordTheirUnsupportedShapes)
     EXPECT_GE(withRecords, 2);
     // Players are never named in a record.
     const QByteArray json = gaplog::FileGapSink::toJson(report);
-    EXPECT_FALSE(json.contains("\"A\""));
+    EXPECT_FALSE(json.contains(kPlayerNames[0]));
+}
+
+TEST_F(GapLogTest, PlayerNamesInTheDetailAreReplaced)
+{
+    startGame(true);
+    int calls = 0;
+    const auto detailOf = [&](const QString &card, const QString &detail) {
+        // A new ability each time, so that no two calls are merged into one record.
+        gaplog::recordGap(game, QStringLiteral("refused:resolve"), card, QString::number(++calls), {}, detail);
+        return game->gapRecorder().snapshot().gaps.last().detail.toStdString();
+    };
+    const QString first = QString::fromLatin1(kPlayerNames[0]);
+    const QString second = QString::fromLatin1(kPlayerNames[1]);
+    EXPECT_EQ(detailOf(QStringLiteral("X"), QStringLiteral("%1 has no poison counter").arg(first)),
+              "PLAYER has no poison counter");
+    EXPECT_EQ(detailOf(QStringLiteral("X"), QStringLiteral("a card in %1's hand, not %2's").arg(second, first)),
+              "a card in PLAYER's hand, not PLAYER's");
+    // A card's name inside a player's name doesn't leave the rest of that name behind, nor the other way round.
+    EXPECT_EQ(detailOf(QStringLiteral("Forest"), QStringLiteral("%1 can't tap Forest").arg(second)),
+              "PLAYER can't tap CARDNAME");
+    EXPECT_EQ(detailOf(QStringLiteral("Forest Fan Club"), QStringLiteral("%1 can't tap Forest Fan Club").arg(first)),
+              "PLAYER can't tap CARDNAME");
+    // Only whole words are names.
+    EXPECT_EQ(detailOf(QStringLiteral("X"), QStringLiteral("Forest Fans.YouCtrl")), "Forest Fans.YouCtrl");
 }
 
 TEST_F(GapLogTest, AutomationOffRecordsNothing)

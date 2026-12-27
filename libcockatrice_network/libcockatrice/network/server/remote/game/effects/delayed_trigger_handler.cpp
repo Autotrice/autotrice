@@ -9,6 +9,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
@@ -231,10 +232,7 @@ public:
                        form.startsWith(QLatin1String("Targeted.")) || form.startsWith(QLatin1String("ParentTarget."))) {
                 const int dot = form.indexOf(QLatin1Char('.'));
                 const QString filter = dot < 0 ? QString() : form.mid(dot + 1).trimmed();
-                QList<EffectTarget> named = ctx.targets;
-                if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
-                    named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-                }
+                QList<EffectTarget> named = effectsupport::linkTargets(ctx);
                 if (named.isEmpty()) {
                     if (!spec.onlyIfRemembered) {
                         return QStringLiteral("this delayed trigger needs the target of an earlier link, and there is "

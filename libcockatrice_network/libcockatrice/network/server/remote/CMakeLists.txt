@@ -96,6 +96,8 @@ add_library(
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
   game/effects/counter_defined_handler.cpp
+  game/effects/counter_spell_handler.cpp
+  game/effects/mill_handler.cpp
   game/effects/multiply_counter_handler.cpp
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp
@@ -142,6 +144,7 @@ add_library(
   game/effects/connive_handler.cpp
   game/effects/control_player_handler.cpp
   game/effects/detain_handler.cpp
+  game/effects/destroy_handler.cpp
   game/effects/soulbond_handler.cpp
   game/effects/endure_handler.cpp
   game/effects/protection_all_handler.cpp
@@ -167,11 +170,14 @@ add_library(
   game/effects/peek_reveal_handler.cpp
   game/effects/reveal_look_handler.cpp
   game/effects/life_end_handler.cpp
+  game/effects/life_handler.cpp
   game/effects/discard_sacrifice_arm.cpp
   game/resolve_pause.cpp
   game/effects/damage_counter_removal.cpp
+  game/effects/damage_planner.cpp
+  game/effects/leave_planner.cpp
   game/effects/pump_arm.cpp
-  game/effects/deal_damage_arm.cpp
+  game/effects/deal_damage_handler.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/balance_handler.cpp

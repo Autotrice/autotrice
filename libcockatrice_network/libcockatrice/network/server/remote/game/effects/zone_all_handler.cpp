@@ -1135,6 +1135,10 @@ public:
                     !serverrules::canSacrifice(card, false, ctx.caster)) {
                     continue; // "can't be sacrificed" (Assault Suit, Sigarda): it stays
                 }
+                if (fromBattlefield && destination == QLatin1String(ZoneNames::EXILE) &&
+                    !serverrules::canExile(card, ctx.caster, ctx.game && ctx.game->isResolvingTriggered())) {
+                    continue; // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability leaves it where it is
+                }
                 if (fromExile && card->getFaceDown()) {
                     return QStringLiteral("a face-down card is among the exiled cards; resolve it by hand");
                 }
@@ -1268,7 +1272,7 @@ public:
             }
         }
         if (bottomRandom) {
-            std::shuffle(moves.begin(), moves.end(), *QRandomGenerator::global());
+            effectsupport::shuffleInPlace(moves, *QRandomGenerator::global());
         } else if (orderedLibrary) {
             QList<Server_Player *> orderOwners;
             QHash<Server_Player *, QList<int>> byOwner;
@@ -1356,10 +1360,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
-                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
-                                                           libraryX, atEot, exileFaceDown, counterType, counterAmount));
+        out.effects.append(std::make_shared<ZoneAllEffect>(
+            moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
+            ctx.sourceLabel(), tapped, libraryX, atEot, exileFaceDown, counterType, counterAmount));
         // CHANGEZONE-STATIC: after the move, the cards that reached the battlefield get the permanent animation a
         // `StaticEffect$` SVar names. The buff effect sits after the move, so one undo takes back both.
         if (!zoneSpec.staticEffect.isEmpty()) {
