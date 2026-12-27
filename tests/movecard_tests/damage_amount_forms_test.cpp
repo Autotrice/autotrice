@@ -396,6 +396,12 @@ protected:
     /// @p attacker (player 0's) attacks player @p defender and nobody blocks; the damage is not dealt yet.
     void attackUnblocked(Server_Card *attacker, int defender)
     {
+        attackBlockedBy(attacker, defender, nullptr);
+    }
+
+    /// The same, blocked by @p defender's @p blocker when there is one.
+    void attackBlockedBy(Server_Card *attacker, int defender, Server_Card *blocker)
+    {
         game->setActivePhase(5);
         Command_DeclareAttacker attack;
         attack.set_card_id(attacker->getId());
@@ -413,6 +419,13 @@ protected:
         {
             ResponseContainer rc(0);
             GameEventStorage ges;
+            if (blocker) {
+                Command_DeclareBlocker block;
+                block.set_card_id(blocker->getId());
+                block.set_attacker_player_id(0);
+                block.set_attacker_card_id(attacker->getId());
+                ASSERT_EQ(players[defender]->cmdDeclareBlocker(block, rc, ges), Response::RespOk);
+            }
             Command_ConfirmCombat confirm;
             confirm.set_step(Command_ConfirmCombat::BLOCKERS);
             ASSERT_EQ(players[defender]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
@@ -765,6 +778,7 @@ TEST_F(DamageAmountFormsTest, TheCombatPreviewShowsFog)
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
     typePt(attacker, "5/5");
     EndOfTurnBuff fog;
+    fog.targetPlayerId = 1;
     fog.combatFog = true;
     fog.sourceName = "Test Fog";
     game->addEotBuffs({fog});
@@ -774,4 +788,23 @@ TEST_F(DamageAmountFormsTest, TheCombatPreviewShowsFog)
     GameEventStorage dealt;
     ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
+}
+
+// The reported case: a 5/5 attacks Gisela's controller, whose 4/7 blocks it. 2 of the 5 damage lands on the 4/7, and
+// its 4 damage to the attacker is doubled.
+TEST_F(DamageAmountFormsTest, GiselaHalvesAndDoublesDamageBetweenABlockerAndItsAttacker)
+{
+    startGame();
+    put(players[1], "Test Gisela", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    typePt(attacker, "5/9");
+    typePt(blocker, "4/7");
+    ASSERT_NO_FATAL_FAILURE(attackBlockedBy(attacker, 1, blocker));
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, dealt), Response::RespOk);
+    EXPECT_EQ(blocker->getZone()->getName(), QString(ZoneNames::TABLE)) << summaryOf(dealt).toStdString();
+    EXPECT_EQ(blocker->getDamage(), 2) << summaryOf(dealt).toStdString();
+    EXPECT_EQ(attacker->getDamage(), 8) << summaryOf(dealt).toStdString();
 }
