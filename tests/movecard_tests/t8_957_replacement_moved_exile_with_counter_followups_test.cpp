@@ -92,14 +92,13 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"hitter",
-     "Name:Test Hitter\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
-     "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | ValidLKI$ "
-     "Creature.OppCtrl | ReplaceWith$ Exile\n"
-     "SVar:Exile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile | "
-     "RememberChanged$ True | SubAbility$ DBPutCounter\n"
-     "SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ HIT | SubAbility$ DBCleanup\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"hitter", "Name:Test Hitter\nManaCost:2 B\nTypes:Creature Human\nPT:2/2\n"
+               "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | ValidLKI$ "
+               "Creature.OppCtrl | ReplaceWith$ Exile\n"
+               "SVar:Exile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile | "
+               "RememberChanged$ True | SubAbility$ DBPutCounter\n"
+               "SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ HIT | SubAbility$ DBCleanup\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()

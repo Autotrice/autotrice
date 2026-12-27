@@ -1772,9 +1772,9 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, bool retiresEffect, QString &firstSvar)
 {
     // Only APIs with a registered handler can run inside a replacement body (planReplacementBody plans each link).
-    static const QSet<QString> apis = {"DelayedTrigger", "ImmediateTrigger", "Token",   "PutCounter", "Pump",
-                                       "Effect",         "AlterAttribute",   "AddTurn", "ChangeZone", "GainLife",
-                                       "Cleanup"};
+    static const QSet<QString> apis = {"DelayedTrigger", "ImmediateTrigger", "Token",          "PutCounter",
+                                       "Pump",           "Effect",           "AlterAttribute", "AddTurn",
+                                       "ChangeZone",     "GainLife",         "Cleanup"};
     // The planner reads the face's SVars with these names rewritten to what a replacement body names.
     QMap<QString, QString> svars = face.svars;
     for (QString &value : svars) {
