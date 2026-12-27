@@ -73,6 +73,10 @@ FaceSupport checkSupport(const CardFace &face);
 /// (`DefenderNotNearestToYouInChosenDirection$ True`).
 bool hasChosenDirectionStatic(const CardFace &face);
 
+/// Whether @p face is marked `SVar:NonStackingEffect:True`: a new copy of its effect replaces the older one
+/// (Mystic Barrier's "last chosen direction"), unlike a face that keeps its own (Pramikon).
+bool isNonStackingEffect(const CardFace &face);
+
 /// Whether @p trigger of @p face is an enters or battlefield Phase trigger that ends in a lone `DB$ ChooseDirection`
 /// (Mystic Barrier): the permanent keeps the choice. Dies, leaves and other Modes are not.
 bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger);

@@ -111,7 +111,8 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                 "Execute$ TrigChooseDirection | Secondary$ True | TriggerDescription$ choose left or right.\n"
                 "SVar:TrigChooseDirection:DB$ ChooseDirection\n"
-                "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x\n"},
+                "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x\n"
+                "SVar:NonStackingEffect:True\n"},
     {"plain", "Name:Test Plain Choice\nManaCost:2\nTypes:Enchantment\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
               "Execute$ T1 | TriggerDescription$ choose.\n"
@@ -120,6 +121,12 @@ const char *kScripts[][2] = {
              "PT:2/2\n"},
     {"blade", "Name:Test Blade\nManaCost:1 U\nTypes:Artifact Equipment\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
+    // Pramikon, Sky Rampart: the same static, kept on its own as it enters, and no NonStackingEffect
+    {"pramikon",
+     "Name:Test Pramikon\nManaCost:3\nTypes:Legendary Creature Wall\nPT:1/5\n"
+     "K:ETBReplacement:Other:ChooseDirection\n"
+     "SVar:ChooseDirection:DB$ ChooseDirection | SpellDescription$ As CARDNAME enters, choose left or right.\n"
+     "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x\n"},
 };
 
 std::string makeDeck()
@@ -127,7 +134,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
         for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Barrier",
-                                 "Test Plain Choice", "Test Bear", "Test Blade", "Test Field"}) {
+                                 "Test Plain Choice", "Test Bear", "Test Blade", "Test Field", "Test Pramikon"}) {
             deck.addCard(name, "main");
         }
     }
@@ -666,6 +673,54 @@ TEST_F(ChooseDirectionTest, TwoBarriersKeepOnlyTheLastChosenDirection)
     EXPECT_TRUE(second->getChosenParity().isEmpty());
     EXPECT_TRUE(attack(3).isEmpty());
     EXPECT_EQ(attack(1).size(), 1);
+}
+
+TEST_F(ChooseDirectionTest, ABarrierChoosingLeavesAPramikonsOwnDirectionAlone)
+{
+    seats = 4;
+    startGame();
+    // Pramikon (no NonStackingEffect) enters under player 3 and chooses left as it enters.
+    Server_Card *pramikon = put(players[3], "Test Pramikon", ZoneNames::STACK);
+    ASSERT_NE(pramikon, nullptr);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[3], pramikon, cast), Response::RespOk) << refusalOf(cast).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage left;
+    ASSERT_EQ(choose(players[3], pendingId(), 0, left), Response::RespOk);
+    ASSERT_EQ(pramikon->getChosenParity(), QStringLiteral("Left"));
+    // A Barrier enters under player 0 and chooses right: it replaces other Barriers' choices, not Pramikon's.
+    Server_Card *barrier = enterBattlefield(players[0], "Test Barrier");
+    ASSERT_NE(barrier, nullptr);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage trig;
+    ASSERT_EQ(resolve(players[0], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+    GameEventStorage right;
+    ASSERT_EQ(choose(players[0], pendingId(), 1, right), Response::RespOk);
+    EXPECT_EQ(barrier->getChosenParity(), QStringLiteral("Right"));
+    EXPECT_EQ(pramikon->getChosenParity(), QStringLiteral("Left")) << "the Barrier must not clear Pramikon's choice";
+    // Both statics bar: the seats on either side of player 0 are each barred by one of them.
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(a, nullptr);
+    auto attack = [&](int defender) {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = a->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false);
+    };
+    EXPECT_FALSE(attack(1).isEmpty());
+    EXPECT_FALSE(attack(3).isEmpty());
+    // Undoing the Barrier's choice puts nothing back on Pramikon and leaves its restriction in force.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(barrier->getChosenParity().isEmpty());
+    EXPECT_EQ(pramikon->getChosenParity(), QStringLiteral("Left"));
+    EXPECT_EQ(attack(1).size() + attack(3).size(), 1) << "Pramikon alone bars exactly one of the two neighbours";
 }
 
 TEST_F(ChooseDirectionTest, ADirectionNothingReadsStaysManual)

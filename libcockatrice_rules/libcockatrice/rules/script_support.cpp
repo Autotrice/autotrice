@@ -7867,6 +7867,13 @@ bool hasChosenDirectionStatic(const CardFace &face)
     return false;
 }
 
+bool isNonStackingEffect(const CardFace &face)
+{
+    return face.svars.value(QStringLiteral("NonStackingEffect"))
+               .trimmed()
+               .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+}
+
 bool isWitherDamageStatic(const ScriptAbility &ability)
 {
     return witherDamageLineOk(ability);

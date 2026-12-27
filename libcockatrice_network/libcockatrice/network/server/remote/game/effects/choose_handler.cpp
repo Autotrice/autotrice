@@ -911,8 +911,11 @@ public:
                     const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
                     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                         const rules::CardFace *otherFace = serverrules::faceOf(*ctx.library, card);
+                        // Only a face sharing the source's NonStackingEffect is replaced by this choice; one that keeps
+                        // its own direction (Pramikon) is left alone.
                         if (card != ctx.sourcePermanent && !card->getChosenParity().isEmpty() && otherFace &&
-                            rules::hasChosenDirectionStatic(*otherFace)) {
+                            rules::hasChosenDirectionStatic(*otherFace) && rules::isNonStackingEffect(*otherFace) &&
+                            face && rules::isNonStackingEffect(*face)) {
                             others.append(card);
                         }
                     }
