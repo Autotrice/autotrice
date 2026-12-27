@@ -1,5 +1,6 @@
 /** @file t8_1047_repeat_each_types_resolver_test.cpp
- *  @brief t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3): t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3)
+ *  @brief t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier +
+ * 3): t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -19,13 +20,13 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>

@@ -12717,19 +12717,19 @@ QString runResolveSegment(SegmentContext &seg,
                 group = qMax(group, it.value().first + 1);
             }
             if (plan.over == rules::RepeatEachPlan::Over::Types) {
-                // REPEAT-TYPES (CR 205.2a, 608.2c): one pass per distinct card type among the pool's cards, in the order
-                // they first appear; a card of several types counts for each. The type stands in for `ChosenType` in
-                // the pass's links (the pass is written out, so nothing reads a chosen type while it runs).
-                static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment", "Instant",
-                                                      "Kindred",  "Land",    "Planeswalker", "Sorcery", "Tribal"};
+                // REPEAT-TYPES (CR 205.2a, 608.2c): one pass per distinct card type among the pool's cards, in the
+                // order they first appear; a card of several types counts for each. The type stands in for `ChosenType`
+                // in the pass's links (the pass is written out, so nothing reads a chosen type while it runs).
+                static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
                 QStringList types;
                 for (Server_Card *each : std::as_const(subjects)) {
                     const rules::CardFacts facts =
                         factsOf(library, each, each->getZone()->getPlayer() == caster, false);
                     if (!facts.typesKnown) {
-                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.types-unknown"),
-                                            QStringLiteral("can't tell the types of %1; resolve it by hand")
-                                                .arg(nameOf(each)));
+                        return refuseRepeat(
+                            QStringLiteral("repeat:RepeatEach.types-unknown"),
+                            QStringLiteral("can't tell the types of %1; resolve it by hand").arg(nameOf(each)));
                     }
                     for (const QString &type : facts.types) {
                         if (cardTypes.contains(type) && !types.contains(type)) {
