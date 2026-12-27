@@ -289,7 +289,9 @@ public:
     void clearDrawOffers();
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     /// `recordGainHistory` false: the caller notes the gain itself (a LifeGained event records the turn history).
-    void changeLife(int delta, GameEventStorage &ges, bool recordGainHistory = true);
+    /// `undo` true: this reverts an earlier change, so it notes no LifeLost/LifeGained event and no history (the
+    /// resolve record restores the turn history).
+    void changeLife(int delta, GameEventStorage &ges, bool recordGainHistory = true, bool undo = false);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
     /// counters mirror onto life unless @p mirrorLife is false: infect damage from a commander changes the counter
     /// but not the life total). Returns false when the counter doesn't exist.

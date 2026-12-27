@@ -141,6 +141,9 @@ const char *kScripts[][2] = {
     {"life_you", "Name:Test Life You\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"lifelost_you", "Name:Test Life Lost You\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"life_opp", "Name:Test Life Opp\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ LifeGained | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -297,6 +300,7 @@ std::string makeDeck()
                              "Test Taps Opp",
                              "Test Life You",
                              "Test Life Opp",
+                             "Test Life Lost You",
                              "Test Target Self",
                              "Test Target First",
                              "Test Bolt",
@@ -758,6 +762,38 @@ TEST_F(EventTriggersTest, ResolvedGainLifeOffersLifeGainedToYouAndOpponentWatche
     EXPECT_EQ(offers(players[1]).size(), 1) << "the opponent's watcher sees my gain";
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), life);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, UndoOfAResolvedGainOffersNoLifeLostWatcher)
+{
+    startGame();
+    place(players[0], "Test Life Lost You", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a gain is not a loss";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "undoing a gain is not losing life";
+}
+
+TEST_F(EventTriggersTest, LifeGainedFirstTimeFiresAgainAfterTheFirstGainIsUndone)
+{
+    startGame();
+    place(players[0], "Test Life First", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the undone gain never happened, so this is the first time";
+}
+
+TEST_F(EventTriggersTest, DamageToAPlayerIsNotALifeGain)
+{
+    startGame();
+    place(players[0], "Test Life You", ZoneNames::TABLE);
+    place(players[1], "Test Life Opp", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Hurt", ZoneNames::STACK)), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
