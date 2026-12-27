@@ -174,6 +174,12 @@ const char *kScripts[][2] = {
               "SVar:DBCopy:DB$ CopyPermanent | Optional$ True | Defined$ Targeted | ConditionCheckSVar$ X | "
               "ConditionSVarCompare$ GE1\n"
               "SVar:X:Count$Monarch.1.0\n"},
+    // Deepfathom Echo's chain with a life gain in place of the explore: then it may become a copy of a creature picked
+    // as the trigger resolves.
+    {"echo", "Name:Test Echo\nManaCost:2 G U\nTypes:Creature Merfolk\nPT:4/4\n"
+             "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+             "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBClone\n"
+             "SVar:DBClone:DB$ Clone | Choices$ Creature.Other+YouCtrl | Optional$ True | Duration$ UntilEndOfTurn\n"},
     // Mistbreath Elder's upkeep: whether it may return itself depends on what its first part returned.
     {"elder", "Name:Test Elder\nManaCost:G\nTypes:Creature Frog\nPT:2/2\n"
               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigBounce\n"
@@ -222,8 +228,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pony", "Test Flamekin", "Test Luxa", "Test Relic", "Test Court", "Test Elder",
-                             "Test Sage", "Test Healer", "Test Medic", "Test Martyr", "Test Scholar", "Test Thief"}) {
+    for (const char *name :
+         {"Test Pony", "Test Flamekin", "Test Luxa", "Test Relic", "Test Court", "Test Elder", "Test Sage",
+          "Test Healer", "Test Medic", "Test Martyr", "Test Scholar", "Test Thief", "Test Echo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -542,6 +549,33 @@ protected:
         ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     }
 
+    /// The Echo's upkeep trigger starts to resolve; @p other: Test Pony is there to copy.
+    void echoUpkeep(bool other, Server_Card *&echo, Server_Card *&pony)
+    {
+        startGame();
+        echo = watcher("Test Echo");
+        ASSERT_NE(echo, nullptr);
+        if (other) {
+            pony = watcher("Test Pony");
+            ASSERT_NE(pony, nullptr);
+        }
+        Server_Card *offer = upkeepOffer();
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk) << uis[0]->reasons;
+    }
+
+    /// Answers the pending pick: its first card, or none.
+    Response::ResponseCode pick(bool first)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(game->getPendingResolve()->promptId);
+        if (first) {
+            cmd->add_option(0);
+        }
+        return send(players[0], command);
+    }
+
     /// Answers the pending yes/no question.
     Response::ResponseCode answer(bool yes)
     {
@@ -744,6 +778,74 @@ TEST_F(RegisteredConditionTest, TakingTheCrownBeforeTheResolveMakesATokenCopy)
     ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
     EXPECT_TRUE(court()->getCopyOf().isEmpty());
     EXPECT_EQ(onTable("Test Relic"), 2);
+}
+
+TEST_F(RegisteredConditionTest, WithNothingToCopyTheOptionalCopyIsSkippedAndTheRestHappens)
+{
+    Server_Card *echo = nullptr;
+    Server_Card *pony = nullptr;
+    ASSERT_NO_FATAL_FAILURE(echoUpkeep(false, echo, pony));
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(life(players[0]), 41) << uis[0]->reasons;
+    EXPECT_TRUE(echo->getCopyOf().isEmpty());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << uis[0]->reasons;
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, PickingTheCardToCopyIsTheOnlyQuestion)
+{
+    Server_Card *echo = nullptr;
+    Server_Card *pony = nullptr;
+    ASSERT_NO_FATAL_FAILURE(echoUpkeep(true, echo, pony));
+    ASSERT_NE(game->getPendingResolve(), nullptr) << uis[0]->reasons;
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards) << question().toStdString();
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 1);
+    ASSERT_EQ(pick(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(echo->getCopyOf(), QString("Test Pony")) << uis[0]->reasons;
+    EXPECT_EQ(life(players[0]), 41);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(echo->getCopyOf().isEmpty());
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, PickingNothingToCopyStillDoesTheRest)
+{
+    Server_Card *echo = nullptr;
+    Server_Card *pony = nullptr;
+    ASSERT_NO_FATAL_FAILURE(echoUpkeep(true, echo, pony));
+    ASSERT_NE(game->getPendingResolve(), nullptr) << uis[0]->reasons;
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards) << question().toStdString();
+    ASSERT_EQ(pick(false), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_TRUE(echo->getCopyOf().isEmpty());
+    EXPECT_EQ(life(players[0]), 41) << uis[0]->reasons;
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, ACreatureTheServerCantCopyCanStillBeDeclined)
+{
+    startGame();
+    Server_Card *echo = watcher("Test Echo");
+    Server_Card *pony = watcher("Test Pony");
+    ASSERT_NE(echo, nullptr);
+    ASSERT_NE(pony, nullptr);
+    pony->setFaceDown(true); // a legal choice, but the server doesn't copy a face-down creature
+    Server_Card *offer = upkeepOffer();
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk) << uis[0]->reasons;
+    ASSERT_NE(game->getPendingResolve(), nullptr) << uis[0]->reasons;
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm) << question().toStdString();
+    ASSERT_EQ(answer(false), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_TRUE(echo->getCopyOf().isEmpty());
+    EXPECT_EQ(life(players[0]), 41) << uis[0]->reasons;
 }
 
 TEST_F(RegisteredConditionTest, AConditionOnWhatAnEarlierPartReturnedIsStillAskedFirst)
