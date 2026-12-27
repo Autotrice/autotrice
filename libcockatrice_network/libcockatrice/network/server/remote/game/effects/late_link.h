@@ -18,7 +18,8 @@ struct LateLink
         UnlessReadsPick, ///< t8-796a: its UnlessCost$ reads a number an earlier link picks (or an earlier card's cost)
         UnlessPerPass,   ///< t8-796c: the same, on a RepeatEach pass body the chain walk judged (a store may carry it)
         VoteAfterQuestion, ///< t8-995b: a vote that waits for an earlier link's question (CR 608.2c)
-        RepeatPass         ///< t8-818a: a Repeat marker whose later passes are expanded, not spliced raw
+        RepeatPass,        ///< t8-818a: a Repeat marker whose later passes are expanded, not spliced raw
+        ClashAfterHandMove ///< #4403: a clash that waits for an earlier link that moves cards out of a hand
     };
     Why why = Why::UnlessReadsPick;
     int chainIndex = -1;

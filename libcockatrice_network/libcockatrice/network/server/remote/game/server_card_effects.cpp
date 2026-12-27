@@ -3983,8 +3983,15 @@ bool pausableChain(const rules::CardFace &face,
         }
         return !links.isEmpty();
     }
+    // #4403: a clash that waits for a hand move ends the planned chain; the links behind it are expanded, with it, in
+    // the resumed segment.
+    const bool endsInLateClash = resolvesegment::lateLinkIs(lateLinks, int(allLinks.size()) - 1,
+                                                            resolvesegment::LateLink::Why::ClashAfterHandMove);
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
+        if (endsInLateClash && i + 1 == links.size() && step.api == QLatin1String("Clash")) {
+            return true;
+        }
         if (step.isValid() && step.api == QLatin1String("GenericChoice") &&
             links.at(i).api != QLatin1String("GenericChoice")) {
             // t8-1034: the caster's choice was asked while the chain was planned and the branch picked is spliced in
@@ -7770,6 +7777,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     QStringLiteral("resolve"));
             }
         }
+    } else if (linkCheck.isEmpty() && minigames::clashWaitsForHandMove(link, chain)) {
+        // #4403: an earlier link moves cards out of a hand, and what it moves may change the library the clash reveals.
+        // The marker stands in the chain and the plan pauses before it, then expands the clash on resume (its own
+        // sub-links follow it there).
+        resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                    resolvesegment::LateLink::Why::ClashAfterHandMove);
+        chain.append(link);
+        return;
     } else if (linkCheck.isEmpty() &&
                minigames::expand(
                    link, face, library, caster, players, chain, ask,
@@ -10121,7 +10136,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         const resolvesegment::LateLink *late = resolvesegment::lateLinkAt(expansion.lateLinks, int(at));
-        if (late && late->why == resolvesegment::LateLink::Why::VoteAfterQuestion) {
+        if (late && (late->why == resolvesegment::LateLink::Why::VoteAfterQuestion ||
+                     late->why == resolvesegment::LateLink::Why::ClashAfterHandMove)) {
             judged = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")); // judged when it is expanded
         }
         const rules::LateUnless judgedLate = !resolvesegment::isLateUnless(late) ? rules::LateUnless::No
@@ -12746,19 +12762,27 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
+        const bool lateClash =
+            resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::ClashAfterHandMove);
+        if (lateClash ||
+            resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
             // t8-995b: a vote that follows a link asking at resolve time. The links before it run first (their
             // questions come first, CR 608.2c) and the vote is expanded, and asked, when the resolve carries on here.
             // Where the plan can't stop, asking it now would put it ahead of the earlier question: refused.
+            // #4403: a clash after a link that moves cards out of a hand waits the same way, for the library it
+            // reveals. Whether it can wait depends on the script alone, never on the cards in the hand.
+            const QString lateApi = lateClash ? QStringLiteral("Clash") : QStringLiteral("Vote");
             if (!steps.isEmpty()) {
                 if (!allowPause) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
-                                      QStringLiteral("Vote"), QStringLiteral("vote:late:no-pause"),
-                                      QStringLiteral("resolve"));
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, lateApi,
+                                      lateApi.toLower() + QStringLiteral(":late:no-pause"), QStringLiteral("resolve"));
+                    if (lateClash) {
+                        return QStringLiteral("this clash can't wait for the effects before it; resolve it by hand");
+                    }
                     return QStringLiteral("this vote can't be asked after the question before it; resolve it by hand");
                 }
                 pausedAtLink = linkIndex;
-                pauseApiName = QStringLiteral("Vote");
+                pauseApiName = lateApi;
                 break;
             }
             const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
@@ -12772,8 +12796,12 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
                 !lateState.repeatPass.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Vote"),
-                                  QStringLiteral("vote:late:tables"), QStringLiteral("resolve"));
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, lateApi,
+                                  lateApi.toLower() + QStringLiteral(":late:tables"), QStringLiteral("resolve"));
+                if (lateClash) {
+                    return QStringLiteral("this clash can't be planned after the effects before it; resolve it by "
+                                          "hand");
+                }
                 return QStringLiteral("this vote can't be planned after the question before it; resolve it by hand");
             }
             choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
