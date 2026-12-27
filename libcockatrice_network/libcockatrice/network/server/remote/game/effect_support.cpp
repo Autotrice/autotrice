@@ -3457,14 +3457,24 @@ void fillCause(const rules::CardScriptLibrary &library, const Server_Card *abili
         event.cause = rules::LineEvent::Cause::NoTrigger;
         return;
     }
-    // The trigger as printed: the ability on the stack stays what it is when its source has lost its abilities.
-    const Server_Card *source = ability->getOfferedTriggerSource();
-    const rules::CardFace *face = source ? serverrules::printedFaceOf(library, source) : nullptr;
+    // Read from the ability on the stack, as its resolve is: its source may be gone, or show another face by now.
     const int index = ability->getOfferedTrigger();
-    if (face && index >= 0 && index < face->triggers.size()) {
-        event.cause = rules::LineEvent::Cause::Trigger;
-        event.triggerKeyword = rules::LineFilters::keywordOfTrigger(face->triggers.at(index));
-    }
+    rules::ScriptAbility line;
+    if (index == rules::kGrantedTriggerOffer || isPrintedTriggerOffer(index)) {
+        const serverrules::FaceChoice choice = serverrules::chooseFace(library, ability);
+        if (!choice) {
+            return;
+        }
+        const rules::CardFace &face = choice.script->faces[choice.face];
+        line = index == rules::kGrantedTriggerOffer
+                   ? grantedTriggerLineOf(face, ability->getOfferedTriggerSvar().trimmed())
+                   : face.triggers.value(index);
+        if (!line.isValid()) {
+            return;
+        }
+    } // any other is made by an effect or a rule, so it comes from no keyword a line names
+    event.cause = rules::LineEvent::Cause::Trigger;
+    event.triggerKeyword = rules::LineFilters::keywordOfTrigger(line);
 }
 
 /// Asks @p spec's filters, held by @p holder and controlled by @p p, about @p placement.
@@ -3482,6 +3492,7 @@ rules::Match placementMatch(const rules::CardScriptLibrary &library,
     if (!placement.counterType.contains(QLatin1Char(','))) { // a list of kinds: any of them, so not known
         event.counterType = placement.counterType;
     }
+    event.unnamedCounter = placement.unnamedCounter;
     if (placement.source) {
         event.sourceIsYou = yesOrNo(placement.source == p);
     }
@@ -3546,6 +3557,17 @@ CounterPlacement CounterPlacement::onCard(const Server_Card *card,
     out.counterType = counterType;
     out.source = source;
     out.ability = ability;
+    return out;
+}
+
+CounterPlacement CounterPlacement::moreOf(const Server_Card *card,
+                                          const Server_Player *controller,
+                                          int counterId,
+                                          const Server_Player *source,
+                                          const Server_Card *ability)
+{
+    CounterPlacement out = onCard(card, controller, counterKindOf(card, counterId), source, ability);
+    out.unnamedCounter = out.counterType.isEmpty();
     return out;
 }
 
@@ -4589,27 +4611,12 @@ int usePreventShields(Server_Game *game,
                 auto *battlefield = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
                 if (battlefield && table->getName() == QLatin1String(ZoneNames::TABLE)) {
                     // COUNTER-REPLACE (CR 614.5): "that many plus one" and kin apply to these counters too.
-                    int landing = taken;
-                    if (library) {
-                        QList<Server_Player *> live;
-                        for (Server_AbstractPlayer *each : game->getPlayers()) {
-                            if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
-                                live.append(player);
-                            }
-                        }
-                        landing = replacedCounterCount(*library, live, target, battlefield,
-                                                       buff.preventFollowUpCounterType, taken, controller);
-                    }
-                    const int counterId = target->counterIdForType(buff.preventFollowUpCounterType);
-                    const int before = target->getCounter(counterId);
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = battlefield->getPlayerId();
-                    if (landing > 0 && mutators::setCardCounterByType(ges, battlefield->getPlayerId(), table, target,
-                                                                      buff.preventFollowUpCounterType, before + landing,
-                                                                      &counterStep)) {
-                        record.steps.append(counterStep);
-                    }
+                    const int landing =
+                        library ? replacedCounterCount(*library, serverrules::livePlayers(game), target, battlefield,
+                                                       buff.preventFollowUpCounterType, taken, controller)
+                                : taken;
+                    effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType,
+                                                landing, &record.steps, controller, false);
                 }
             }
         }
@@ -6231,16 +6238,21 @@ std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *ga
     return out;
 }
 
-void applyTurnFaceUpCounters(GameEventStorage &ges,
-                             int playerId,
-                             Server_CardZone *table,
-                             Server_Card *card,
-                             const QList<std::pair<QString, int>> &counters)
+QList<std::pair<QString, int>> applyTurnFaceUpCounters(GameEventStorage &ges,
+                                                       Server_Player *controller,
+                                                       Server_CardZone *table,
+                                                       Server_Card *card,
+                                                       const QList<std::pair<QString, int>> &counters)
 {
+    QList<std::pair<QString, int>> put;
     for (const auto &[type, amount] : counters) {
-        mutators::setCardCounterByType(ges, playerId, table, card, type,
-                                       card->getCounter(card->counterIdForType(type)) + amount);
+        const int before = card->getCounter(card->counterIdForType(type));
+        effecthandlers::addCounters(ges, controller, table, card, type, amount, nullptr, controller, false);
+        if (card->getCounter(card->counterIdForType(type)) != before) {
+            put.append({type, amount});
+        }
     }
+    return put;
 }
 
 void undoTurnFaceUpCounters(GameEventStorage &ges,
@@ -7756,7 +7768,8 @@ void addCounters(GameEventStorage &ges,
                  const QString &counterType,
                  int delta,
                  QList<ResolveUndoStep> *undoSteps,
-                 const Server_Player *source)
+                 const Server_Player *source,
+                 bool asItEnters)
 {
     if (delta <= 0) {
         return;
@@ -7768,7 +7781,9 @@ void addCounters(GameEventStorage &ges,
         if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
             effectsupport::CounterPlacement placement =
                 effectsupport::CounterPlacement::onCard(card, controller, counterType, source ? source : controller);
-            placement.entering = enteringWith(game, card);
+            if (asItEnters) {
+                placement.entering = enteringWith(game, card);
+            }
             const effectsupport::EventGateResult gate =
                 effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
                                            {}, QStringLiteral("enter"));

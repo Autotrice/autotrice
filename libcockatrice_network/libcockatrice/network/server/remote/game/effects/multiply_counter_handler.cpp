@@ -28,20 +28,12 @@ namespace
 
 const QString kFamily = QStringLiteral("MultiplyCounter");
 
-/// The kinds of counter @p card holds that a link with `CounterType$` @p type (empty: every kind) multiplies.
-QStringList kindsOn(const Server_Card *card, const QString &type)
+/// The ids of the counters @p card holds that a link with `CounterType$` @p type (empty: every kind) multiplies.
+QList<int> multipliedCounters(const Server_Card *card, const QString &type)
 {
-    if (!type.isEmpty()) {
-        return {type};
-    }
-    QStringList kinds;
-    const QMap<int, int> counters = card->getCounters();
-    for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
-        if (it.value() > 0) {
-            kinds.append(effectsupport::counterKindOf(card, it.key()));
-        }
-    }
-    return kinds;
+    QList<int> ids = type.isEmpty() ? card->getCounters().keys() : QList<int>{card->counterIdForType(type)};
+    ids.removeIf([card](int id) { return id < 0 || card->getCounter(id) <= 0; });
+    return ids;
 }
 
 struct Subject
@@ -72,23 +64,8 @@ public:
                 continue; // it left the battlefield since the plan
             }
             // The kinds to multiply, read from the live card: the named one, or every kind it has.
-            QList<int> ids;
-            if (type.isEmpty()) {
-                const QMap<int, int> counters = subject.card->getCounters();
-                for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
-                    ids.append(it.key());
-                }
-            } else {
-                const int id = subject.card->counterIdForType(type);
-                if (id >= 0) {
-                    ids.append(id);
-                }
-            }
-            for (const int id : ids) {
+            for (const int id : multipliedCounters(subject.card, type)) {
                 const int before = subject.card->getCounter(id);
-                if (before <= 0) {
-                    continue;
-                }
                 const QString kind = effectsupport::counterKindOf(subject.card, id);
                 int added = (multiplier - 1) * before;
                 if (library && !kind.isEmpty()) {
@@ -196,10 +173,10 @@ public:
         if (!subjects.isEmpty() && multiplier > 1) {
             if (ctx.library) {
                 for (const Subject &subject : std::as_const(subjects)) {
-                    for (const QString &kind : kindsOn(subject.card, type)) {
+                    for (const int id : multipliedCounters(subject.card, type)) {
                         if (const Server_Card *replacer = effectsupport::counterBlocker(
                                 *ctx.library, ctx.players,
-                                effectsupport::CounterPlacement::onCard(subject.card, subject.controller, kind,
+                                effectsupport::CounterPlacement::moreOf(subject.card, subject.controller, id,
                                                                         ctx.caster, ctx.spell))) {
                             return QStringLiteral("%1 changes how this happens; resolve it by hand")
                                 .arg(nameOf(replacer));

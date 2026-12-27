@@ -113,7 +113,8 @@ Match LineFilters::matches(const QString &holderZone,
 {
     Match m = zones.isEmpty() || holderZone.isEmpty() || zones.contains(holderZone) ? Match::Yes : Match::No;
     if (!counterType.isEmpty()) {
-        m = both(m, event.counterType.isEmpty()                                ? Match::Unknown
+        m = both(m, event.unnamedCounter                                       ? Match::No
+                    : event.counterType.isEmpty()                              ? Match::Unknown
                     : counterKey(event.counterType) == counterKey(counterType) ? Match::Yes
                                                                                : Match::No);
     }

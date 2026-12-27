@@ -2642,8 +2642,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (turnedUp) {
         // The counters are on the permanent before the TurnFaceUp triggers see it (they replace the turn-up itself).
         if (!turnUpCounters.isEmpty()) {
-            effectsupport::applyTurnFaceUpCounters(ges, playerId, zone, card, turnUpCounters);
-            lastFlipCounters = turnUpCounters;
+            lastFlipCounters = effectsupport::applyTurnFaceUpCounters(ges, controller, zone, card, turnUpCounters);
         }
         // T8-511: a choice the card asks as it turns up is answered first; the queue offers the TurnFaceUp event
         // once the answer is settled (a declined or timed-out question still turned it up).

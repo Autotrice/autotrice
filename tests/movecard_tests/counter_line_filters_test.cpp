@@ -22,11 +22,13 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -142,6 +144,91 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Train | "
      "TriggerDescription$ x\nSVar:Train:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"recomb", "Name:Test Recombiner\nManaCost:3\nTypes:Artifact Creature Construct\nPT:0/0\nK:Modular:3\n"},
+    // Real cards.
+    {"scales", "Name:Hardened Scales\n"
+               "ManaCost:G\n"
+               "Types:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+               "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ If one or more +1/+1 counters "
+               "would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.\n"
+               "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+               "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"season",
+     "Name:Doubling Season\n"
+     "ManaCost:4 G\n"
+     "Types:Enchantment\n"
+     "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken | "
+     "EffectOnly$ True | Description$ If an effect would create one or more tokens under your control, it creates "
+     "twice that many of those tokens instead.\n"
+     "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | EffectOnly$ "
+     "True | ReplaceWith$ DoubleCounters | Description$ If an effect would put one or more counters on a permanent you "
+     "control, it puts twice that many of those counters on that permanent instead.\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\n"
+     "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"zabaz", "Name:Zabaz, the Glimmerwasp\n"
+              "ManaCost:1\n"
+              "Types:Legendary Artifact Creature Insect\n"
+              "PT:0/0\n"
+              "K:Modular:1\n"
+              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCause$ Triggered.Modular | ValidCard$ "
+              "Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounter | "
+              "Description$ If a modular triggered ability would put one or more +1/+1 counters on a creature you "
+              "control, that many plus one +1/+1 counters are put on it instead.\n"
+              "SVar:AddOneMoreCounter:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+              "SVar:X:ReplaceCount$CounterNum/Plus.1\n"
+              "A:AB$ Destroy | Cost$ R | ValidTgts$ Artifact.YouCtrl | TgtPrompt$ Choose target artifact you control | "
+              "SpellDescription$ Destroy target artifact you control.\n"
+              "A:AB$ Pump | Cost$ W | KW$ Flying | Defined$ Self | SpellDescription$ CARDNAME gains flying until end "
+              "of turn.\n"},
+    {"apprentice", "Name:Iron Apprentice\n"
+                   "ManaCost:1\n"
+                   "Types:Artifact Creature Construct\n"
+                   "PT:0/0\n"
+                   "K:etbCounter:P1P1:1\n"
+                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ "
+                   "Card.Self+HasCounters | Execute$ TrigPutCounter | TriggerDescription$ When CARDNAME dies, if it "
+                   "had counters on it, put those counters on target creature you control.\n"
+                   "SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target "
+                   "creature you control | CounterType$ EachFromSource | EachFromSource$ TriggeredCardLKICopy\n"},
+    {"worker", "Name:Arcbound Worker\n"
+               "ManaCost:1\n"
+               "Types:Artifact Creature Construct\n"
+               "PT:0/0\n"
+               "K:Modular:1\n"},
+    {"radstorm", "Name:Radstorm\n"
+                 "ManaCost:3 U\n"
+                 "Types:Instant\n"
+                 "K:Storm\n"
+                 "A:SP$ Proliferate | SpellDescription$ Proliferate. (Choose any number of permanents and/or players, "
+                 "then give each another counter of each kind already there.)\n"},
+    {"faith",
+     "Name:Test of Faith\n"
+     "ManaCost:1 W\n"
+     "Types:Instant\n"
+     "A:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 3 | PreventionSubAbility$ FaithsReward | ShieldEffectTarget$ "
+     "Targeted | SpellDescription$ Prevent the next 3 damage that would be dealt to target creature this turn. For "
+     "each 1 damage prevented this way, put a +1/+1 counter on that creature.\n"
+     "SVar:FaithsReward:DB$ PutCounter | Defined$ ShieldEffectTarget | CounterType$ P1P1 | CounterNum$ PreventedDamage "
+     "| SpellDescription$ Put a +1/+1 counter on this creature for each 1 damage prevented this way.\n"},
+    {"hydra",
+     "Name:Hooded Hydra\n"
+     "ManaCost:X G G\n"
+     "Types:Creature Snake Hydra\n"
+     "PT:0/0\n"
+     "K:etbCounter:P1P1:X\n"
+     "SVar:X:Count$xPaid\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigToken | "
+     "TriggerDescription$ When CARDNAME dies, create a 1/1 green Snake creature token for each +1/+1 counter on it.\n"
+     "SVar:TrigToken:DB$ Token | TokenAmount$ Y | TokenScript$ g_1_1_snake | TokenOwner$ TriggeredCardController\n"
+     "SVar:Y:TriggeredCard$CardCounters.P1P1\n"
+     "K:Morph:3 G G\n"
+     "R:Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ AddCounters | ActiveZones$ Battlefield | Description$ "
+     "As CARDNAME is turned face up, put five +1/+1 counters on it.\n"
+     "SVar:AddCounters:DB$ PutCounter | Defined$ Self | CounterNum$ 5 | CounterType$ P1P1\n"},
+    {"vorel", "Name:Test Double Each\nManaCost:G U\nTypes:Sorcery\n"
+              "A:SP$ MultiplyCounter | ValidTgts$ Artifact,Creature,Land\n"}, // Vorel of the Hull Clade's ability
+    {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
 };
 
 std::string makeDeck()
@@ -376,6 +463,48 @@ protected:
         return noticeText(ges);
     }
 
+    /// @p player's Radstorm resolved with everything picked; false when it is refused.
+    bool proliferateAll(Server_Player *player)
+    {
+        GameEventStorage ges;
+        if (resolve(player, put(player, "Radstorm", ZoneNames::STACK), ges) != Response::RespOk) {
+            return false;
+        }
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending) {
+            return false;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
+                const auto &prompt = item->getGameEvent().GetExtension(Event_PromptRequest::ext).prompt();
+                for (int i = 0; i < prompt.options_size(); ++i) {
+                    cmd->add_option(static_cast<unsigned>(i));
+                }
+            }
+        }
+        return send(player, command) == Response::RespOk;
+    }
+
+    /// @p name enters for players[0], dies, and its trigger resolves aimed at @p target; returns the notice.
+    QString diesOnto(const QString &name, Server_Card *target)
+    {
+        Server_Card *card = enter(players[0], name);
+        EXPECT_EQ(countersOf(card, "P1P1"), 1);
+        EXPECT_EQ(moveCmd(players[0], card, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+        Server_Card *offer = offerOn(players[0]);
+        if (!offer) {
+            ADD_FAILURE() << "no trigger";
+            return {};
+        }
+        EXPECT_EQ(aim(players[0], offer, target), Response::RespOk);
+        GameEventStorage ges;
+        (void)resolve(players[0], offer, ges);
+        return noticeText(ges);
+    }
+
     static int countersOf(const Server_Card *card, const char *type)
     {
         return card->getCounter(card->counterIdForType(QString::fromLatin1(type)));
@@ -509,6 +638,95 @@ TEST_F(CounterLineFiltersTest, EnterCountersLeftToThePlayersComeWithANotice)
     EXPECT_EQ(countersOf(enter(players[0], "Test Cub"), "P1P1"), 0);
     EXPECT_TRUE(noticeText(*last).contains(QStringLiteral("Test Weird"))) << noticeText(*last).toStdString();
     EXPECT_EQ(countersOf(enter(players[1], "Test Cub"), "P1P1"), 2);
+}
+
+// A coloured counter (ids 0 to 5) has no name, so it is certainly not a +1/+1 counter.
+TEST_F(CounterLineFiltersTest, AnUnnamedCounterIsNotTheKindALineNames)
+{
+    startGame();
+    put(players[0], "Hardened Scales");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounter(0, 2));
+    ASSERT_TRUE(bear->setCounterByType("P1P1", 1));
+    EXPECT_TRUE(proliferateAll(players[0]));
+    EXPECT_EQ(bear->getCounter(0), 3);
+    EXPECT_EQ(countersOf(bear, "P1P1"), 3); // one more, plus one
+    EXPECT_EQ(cast(players[0], "Test Double Each", bear), QString());
+    EXPECT_EQ(bear->getCounter(0), 6);
+    EXPECT_EQ(countersOf(bear, "P1P1"), 7); // three more, plus one
+}
+
+TEST_F(CounterLineFiltersTest, ALineAboutEveryKindReadsAnUnnamedCounter)
+{
+    startGame();
+    put(players[0], "Doubling Season");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounter(0, 2));
+    EXPECT_TRUE(proliferateAll(players[0]));
+    EXPECT_EQ(bear->getCounter(0), 4);
+}
+
+// The card is gone when its trigger resolves; the trigger itself says whether it is modular.
+TEST_F(CounterLineFiltersTest, ADiesTriggerThatIsNotModularIsLeftAlone)
+{
+    startGame();
+    put(players[0], "Zabaz, the Glimmerwasp");
+    Server_Card *golem = put(players[0], "Test Golem");
+    EXPECT_EQ(diesOnto("Iron Apprentice", golem), QString());
+    EXPECT_EQ(countersOf(golem, "P1P1"), 1);
+    EXPECT_TRUE(diesOnto("Arcbound Worker", golem).contains(QStringLiteral("Zabaz")));
+    EXPECT_EQ(countersOf(golem, "P1P1"), 1);
+}
+
+TEST_F(CounterLineFiltersTest, CountersForPreventedDamageAreLeftToThePlayersWithANotice)
+{
+    for (const bool blocked : {false, true}) {
+        SCOPED_TRACE(blocked);
+        startGame();
+        if (blocked) {
+            put(players[0], "Test Weird");
+        }
+        Server_Card *bear = put(players[0], "Test Bear");
+        EXPECT_EQ(cast(players[0], "Test of Faith", bear), QString());
+        EXPECT_EQ(cast(players[1], "Test Zap", bear).contains(QStringLiteral("Test Weird")), blocked);
+        EXPECT_EQ(bear->getDamage(), 0);
+        EXPECT_EQ(countersOf(bear, "P1P1"), blocked ? 0 : 2);
+        delete game;
+        game = nullptr;
+    }
+}
+
+TEST_F(CounterLineFiltersTest, CountersForTurningFaceUpAreLeftToThePlayersWithANotice)
+{
+    for (const bool blocked : {false, true}) {
+        SCOPED_TRACE(blocked);
+        startGame();
+        if (blocked) {
+            put(players[0], "Test Weird");
+        }
+        Server_Card *hydra = put(players[0], "Hooded Hydra", ZoneNames::HAND);
+        CardToMove move;
+        move.set_card_id(hydra->getId());
+        move.set_face_down(true);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move},
+                                       zone(players[0], ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+        ASSERT_TRUE(hydra->getFaceDown());
+        Command_FlipCard flip;
+        flip.set_zone(ZoneNames::TABLE);
+        flip.set_card_id(hydra->getId());
+        flip.set_face_down(false);
+        ResponseContainer rc(0);
+        GameEventStorage up;
+        ASSERT_EQ(players[0]->cmdFlipCard(flip, rc, up), Response::RespOk); // it can always be turned up
+        EXPECT_FALSE(hydra->getFaceDown());
+        EXPECT_EQ(countersOf(hydra, "P1P1"), blocked ? 0 : 5);
+        EXPECT_EQ(noticeText(up).contains(QStringLiteral("Test Weird")), blocked);
+        EXPECT_EQ(players[0]->getLastFlipCounters().size(), blocked ? 0 : 1); // what an undo takes off again
+        delete game;
+        game = nullptr;
+    }
 }
 
 } // namespace

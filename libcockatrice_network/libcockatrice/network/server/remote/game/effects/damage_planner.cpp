@@ -351,6 +351,16 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         retiredEffects = retiredBefore;
         return result;
     }
+    if (counters > 0 && victimCard) {
+        if (const Server_Card *replacer = effectsupport::counterBlocker(
+                library, players,
+                effectsupport::CounterPlacement::onCard(victimCard, victim, counterType, caster, card))) {
+            replacedRefusal =
+                QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+            retiredEffects = retiredBefore;
+            return result;
+        }
+    }
     // t8-588: the once-only amount lines that just applied are used up with the rest of the resolve.
     for (int effectId : victimRetiredEffects) {
         if (!retiredEffects.contains(effectId)) {

@@ -43,6 +43,7 @@ struct LineEvent
     Match subjectIsYours = Match::Unknown; ///< NewPermanent: you control it. Player: it is you
     Match sourceIsYou = Match::Unknown;    ///< you are the player who does it (puts the counters)
     QString counterType;                   ///< any spelling (`P1P1`, `+1/+1`); empty when not known yet
+    bool unnamedCounter = false;           ///< a counter without a name (a plain coloured one): no kind a line can name
     Cause cause = Cause::Unknown;
     QString triggerKeyword;
 };

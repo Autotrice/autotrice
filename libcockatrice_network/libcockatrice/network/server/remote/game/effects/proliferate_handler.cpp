@@ -278,12 +278,10 @@ public:
                 const QMap<int, int> counters = ctx.library ? card->getCounters() : QMap<int, int>();
                 for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
                     const Server_Card *replacer =
-                        it.value() > 0
-                            ? effectsupport::counterBlocker(
-                                  *ctx.library, ctx.players,
-                                  effectsupport::CounterPlacement::onCard(
-                                      card, p, effectsupport::counterKindOf(card, it.key()), ctx.caster, ctx.spell))
-                            : nullptr;
+                        it.value() > 0 ? effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                                       effectsupport::CounterPlacement::moreOf(
+                                                                           card, p, it.key(), ctx.caster, ctx.spell))
+                                       : nullptr;
                     if (replacer) {
                         return QStringLiteral("%1 changes how counters are put on %2; proliferate by hand")
                             .arg(nameOf(replacer), nameOf(card));

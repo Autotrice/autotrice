@@ -1394,13 +1394,12 @@ public:
                 Subject &subject = subjects[i];
                 // CHOICES-PICK: a divided pick gives each chosen permanent its own share of the total.
                 const int base = perDefined ? perAmounts.value(i, 0) : splitChosen ? shares.value(i, 0) : it.value();
+                effectsupport::CounterPlacement placement = effectsupport::CounterPlacement::onCard(
+                    subject.card, subject.controller, it.key(), placer ? placer : ctx.caster, ctx.spell);
+                placement.unnamedCounter = it.key().isEmpty(); // EachExistingCounter$ on a plain coloured counter
                 if (const Server_Card *replacer =
-                        ctx.library && base > 0
-                            ? effectsupport::counterBlocker(
-                                  *ctx.library, ctx.players,
-                                  effectsupport::CounterPlacement::onCard(subject.card, subject.controller, it.key(),
-                                                                          placer ? placer : ctx.caster, ctx.spell))
-                            : nullptr) {
+                        ctx.library && base > 0 ? effectsupport::counterBlocker(*ctx.library, ctx.players, placement)
+                                                : nullptr) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.

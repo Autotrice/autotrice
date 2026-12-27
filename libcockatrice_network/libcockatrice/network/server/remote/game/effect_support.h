@@ -154,12 +154,13 @@ std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *ga
                                                                  Server_Card *card,
                                                                  Server_Player *controller);
 
-/// Adds @p counters to @p card (one mutator call per type), or takes them off again for an undo.
-void applyTurnFaceUpCounters(GameEventStorage &ges,
-                             int playerId,
-                             Server_CardZone *table,
-                             Server_Card *card,
-                             const QList<std::pair<QString, int>> &counters);
+/// Puts @p counters on @p card (once per type) and returns those that were put: a counter line the server can't apply
+/// leaves its kind to the players, with a notice. undoTurnFaceUpCounters takes the returned ones off again.
+QList<std::pair<QString, int>> applyTurnFaceUpCounters(GameEventStorage &ges,
+                                                       Server_Player *controller,
+                                                       Server_CardZone *table,
+                                                       Server_Card *card,
+                                                       const QList<std::pair<QString, int>> &counters);
 void undoTurnFaceUpCounters(GameEventStorage &ges,
                             int playerId,
                             Server_CardZone *table,
@@ -557,6 +558,12 @@ struct CounterPlacement
                                    const QString &counterType,
                                    const Server_Player *source,
                                    const Server_Card *ability = nullptr);
+    /// More of the counter @p counterId that @p card already has, which may be one without a name.
+    static CounterPlacement moreOf(const Server_Card *card,
+                                   const Server_Player *controller,
+                                   int counterId,
+                                   const Server_Player *source,
+                                   const Server_Card *ability = nullptr);
     /// On a permanent that isn't there yet or isn't picked yet (@p controller null when that isn't known either).
     static CounterPlacement onNewPermanent(const Server_Player *controller,
                                            const QString &counterType,
@@ -571,6 +578,7 @@ struct CounterPlacement
     const Server_Player *controller = nullptr;
     const Server_Player *player = nullptr;
     QString counterType; ///< any spelling; empty or a comma list when the kind isn't one known kind
+    bool unnamedCounter = false; ///< a counter without a name, as a plain coloured one: not a kind a line can name
     const Server_Player *source = nullptr;
     const Server_Card *ability = nullptr;
     /// Permanents entering together: their lines do not apply yet (CR 614.12), except the card's own.
