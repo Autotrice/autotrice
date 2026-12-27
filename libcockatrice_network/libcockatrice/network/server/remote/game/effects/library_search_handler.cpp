@@ -10,8 +10,6 @@
 // the resolve is planned again. Undo keeps the library order from before every shuffle, restores it, and then puts the
 // picked cards back where they were.
 
-#include "../../server.h"
-#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -239,13 +237,9 @@ public:
             if (mode != SearchMode::Remember) {
                 // An "enters under the control of an opponent of your choice" card can't be put onto a battlefield by
                 // a search: refuse before it moves rather than leave it under the searcher.
-                if (to->getName() == QLatin1String(ZoneNames::TABLE) && game && game->getRoom() &&
-                    game->getRoom()->getServer()) {
-                    const rules::CardScriptLibrary *guardLibrary = game->getRoom()->getServer()->getCardScriptLibrary();
-                    if (guardLibrary &&
-                        EnterBatch::refuseUnhonourableHandEntry(game, *guardLibrary, receiver, card, ges)) {
-                        continue;
-                    }
+                if (to->getName() == QLatin1String(ZoneNames::TABLE) &&
+                    EnterBatch::refuseUnhonourableHandEntry(game, receiver, card, ges)) {
+                    continue;
                 }
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id

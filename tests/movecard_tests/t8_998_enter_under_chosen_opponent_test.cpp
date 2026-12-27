@@ -227,7 +227,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -245,7 +245,7 @@ protected:
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
                           .commanderRules = false,
-                          .automateCardEffects = true};
+                          .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (int i = 0; i < count; ++i) {
@@ -712,6 +712,49 @@ int namedOnAnyTable(Server_Player *const *players, int count, const char *name)
 }
 } // namespace
 
+namespace
+{
+/// Casts Test Cloner (its enters trigger copies a permanent) and aims the offered trigger at @p target, then resolves it.
+void copyTriggerAt(Server_Game *game, Server_Player *caster, Server_Card *target, Server_Player *targetOwner)
+{
+    // Not put(): the copy trigger is offered from the move's events.
+    Server_CardZone *deck = caster->getZones().value(ZoneNames::DECK);
+    const QList<Server_Card *> cards = deck->getCards();
+    int index = -1;
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getName() == QLatin1String("Test Cloner")) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    CardToMove move;
+    move.set_card_id(index);
+    GameEventStorage moveGes;
+    ASSERT_EQ(caster->moveCard(moveGes, deck, {&move}, caster->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    game->offerTriggers(moveGes);
+    const auto stack = caster->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *trigger = stack.last();
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(caster->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(trigger->getId());
+    arrow.set_target_player_id(targetOwner->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(target->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(caster->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(trigger->getId());
+    ResponseContainer rrc(0);
+    GameEventStorage ges;
+    (void)caster->processGameCommand(command, rrc, ges);
+    ges.sendToGame(game);
+}
+} // namespace
+
 TEST_F(EnterUnderChosenTest, ACopyTokenOfAChosenControlPermanentIsRefusedBeforeAnyTokenExists)
 {
     startGame();
@@ -723,40 +766,8 @@ TEST_F(EnterUnderChosenTest, ACopyTokenOfAChosenControlPermanentIsRefusedBeforeA
     ASSERT_NE(original, nullptr);
     ASSERT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 1);
 
-    {
-        // Not put(): the copy trigger is offered from the move's events.
-        Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
-        const QList<Server_Card *> cards = deck->getCards();
-        int index = -1;
-        for (int i = 0; i < cards.size(); ++i) {
-            if (cards[i]->getName() == QLatin1String("Test Cloner")) {
-                index = i;
-            }
-        }
-        ASSERT_GE(index, 0);
-        CardToMove move;
-        move.set_card_id(index);
-        GameEventStorage moveGes;
-        ASSERT_EQ(players[0]->moveCard(moveGes, deck, {&move}, players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
-                  Response::RespOk);
-        game->offerTriggers(moveGes);
-    }
-    const auto stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
-    ASSERT_FALSE(stack.isEmpty());
-    Server_Card *trigger = stack.last();
-    Command_CreateArrow arrow;
-    arrow.set_start_player_id(players[0]->getPlayerId());
-    arrow.set_start_zone(ZoneNames::STACK);
-    arrow.set_start_card_id(trigger->getId());
-    arrow.set_target_player_id(players[2]->getPlayerId());
-    arrow.set_target_zone(ZoneNames::TABLE);
-    arrow.set_target_card_id(original->getId());
-    ResponseContainer rc(0);
-    GameEventStorage arrowGes;
-    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
-
     uis[0]->notices.clear();
-    resolve(players[0], trigger);
+    copyTriggerAt(game, players[0], original, players[2]);
     EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
     EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 1) << "no copy of Abby exists under any player";
     EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
@@ -771,13 +782,91 @@ TEST_F(EnterUnderChosenTest, ACopyTokenOfAChosenControlPermanentIsRefusedBeforeA
     EXPECT_EQ(onTable(players[2], "Test Abby"), original);
 }
 
+TEST_F(EnterUnderChosenTest, ACopyTokenOfAPermanentThatIsItselfACopyOfAChosenControlCardIsRefused)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setCopyOf("Test Abby"); // its copiable values are Abby's, so copyBlock's token-or-copy skip applies
+    const int before = int(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size());
+    uis[0]->notices.clear();
+    copyTriggerAt(game, players[0], bear, players[0]);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    // Only the cloner itself joined the battlefield: no token copy of the copy exists.
+    EXPECT_EQ(int(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size()), before + 1);
+    EXPECT_EQ(pendingId(), 0u);
+}
+
+TEST_F(EnterUnderChosenTest, ACopyTokenOfATokenScriptSourceWithTheChosenControlLineIsRefused)
+{
+    server.library.addTokenScript("abbytoken", QString::fromLatin1("Name:Abby Token\nManaCost:no cost\nTypes:Creature "
+                                                                   "Human\nPT:4/4\n") +
+                                                   QString::fromLatin1(kLine));
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setTokenScript("abbytoken");
+    const int before = int(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size());
+    uis[0]->notices.clear();
+    copyTriggerAt(game, players[0], bear, players[0]);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(int(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size()), before + 1);
+}
+
 TEST_F(EnterUnderChosenTest, ANullMoverIsRefusedNotLetThrough)
 {
     startGame();
     Server_Card *inHand = put(players[0], "Test Abby", ZoneNames::HAND);
     ASSERT_NE(inHand, nullptr);
     GameEventStorage ges;
-    EXPECT_TRUE(EnterBatch::refuseUnhonourableHandEntry(game, server.library, nullptr, inHand, ges));
+    EXPECT_TRUE(EnterBatch::refuseUnhonourableHandEntry(game, nullptr, inHand, ges));
+    EXPECT_EQ(inHand->getZone()->getName(), QString(ZoneNames::HAND)) << "the card stays where it was";
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr);
+    }
+}
+
+TEST_F(EnterUnderChosenTest, TheExemptionIsForTheOneCardNotForEveryMoveTheMoverMakes)
+{
+    startGame();
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::HAND);
+    Server_Card *captive = put(players[0], "Test Captive", ZoneNames::HAND);
+    ASSERT_NE(abby, nullptr);
+    ASSERT_NE(captive, nullptr);
+    CardToMove moveAbby;
+    moveAbby.set_card_id(abby->getId());
+    CardToMove moveCaptive;
+    moveCaptive.set_card_id(captive->getId());
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    {
+        const Server_AbstractPlayer::EnterControlHonoured honoured(players[0], abby);
+        GameEventStorage ges;
+        EXPECT_EQ(mutators::moveCard(players[0], ges, hand, {&moveCaptive}, table, 0, 0), Response::RespOk);
+        ges.sendToGame(game);
+        EXPECT_EQ(captive->getZone()->getName(), QString(ZoneNames::HAND))
+            << "another card moved in the same window is still checked";
+        GameEventStorage ges2;
+        EXPECT_EQ(mutators::moveCard(players[0], ges2, hand, {&moveAbby}, table, 0, 0), Response::RespOk);
+        ges2.sendToGame(game);
+        EXPECT_NE(onTable(players[0], "Test Abby"), nullptr) << "the honoured card passes";
+    }
+}
+
+TEST_F(EnterUnderChosenTest, WithAutomationOffEveryRouteLeavesTheMoveToThePlayers)
+{
+    startGame(false);
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::HAND);
+    ASSERT_NE(abby, nullptr);
+    GameEventStorage ges;
+    EXPECT_FALSE(EnterBatch::refuseUnhonourableHandEntry(game, players[0], abby, ges));
+    CardToMove move;
+    move.set_card_id(abby->getId());
+    EXPECT_EQ(mutators::moveCard(players[0], ges, players[0]->getZones().value(ZoneNames::HAND), {&move},
+                                 players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_NE(onTable(players[0], "Test Abby"), nullptr) << "manual mode: the move is the player's";
 }
 
 static Response::ResponseCode moveFromHand(Server_Game *game, Server_Player *player, const QList<Server_Card *> &cards)

@@ -4366,8 +4366,8 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             // The chosen player makes the move: a card enters the battlefield of the player who moves it, and that is
             // what notes its entry for the enters triggers.
             const Server_AbstractPlayer::CrossOwnerMoves cross(taker);
-            // Only this one move is let through the shared check, and only because the enter was planned above.
-            const Server_AbstractPlayer::EnterControlHonoured honoured(taker);
+            // Only this one card is let through the shared check, and only because the enter was planned above.
+            const Server_AbstractPlayer::EnterControlHonoured honoured(taker, card);
             if (!takerTable ||
                 mutators::moveCard(taker, ges, stack, {&move}, takerTable, 0, kAutoTableRow) != Response::RespOk) {
                 return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");

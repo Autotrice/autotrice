@@ -134,8 +134,9 @@ protected:
     bool sideboardLocked;
     bool freeformBattlefield = false;
     bool crossOwnerMoves = false; ///< see CrossOwnerMoves
-    bool enterControlHonoured = false; ///< see EnterControlHonoured
-    bool restoringSpell = false;  ///< see RestoringSpell
+    /// see EnterControlHonoured
+    const Server_Card *enterControlHonouredCard = nullptr;
+    bool restoringSpell = false; ///< see RestoringSpell
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
@@ -267,27 +268,28 @@ public:
         bool previous;
     };
 
-    /// While alive, moveCard() lets a card with an "enters under an opponent's control of your choice" line onto the
-    /// battlefield: the resolving permanent spell has planned that enter (EnterBatch::planPreMove) and puts the card on
-    /// the right battlefield itself. Any other move of such a card is refused in moveCard() before it moves.
+    /// While alive, moveCard() lets this one card, which has an "enters under an opponent's control of your choice"
+    /// line, onto the battlefield: the resolving permanent spell has planned that enter (EnterBatch::planPreMove) and
+    /// puts the card on the right battlefield itself. Any other card moved by the player meanwhile, and any other move
+    /// of such a card, is checked in moveCard() as usual.
     class EnterControlHonoured
     {
     public:
-        explicit EnterControlHonoured(Server_AbstractPlayer *_player)
-            : player(_player), previous(_player->enterControlHonoured)
+        EnterControlHonoured(Server_AbstractPlayer *_player, const Server_Card *card)
+            : player(_player), previous(_player->enterControlHonouredCard)
         {
-            player->enterControlHonoured = true;
+            player->enterControlHonouredCard = card;
         }
         ~EnterControlHonoured()
         {
-            player->enterControlHonoured = previous;
+            player->enterControlHonouredCard = previous;
         }
         EnterControlHonoured(const EnterControlHonoured &) = delete;
         EnterControlHonoured &operator=(const EnterControlHonoured &) = delete;
 
     private:
         Server_AbstractPlayer *player;
-        bool previous;
+        const Server_Card *previous;
     };
 
     /// While alive, a card moved onto the stack is a restore (an undo putting a resolved spell back), not a cast: no

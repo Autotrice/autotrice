@@ -988,17 +988,16 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 return Response::RespNameNotFound;
             }
 
-            // The one place every move onto a battlefield passes: a card that must enter under a player chosen as it
-            // enters (CR 614.12) never moves except as a resolving permanent spell that planned the choice. Refused
-            // here, before anything moves, so no route can put it on the wrong player's side.
-            if (!enterControlHonoured && game->getAutomateCardEffects() && targetIsTable &&
-                startzone->getName() != ZoneNames::TABLE) {
-                const rules::CardScriptLibrary *library =
-                    game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-                if (library && EnterBatch::refuseUnhonourableHandEntry(game, *library, this, card, ges)) {
-                    refusedEnter = true;
-                    continue;
-                }
+            // A card that must enter under a player chosen as it enters (CR 614.12) never moves except as a resolving
+            // permanent spell that planned the choice (EnterControlHonoured names that one card). Refused here, before
+            // anything moves. This covers moves through moveCard only: createTokenCard and make_card_handler.cpp put
+            // cards on a battlefield without it (issue #4411).
+            // A card moved face down has no abilities (CR 708.2), so no such line applies to it.
+            if (targetIsTable && startzone->getName() != ZoneNames::TABLE && card != enterControlHonouredCard &&
+                !shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone) &&
+                EnterBatch::refuseUnhonourableHandEntry(game, this, card, ges)) {
+                refusedEnter = true;
+                continue;
             }
 
             // A card entering face down is a creature with no other type (CR 708.2a): the row must not tell what it is.

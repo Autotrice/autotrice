@@ -300,8 +300,8 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
     }
 }
 
-/// Why @p card can't be copied by the server, or an empty string.
-QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+/// Why @p card can't be copied by the server, or an empty string: it is not a plain printed card on a battlefield.
+QString plainCopyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
         return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
@@ -320,8 +320,20 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
+    return {};
+}
+
+/// Why @p card can't be copied by the server, or an empty string. @p sourceIsCopy: the caller copies a token or a copy
+/// on purpose and has checked zone, face and prototype itself, so only the check every source shares is made.
+QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card, bool sourceIsCopy = false)
+{
+    if (!sourceIsCopy) {
+        if (const QString why = plainCopyBlock(library, card); !why.isEmpty()) {
+            return why;
+        }
+    }
     // CR 614.12: a token copy would be on the caster's battlefield before the opponent could be chosen, so every copy
-    // route that asks copyBlock refuses before any token exists.
+    // route refuses before any token exists. This is the one call of the check, for every kind of source.
     if (EnterBatch::entersUnderChosenControl(library, card)) {
         return QStringLiteral("%1 enters under an opponent's control of your choice, which a copy can't honour; copy "
                               "it by hand")
@@ -363,7 +375,7 @@ QString tokenCopyBlock(const rules::CardScriptLibrary &library, const Server_Car
     if (!modsOf(spec).isEmpty()) {
         return QStringLiteral("copy exceptions on a copy of the token %1 are done by hand").arg(nameOf(card));
     }
-    return {};
+    return copyBlock(library, card, true); // the check every source shares
 }
 
 /// COPY-LKI (CR 608.2h): the event card once it is no longer the permanent that set the trigger off. Its copiable
@@ -654,9 +666,9 @@ private:
     QString tokenScript; ///< set when a script token is copied (POPULATE)
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
-    CardRulesState::CopyMods mods;        ///< copy exceptions (CR 707.9) of the new tokens
+    CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
     Server_Card *imprintSource = nullptr; ///< armImprint: the permanent the new tokens are imprinted on
-    QList<Server_Card *> made; ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
+    QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
@@ -961,17 +973,9 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeCopyTokensOfPermanent(const r
     if (!face) {
         return refuse(QStringLiteral("the server has no script for %1; create the tokens by hand").arg(nameOf(copied)));
     }
-    if (copied->getTokenScript().isEmpty() && copied->getCopyOf().isEmpty()) {
-        if (const QString why = copyBlock(library, copied); !why.isEmpty()) {
-            return refuse(why);
-        }
-    }
-    // CR 614.12: a token copy of it would be on the caster's battlefield before the opponent could be chosen, so it is
-    // refused before any token exists, whatever the copied permanent is (a copy token reads the printed card's line).
-    if (EnterBatch::entersUnderChosenControl(library, copied)) {
-        return refuse(QStringLiteral("%1 enters under an opponent's control of your choice, which a copy token "
-                                     "can't honour; create the tokens by hand")
-                          .arg(nameOf(copied)));
+    const bool sourceIsCopy = !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty();
+    if (const QString why = copyBlock(library, copied, sourceIsCopy); !why.isEmpty()) {
+        return refuse(why);
     }
     const rules::CardFacts copyFacts = serverrules::factsOf(library, copied, true);
     if (!copied->getTokenScript().isEmpty()) {

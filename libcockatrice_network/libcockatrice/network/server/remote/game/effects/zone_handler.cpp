@@ -1297,11 +1297,9 @@ public:
         }
         // "Enters under the control of an opponent of your choice" can't be honoured by this move: planPreMove refuses
         // it first, and this is the last stop for a plan that reached here without it. The card stays where it is.
-        if (destination == QLatin1String(ZoneNames::TABLE) && game->getRoom() && game->getRoom()->getServer()) {
-            const rules::CardScriptLibrary *guardLibrary = game->getRoom()->getServer()->getCardScriptLibrary();
-            if (guardLibrary && EnterBatch::refuseUnhonourableHandEntry(game, *guardLibrary, enterer, card, ges)) {
-                return;
-            }
+        if (destination == QLatin1String(ZoneNames::TABLE) &&
+            EnterBatch::refuseUnhonourableHandEntry(game, enterer, card, ges)) {
+            return;
         }
         const int slot = int(from->getCards().indexOf(card));
         const QString name = card->getName();
