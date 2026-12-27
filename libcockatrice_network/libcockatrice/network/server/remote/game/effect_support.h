@@ -308,7 +308,10 @@ rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, co
 /// over @p cards, the cards this resolve imprinted; empty when it can. Only a `DigUntil | ImprintFound` may produce
 /// them (rules::imprintedPoolSplicable), and each card must be in a zone with an owner (the resolver pauses first, so
 /// they are where they landed). The result is a gap key.
-QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards);
+QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links,
+                               int marker,
+                               const QList<Server_Card *> &cards,
+                               bool typesLoop = false);
 
 /// RepeatEach `StartingWith$` (effects/repeat_expand.cpp): @p each in turn order (seat order, honouring a reversed
 /// turn order), starting with @p caster, or with the player after them when @p afterCaster (`Opponent`).
