@@ -1880,7 +1880,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             targetedOwnerPart = targetedOwnerPart || part.form == QLatin1String("TargetedOwner") ||
                                 part.form == QLatin1String("TargetedOrController");
         }
-        if (targetedCardPart && targetedOwnerPart) {
+        // The one readable pair (Reflector Mage): exactly `Targeted & TargetedOwner`, read by a single static that bars
+        // the owner from casting spells sharing the target's last-known name. The server keeps that name, not the card.
+        const QStringList staticNames = link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','));
+        const QString nameBarLine = staticNames.size() == 1 ? svars.value(staticNames.first().trimmed()) : QString();
+        const bool nameBarStatic = nameBarLine.contains(QLatin1String("Mode$ CantBeCast")) &&
+                                   nameBarLine.contains(QLatin1String("sharesNameWith RememberedLKI")) &&
+                                   nameBarLine.contains(QLatin1String("Caster$ Player.IsRemembered"));
+        QStringList partForms;
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            partForms.append(part.form);
+        }
+        if (targetedCardPart && targetedOwnerPart && nameBarStatic &&
+            partForms == QStringList{QStringLiteral("Targeted"), QStringLiteral("TargetedOwner")}) {
+            spec.remembersTargetedNames = true;
+        } else if (targetedCardPart && targetedOwnerPart) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
         }
         for (RememberObjectPart part : rememberObjectParts(spec.rememberObjects)) {
@@ -2010,11 +2024,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // with such a producer (or the source's stored memory).
                 ownerWordOk = !hasTarget;
                 break;
+            case Kind::Unsupported:
+                // `RememberedOwner.Opponent`: the opponents among the players an earlier link remembered; checkChain
+                // keeps it to a chain whose remembered set is players alone.
+                ownerWordOk = PlayerSpec::isRememberedOpponentWord(ownerWord) && !hasTarget && noCounts;
+                break;
             case Kind::OpponentOf: {
-                // `RememberedOwner.Opponent`: every opponent of the remembered cards' owner; the same producer.
+                // `RememberedOwner.Opponent` / `ImprintedOwner.Opponent`: every opponent of the remembered or
+                // imprinted cards' owner; the same producer.
                 const PlayerSpec inner = PlayerSpec::parse(ownerSpec.innerForm);
                 ownerWordOk =
-                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
+                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController ||
+                                   inner.kind == Kind::ImprintedOwner || inner.kind == Kind::ImprintedController);
                 break;
             }
             case Kind::TargetedPlayer:
@@ -2027,6 +2048,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // `Player.IsRemembered` (Chandra, Roaring Flame) / bare `Remembered`: the players an earlier link
                 // remembered; checkChain keeps them to chains with such a producer.
                 ownerWordOk = !hasTarget && noCounts;
+                break;
+            case Kind::ImprintedOwner:
+            case Kind::ImprintedController:
+                // The owner / controller of the cards the source imprinted; the server refuses when it has none and
+                // checkChain keeps it to chains with an imprinting producer (or the source's stored memory).
+                ownerWordOk = !hasTarget;
                 break;
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect

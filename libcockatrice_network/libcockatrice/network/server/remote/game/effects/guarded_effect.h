@@ -9,6 +9,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_rules_support.h"
 #include "link_condition_gate.h"
+#include "resolve_step.h"
 
 #include <QList>
 #include <QMap>
@@ -241,6 +242,10 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
                         const QMap<QString, QString> *svars = nullptr,
                         bool memoryReadable = false)
 {
+    // A second gate on the arm can't be measured again when the step runs (no half-measured AND).
+    if (rules::BranchPlan::hasArmGate(link)) {
+        return false;
+    }
     if (link.api == QLatin1String("Cleanup")) {
         // ClearImprinted$ emits a step, which the arm's deferred clear would run whatever the gate says.
         return link.param(QStringLiteral("ClearImprinted")).trimmed() != QLatin1String("True");
@@ -554,9 +559,6 @@ inline bool earlierLinkWrites(const QList<rules::ScriptAbility> &links, int inde
     return false;
 }
 
-/// Reads a link's condition against the live board. Built at planning, called when the step runs.
-using Reader = std::function<Verdict(GameEventStorage &ges)>;
-
 /// REFLEX-BOUND: what a guarded step found when it was reached; empty until then.
 using VerdictCell = std::shared_ptr<std::optional<Verdict>>;
 
@@ -638,9 +640,6 @@ inline Reader armReader(const std::shared_ptr<BranchGate> &gate, bool trueArm)
         return (verdict == Verdict::Run) == trueArm ? Verdict::Run : Verdict::Skip;
     };
 }
-
-/// Reads an amount when a step runs: false when it can't be read.
-using AmountReader = std::function<bool(GameEventStorage &ges, int &out)>;
 
 /// The context a guard measures with when its step runs: everything the planning context knew about who is resolving
 /// what, and nothing it predicted (no planned tokens, counters, damage or departures).
@@ -871,9 +870,10 @@ knownToFail(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> 
 inline rules::ScriptAbility neverHappening(const rules::ScriptAbility &link)
 {
     static const QSet<QString> replaced = {"ConditionCheckSVar", "ConditionSVarCompare", "OrOtherConditionSVarCompare"};
-    rules::ScriptAbility out = link;
+    const rules::ScriptAbility base = rules::BranchPlan::withoutArmGate(link);
+    rules::ScriptAbility out = base;
     out.params.clear();
-    for (const auto &pair : link.params) {
+    for (const auto &pair : base.params) {
         if (!replaced.contains(pair.first)) {
             out.params.append(pair);
         }

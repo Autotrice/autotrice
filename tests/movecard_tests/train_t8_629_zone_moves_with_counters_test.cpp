@@ -384,3 +384,67 @@ TEST_F(T8629Test, PickedPermanentIsExiledWithACounterAndUndoClearsIt)
     EXPECT_NE(find(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
     EXPECT_EQ(find(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), nullptr);
 }
+
+namespace
+{
+QStringList reasonsOf(const char *script)
+{
+    QStringList out;
+    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(script)).faces[0]);
+    for (const auto &a : s.abilities) {
+        out << a.reasons;
+    }
+    return out;
+}
+} // namespace
+
+namespace
+{
+// The card's real script (forge-cards nine_lives_familiar.txt), verbatim.
+const char *kNineLivesScript =
+    "Name:Nine-Lives Familiar\nManaCost:1 B B\nTypes:Creature Cat\nPT:1/1\n"
+    "K:etbCounter:REVIVAL:8:ValidCard$ Card.Self+wasCastByYou:This creature enters with eight revival counters on it "
+    "if you cast it.\n"
+    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self+counters_GE1_REVIVAL | "
+    "TriggerZones$ Battlefield | Execute$ TrigDelayTrigger | TriggerDescription$ When this creature dies, if it had a "
+    "revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of "
+    "the next end step.\n"
+    "SVar:TrigDelayTrigger:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | Execute$ "
+    "TrigReturn | RememberObjects$ TriggeredNewCardLKICopy | TriggerDescription$ Return this creature to the "
+    "battlefield with one fewer revival counter on it at the beginning of the next end step.\n"
+    "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ "
+    "Battlefield | GainControl$ True | WithCountersType$ REVIVAL | WithCountersAmount$ X\n"
+    "SVar:X:Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1\n";
+} // namespace
+
+TEST(ZoneMovesWithCounters, HeartShapedHerbReturnsFromGraveyardOrExileWithCounters)
+{
+    EXPECT_TRUE(
+        supported("Defined$ Remembered | Origin$ Graveyard,Exile | Destination$ Battlefield | GainControl$ True | "
+                  "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+    EXPECT_TRUE(supported("Defined$ Remembered | Origin$ Exile,Graveyard | Destination$ Battlefield | "
+                          "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+}
+
+TEST(ZoneMovesWithCounters, RememberedReturnWithCountersReadsOnlyGraveyardAndExile)
+{
+    // Hand and battlefield origin lists, a zero amount and another destination stay manual.
+    EXPECT_FALSE(supported("Defined$ Remembered | Origin$ Graveyard,Hand | Destination$ Battlefield | "
+                           "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+    EXPECT_FALSE(supported("Defined$ Remembered | Origin$ Battlefield,Graveyard | Destination$ Battlefield | "
+                           "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+    EXPECT_FALSE(supported("Defined$ Remembered | Origin$ Graveyard,Exile | Destination$ Battlefield | "
+                           "WithCountersType$ P1P1 | WithCountersAmount$ 0"));
+    EXPECT_FALSE(supported("Defined$ Remembered | Origin$ Graveyard,Exile | Destination$ Hand | "
+                           "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+}
+
+TEST(ZoneMovesWithCounters, NineLivesFamiliarLinesAreSupported)
+{
+    const QStringList r = reasonsOf(kNineLivesScript);
+    EXPECT_EQ(r.join(" ; ").toStdString(), std::string());
+    // A plain `TriggeredCard$` amount in the delayed chain would read the delayed trigger's own event: refused.
+    QString plain = QString::fromLatin1(kNineLivesScript);
+    plain.replace(QStringLiteral("SVar:X:Spawner>"), QStringLiteral("SVar:X:"));
+    EXPECT_FALSE(reasonsOf(plain.toLatin1().constData()).isEmpty());
+}

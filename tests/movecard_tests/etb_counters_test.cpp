@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_etb_counters.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
@@ -41,6 +42,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -998,6 +1000,54 @@ TEST_F(EtbCountersTest, RealBackupCardGrantsItsAbilities)
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     EXPECT_TRUE(game->getEotBuffs().first().addKeywords.contains("Deathtouch"));
     EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{"DamageTrig"});
+}
+
+TEST_F(EtbCountersTest, CreateTokensMakesTokensAndRecordsOneUndoStep)
+{
+    rules::TokenAppearance look;
+    look.name = "Test Soldier";
+    look.pt = "1/1";
+    look.types = "Creature Soldier";
+    look.row = 0;
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    const int before = table->getCards().size();
+    QList<ResolveUndoStep> steps;
+    GameEventStorage ges;
+    const QList<Server_Card *> made = effecthandlers::createTokens(ges, players[0], table, look, QString(), 3, &steps);
+    ASSERT_EQ(made.size(), 3);
+    EXPECT_EQ(table->getCards().size(), before + 3);
+    for (Server_Card *token : made) {
+        EXPECT_EQ(token->getName(), QString("Test Soldier"));
+        EXPECT_EQ(token->getPT(), QString("1/1"));
+    }
+    ASSERT_EQ(steps.size(), 1);
+    EXPECT_EQ(steps[0].kind, ResolveUndoStep::CreateTokens);
+    EXPECT_EQ(steps[0].playerId, players[0]->getPlayerId());
+    ASSERT_EQ(steps[0].createdTokenIds.size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(steps[0].createdTokenIds[i], made[i]->getId());
+    }
+}
+
+TEST_F(EtbCountersTest, CreateTokensWithZeroCountOrNoUndoListIsQuiet)
+{
+    rules::TokenAppearance look;
+    look.name = "Test Soldier";
+    look.pt = "1/1";
+    look.types = "Creature Soldier";
+    look.row = 0;
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    QList<ResolveUndoStep> steps;
+    GameEventStorage ges;
+    EXPECT_TRUE(effecthandlers::createTokens(ges, players[0], table, look, QString(), 0, &steps).isEmpty());
+    EXPECT_TRUE(steps.isEmpty());
+    EXPECT_EQ(effecthandlers::createTokens(ges, players[0], table, look, QString(), 2).size(), 2);
+    EXPECT_TRUE(steps.isEmpty());
+    const QList<Server_Card *> sized =
+        effecthandlers::createTokens(ges, players[0], table, look, QString(), 1, &steps, "3/3");
+    ASSERT_EQ(sized.size(), 1);
+    EXPECT_EQ(sized[0]->getPT(), QString("3/3"));
+    EXPECT_EQ(steps.size(), 1);
 }
 
 } // namespace

@@ -83,16 +83,16 @@ TEST(T8250TriggerParameters, PhaseNotPlayerTurnReadsOnlyTrue)
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("NotPlayerTurn"))) << joined(spec.unsupported).toStdString();
 }
 
-// The attacked player's land count (`Player.controlsLand_GE8`) and life comparison (`lifeGTX`) need facts of the
-// attacked player's board and life the offer does not fill yet; both forms stay manual.
-TEST(T8250TriggerParameters, AttackedCountAndLifeFormsStayManual)
+// The attacked player's land count (`Player.controlsLand_GE8`) needs facts of the attacked player's board the offer
+// does not fill yet, so it stays manual; the life comparison (`lifeGTX`) is filled since t8-947 (#4342).
+TEST(T8250TriggerParameters, AttackedCountStaysManualAndLifeFormIsRead)
 {
     const TriggerSpec lands =
         parseTrigger("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X");
     EXPECT_EQ(lands.attacks.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
     const TriggerSpec life =
         parseTrigger("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X");
-    EXPECT_EQ(life.attacks.unsupported, QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
+    EXPECT_TRUE(life.attacks.unsupported.isEmpty());
 }
 
 // Miss Highwater: an Always state trigger gated on a remembered player's counters. The gate is read (t8-771);

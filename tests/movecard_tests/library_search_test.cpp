@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -467,6 +468,20 @@ bool hasShuffle(const GameEventStorage &ges)
         }
     }
     return false;
+}
+
+/// The card reveals sent to every player.
+QList<Event_RevealCards> publicReveals(const GameEventStorage &ges)
+{
+    QList<Event_RevealCards> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_RevealCards::ext)) {
+            EXPECT_TRUE(item->getRecipients().testFlag(GameEventStorageItem::SendToOthers));
+            result.append(event.GetExtension(Event_RevealCards::ext));
+        }
+    }
+    return result;
 }
 
 TEST_F(LibrarySearchTest, StrippedPromptHidesMatchingCardCount)
@@ -1358,6 +1373,57 @@ TEST_F(LibrarySearchTest, RevealItInTheDescriptionNamesTheFoundCard)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].card_id(), -1);
     EXPECT_NE(notices[0].reason().find("Test Bear"), std::string::npos);
+}
+
+// #4301: "reveal it" shows everyone the found card itself, in the hand it went to.
+TEST_F(LibrarySearchTest, ARevealedFindIsShownToEveryone)
+{
+    startGame();
+    for (const char *name : {"Test Tutor", "Test Trinket Tutor"}) {
+        SCOPED_TRACE(name);
+        Server_Card *spell = cast(players[0], name);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_TRUE(publicReveals(ges).isEmpty()); // nothing is shown while the search is open
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+        const auto reveals = publicReveals(done);
+        ASSERT_EQ(reveals.size(), 1);
+        EXPECT_EQ(reveals[0].zone_name(), std::string(ZoneNames::HAND));
+        ASSERT_EQ(reveals[0].cards_size(), 1);
+        EXPECT_EQ(reveals[0].cards(0).name(), "Test Bear");
+    }
+}
+
+// #4301: a search that doesn't say "reveal" shows nobody anything.
+TEST_F(LibrarySearchTest, AFindThatIsNotRevealedIsShownToNobody)
+{
+    startGame();
+    for (const char *name : {"Test Any Tutor", "Test Must Tutor", "Test Quiet Tutor"}) {
+        SCOPED_TRACE(name);
+        Server_Card *spell = cast(players[0], name);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+        for (const GameEventStorage *events : {&ges, &done}) {
+            for (const auto *item : events->getGameEventList()) {
+                EXPECT_FALSE(item->getGameEvent().HasExtension(Event_RevealCards::ext));
+            }
+        }
+    }
+}
+
+// #4301: finding nothing reveals nothing.
+TEST_F(LibrarySearchTest, FindingNothingRevealsNothing)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, done), Response::RespOk);
+    EXPECT_TRUE(publicReveals(done).isEmpty());
 }
 
 // An unrestricted tutor ("a card") stays private.

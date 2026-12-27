@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -80,10 +81,9 @@ struct Batch
             firstCapped = firstCapped ? firstCapped : controller;
             return false;
         }
-        Server_Card *token =
-            controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()}, stack->getCards().size(), 0,
-                                        annotation.left(MAX_TEXT_LENGTH), true, *ges, false, QString(), QString(),
-                                        AbilityTokenMark{saga, -1, index});
+        Server_Card *token = effectsupport::createAbilityOffer(
+            controller, stack, {saga->getName(), saga->getProviderId()}, annotation.left(MAX_TEXT_LENGTH),
+            AbilityTokenMark{saga, -1, index}, *ges);
         ++created;
         if (made) {
             made->append({controller->getPlayerId(), token->getId()});
@@ -164,7 +164,7 @@ void enterSaga(Batch &batch,
             effectsupport::replacedCounterCount(*libraryOf(game), serverrules::livePlayers(game), saga, controller,
                                                 QStringLiteral("lore"), 1, controller, enteringWith(game, saga));
         if (amount > 0) {
-            addLoreCounters(controller, saga, amount, *batch.ges);
+            effecthandlers::addCounters(*batch.ges, controller, saga->getZone(), saga, QStringLiteral("lore"), amount);
         }
     }
 }

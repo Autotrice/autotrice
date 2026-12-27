@@ -2,6 +2,7 @@
 
 #include "server_etb_counters.h"
 
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -238,15 +239,10 @@ void applyEtbCounters(Server_Game *game,
             game->addEndStepDuty(duty);
         }
     }
-    EffectPlanContext ctx;
-    ctx.game = game;
-    ctx.caster = controller;
-    ctx.library = &library;
-    ctx.spell = card; // carries the X and kicker count the server recorded when it was cast
-    ctx.sourcePermanent = card;
+    // spell carries the X and kicker count the server recorded when it was cast
+    EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, card, &face.svars,
+                                                           serverrules::livePlayers(game));
     ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
-    ctx.svars = &face.svars;
-    ctx.players = serverrules::livePlayers(game);
     // Compleated: the starting loyalty was put on first; 2 fewer for each Phyrexian symbol paid with life (never below
     // 0). A copy or token was not cast, so it keeps all of it; a manual cast says nothing about how it was paid.
     if (face.keywords.contains(QStringLiteral("Compleated"))) {
@@ -297,14 +293,8 @@ void applyEtbCounters(Server_Game *game,
                                                        paid, controller, enteringSet);
         }
         if (paid > 0) {
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(card->getId());
-            cmd.set_counter_type("P1P1");
-            cmd.set_counter_value(card->getCounter(card->counterIdForType(QStringLiteral("P1P1"))) + paid);
-            ResponseContainer rc(0);
-            controller->cmdSetCardCounter(cmd, rc, ges);
-            serverrules::invalidateActiveEvalCache(game);
+            effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                        QStringLiteral("P1P1"), paid);
         }
     }
     for (const QString &keyword : face.keywords) {
@@ -374,15 +364,8 @@ void applyEtbCounters(Server_Game *game,
         // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
         amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount,
                                                      controller, enteringSet);
-        const int counterId = card->counterIdForType(etb.type);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(etb.type.toStdString());
-        cmd.set_counter_value(card->getCounter(counterId) + amount);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        serverrules::invalidateActiveEvalCache(game);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
+                                    amount);
     }
     // "As this enters, choose a creature type ... it enters with a counter for each creature you control of that type"
     // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
@@ -392,13 +375,27 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         int amount = 0;
-        if (card->getChosenType().isEmpty()) {
-            continue;
-        }
-        // `ChosenType` reads the type the card kept as it entered.
         RememberedCards chosen;
-        chosen.spellChosenType = card->getChosenType();
         EffectPlanContext counted = ctx;
+        if (repl.enterPrompt.choosePlayer) {
+            // `ChosenCtrl` reads the player the card kept as it entered (Canker Abomination).
+            Server_Player *picked = nullptr;
+            for (Server_Player *other : ctx.players) {
+                if (other->getPlayerId() == card->getChosenPlayerId()) {
+                    picked = other;
+                }
+            }
+            if (!picked) {
+                continue;
+            }
+            counted.chosenPlayer = picked;
+        } else {
+            if (card->getChosenType().isEmpty()) {
+                continue;
+            }
+            // `ChosenType` reads the type the card kept as it entered.
+            chosen.spellChosenType = card->getChosenType();
+        }
         counted.remembered = &chosen;
         if (!effectsupport::evalAmount(repl.enterPrompt.chooseCounterAmount, counted, &amount) || amount <= 0) {
             continue;
@@ -406,14 +403,8 @@ void applyEtbCounters(Server_Game *game,
         const QString type = repl.enterPrompt.chooseCounterType;
         amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, type, amount, controller,
                                                      enteringSet);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(type.toStdString());
-        cmd.set_counter_value(card->getCounter(card->counterIdForType(type)) + amount);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        serverrules::invalidateActiveEvalCache(game);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
+                                    amount);
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
@@ -442,15 +433,8 @@ void applyEtbCounters(Server_Game *game,
                 if (amount <= 0) {
                     continue;
                 }
-                const int counterId = card->counterIdForType(other.type);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(card->getId());
-                cmd.set_counter_type(other.type.toStdString());
-                cmd.set_counter_value(card->getCounter(counterId) + amount);
-                ResponseContainer rc(0);
-                controller->cmdSetCardCounter(cmd, rc, ges);
-                serverrules::invalidateActiveEvalCache(game);
+                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                            other.type, amount);
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -528,12 +512,40 @@ void applyBackupCounters(Server_Game *game,
     if (amount <= 0) {
         return;
     }
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::CardCounter;
-    step.playerId = targetController->getPlayerId();
-    const int before = target->getCounter(target->counterIdForType(type));
-    if (mutators::setCardCounterByType(ges, targetController->getPlayerId(), table, target, type, before + amount,
-                                       &step)) {
-        record.steps.append(step);
-    }
+    effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps);
 }
+
+namespace effecthandlers
+{
+
+QList<Server_Card *> createTokens(GameEventStorage &ges,
+                                  Server_Player *owner,
+                                  Server_CardZone *table,
+                                  const rules::TokenAppearance &look,
+                                  const QString &script,
+                                  int count,
+                                  QList<ResolveUndoStep> *undoSteps,
+                                  const QString &pt)
+{
+    QList<Server_Card *> made;
+    if (count <= 0 || !table) {
+        return made;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CreateTokens;
+    step.playerId = owner->getPlayerId();
+    for (int i = 0; i < count; ++i) {
+        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+        Server_Card *token =
+            owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+                                   true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+        made.append(token);
+        step.createdTokenIds.append(token->getId());
+    }
+    if (undoSteps) {
+        undoSteps->append(step);
+    }
+    return made;
+}
+
+} // namespace effecthandlers

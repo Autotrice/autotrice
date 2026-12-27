@@ -57,7 +57,7 @@ bool castModeIsRun(const QString &mode)
     return castModeIsRunImpl(mode);
 }
 
-SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
+SpellAbilitySelector SpellAbilitySelector::parse(const QString &text, bool allowFaceDownCast)
 {
     SpellAbilitySelector out;
     out.source = text.trimmed();
@@ -75,7 +75,11 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                 const QString p = prop.trimmed();
                 const bool negated = p.startsWith(QLatin1Char('!'));
                 const QString word = negated ? p.mid(1) : p;
-                if (isCastModeProp(word)) {
+                if (word == QLatin1String("isCastFaceDown") && !allowFaceDownCast) {
+                    // Only the pricing seam (server_mana.cpp) records the face-down fact; any other consumer
+                    // would read it as unknown, so the word stays a reason there.
+                    out.unsupported.append(p);
+                } else if (isCastModeProp(word)) {
                     term.castModes.append({word, !negated});
                 } else if (p.startsWith(QLatin1String("IsTargeting "))) {
                     term.isTargeting = true;
@@ -161,6 +165,8 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.foretell = true;
                 } else if (p == QLatin1String("Plotting")) {
                     term.plotting = true;
+                } else if (p == QLatin1String("Unlock")) {
+                    term.unlock = true;
                 } else if (p == QLatin1String("isTurnFaceUp")) {
                     term.turnFaceUp = true;
                 } else {
@@ -204,6 +210,18 @@ bool SpellAbilitySelector::namesSpecialAction() const
     for (const Term &term : terms) {
         if (term.base == QLatin1String("Static")) {
             return true;
+        }
+    }
+    return false;
+}
+
+bool SpellAbilitySelector::namesCastMode(const QString &mode) const
+{
+    for (const Term &term : terms) {
+        for (const auto &castMode : term.castModes) {
+            if (castMode.first == mode) {
+                return true;
+            }
         }
     }
     return false;
@@ -327,6 +345,11 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
                 result = both(result,
                               facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
+            }
+            if (term.unlock) {
+                // `Static.Unlock`: only unlocking a Room door as a special action is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Unlock ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);

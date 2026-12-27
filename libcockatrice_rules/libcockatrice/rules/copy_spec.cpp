@@ -137,6 +137,7 @@ struct Parser
                                                 "RemoveCardTypes",
                                                 "RemoveSubTypes",
                                                 "RememberTokens",
+                                                "ImprintTokens",
                                                 "TgtZone",
                                                 "NewName",
                                                 "Choices",
@@ -153,7 +154,7 @@ struct Parser
                                             "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
                                             "IntoPlayTapped",   "ChoiceZone",      "NewName",
                                             "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup",
-                                            "CloneZone"};
+                                            "CloneZone",        "ChoiceOptional",  "ExcludeChosen"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
@@ -819,6 +820,8 @@ struct Parser
             // the stack objects it copies (copy_spell_handler); the line's own resolve is unchanged.
             bool flag = false;
             boolFlag(key, value, flag);
+        } else if (key == QLatin1String("ImprintTokens")) {
+            boolFlag(key, value, spec.imprintTokens);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
         } else if (key == QLatin1String("RememberNewCard")) {
@@ -1031,6 +1034,10 @@ struct Parser
             validOf(value, spec.choicesSelector);
         } else if (key == QLatin1String("CloneTarget")) {
             cloneTarget(value);
+        } else if (key == QLatin1String("ChoiceOptional")) {
+            boolFlag(key, value, spec.choiceOptional);
+        } else if (key == QLatin1String("ExcludeChosen")) {
+            boolFlag(key, value, spec.excludeChosen);
         } else if (key == QLatin1String("CloneZone")) {
             if (value == QLatin1String("Battlefield")) {
                 spec.cloneZoneBattlefield = true;

@@ -23,8 +23,10 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -32,6 +34,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "library_ledger.h"
 #include "replacement_body.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
@@ -247,17 +250,7 @@ public:
             if (!nonland || !table) {
                 return;
             }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CreateTokens;
-            step.playerId = controller->getPlayerId();
-            for (int i = 0; i < tokens; ++i) {
-                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-                Server_Card *token =
-                    controller->createTokenCard(table, {look.name, QString(), kSoldierScript, look.types}, x, look.row,
-                                                look.annotation, true, ges, false, look.color, look.pt);
-                step.createdTokenIds.append(token->getId());
-            }
-            undoSteps.append(step);
+            effecthandlers::createTokens(ges, controller, table, look, kSoldierScript, tokens, &undoSteps);
             return;
         }
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
@@ -400,7 +393,9 @@ public:
         const int left = qMax(1, link.param(QStringLiteral("ConniveLeft"), QStringLiteral("1")).toInt());
         const int subjectId = link.param(kStageSubject).toInt();
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, left, {}, effectsupport::DrawBodies::Allow);
+            ctx.game, *ctx.library, controller, left,
+            ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
+            effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             return refuse(drawPlan.refusalReason, drawPlan.gapApi);
         }
@@ -486,8 +481,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        if (hand->getCards().isEmpty()) {
-            // Nothing to discard, but the creature still connived (CR 701.50a): announce it.
+        if (hand->getCards().isEmpty() || !serverrules::canDiscard(controller, ctx.caster)) {
+            // Nothing to discard (or a "can't discard" static stops this cause making the player), but the creature
+            // still connived (CR 701.50a): announce it.
             out.effects.append(
                 std::make_shared<ConniveEffect>(ctx.library, controller, subject, QList<int>(), 0, 0, 0, 0));
             chainNext();
@@ -658,7 +654,8 @@ public:
         // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, num + extra, {},
+            ctx.game, *ctx.library, controller, num + extra,
+            ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
             recruit ? effectsupport::DrawBodies::Refuse : effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
@@ -759,6 +756,14 @@ public:
                                    .arg(restParam(rest));
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
+        }
+        if (!serverrules::canDiscard(controller, ctx.caster)) {
+            // The discard can't be asked up front here; a "can't discard" static stops it, so it stays manual.
+            const QString reason =
+                QStringLiteral("a static stops %1 discarding; resolve it by hand").arg(controller->getPlayerName());
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
         QList<int> discardIds;
         int drawnDiscards = 0;

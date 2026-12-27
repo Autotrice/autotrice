@@ -274,6 +274,7 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
+    bool resolvingTriggered = false; ///< the effect resolving now is a triggered ability's
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -452,19 +453,21 @@ public:
     /// gates stay in doStartGameIfReady. @p keep is a restart: seats stay as they are, no d20, the activator goes
     /// first, and the kept cards enter the activator's battlefield as new objects. nullptr is an ordinary start.
     void beginNewGame(const RestartRequest *keep);
-    /// Asks for a restart once the current command is over: runs from the epilogue (applyAdvisorySbas) when the stack
-    /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
+    /// Asks for a restart once the current command is over: runs from the epilogue, whatever is still on the stack or
+    /// asked (CR 727.1: the old game is over). The restart clears the undo history and cannot be undone.
     void requestRestart(const RestartRequest &request);
     /// Drops a request that has not run (undo of the effect that made it); does nothing once it has run.
     void cancelRestart();
     bool hasPendingRestart() const;
-    /// Whether the pending restart may run now: the stack is empty and no resolve waits.
+    /// Whether a restart is asked for that runs as soon as the current command is over.
     bool restartReady() const;
     /// Runs the pending restart when it is ready; true when it ran. Call only once a command is over (its undo scope
     /// finished and journaled), never from inside one: the restart resets the resolve history the scope diffs against.
     bool runPendingRestart(GameEventStorage &ges);
 
 private:
+    /// #2584: the test players (#2325) draw their opening hands as the game starts; a person draws their own.
+    void drawTestPlayerHands();
     /// Puts the cards @p keep names into their owners' exile in the rebuilt zones, and returns them.
     QList<Server_Card *> exileKeptCards(const RestartRequest &keep);
     /// Puts @p kept onto the activator's battlefield, with their enters replacements.
@@ -816,6 +819,15 @@ public:
     {
         resolvingControllerId = playerId;
     }
+    /// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: true while a triggered ability's effect resolves.
+    bool isResolvingTriggered() const
+    {
+        return resolvingTriggered;
+    }
+    void setResolvingTriggered(bool triggered)
+    {
+        resolvingTriggered = triggered;
+    }
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
     {
@@ -994,7 +1006,9 @@ public:
     }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
-    void noteTappedForMana(QObject *card, int playerId, const QString &produced);
+    /// @p nonManaAbility: a stack-resolved Mana effect of a non-mana ability added it (ManaAdded `!ManaAbility`); the
+    /// event's letters then end with '*'.
+    void noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility = false);
     /// Remembers that the player @p playerId became the target of a spell or ability @p sourceCard on a stack that
     /// @p sourceControllerId controls (BecomesTarget with `ValidTarget$ You`). Nothing when automation is off.
     void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);
@@ -1107,6 +1121,9 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
+    /// The same for a created token, which no move brings: @p entered is its Entered event. All tokens one command
+    /// makes are one batch ("whenever one or more tokens enter").
+    void noteTokenBatch(const TriggerEvent &entered);
     /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
     /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
     /// play once the move is done). Defined here because the events are private to this class.
@@ -1263,6 +1280,10 @@ public:
     /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
     /// EffectStatics, ControlEffects, and EndOfTurnBuffs (1+; 0 means unstamped).
     quint64 nextTimestamp();
+    /// The next number in the order choices are made (1+; 0 means no choice). A ChooseDirection kept on a permanent
+    /// stores it, and the latest choice still on the battlefield is the one that applies. Never reused, so an undo
+    /// restores the permanent's own number and leaves the counter alone.
+    quint64 nextChoiceSequence();
     /// LAYER-2-CONTROL (CR 613.1b, 613.7): unified control-changing effects ordered by timestamp and Duration.
     const QList<ControlEffect> &getControlEffects() const;
     /// Adds @p entry under a fresh unique effectId (stamping nextTimestamp() if timestamp == 0) and returns it.

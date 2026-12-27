@@ -106,7 +106,8 @@ QString countedZone(const QString &validSuffix)
 bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
                            const QList<rules::ScriptAbility> &pass,
                            const EffectPlanContext &ctx,
-                           int *out)
+                           int *out,
+                           bool live)
 {
     if (!ctx.remembered || !ctx.library) {
         return false;
@@ -115,7 +116,17 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
     const bool imprinted = zone.captured(2) == QLatin1String("Imprinted");
     static const QMap<QString, QString> noSvars;
     const QPair<QString, QString> zones = rules::plannedSetZones(pass, ctx.svars ? *ctx.svars : noSvars);
-    if (counted.isEmpty() || (imprinted ? zones.second : zones.first) != counted) {
+    if (counted.isEmpty() || (!live && (imprinted ? zones.second : zones.first) != counted)) {
+        return false;
+    }
+    // t8-988: after the pass ran, only the cards of the set that really are in the counted zone count.
+    static const QMap<QString, QString> zoneNames = {
+        {QStringLiteral("Battlefield"), QString::fromLatin1(ZoneNames::TABLE)},
+        {QStringLiteral("Hand"), QString::fromLatin1(ZoneNames::HAND)},
+        {QStringLiteral("Exile"), QString::fromLatin1(ZoneNames::EXILE)},
+        {QStringLiteral("Graveyard"), QString::fromLatin1(ZoneNames::GRAVE)},
+        {QStringLiteral("Library"), QString::fromLatin1(ZoneNames::DECK)}};
+    if (live && !zoneNames.contains(counted)) {
         return false;
     }
     QString filter = zone.captured(0);
@@ -130,6 +141,9 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
         if (!card || !card->getZone()) {
             return false;
         }
+        if (live && card->getZone()->getName() != zoneNames.value(counted)) {
+            continue;
+        }
         const bool mine = card->getZone()->getPlayer() == ctx.caster;
         const rules::Match match = valid.matches(serverrules::factsOf(*ctx.library, card, mine));
         if (match == rules::Match::Unknown) {
@@ -141,9 +155,38 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
     return true;
 }
 
+/// How many of the imprinted cards match @p present, with `Remembered` in it read as this resolve's remembered set.
+bool imprintedMatching(const QString &present, const EffectPlanContext &ctx, int *out)
+{
+    if (!ctx.remembered || !ctx.library || !ctx.remembered->produced) {
+        return false;
+    }
+    const rules::ValidSelector valid = rules::ValidSelector::parse(present);
+    if (!valid.isSupported()) {
+        return false;
+    }
+    int count = 0;
+    for (const Server_Card *card : ctx.remembered->imprinted) {
+        if (!card || !card->getZone()) {
+            return false;
+        }
+        const bool mine = card->getZone()->getPlayer() == ctx.caster;
+        rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine);
+        applyRememberedRef(facts, ctx.remembered);
+        const rules::Match match = valid.matches(facts);
+        if (match == rules::Match::Unknown) {
+            return false;
+        }
+        count += match == rules::Match::Yes ? 1 : 0;
+    }
+    *out = count;
+    return true;
+}
+
 } // namespace
 
-RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why)
+RepeatVerdict
+repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live)
 {
     const QString head = marker.param(QStringLiteral("RepeatSubAbility")).trimmed();
     if (!ctx.svars || !rules::ScriptAbility::parse(ctx.svars->value(head)).isValid()) {
@@ -175,54 +218,79 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
     const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
     const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
     const QString present = marker.param(QStringLiteral("RepeatPresent")).trimmed();
-    // Forge reads only RepeatCompare$ for RepeatDefined/RepeatPresent, and RepeatSVarCompare$ for RepeatCheckSVar
-    const QString compareKey =
-        svarKey.isEmpty() ? QStringLiteral("RepeatCompare") : QStringLiteral("RepeatSVarCompare");
-    rules::ConditionCompare cmp; // Forge default: GE 1
-    if (marker.has(compareKey) && !rules::ConditionCompare::parse(marker.param(compareKey), cmp)) {
-        *why = QStringLiteral("repeat:check:compare");
-        return RepeatVerdict::Refuse;
-    }
-    int left = 0;
-    int right = cmp.value;
-    bool ok = true;
-    RememberedCards view;
-    if (!svarKey.isEmpty()) {
-        static const QRegularExpression zoneSet(QStringLiteral("^Count\\$Valid(\\w*) .*Is(Remembered|Imprinted)"));
-        const QRegularExpressionMatch zone =
-            ctx.svars ? zoneSet.match(ctx.svars->value(svarKey).trimmed()) : QRegularExpressionMatch();
-        if (zone.hasMatch()) {
-            // the planned set reaches the zone the check counts: read the set, not the cards' live zones
-            ok = countPlannedSetInZone(zone, passLinks, ctx, &left);
-        } else {
-            ok = amountOf(marker, QStringLiteral("RepeatCheckSVar"), ctx, &left);
+    // Forge reads only RepeatCompare$ for RepeatDefined/RepeatPresent, and RepeatSVarCompare$ for RepeatCheckSVar.
+    // With both given, each check is tested on its own and the loop goes on only while every one holds.
+    auto test = [&](const QString &compareKey, bool svarCheck, bool *again) {
+        rules::ConditionCompare cmp; // Forge default: GE 1
+        if (marker.has(compareKey) && !rules::ConditionCompare::parse(marker.param(compareKey), cmp)) {
+            *why = QStringLiteral("repeat:check:compare");
+            return false;
         }
-    } else if (!defined.isEmpty()) {
-        if (!ctx.remembered || (defined != QLatin1String("Remembered") && defined != QLatin1String("Imprinted"))) {
-            ok = false;
-        } else {
-            view = *ctx.remembered;
-            if (defined == QLatin1String("Imprinted")) {
-                view.cards = ctx.remembered->imprinted;
+        int left = 0;
+        int right = cmp.value;
+        bool ok = true;
+        RememberedCards view;
+        EffectPlanContext local = ctx;
+        if (svarCheck) {
+            static const QRegularExpression zoneSet(QStringLiteral("^Count\\$Valid(\\w*) .*Is(Remembered|Imprinted)"));
+            const QRegularExpressionMatch zone =
+                ctx.svars ? zoneSet.match(ctx.svars->value(svarKey).trimmed()) : QRegularExpressionMatch();
+            if (zone.hasMatch()) {
+                // the planned set reaches the zone the check counts: read the set, not the cards' live zones
+                ok = countPlannedSetInZone(zone, passLinks, ctx, &left, live);
+            } else {
+                ok = amountOf(marker, QStringLiteral("RepeatCheckSVar"), ctx, &left);
             }
-            view.produced = true;
-            view.amount.reset();
-            ctx.remembered = &view;
-            ok = evalAmount(present.isEmpty() ? QStringLiteral("Remembered$Amount")
-                                              : QStringLiteral("Remembered$Valid ") + present,
-                            ctx, &left);
+        } else if (!defined.isEmpty()) {
+            if (!ctx.remembered || (defined != QLatin1String("Remembered") && defined != QLatin1String("Imprinted"))) {
+                ok = false;
+            } else {
+                view = *ctx.remembered;
+                if (defined == QLatin1String("Imprinted")) {
+                    view.cards = ctx.remembered->imprinted;
+                }
+                view.produced = true;
+                view.amount.reset();
+                local.remembered = &view;
+                if (defined == QLatin1String("Imprinted") && present.contains(QLatin1String("Remembered"))) {
+                    // t8-988: `RepeatDefined$ Imprinted | RepeatPresent$ Card.sharesNameWith Remembered` (Tainted
+                    // Pact): each imprinted card against the remembered set, not against the imprinted cards.
+                    ok = imprintedMatching(present, ctx, &left);
+                } else {
+                    ok = evalAmount(present.isEmpty() ? QStringLiteral("Remembered$Amount")
+                                                      : QStringLiteral("Remembered$Valid ") + present,
+                                    local, &left);
+                }
+            }
+        } else {
+            ok = evalAmount(QStringLiteral("Count$Valid ") + present, ctx, &left);
         }
-    } else {
-        ok = evalAmount(QStringLiteral("Count$Valid ") + present, ctx, &left);
+        if (ok && !cmp.operandSVar.isEmpty()) {
+            ok = evalAmount(cmp.operandSVar, local, &right);
+        }
+        if (!ok) {
+            *why = QStringLiteral("repeat:check:unreadable");
+            return false;
+        }
+        *again = cmp.test(left, right);
+        return true;
+    };
+    bool again = true;
+    if (!svarKey.isEmpty()) {
+        bool one = false;
+        if (!test(QStringLiteral("RepeatSVarCompare"), true, &one)) {
+            return RepeatVerdict::Refuse;
+        }
+        again = one;
     }
-    if (ok && !cmp.operandSVar.isEmpty()) {
-        ok = evalAmount(cmp.operandSVar, ctx, &right);
+    if (!defined.isEmpty() || !present.isEmpty()) {
+        bool one = false;
+        if (!test(QStringLiteral("RepeatCompare"), false, &one)) {
+            return RepeatVerdict::Refuse;
+        }
+        again = again && one;
     }
-    if (!ok) {
-        *why = QStringLiteral("repeat:check:unreadable");
-        return RepeatVerdict::Refuse;
-    }
-    return cmp.test(left, right) ? RepeatVerdict::Again : RepeatVerdict::Stop;
+    return again ? RepeatVerdict::Again : RepeatVerdict::Stop;
 }
 
 QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards)
@@ -273,19 +341,24 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
     return {};
 }
 
-QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards)
+QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links,
+                               int marker,
+                               const QList<Server_Card *> &cards,
+                               bool typesLoop)
 {
     for (int i = 0; i < marker && i < links.size(); ++i) {
         const rules::ScriptAbility &link = links.at(i);
         for (const auto &param : link.params) {
             if (param.first.startsWith(QLatin1String("Imprint")) &&
                 param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) != 0 &&
-                !(link.api == QLatin1String("DigUntil") && param.first == QLatin1String("ImprintFound"))) {
+                !(link.api == QLatin1String("DigUntil") && param.first == QLatin1String("ImprintFound")) &&
+                !(typesLoop && link.api == QLatin1String("PeekAndReveal") &&
+                  param.first == QLatin1String("ImprintRevealed"))) {
                 return QStringLiteral("repeat:RepeatEach.imprinted-from:%1.%2").arg(link.api, param.first);
             }
         }
     }
-    if (!rules::imprintedPoolSplicable(links, marker)) {
+    if (!rules::imprintedPoolSplicable(links, marker, {}, typesLoop)) {
         return QStringLiteral("repeat:RepeatEach.imprinted-no-producer");
     }
     for (const Server_Card *card : cards) {

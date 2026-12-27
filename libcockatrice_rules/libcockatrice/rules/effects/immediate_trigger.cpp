@@ -36,6 +36,7 @@ struct CarriedReads
     bool players = false;     ///< reads the carried players (`Defined$ Remembered` on a player API)
     bool cmc = false;         ///< reads `TriggerRemembered$CardManaCost`
     bool unsupported = false; ///< reads a carried-object form the offer does not supply (CardCounters and kin)
+    bool triggerCount = false; ///< reads `TriggerCount$` (the trigger's own event amount), which carries no object
 };
 
 /// Reads the Execute$ chain of @p execute through @p svars (following the SVar names it mentions). @p carriedPlayers
@@ -50,6 +51,7 @@ CarriedReads carriedReads(const QString &execute, const QMap<QString, QString> &
     while (!queue.isEmpty()) {
         const QString text = svars.value(queue.takeFirst());
         const ScriptAbility parsed = ScriptAbility::parse(text);
+        out.triggerCount = out.triggerCount || text.contains(QLatin1String("TriggerCount$"));
         if (parsed.api != QLatin1String("Cleanup")) {
             const QString defined = parsed.param(QStringLiteral("Defined")).trimmed();
             if (playerDefinedApis().contains(parsed.api) && defined.startsWith(QLatin1String("Remembered"))) {
@@ -253,8 +255,12 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
                                who.kind == PlayerSpec::Kind::You;
         }
         // Who controls the source is read while the chain is planned, before an earlier GainControl link has run.
-        const bool controlRead =
-            defined == QLatin1String("Self") && present.contains(QLatin1String("ControlledBy ParentTarget"));
+        // The one shape the handler defers to the moment the offer is made (after that link ran) is exactly
+        // `Self` + `Card.ControlledBy ParentTarget` with no compare or zone; any other control read stays refused.
+        const bool deferredControl = defined == QLatin1String("Self") &&
+                                     present == QLatin1String("Card.ControlledBy ParentTarget") && !hasCondCmp &&
+                                     !hasCondZone;
+        const bool controlRead = !deferredControl && present.contains(QLatin1String("ControlledBy ParentTarget"));
         if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer) || controlRead) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
         }
@@ -280,7 +286,10 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         } else {
             const QString present = ability.param(QStringLiteral("IsPresent")).trimmed();
             const ValidSelector sel = ValidSelector::parse(present);
-            if (present.isEmpty() || !sel.isSupported()) {
+            // Who controls the source is read at plan time, before an earlier GainControl link has run; only the
+            // ConditionPresent$ shape above is deferred to the offer, so this spelling of the read stays refused.
+            if (present.isEmpty() || !sel.isSupported() ||
+                present.contains(QLatin1String("ControlledBy ParentTarget"))) {
                 reasons.append(QStringLiteral("param:ImmediateTrigger.IsPresent"));
             }
             if (ability.has(QStringLiteral("PresentCompare"))) {
@@ -346,6 +355,15 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
 }
 
 } // namespace
+
+ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars)
+{
+    const CarriedReads reads = carriedReads(execute.trimmed(), svars, false);
+    ImmediateExecuteReads out;
+    out.carried = reads.cards || reads.players || reads.cmc || reads.unsupported;
+    out.triggerCount = reads.triggerCount;
+    return out;
+}
 
 void registerImmediateTriggerChecks(EffectRegistry &registry)
 {

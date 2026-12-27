@@ -53,6 +53,14 @@ bool trailingSubAbilityIsLoopBody(const ScriptAbility &link);
 /// a `Cleanup | ClearRemembered$ True` that nothing follows: once the loop is done no player is remembered any more.
 bool playerLoopClearsRemembered(const ScriptAbility &link, const QMap<QString, QString> &svars);
 
+/// t8-990: the marker the Charm check adds to a mode that is a `RepeatEach` when no sibling mode remembers or imprints
+/// anything: the mode's chain starts with an empty remembered set, so its first iteration is the chain's first link.
+inline constexpr const char *kCharmModeFirst = "__CharmModeFirst";
+
+/// t8-990: whether any svar reachable from @p start (through any param naming an svar) writes the remembered or
+/// imprinted set (`Remember*`, `Imprint*`, `SetRemembered`, `RememberObjects`).
+bool chainProducesRemembered(const QString &start, const QMap<QString, QString> &svars);
+
 /// t8-989: whether @p link reads the remembered PLAYERS and nothing else of the memory (`Defined$ Player.IsRemembered`,
 /// an amount of `Remembered$Amount`). With nobody remembered such a link does nothing (CR 121), so it follows a loop
 /// that cleared the memory as a no-op. A link that reads remembered cards is not one.
@@ -132,6 +140,10 @@ struct RepeatEachPlan
         /// The amount reads a remembered last-known list (`RememberedLKI$...`): the list is materialized when the
         /// pass is planned, so links of the pass changing the cards themselves don't change what it records.
         bool lastKnownList = false;
+        /// T8-991: a `CardsDrawn` history count that follows a Draw of the iteration player's own in the same pass.
+        /// instantiate() leaves the count's text in the link instead of a number, and the resolver reads it when the
+        /// link is planned, adding the draws already planned this resolve to the turn history.
+        bool afterPassDraw = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,
@@ -195,6 +207,9 @@ struct RepeatEachPlan
     /// `RepeatPlayers$ Player.NotedFor<name>`: the players the chain's Bookkeeping links noted. Those links are
     /// planned before the marker, so the resolver splices one pass per noted player where it reaches the marker.
     bool fromNoted = false;
+    /// `RepeatPlayers$ ImprintedOwner`: the distinct owners of the cards the chain's earlier links imprint. Those
+    /// links are planned before the marker, so the resolver splices one pass per owner where it reaches the marker.
+    bool fromImprintedOwners = false;
     /// `RepeatCards$ Card.IsImprinted` after a `DigUntil | ImprintFound`: the cards this resolve imprinted. The
     /// resolver pauses before the marker, so the cards are where they landed, and splices one pass per card there.
     /// Set by the parser only when rules::imprintedPoolSplicable holds for the links before the marker.
@@ -211,6 +226,10 @@ struct RepeatEachPlan
     /// `ClearRemembered$ True` on a loop that is not over the remembered set: the set is cleared once before the
     /// first pass, so the chain's own Remember writes accumulate across the passes (Starlight Spectacular).
     bool clearRememberedBeforePasses = false;
+    /// `ClearRememberedBeforeLoop$ True`, read once here. On a loop over noted players whose body remembers the
+    /// caster, each pass starts and ends with its own players only (Master of Ceremonies); the resolver reads this
+    /// field to mark the pass group, and the support check above reads it to judge the body.
+    bool clearRememberedBeforeLoop = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
     /// The SVars the count amounts were read with, chain-state operands rewritten to their per-iteration
@@ -250,12 +269,18 @@ struct RepeatEachPlan
 /// or forgets imprinted cards. When @p zones (server zone names) is not empty the dig's landing zone
 /// (`FoundDestination$`, Hand by default) must be one of them. The parser and the server splice share this check, so
 /// the parser never accepts a pool the splice would refuse.
-inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links, int marker, const QStringList &zones = {})
+inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links,
+                                   int marker,
+                                   const QStringList &zones = {},
+                                   bool typesLoop = false)
 {
     bool produced = false;
     for (int i = 0; i < marker && i < links.size(); ++i) {
         const ScriptAbility &link = links.at(i);
         const bool dig = link.api == QLatin1String("DigUntil");
+        // REPEAT-TYPES: a `RepeatTypesFrom$ ValidLibrary Card.IsImprinted` loop may read the cards a PeekAndReveal
+        // revealed (`ImprintRevealed$`); they stay in the library, so the loop's pool zone must be the library.
+        const bool peek = typesLoop && link.api == QLatin1String("PeekAndReveal");
         for (const auto &param : link.params) {
             const QString &key = param.first;
             const bool off = param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
@@ -263,6 +288,13 @@ inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links, int marker
                 key == QLatin1String("ForgetImprinted") ||
                 (key == QLatin1String("ForgetObjects") && param.second.trimmed() == QLatin1String("Imprinted"))) {
                 if (off) {
+                    continue;
+                }
+                if (peek && key == QLatin1String("ImprintRevealed")) {
+                    if (!zones.isEmpty() && !zones.contains(QStringLiteral("deck"))) {
+                        return false;
+                    }
+                    produced = true;
                     continue;
                 }
                 if (!(dig && key == QLatin1String("ImprintFound"))) {

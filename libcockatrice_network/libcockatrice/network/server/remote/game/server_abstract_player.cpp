@@ -200,10 +200,15 @@ bool Server_AbstractPlayer::deleteArrow(int arrowId)
 
 /**
  * Creates the create token event.
- * By default, will set event's name and color fields to empty if the token is face-down
+ * By default, will set event's name and color fields to empty if the token is face-down, and leaves out the source of
+ * an ability when that isn't public (Server_Card::isOfferedSourcePublic)
  */
-static Event_CreateToken
-makeCreateTokenEvent(Server_CardZone *zone, Server_Card *card, int xCoord, int yCoord, bool revealFacedownInfo = false)
+static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
+                                              Server_Card *card,
+                                              int xCoord,
+                                              int yCoord,
+                                              bool revealFacedownInfo = false,
+                                              bool knowsAbilitySource = false)
 {
     Event_CreateToken event;
     event.set_zone_name(zone->getName().toStdString());
@@ -227,7 +232,8 @@ makeCreateTokenEvent(Server_CardZone *zone, Server_Card *card, int xCoord, int y
     event.set_destroy_on_zone_change(card->getDestroyOnZoneChange());
     if (card->isOfferedTrigger()) {
         event.set_ability_token(true);
-        if (const Server_Card *source = card->getOfferedTriggerSource()) {
+        if (const Server_Card *source = card->getOfferedTriggerSource();
+            source && (knowsAbilitySource || card->isOfferedSourcePublic())) {
             event.set_ability_source_id(source->getId());
         }
         if (card->isOfferedAbility()) {
@@ -958,6 +964,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
 
     std::set<MoveCardStruct> cardsToMove;
     QSet<int> cardIdsToMove;
+    bool refusedEnter = false;
     QHash<const Server_Card *, int> resolvedRows;
     {
         std::optional<serverrules::BoardEvalScope> rowScope;
@@ -981,7 +988,23 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 return Response::RespNameNotFound;
             }
 
-            const int resolvedY = resolveTableRow(game, card, targetzone, yCoord);
+            // A card that must enter under a player chosen as it enters (CR 614.12) never moves except as a resolving
+            // permanent spell that planned the choice (EnterControlHonoured names that one card). Refused here, before
+            // anything moves. This covers moves through moveCard only: createTokenCard and make_card_handler.cpp put
+            // cards on a battlefield without it (issue #4411).
+            // A card moved face down has no abilities (CR 708.2), so no such line applies to it.
+            if (targetIsTable && startzone->getName() != ZoneNames::TABLE && card != enterControlHonouredCard &&
+                !shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone) &&
+                EnterBatch::refuseUnhonourableHandEntry(game, this, card, ges)) {
+                refusedEnter = true;
+                continue;
+            }
+
+            // A card entering face down is a creature with no other type (CR 708.2a): the row must not tell what it is.
+            const bool hidesType = yCoord == kAutoTableRow && targetzone->hasCoords() &&
+                                   shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone);
+            const int resolvedY = hidesType ? rules::tableGridRow({QStringLiteral("Creature")})
+                                            : resolveTableRow(game, card, targetzone, yCoord);
             if (violatesAttachmentRules(card, startzone, targetzone, xCoord, resolvedY)) {
                 continue;
             }
@@ -998,9 +1021,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             cardsToMove.insert(MoveCardStruct{card, position, cardToMove});
         }
     }
-    // In case all moves were filtered out, abort.
+    // In case all moves were filtered out, abort. A refused enter was already reported to the players.
     if (cardsToMove.empty()) {
-        return Response::RespContextError;
+        return refusedEnter ? Response::RespOk : Response::RespContextError;
     }
 
     int xIndex = -1;
@@ -1304,7 +1327,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                         if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
                             arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                             arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                            arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                            serverrules::noteTargetVanished(game, arrow->getStartCard(), arrow->getTargetItem(),
+                                                            startzone);
                         }
                     }
                 }
@@ -2414,8 +2438,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
                     const effectsupport::MoveVerdict verdict =
                         effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self,
                                                    QStringLiteral("Hand"), QStringLiteral("Graveyard"));
-                    toMadness = !verdict.blocker && verdict.madness && verdict.redirector == card &&
-                                verdict.zone == QLatin1String(ZoneNames::EXILE);
+                    toMadness = effectsupport::madnessExile(verdict, card);
                 }
                 (toMadness ? madnessMoves : plainMoves).append(move);
             }
@@ -3160,7 +3183,16 @@ void Server_AbstractPlayer::sendCreateTokenEvents(Server_CardZone *zone,
 {
     // Token is not face-down; things are easy
     if (!card->getFaceDown()) {
-        ges.enqueueGameEvent(makeCreateTokenEvent(zone, card, xCoord, yCoord), playerId);
+        const auto event = makeCreateTokenEvent(zone, card, xCoord, yCoord);
+        if (card->isOfferedSourcePublic() || !Server_CardZone::mayKnowCard(card->getOfferedTriggerSource(), this)) {
+            ges.enqueueGameEvent(event, playerId);
+            return;
+        }
+        // Only this player may know which face-down card the ability came from. Another player who may know it (the
+        // source's controller, when that is someone else) is told with the next full state.
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToOthers, playerId);
+        ges.enqueueGameEvent(makeCreateTokenEvent(zone, card, xCoord, yCoord, false, true), playerId,
+                             GameEventStorageItem::SendToPrivate, playerId);
         return;
     }
 

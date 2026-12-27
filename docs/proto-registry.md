@@ -1,13 +1,10 @@
 # Protocol number registry
 
-Numbers in use on `develop`, plus a pointer for numbers reserved by branches still in flight.
-`tests/protocol/check_proto_numbers.cmake` (CTest `proto_numbers_test`) scans every `.proto` file under
-`libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
-inside one enum. Keep this file in step when you add a number.
+Numbers in use on `develop`. `proto_numbers_test` (`tests/protocol/check_proto_numbers.cmake`) scans every `.proto`
+under `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
+inside one enum. It does not read this file, so update the file yourself when you add a number.
 
-Reservations for unmerged work live in the shared file `cockatrice-plans/proto-numbers.md`
-(`C:\Users\Dan\projects\cockatrice-plans\proto-numbers.md`). Check it before choosing a number, and add your
-line there when you reserve one.
+Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-numbers.md`.
 
 ## In use
 
@@ -124,9 +121,9 @@ extendee, so the same number may appear under different extendees.
 
 ## Adding a number
 
-1. Read `cockatrice-plans/proto-numbers.md` and pick a number nobody has reserved.
-2. Reserve it there, then add it to the table above in the same change that introduces the `.proto` line.
-3. Run `ctest -R proto_numbers_test`.
+1. Pick a number nobody has reserved in `cockatrice-plans/proto-numbers.md`, and reserve it there.
+2. Add it to the table above in the same change that adds the `.proto` line.
+3. Run `ctest --test-dir build -R proto_numbers_test`.
 
 - PROMPT-S5 (divided-damage): no global numbers. Reuses ServerInfo_Prompt.Kind DIVIDE = 5; message-local ServerInfo_Prompt.Option field 7 `suggested`.
 - CAP-CYCLE (cycle-capability): no global numbers. Message-local Response_CardSupport.Ability field 7 `is_cycling` (hand keyword ability; activate with zone hand, cycle, ability_index).

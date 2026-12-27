@@ -345,7 +345,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // ability being priced (a union like `Spell,Activated.!ManaAbility` covers both). A form it does not know keeps
     // the reason: a filter the server can't test would price every spell or ability.
     if (!mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell);
+        mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell, true);
         const bool spellOnly = mod.validSpellSelector.namesSpell() && !mod.validSpellSelector.namesActivated() &&
                                !mod.validSpellSelector.namesSpecialAction();
         const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
@@ -367,6 +367,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                 mod.specialActionKind = SpecialActionKind::MorphUp;
             } else if (mod.validSpell.contains(QLatin1String("Static.Plotting"))) {
                 mod.specialActionKind = SpecialActionKind::Plot;
+            } else if (mod.validSpell.contains(QLatin1String("Static.Unlock"))) {
+                mod.specialActionKind = SpecialActionKind::Unlock;
             }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&

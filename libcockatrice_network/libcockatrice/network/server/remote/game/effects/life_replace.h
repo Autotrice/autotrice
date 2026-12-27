@@ -6,6 +6,7 @@
 #ifndef LIFE_REPLACE_H
 #define LIFE_REPLACE_H
 
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
@@ -85,58 +86,51 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     const Server_Card *unknown = nullptr;
     bool prevented = false;
     const Server_Card *drawLine = nullptr; ///< a line that draws that many cards instead (Nefarious Lich)
-    for (Server_Player *holder : players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+    for (const effectsupport::ReplacementHolder &held :
+         effectsupport::liveReplacementLines(players, library, rules::ReplacementSpec::LifeGainEvent)) {
+        Server_Player *const holder = held.controller;
+        const Server_Card *const permanent = held.holder;
+        const rules::CardFace *const face = held.face;
+        const rules::ScriptAbility &r = *held.line;
+        const rules::ReplacementSpec &spec = held.spec;
+        if (spec.kind == rules::ReplacementSpec::LifeGainAmountLine) {
+            const rules::ReplacementSpec::LifeGainAmount &gain = spec.lifeGain;
+            // A `You` line is about its holder's gain, an `Opponent` line about anyone else's, and a line
+            // with no player filter about every gain.
+            if ((gain.you && holder != gainer) || (gain.opponent && holder == gainer)) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (!(spec.events & rules::ReplacementSpec::LifeGainEvent)) {
+            // `ValidSource$ SpellAbility`: a spell or ability causes its controller to gain life. With no
+            // cause named the server can't tell, which is said like any line it can't apply.
+            if (gain.spellAbilityCause) {
+                if (causeController < 0) {
+                    unknown = unknown ? unknown : permanent;
                     continue;
                 }
-                if (spec.kind == rules::ReplacementSpec::LifeGainAmountLine) {
-                    const rules::ReplacementSpec::LifeGainAmount &gain = spec.lifeGain;
-                    // A `You` line is about its holder's gain, an `Opponent` line about anyone else's, and a line
-                    // with no player filter about every gain.
-                    if ((gain.you && holder != gainer) || (gain.opponent && holder == gainer)) {
-                        continue;
-                    }
-                    // `ValidSource$ SpellAbility`: a spell or ability causes its controller to gain life. With no
-                    // cause named the server can't tell, which is said like any line it can't apply.
-                    if (gain.spellAbilityCause) {
-                        if (causeController < 0) {
-                            unknown = unknown ? unknown : permanent;
-                            continue;
-                        }
-                        if (!gainer || causeController != gainer->getPlayerId()) {
-                            continue;
-                        }
-                    }
-                    const rules::Match condition =
-                        lifeReplacementCondition(gain.condition, *face, players, holder, permanent, library);
-                    if (condition == rules::Match::Unknown) {
-                        unknown = unknown ? unknown : permanent;
-                    } else if (condition == rules::Match::Yes) {
-                        if (gain.prevent) {
-                            prevented = true;
-                        } else if (gain.drawInstead) {
-                            drawLine = drawLine ? drawLine : permanent;
-                        } else {
-                            lines.append({gain.add, gain.multiplier, 0,
-                                          QStringLiteral("%1%2x%3+%4")
-                                              .arg(gain.loseInstead ? QStringLiteral("lose:") : QString())
-                                              .arg(gain.multiplier)
-                                              .arg(gain.add),
-                                          permanent, gain.loseInstead});
-                        }
-                    }
-                } else if (spec.kind == rules::ReplacementSpec::Unsupported && couldNameGainer(r, holder)) {
-                    unknown = unknown ? unknown : permanent;
+                if (!gainer || causeController != gainer->getPlayerId()) {
+                    continue;
                 }
             }
+            const rules::Match condition =
+                lifeReplacementCondition(gain.condition, *face, players, holder, permanent, library);
+            if (condition == rules::Match::Unknown) {
+                unknown = unknown ? unknown : permanent;
+            } else if (condition == rules::Match::Yes) {
+                if (gain.prevent) {
+                    prevented = true;
+                } else if (gain.drawInstead) {
+                    drawLine = drawLine ? drawLine : permanent;
+                } else {
+                    lines.append({gain.add, gain.multiplier, 0,
+                                  QStringLiteral("%1%2x%3+%4")
+                                      .arg(gain.loseInstead ? QStringLiteral("lose:") : QString())
+                                      .arg(gain.multiplier)
+                                      .arg(gain.add),
+                                  permanent, gain.loseInstead});
+                }
+            }
+        } else if (spec.kind == rules::ReplacementSpec::Unsupported && couldNameGainer(r, holder)) {
+            unknown = unknown ? unknown : permanent;
         }
     }
     if (!players.isEmpty() && players.first()->getGame()) {

@@ -97,8 +97,8 @@ struct Server_Game::RulesState
     QList<int> publishedResolveIds; ///< ids last sent in Event_ResolveHistoryChanged (empty: none sent / cleared)
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
-    /// A restart asked for by an effect; beginNewGame runs it from the epilogue once the stack is empty (never inside
-    /// the resolving effect: the restart deletes the stack). Not snapshotted: a restart is not undoable.
+    /// A restart asked for by an effect; beginNewGame runs it from the epilogue of the same command (never inside the
+    /// resolving effect: the restart deletes the stack). Not snapshotted: a restart is not undoable.
     std::optional<RestartRequest> pendingRestart;
     int nextPromptId = 1;
     /// SPLICE: the open splice offers. They are kept apart from pendingResolve, which the whole table can notice (it
@@ -141,6 +141,7 @@ struct Server_Game::RulesState
     QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
+    quint64 nextChoiceSequence = 0; ///< Server_Game::nextChoiceSequence(): the order direction choices were made in
     QList<EffectStatic> effectStatics;
     /// T8-834: (player id, card id) of the command-zone card a lasting (not permanent) Effect carries abilities on;
     /// pruneEffectStatics moves it away once the effect is gone.
@@ -203,7 +204,7 @@ struct Server_Game::RulesState
     bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
-    bool openingHandOffered = false;           ///< KW-OPENING-HAND: the pre-turn-one offers were made
+    bool openingHandOffered = false; ///< KW-OPENING-HAND: the pre-turn-one offers were made
     QList<std::pair<int, int>>
         openingHandAsk; ///< KW-OPENING-HAND: (owner, card) still to be asked about; card -1 is a hand exile owed
     QList<int> optionalUntapAsk; ///< OPTIONAL-UNTAP: held permanents of the active player still to be asked about

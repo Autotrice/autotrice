@@ -156,20 +156,9 @@ struct LinkCondition
             }
         }
         if (hasCompare) {
-            static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
             const QString text = link.param(QStringLiteral("ConditionCompare")).trimmed();
-            const QRegularExpressionMatch match = form.match(text);
-            if (!match.hasMatch()) {
+            if (!parseLiteralCompare(text, out.compare)) {
                 out.reasons.append(QStringLiteral("compare:") + text);
-            } else {
-                const QString op = match.captured(1);
-                out.compare.op = op == QLatin1String("GE")   ? ConditionCompare::GE
-                                 : op == QLatin1String("GT") ? ConditionCompare::GT
-                                 : op == QLatin1String("LE") ? ConditionCompare::LE
-                                 : op == QLatin1String("LT") ? ConditionCompare::LT
-                                 : op == QLatin1String("EQ") ? ConditionCompare::EQ
-                                                             : ConditionCompare::NE;
-                out.compare.value = match.captured(2).toInt();
             }
         }
         if (hasZone) {
@@ -570,14 +559,14 @@ struct LinkGate
                 for (const auto &param : link.params) {
                     remembers = remembers || param.first.startsWith(QLatin1String("Remember"));
                 }
-                if (StaticCondition::isCastFlag(out.named.named)) {
-                } else if (out.named.named == QLatin1String("Threshold") ||
-                           out.named.named == QLatin1String("Delirium")) {
-                    out.reads.facts.bits |= linkfacts::Other;
-                } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
-                    out.reads.facts.bits |= linkfacts::Hand;
-                } else {
-                    out.reads.facts.add(linkfacts::Facts::everything());
+                if (!StaticCondition::isCastFlag(out.named.named)) {
+                    if (out.named.named == QLatin1String("Threshold") || out.named.named == QLatin1String("Delirium")) {
+                        out.reads.facts.bits |= linkfacts::Other;
+                    } else if (!remembers && out.named.named == QLatin1String("Hellbent")) {
+                        out.reads.facts.bits |= linkfacts::Hand;
+                    } else {
+                        out.reads.facts.add(linkfacts::Facts::everything());
+                    }
                 }
             }
             if (link.has(QStringLiteral("ConditionOpponentTurn"))) {
@@ -848,6 +837,15 @@ struct LinkGate
         out.reads.onTargeted = !out.onBattlefield && !out.parentTarget &&
                                out.defined.kind == DefinedSpec::Kind::Targeted &&
                                !link.has(QStringLiteral("ValidTgts"));
+        {
+            // `Card.Self+counters_GE3_X` counts the source alone. Its reads still carry Members, so a Token link
+            // conflicts (conflicts() counts tokens); selfOnly only picks the refusal label.
+            static const QRegularExpression selfOnly(QStringLiteral("^[A-Za-z]+\\.Self(\\+[^,]*)?$"));
+            out.reads.selfOnly = out.onBattlefield && !notPresent && !link.has(QStringLiteral("ConditionDefined")) &&
+                                 !link.has(QStringLiteral("ConditionZone")) &&
+                                 !link.has(QStringLiteral("ConditionPresent2")) &&
+                                 !link.has(QStringLiteral("ConditionCompare2")) && selfOnly.match(present).hasMatch();
+        }
         if (link.has(QStringLiteral("ConditionZone"))) {
             const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
             static const QStringList zones = {"Graveyard", "Hand", "Exile", "Library", "Stack"};

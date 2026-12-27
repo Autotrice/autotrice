@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -49,11 +50,14 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -124,6 +128,8 @@ const char *kScripts[][2] = {
               "AlternateMode:Split\n\nALTERNATE\n\nName:Test Cellar\nManaCost:2 B\nTypes:Enchantment Room\n"
               "T:Mode$ UnlockDoor | ValidPlayer$ You | ValidCard$ Card.Self | ThisDoor$ True | Execute$ TrigLife\n"
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"chapel", "Name:Test Chapel\nManaCost:1 W\nTypes:Enchantment Room\n"
+               "AlternateMode:Split\n\nALTERNATE\n\nName:Test Vestry\nManaCost:W\nTypes:Enchantment Room\n"},
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ FullyUnlock | ValidCard$ Card.Room | ValidPlayer$ You | Secondary$ True | "
                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 5\n"},
@@ -134,6 +140,8 @@ const char *kScripts[][2] = {
     {"rival", "Name:Test Rival\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ FullyUnlock | ValidCard$ Card.Room | ValidPlayer$ Opponent | TriggerZones$ Battlefield | "
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"glimmer", "Name:Test Glimmer\nManaCost:1 W\nTypes:Enchantment Creature Fox\nPT:2/3\n"
+                "S:Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"key", "Name:Test Key\nManaCost:0\nTypes:Artifact\n"
@@ -146,9 +154,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival", "Test Key", "Test Skeleton Key"}) {
+    for (const char *name : {"Test Chapel", "Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival", "Test Key",
+                             "Test Skeleton Key"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Glimmer", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
@@ -346,9 +357,9 @@ class RoomTest : public FullyUnlockTest
 {
 protected:
     /// Casts "Test Lobby" as @p face (stack, then resolve) and returns the permanent on the battlefield.
-    Server_Card *castRoom(const char *face)
+    Server_Card *castRoom(const char *face, const char *name = "Test Lobby")
     {
-        Server_Card *card = place(players[0], "Test Lobby", ZoneNames::HAND);
+        Server_Card *card = place(players[0], name, ZoneNames::HAND);
         GameCommand cast;
         auto *move = cast.MutableExtension(Command_MoveCard::ext);
         move->set_start_player_id(players[0]->getPlayerId());
@@ -693,6 +704,124 @@ TEST_F(RoomUnlockTest, UndoManaRefundsAndLocksTheDoorAgain)
     EXPECT_EQ(room->getActiveFace(), QString("Test Lobby"));
 }
 
+TEST_F(RoomUnlockTest, GlimmerTakesOneOffTheDoorsGenericCostAndUndoRefundsIt)
+{
+    Server_Card *room = readyRoom(); // Test Cellar costs {2}{B}; the pool holds {B} and two colorless
+    ASSERT_NE(room, nullptr);
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors().size(), 2);
+    EXPECT_EQ(pool(players[0], "b"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 1) << "{1}{B}: only one colorless is spent";
+    EXPECT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+}
+
+TEST_F(RoomUnlockTest, ThreeGlimmersTakeTwoOffAndMoreNeverGoBelowZeroGeneric)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    }
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 0) << "the {B} is never reduced";
+    EXPECT_EQ(pool(players[0], "x"), 2) << "three Glimmers: the generic floors at {0}";
+}
+
+TEST_F(RoomUnlockTest, AGlimmerThatChangesNothingIsNotNamedInTheNotice)
+{
+    startGame();
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    Server_Card *room = castRoom("Test Chapel", "Test Chapel");
+    ASSERT_NE(room, nullptr);
+    game->setActivePhase(3);
+    setPool(players[0], "w", 1);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(room->getId());
+    cmd->set_unlock_door("Test Vestry"); // {W}: no generic for the Glimmer to take
+    cmd->set_pay_cost(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    int paidNotices = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COST_PAID) {
+            ++paidNotices;
+            EXPECT_EQ(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                          .indexOf(QStringLiteral("Test Glimmer")),
+                      -1);
+        }
+    }
+    EXPECT_EQ(paidNotices, 1);
+    ges.sendToGame(game);
+}
+
+TEST_F(RoomUnlockTest, TwoGlimmersLeaveJustTheColoredPart)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    for (int i = 0; i < 2; ++i) {
+        place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    }
+    setPool(players[0], "x", 0);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(RoomUnlockTest, AnOpponentsGlimmerDoesNothing)
+{
+    Server_Card *room = readyRoom();
+    ASSERT_NE(room, nullptr);
+    place(players[1], "Test Glimmer", ZoneNames::TABLE);
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar"), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0) << "the full {2}{B} was spent";
+}
+
+TEST_F(RoomUnlockTest, GlimmerDoesNotPriceCastingTheRoomAsASpell)
+{
+    startGame();
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    Server_Card *room = place(players[0], "Test Lobby", ZoneNames::HAND); // {1}{W}
+    ASSERT_NE(room, nullptr);
+    // The real spell-side pricing (the server's own cost planner) runs with the Glimmer in play: the unlock line is
+    // not a spell modifier, so it neither reduces the cost nor shows up as an adjustment.
+    Command_PayCost pay;
+    pay.set_card_id(room->getId());
+    pay.set_preview(true);
+    pay.set_zone(ZoneNames::HAND);
+    pay.set_active_face("Test Lobby");
+    ResponseContainer response(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPayCost(pay, response, ges), Response::RespOk);
+    auto *re = dynamic_cast<Response_PayCost *>(response.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(rules::Cost::parse(QString::fromStdString(re->cost())).mana.manaValue(), 2) << re->cost();
+    EXPECT_EQ(re->adjustments_size(), 0);
+    ges.sendToGame(game);
+}
+
+TEST_F(RoomUnlockTest, GlimmerLeavesAColoredOnlyDoorUnchanged)
+{
+    startGame();
+    place(players[0], "Test Glimmer", ZoneNames::TABLE);
+    Server_Card *room = castRoom("Test Chapel", "Test Chapel");
+    ASSERT_NE(room, nullptr);
+    game->setActivePhase(3);
+    for (Server_Card *offer : offers(players[0])) {
+        resolveOffer(offer);
+    }
+    setPool(players[0], "w", 1);
+    setPool(players[0], "x", 2);
+    ASSERT_EQ(unlock(players[0], room, "Test Vestry"), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 0) << "{W} is still paid";
+    EXPECT_EQ(pool(players[0], "x"), 2) << "no generic to reduce, and nothing is refunded";
+}
+
 TEST_F(RoomUnlockTest, WithoutPayCostTheDoorOpensForFree)
 {
     Server_Card *room = readyRoom();
@@ -765,6 +894,65 @@ TEST_F(RoomUnlockTest, RefusedWhenTheManaIsShortAndNothingIsPaid)
     EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
     EXPECT_EQ(pool(players[0], "b"), 1);
     EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+TEST(StaticUnlockSelectorRules, SelectorMatchesOnlyAnUnlockSpecialAction)
+{
+    const auto selector = rules::SpellAbilitySelector::parse(QStringLiteral("Static.Unlock"));
+    EXPECT_TRUE(selector.isSupported());
+    rules::SpellAbilityFacts facts;
+    facts.isSpecialAction = true;
+    facts.specialAction = rules::SpellAbilityFacts::SpecialAction::Unlock;
+    EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
+    for (const auto other :
+         {rules::SpellAbilityFacts::SpecialAction::Plot, rules::SpellAbilityFacts::SpecialAction::Foretell,
+          rules::SpellAbilityFacts::SpecialAction::TurnFaceUp}) {
+        facts.specialAction = other;
+        EXPECT_EQ(selector.matches(facts), rules::Match::No);
+    }
+    rules::SpellAbilityFacts spell;
+    EXPECT_NE(selector.matches(spell), rules::Match::Yes);
+    rules::SpellAbilityFacts morph;
+    morph.isSpecialAction = true;
+    morph.isTurnFaceUp = true;
+    morph.turnUpKeyword = QStringLiteral("Morph");
+    EXPECT_EQ(selector.matches(morph), rules::Match::No);
+    // The other special-action words do not match an unlock.
+    facts.specialAction = rules::SpellAbilityFacts::SpecialAction::Unlock;
+    EXPECT_EQ(rules::SpellAbilitySelector::parse(QStringLiteral("Static.Plotting")).matches(facts), rules::Match::No);
+}
+
+TEST(StaticUnlockSelectorRules, ReduceCostParsesAsUnlockAndIsPriced)
+{
+    const auto ability = rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1"));
+    const rules::CostModifier mod = rules::CostModifier::parse(ability);
+    EXPECT_EQ(mod.applies, rules::CostModifier::Applies::SpecialAction);
+    EXPECT_EQ(mod.specialActionKind, rules::CostModifier::SpecialActionKind::Unlock);
+    EXPECT_EQ(mod.activator, rules::CostModifier::Activator::You);
+    EXPECT_TRUE(rules::CostModifier::staticReasons(ability).isEmpty());
+}
+
+TEST(StaticUnlockSelectorRules, TheUnlockLineDoesNotPriceCastingTheRoomAsASpell)
+{
+    const auto ability = rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ ReduceCost | ValidSpell$ Static.Unlock | Activator$ You | Amount$ 1"));
+    const rules::CostModifier mod = rules::CostModifier::parse(ability);
+    rules::SpellAbilityFacts cast;
+    cast.isSpell = true;
+    // The spell-side filter: only mods whose selector matches the cast are applied to the Room's cost.
+    QList<rules::CostModifier> applying;
+    if (mod.validSpellSelector.matches(cast) == rules::Match::Yes) {
+        applying.append(mod);
+    }
+    const rules::Cost base = rules::Cost::parse(QStringLiteral("1 W"));
+    EXPECT_EQ(rules::applyCostModifiers(base, applying).mana.manaValue(), 2) << "casting the Room is still {1}{W}";
+    // The same line does price the unlock special action.
+    rules::SpellAbilityFacts unlocking;
+    unlocking.isSpecialAction = true;
+    unlocking.specialAction = rules::SpellAbilityFacts::SpecialAction::Unlock;
+    EXPECT_EQ(mod.validSpellSelector.matches(unlocking), rules::Match::Yes);
+    EXPECT_EQ(rules::applyCostModifiers(base, {mod}).mana.manaValue(), 1);
 }
 
 } // namespace

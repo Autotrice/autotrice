@@ -59,6 +59,7 @@ struct SpellAbilityFacts
         TurnFaceUp,
         Foretell,
         Plot,
+        Unlock,
     };
     bool isSpecialAction = false;
     SpecialAction specialAction = SpecialAction::None;
@@ -81,7 +82,8 @@ struct SpellAbilityFacts
 class SpellAbilitySelector
 {
 public:
-    static SpellAbilitySelector parse(const QString &text);
+    /// `allowFaceDownCast` accepts `Spell.isCastFaceDown`: only the pricing seam sets the face-down cast fact.
+    static SpellAbilitySelector parse(const QString &text, bool allowFaceDownCast = false);
 
     [[nodiscard]] bool isSupported() const
     {
@@ -92,6 +94,8 @@ public:
     [[nodiscard]] bool namesActivated() const;
     /// Whether a term names a special action (`Static.<word>`).
     [[nodiscard]] bool namesSpecialAction() const;
+    /// Whether a term reads the cast mode `mode` (`Spell.isCastFaceDown`), asked for or ruled out.
+    [[nodiscard]] bool namesCastMode(const QString &mode) const;
     /// The activated-ability kinds a term names, without a leading `!` (`ManaAbility`, `Loyalty`, `hasTapCost`,
     /// `Equip`, `Cycling`). A caller that can read only some of them keeps its reason for the rest instead of
     /// accepting a filter it could not judge.
@@ -138,6 +142,7 @@ private:
         bool morphUp = false;    ///< `Static.MorphUp`
         bool foretell = false;   ///< `Static.Foretelling`
         bool plotting = false;   ///< `Static.Plotting`
+        bool unlock = false;     ///< `Static.Unlock`
         bool turnFaceUp = false; ///< `Static.isTurnFaceUp`
     };
     QList<Term> terms;

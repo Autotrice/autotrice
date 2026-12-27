@@ -83,6 +83,8 @@ struct DamageDoneSpec
     };
 
     bool once = false;      ///< Mode$ DamageDoneOnce: one trigger for all the damage one thing was dealt at once
+    /// Mode$ ExcessDamage: the trigger watches the excess part of a hit (CR 120.4a); its offer's amount is the excess.
+    bool excess = false;
     bool dealtOnce = false; ///< Mode$ DamageDealtOnce: one trigger for all the damage one source dealt at once
     /// Mode$ DamageAll: one trigger per simultaneous damage batch when one or more sources matching ValidSource$ dealt
     /// damage to one or more things matching ValidTarget$. The offer's amount is the total matching damage; its event

@@ -109,7 +109,10 @@ struct TriggerEvent
     rules::SpellFacts spell;     ///< SpellCast events: the spell as cast; controllerId is the caster
     /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
     bool spellTargetEvent = false;
-    bool spellPaidEvent = false;           ///< SpellCast events: the cost was paid (`spell` has it); not a cast
+    bool spellPaidEvent = false; ///< SpellCast events: the cost was paid (`spell` has it); not a cast
+    /// With spellPaidEvent: the cost paid was an activated ability's, `subject` is its stack token. Read only by the
+    /// spent-mana triggers (a `Mode$ SpellAbilityCast` line); no other trigger sees it.
+    bool abilityPaidEvent = false;
     SpellTargetRecord target;              ///< Target events: the target just chosen
     bool spellOnlyTarget = false;          ///< Target events: the spell or ability can have no target but `target`
     QList<SpellTargetRecord> priorTargets; ///< Target events: the spell's or ability's earlier targets
@@ -178,10 +181,12 @@ struct TriggerEvent
     QPointer<QObject> damagedCard; ///< the damaged Server_Card
     rules::CardFacts damagedFacts; ///< the damaged card's facts
     bool combatDamage = false;
+    bool excessDamage = false;       ///< the excess part (CR 120.4a) of a damage hit: only ExcessDamage watchers see it
     int damageSourceZoneChanges = 0; ///< DamageDone: the source's and damaged card's zone-change counts then
     int damagedZoneChanges = 0;
-    int counterPutter = -1;  ///< CounterAddedOnce / CounterAdded: who put the counters (turn history)
-    quintptr subjectKey = 0; ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
+    int damagedMarkedAtEvent = 0; ///< the damaged card's marked damage when the event was made (a death resets it)
+    int counterPutter = -1;       ///< CounterAddedOnce / CounterAdded: who put the counters (turn history)
+    quintptr subjectKey = 0;      ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)

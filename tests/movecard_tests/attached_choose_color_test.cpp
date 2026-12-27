@@ -31,7 +31,10 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -124,6 +127,15 @@ const char *kScripts[][2] = {
      "SVar:TrigToken:DB$ Token | TokenScript$ tok_soldier | RememberTokens$ True | SubAbility$ DBAttach\n"
      "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // t8-965: a name then a creature type chosen as it becomes attached (Psychic Paper shape).
+    {"paper",
+     "Name:Test Psychic Paper\nManaCost:1\nTypes:Artifact Equipment\n"
+     "R:Event$ Attached | ValidCard$ Card.Self | ValidTarget$ Creature | ReplaceWith$ ChooseName | ActiveZones$ "
+     "Battlefield | Description$ As CARDNAME becomes attached to a creature, choose a creature card name and a "
+     "creature type.\n"
+     "SVar:ChooseName:DB$ NameCard | Defined$ You | ValidCards$ Creature | ValidDescription$ creature card | "
+     "SubAbility$ ChooseCT\n"
+     "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Creature\nK:Equip:2\n"},
 };
 
 std::string makeDeck()
@@ -136,6 +148,7 @@ std::string makeDeck()
         deck.addCard("Test Thief", "main");
         deck.addCard("Test Gatherer", "main");
         deck.addCard("Test Forge Sword", "main");
+        deck.addCard("Test Psychic Paper", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -439,6 +452,142 @@ TEST_F(AttachedChooseColorTest, ATokenTailAttachOfTheEquipmentIsLeftToThePlayer)
     }
     EXPECT_EQ(forge->getParentCard(), nullptr);
     EXPECT_EQ(forge->getChosenColor(), QString());
+}
+
+// t8-965: Psychic Paper shape. Equip asks a creature card name, then a creature type; both are stored.
+class AttachedNameTypeTest : public AttachedChooseColorTest
+{
+protected:
+    Server_Card *paper = nullptr;
+    Server_Card *bear = nullptr;
+
+    void SetUpBoard()
+    {
+        startGame();
+        paper = put(players[0], "Test Psychic Paper");
+        bear = put(players[0], "Test Bear");
+        ASSERT_NE(paper, nullptr);
+        ASSERT_NE(bear, nullptr);
+    }
+
+    Response::ResponseCode equipBear(GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(paper->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdActivateAbility(cmd, rc, ges);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+        const Response::ResponseCode aimed = arrow(players[0], ability, bear);
+        return aimed != Response::RespOk ? aimed : resolve(players[0], ability, ges);
+    }
+
+    Response::ResponseCode answerText(const std::string &text)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId(game));
+        cmd.set_text(text);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    Response::ResponseCode answerType(const QString &type)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId(game));
+        const auto &options = game->getPendingResolve()->spec.options;
+        for (int i = 0; i < options.size(); ++i) {
+            if (options[i].key == type) {
+                cmd.add_option(i);
+            }
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    void cancelPrompt()
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId(game));
+        cmd.set_cancel(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
+};
+
+TEST_F(AttachedNameTypeTest, EquipAsksACreatureCardNameThenACreatureType)
+{
+    SetUpBoard();
+    GameEventStorage ges;
+    ASSERT_EQ(equipBear(ges), Response::RespOk);
+    ASSERT_NE(pendingId(game), 0u);
+    EXPECT_NE(answerText("Test Sword"), Response::RespOk); // not a creature card
+    ASSERT_NE(pendingId(game), 0u);
+    ASSERT_EQ(answerText("Test Bear"), Response::RespOk);
+    ASSERT_NE(pendingId(game), 0u); // now the type
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(answerType("Bear"), Response::RespOk);
+    EXPECT_EQ(pendingId(game), 0u);
+    EXPECT_EQ(paper->getParentCard(), bear);
+    EXPECT_EQ(paper->getChosenName(), QString("Test Bear"));
+    EXPECT_EQ(paper->getChosenType(), QString("Bear"));
+}
+
+TEST_F(AttachedNameTypeTest, UndoRestoresBothChoicesAndTheAttach)
+{
+    SetUpBoard();
+    GameEventStorage ges;
+    ASSERT_EQ(equipBear(ges), Response::RespOk);
+    ASSERT_EQ(answerText("Test Bear"), Response::RespOk);
+    ASSERT_EQ(answerType("Bear"), Response::RespOk);
+    ASSERT_EQ(paper->getParentCard(), bear);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(paper->getParentCard(), nullptr);
+    EXPECT_TRUE(paper->getChosenName().isEmpty());
+    EXPECT_TRUE(paper->getChosenType().isEmpty());
+}
+
+TEST_F(AttachedNameTypeTest, CancellingTheSecondPromptAttachesNothing)
+{
+    SetUpBoard();
+    GameEventStorage ges;
+    ASSERT_EQ(equipBear(ges), Response::RespOk);
+    ASSERT_EQ(answerText("Test Bear"), Response::RespOk);
+    ASSERT_NE(pendingId(game), 0u);
+    cancelPrompt();
+    EXPECT_EQ(pendingId(game), 0u);
+    EXPECT_EQ(paper->getParentCard(), nullptr);
+    EXPECT_TRUE(paper->getChosenName().isEmpty());
+    EXPECT_TRUE(paper->getChosenType().isEmpty());
+}
+
+TEST_F(AttachedNameTypeTest, EquippingTheSameCreatureAgainAsksNothing)
+{
+    SetUpBoard();
+    GameEventStorage ges;
+    ASSERT_EQ(equipBear(ges), Response::RespOk);
+    ASSERT_EQ(answerText("Test Bear"), Response::RespOk);
+    ASSERT_EQ(answerType("Bear"), Response::RespOk);
+    GameEventStorage again;
+    (void)equipBear(again);
+    EXPECT_EQ(pendingId(game), 0u);
+    EXPECT_EQ(paper->getChosenName(), QString("Test Bear"));
+}
+
+// The two-link chain is read in order and the card is supported.
+TEST(AttachedNameTypeSpec, TheChainIsReadInOrder)
+{
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[6][1]));
+    const rules::CardFace &face = script.faces.first();
+    EXPECT_EQ(rules::ReplacementSpec::attachedChooseSvars(face), (QStringList{"ChooseName", "ChooseCT"}));
+    EXPECT_FALSE(rules::checkSupport(face).vetoed);
 }
 
 } // namespace

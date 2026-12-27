@@ -16,12 +16,15 @@
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_enter_event.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "defined_choosers.h"
+#include "library_moves.h"
+#include "replacement_body.h"
 #include "server_response_containers.h"
 
 #include <QSet>
@@ -46,6 +49,7 @@
 
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
+using librarymoves::positionOf;
 
 namespace
 {
@@ -103,17 +107,6 @@ bool cardMayBeCastWhileSearching(const rules::CardScriptLibrary &library, const 
         QStringLiteral("While you're searching your library, you may cast CARDNAME from your library."));
 }
 
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 /// What the search does with the picked cards.
 enum class SearchMode
 {
@@ -161,6 +154,12 @@ public:
     void setSearch(bool forbidden)
     {
         search = forbidden ? Search::Forbidden : Search::Done;
+    }
+
+    /// #4301: the finds a hidden zone keeps (hand or library) are shown to everyone, not only named in the log.
+    void setShowFinds(bool show)
+    {
+        showFinds = show;
     }
 
     /// Cast-in-search: the library card cast (put on the stack) before the search goes on, or -1.
@@ -227,6 +226,7 @@ public:
         int foundCount = 0;
         int foundId = -1;
         QStringList foundNames;
+        QList<Server_Card *> foundCards;
         for (const int cardId : cardIds) {
             Server_CardZone *from = deck;
             int pos = positionOf(from, cardId);
@@ -242,6 +242,12 @@ public:
             const QString origin = from->getName();
             int pickedId = cardId; // the card's id where it ends up: a move may give it a new one
             if (mode != SearchMode::Remember) {
+                // An "enters under the control of an opponent of your choice" card can't be put onto a battlefield by
+                // a search: refuse before it moves rather than leave it under the searcher.
+                if (to->getName() == QLatin1String(ZoneNames::TABLE) &&
+                    EnterBatch::refuseUnhonourableHandEntry(game, receiver, card, ges)) {
+                    continue;
+                }
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id
                 move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? pos : cardId);
@@ -275,6 +281,7 @@ public:
             ++foundCount;
             foundId = pickedId;
             foundNames.append(name);
+            foundCards.append(card);
             if (mode == SearchMode::Move && destination == QLatin1String(ZoneNames::TABLE)) {
                 const Server_Card *entered = to->getCard(pickedId);
                 if (tapped && entered && !entered->getTapped()) {
@@ -323,6 +330,19 @@ public:
             }
         }
         const bool found = foundCount > 0;
+
+        // CR 701.20: "reveal it". Sent once the cards are where they go, so clients show them there; before a final
+        // shuffle, so a card left in the library doesn't give away where it ends up.
+        if (showFinds && found && !faceDown) {
+            Server_Player *holder = mode == SearchMode::Remember ? player : receiver;
+            Server_CardZone *zone = mode == SearchMode::Remember ? deck : to;
+            QList<int> shownIds; // a library addresses its cards by position
+            for (const Server_Card *card : std::as_const(foundCards)) {
+                shownIds.append(zone->getType() == ServerInfo_Zone::HiddenZone ? positionOf(zone, card->getId())
+                                                                               : card->getId());
+            }
+            holder->revealCards(zone, foundCards, shownIds, false, -1, false, ges);
+        }
 
         // Undo runs the steps backwards: a card moved before a shuffle is recorded before it (the order comes back
         // first, then the card), while a shuffle before a move is already recorded first (the card comes back first).
@@ -377,12 +397,13 @@ private:
     QString destination;
     bool tapped;
     bool reveal;
+    bool showFinds = false;
     QString source;
     SearchMode mode;
     bool shuffle;
     int libraryX;
     bool announceEmpty;
-    int castFirstId = -1; ///< cast-in-search: the library card put on the stack first
+    int castFirstId = -1;                   ///< cast-in-search: the library card put on the stack first
     QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
     Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
@@ -565,6 +586,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
                      Server_Player *chooser,
                      EffectPlan &out)
 {
+    // `FoundSearchingLibrary$` lines concern a player searching their own library (not one whose library another
+    // player searches): judged before the control static below swaps the chooser.
+    const bool searchesOwnLibrary = !chooser || chooser == searcher;
     // SEARCH-CONTROL (CR 722.2): while a player searches their own library, a battlefield static (Opposition Agent)
     // makes its controller answer the choices; the searcher still shuffles.
     if (ctx.game && searcher && (!chooser || chooser == searcher)) {
@@ -698,11 +722,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
             destinationZone = Zone::Graveyard;
         }
     }
-    const QString destination = destinationZone == Zone::Battlefield ? QString(ZoneNames::TABLE)
-                                : destinationZone == Zone::Hand      ? QString(ZoneNames::HAND)
-                                : destinationZone == Zone::Graveyard ? QString(ZoneNames::GRAVE)
-                                : destinationZone == Zone::Library   ? QString(ZoneNames::DECK)
-                                                                     : QString(ZoneNames::EXILE);
+    QString destination = destinationZone == Zone::Battlefield ? QString(ZoneNames::TABLE)
+                          : destinationZone == Zone::Hand      ? QString(ZoneNames::HAND)
+                          : destinationZone == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                          : destinationZone == Zone::Library   ? QString(ZoneNames::DECK)
+                                                               : QString(ZoneNames::EXILE);
     Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");
@@ -940,7 +964,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
                     facts.sourceChosenName = ctx.sourcePermanent->getChosenName();
                 }
             }
-            effectsupport::applyRememberedRef(facts, ctx.remembered);   // `Remembered.sameName`
+            effectsupport::applyRememberedRef(facts, ctx.remembered); // `Remembered.sameName`
             if (references && !references->contains(card->getName())) {
                 continue;
             }
@@ -1249,6 +1273,72 @@ QString planSearchBy(const rules::ScriptAbility &link,
             attachController = host.controller;
         }
     }
+    // FoundSearchingLibrary$ (Opposition Agent): a card found by the library's owner searching it is exiled instead
+    // when a Moved line about found cards applies (design OPEN QUESTION 3: not for a library another player searches).
+    // A line that is not about found cards but would move the card stays with blockingReplacer below. The line's
+    // follow-up (the Agent's play permission) is planned for the line's controller and runs after the move.
+    QList<std::shared_ptr<PlannedEffect>> foundFollowUps;
+    if (mode == SearchMode::Move && searchesOwnLibrary && searcher && !chosenCards.isEmpty() &&
+        destination != QLatin1String(ZoneNames::EXILE)) {
+        int redirected = 0;
+        bool plainLine = false;
+        for (Server_Card *chosen : chosenCards) {
+            if (sourceOf(chosen)->getName() != QLatin1String(ZoneNames::DECK)) {
+                continue;
+            }
+            const QString to = forgeZone(destination);
+            const effectsupport::MoveVerdict plain = effectsupport::moveVerdict(
+                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to);
+            if (plain.blocker || plain.redirector) {
+                plainLine = true;
+                break; // an ordinary Moved line decides here: the blocking check below judges it as before
+            }
+            QList<std::shared_ptr<PlannedEffect>> followUp;
+            const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                // The body's "You" is the line's controller (the Agent's), not the searcher whose card moved.
+                auto *lineController = body.source && body.source->getZone()
+                                           ? qobject_cast<Server_Player *>(body.source->getZone()->getPlayer())
+                                           : nullptr;
+                if (!lineController) {
+                    return QStringLiteral("the replacement's controller is not known; resolve it by hand");
+                }
+                return effecthandlers::planMoveBodyFollowUp(ctx.game, *ctx.library, ctx.players, {}, body,
+                                                            lineController, searcher, followUp);
+            };
+            effectsupport::MoveVerdict found = effectsupport::moveVerdict(
+                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to,
+                effectsupport::DiscardCause::Unknown, false, planFollowUp, -1, true);
+            if (found.blocker && !found.choices.isEmpty()) {
+                // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
+                // searcher's choices picks which applies. The card is in the library, so only they see the question.
+                const int answererId = (chooser ? chooser : searcher)->getPlayerId();
+                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask)) {
+                    return {}; // the question is pending
+                }
+                effectsupport::planMoveFollowUp(found, planFollowUp);
+            }
+            if (found.blocker) {
+                return QStringLiteral("%1 changes where found cards go; resolve it by hand").arg(nameOf(found.blocker));
+            }
+            if (found.redirector) {
+                if (found.zone != QLatin1String(ZoneNames::EXILE)) {
+                    return QStringLiteral("%1 changes where found cards go; resolve it by hand")
+                        .arg(nameOf(found.redirector));
+                }
+                ++redirected;
+                foundFollowUps.append(followUp);
+            }
+        }
+        if (!plainLine && redirected > 0) {
+            if (redirected != chosenCards.size()) {
+                // One destination per search: some found cards would be exiled and others not.
+                return QStringLiteral("only some found cards are exiled instead; resolve it by hand");
+            }
+            destination = QString(ZoneNames::EXILE);
+        } else {
+            foundFollowUps.clear();
+        }
+    }
     QList<int> chosenIds;
     QHash<int, QString> manualTableReasons;
     for (Server_Card *chosen : chosenCards) {
@@ -1368,7 +1458,13 @@ QString planSearchBy(const rules::ScriptAbility &link,
         effect->setSearch(restriction.cantSearch != nullptr);
     }
     effect->setCastFirst(castInSearchId);
+    // Only the search itself reveals; a later link moving cards already found (Cultivate) doesn't repeat it. A card
+    // found to be cast from the library (Sunforger) isn't revealed unless the script says so.
+    effect->setShowFinds(
+        reveal && !fromRemembered && (mode != SearchMode::Move || destination == QLatin1String(ZoneNames::HAND)) &&
+        (mode != SearchMode::Position || !spec.rememberChanged || paramTrue(link, QStringLiteral("Reveal"))));
     out.effects.append(std::move(effect));
+    out.effects.append(foundFollowUps); // FoundSearchingLibrary$: each exiled card's follow-up, after the move
     return {};
 }
 

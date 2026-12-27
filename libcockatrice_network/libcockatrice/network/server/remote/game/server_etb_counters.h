@@ -1,17 +1,22 @@
 #ifndef SERVER_ETB_COUNTERS_H
 #define SERVER_ETB_COUNTERS_H
 
+#include <QList>
 #include <QSet>
+#include <QString>
 
 class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
 struct ResolveRecord;
+struct ResolveUndoStep;
+class Server_CardZone;
 
 namespace rules
 {
 struct CardFace;
+struct TokenAppearance;
 class CardScriptLibrary;
 } // namespace rules
 
@@ -65,5 +70,22 @@ void applyBackupCounters(Server_Game *game,
                          int count,
                          GameEventStorage &ges,
                          ResolveRecord &record);
+
+namespace effecthandlers
+{
+/// B7: creates @p count tokens of @p script, looking like @p look, on @p table (@p owner's battlefield), each in the
+/// next free grid column of its row, and returns them. All of them are recorded as one CreateTokens step in
+/// @p undoSteps when given (none when no token was made), the step the resolver undoes by removing them. @p color and
+/// @p pt override the look's when not empty (a token whose size the effect sets). Nothing happens for @p count <= 0
+/// or without a table.
+QList<Server_Card *> createTokens(GameEventStorage &ges,
+                                  Server_Player *owner,
+                                  Server_CardZone *table,
+                                  const rules::TokenAppearance &look,
+                                  const QString &script,
+                                  int count,
+                                  QList<ResolveUndoStep> *undoSteps = nullptr,
+                                  const QString &pt = QString());
+} // namespace effecthandlers
 
 #endif

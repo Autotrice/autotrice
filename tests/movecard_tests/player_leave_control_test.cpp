@@ -518,7 +518,7 @@ TEST_F(PlayerLeaveControlTest, LeavingPlayerAuraDetachesAndLayer7UpdatesInSamePa
     ASSERT_EQ(castAt(players[0], "Test Steal", elk), Response::RespOk);
     EXPECT_EQ(elk->getPT(), QStringLiteral("5/5"));
 
-    // P0 concedes directly (like life_end_handler.cpp): aura detaches cleanly and both return to P1 with P1's Lord.
+    // P0 concedes directly (like game_end_handler.cpp): aura detaches cleanly and both return to P1 with P1's Lord.
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);

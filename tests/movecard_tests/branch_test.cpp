@@ -125,6 +125,12 @@ const char *kScripts[][2] = {
      "DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ1 | TrueSubAbility$ "
      "DBHit | FalseSubAbility$ DBGain\nSVar:X:Targeted$Valid Creature.Legendary\nSVar:DBHit:DB$ LoseLife | Defined$ "
      "Player.Opponent | LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    // t8-1006: each arm link has its own gate (Y: a land you control) besides the Branch's (Crits: a creature).
+    {"armgate", "Name:Test Armgate\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | "
+                "TrueSubAbility$ DBTrue | FalseSubAbility$ DBFalse\nSVar:Crits:Count$Valid Creature.YouCtrl\n"
+                "SVar:Y:Count$Valid Land.YouCtrl\nSVar:DBTrue:DB$ GainLife | Defined$ You | LifeAmount$ 5 | "
+                "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\nSVar:DBFalse:DB$ GainLife | Defined$ You | "
+                "LifeAmount$ 7 | ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"},
     {"legend", "Name:Test Legend\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // A hand pick after a zone move: the discard can only be asked once the bounce has happened, so the resolve pauses.
@@ -220,7 +226,7 @@ std::string makeDeck()
                              "Test Wiped",      "Test Pause",       "Test Wurm",          "Test Stadium",
                              "Test Dig Branch", "Test Dig Cleanup", "Test Cleanup Tail",  "Test Cleanup Amount",
                              "Test False Arm",  "Test Scry Arm",    "Test Bounce Branch", "Test Turn Gate",
-                             "Test Svar Gate"}) {
+                             "Test Svar Gate",  "Test Armgate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -229,6 +235,9 @@ std::string makeDeck()
     // These run twice in one test, each cast needing its own card.
     deck.addCard("Test Turn Gate", "main");
     deck.addCard("Test Svar Gate", "main");
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Armgate", "main");
+    }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -494,6 +503,47 @@ TEST_F(BranchTest, FalseSideRunsWhenTheCountFails)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[0]->getLifeTotal(), 40 + 4 + 1);
+}
+
+TEST_F(BranchTest, ArmLinkOwnGateAndBranchGateBothHold)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Forest");
+    CAST(spell, "Test Armgate", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 5) << "branch true and the arm's own gate true: the true arm ran";
+}
+
+TEST_F(BranchTest, ArmLinkOwnGateFalseSkipsTheLink)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    CAST(spell, "Test Armgate", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "branch true but the arm's own gate false";
+}
+
+TEST_F(BranchTest, ArmLinkOwnGateIsNotEnoughWhenTheBranchFails)
+{
+    startGame();
+    put(players[0], "Forest");
+    CAST(spell, "Test Armgate", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // The true arm's own gate holds, but the Branch says false; the false arm's own gate holds too.
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 7);
+}
+
+TEST_F(BranchTest, FalseArmOwnGateFalseSkipsToo)
+{
+    startGame();
+    CAST(spell, "Test Armgate", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 TEST_F(BranchTest, CompareAndMissingFalseSide)

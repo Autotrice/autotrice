@@ -1,6 +1,7 @@
 /** @file dice_coins_test.cpp
  *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
- *         player, the result's sub-ability, and undo, with a deterministic RNG. Scripts are real cards'.
+ *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a
+ * copy of the card's chain.
  *  @ingroup Tests
  */
 
@@ -20,6 +21,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
@@ -110,6 +112,32 @@ const char *kScripts[][2] = {
      "Name:Test Planar Spell\nManaCost:1\nTypes:Sorcery\n"
      "A:SP$ RollPlanarDice | SorcerySpeed$ True | SubAbility$ DBGain | SpellDescription$ Roll the planar die.\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"planewalk", "Name:Test Planewalk Spell\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ Planeswalk | Optional$ True | SubAbility$ DBChaos\n"
+                  "SVar:DBChaos:DB$ ChaosEnsues | SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"planevote",
+     "Name:Test Planar Vote\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos | SubAbility$ DBGain\n"
+     "SVar:DBPlaneswalk:DB$ Planeswalk | Optional$ True | SpellDescription$ Planeswalk\n"
+     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"
+     "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"blankvote", "Name:Test Blank Vote\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ GainLife | LifeAmount$ 2 | SubAbility$ DBSpace\n"
+                  "SVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote | SpellDescription$ ,,,,,,\n"
+                  "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos\n"
+                  "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
+                  "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
+    {"pathanimist",
+     "Name:Test Path\nManaCost:3 G\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | ChangeNum$ 2 | "
+     "Tapped$ True | SubAbility$ DBSpace\n"
+     "SVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote | SpellDescription$ ,,,,,,\n"
+     "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBPlaneswalk,DBChaos | VoteTiedAbility$ DBChaos | "
+     "StackDescription$ SpellDescription\n"
+     "SVar:DBPlaneswalk:DB$ Planeswalk | SpellDescription$ Planeswalk\n"
+     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
@@ -126,11 +154,18 @@ std::string makeDeck()
     deck.addCard("Test Coin Spell", "main");
     deck.addCard("Test Result Spell", "main");
     deck.addCard("Test Planar Spell", "main");
+    deck.addCard("Test Planewalk Spell", "main");
+    deck.addCard("Test Planar Vote", "main");
+    deck.addCard("Test Blank Vote", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Two D6", "main");
     deck.addCard("Test Two D6", "main");
+    deck.addCard("Test Path", "main");
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Forest", "main");
+    }
     return deck.writeToString_Native().toStdString();
 }
 
@@ -237,6 +272,54 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// Answers the pending vote prompt with @p option, as its responder.
+    /// Answers every pending question: a PickCards one is the search (@p basics), any other a vote (the third
+    /// answered is for chaos). Order-agnostic, so it does not depend on whether the search or the vote is asked first.
+    void answerAll(const QList<uint> &basics, GameEventStorage &ges)
+    {
+        for (int guard = 0; guard < 12 && game->getPendingResolve(); ++guard) {
+            const auto *pending = game->getPendingResolve();
+            Command_PromptResponse cmd;
+            cmd.set_prompt_id(pending->promptId);
+            if (pending->spec.kind == PromptSpec::PickCards) {
+                for (const uint option : basics) {
+                    cmd.add_option(option);
+                }
+            } else {
+                cmd.add_option(guard == 2 ? 1u : 0u);
+            }
+            ResponseContainer rc(0);
+            ASSERT_EQ(game->getPlayers().value(pending->responderId)->cmdPromptResponse(cmd, rc, ges),
+                      Response::RespOk);
+        }
+    }
+
+    Response::ResponseCode vote(unsigned option, GameEventStorage &ges)
+    {
+        const auto *pending = game->getPendingResolve();
+        if (!pending) {
+            return Response::RespContextError;
+        }
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        cmd.add_option(option);
+        ResponseContainer rc(0);
+        return game->getPlayers().value(pending->responderId)->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// The chat lines said in @p ges.
+    static QStringList saysIn(const GameEventStorage &ges)
+    {
+        QStringList says;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameSay::ext)) {
+                says.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+            }
+        }
+        return says;
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -317,6 +400,136 @@ TEST_F(DiceCoinsTest, PlanarDiceIsALoggedNoOpAndTheChainStillRuns)
         says.contains(QStringLiteral("Test Planar Spell: the planar die is not used in Commander; nothing happens")))
         << says.join('|').toStdString();
     EXPECT_EQ(players[0]->getLifeTotal(), 43); // the SubAbility still ran
+}
+
+TEST_F(DiceCoinsTest, PlaneswalkAndChaosEnsuesAreLoggedNoOpsAndTheChainStillRuns)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Planeswalk | Optional$ True")), QStringList{});
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ ChaosEnsues | Defined$ You")), QStringList{});
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Planeswalk | Bogus$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Planeswalk")), nullptr);
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ChaosEnsues")), nullptr);
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Planewalk Spell", ZoneNames::STACK), ges), Response::RespOk);
+    QStringList says;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameSay::ext)) {
+            says.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+        }
+    }
+    EXPECT_TRUE(says.contains(QStringLiteral("Test Planewalk Spell: would planeswalk, but there is no planar deck")))
+        << says.join('|').toStdString();
+    EXPECT_TRUE(says.contains(QStringLiteral("Test Planewalk Spell: chaos ensues, but no plane is face up")))
+        << says.join('|').toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+// Path of the Animist's shape: a Vote over Planeswalk and ChaosEnsues. Neither branch asks a "may", the winner logs,
+// and the chain after the vote still runs.
+TEST_F(DiceCoinsTest, VoteBetweenPlaneswalkAndChaosEnsuesLogsTheChosenBranch)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ ChaosEnsues | Optional$ True")), QStringList{});
+    for (int winner = 0; winner < 2; ++winner) {
+        startGame();
+        const int before = players[0]->getLifeTotal();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], put(players[0], "Test Planar Vote", ZoneNames::STACK), ges), Response::RespOk);
+        // Three voters: two for the winner, one for the other branch.
+        for (const unsigned option : {unsigned(winner), unsigned(winner), unsigned(1 - winner)}) {
+            ASSERT_NE(game->getPendingResolve(), nullptr);
+            ASSERT_EQ(vote(option, ges), Response::RespOk);
+        }
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << "no \"may\" question follows the vote";
+        const QStringList says = saysIn(ges);
+        const QString line = winner == 0
+                                 ? QStringLiteral("Test Planar Vote: would planeswalk, but there is no planar deck")
+                                 : QStringLiteral("Test Planar Vote: chaos ensues, but no plane is face up");
+        EXPECT_TRUE(says.contains(line)) << says.join('|').toStdString();
+        EXPECT_EQ(players[0]->getLifeTotal(), before + 3) << "the SubAbility after the vote ran";
+        delete game;
+        game = nullptr;
+    }
+}
+
+// BlankLine (Path of the Animist's spacer between the search and the vote) is a link with no effect: no log line, and
+// its SubAbility chain still runs.
+TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunning)
+{
+    EXPECT_EQ(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | SubAbility$ A | SpellDescription$ ,,")),
+        QStringList{});
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Bogus$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("BlankLine")), nullptr);
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Cost$ 1")).isEmpty());
+    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[6][1]).faces.first()).abilities) {
+        EXPECT_EQ(ability.reasons, QStringList{});
+    }
+    startGame();
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Blank Vote", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the vote after the blank line is held";
+    for (const unsigned option : {0u, 0u, 1u}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(vote(option, ges), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2);
+    for (const QString &line : saysIn(ges)) {
+        EXPECT_FALSE(line.contains(QStringLiteral("BlankLine"))) << line.toStdString();
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before);
+}
+
+// Path of the Animist's shape, resolved directly (a hand-written copy of the chain: the ChangeZone search, the
+// BlankLine spacer, then the vote). The real card is refused at cast (vote:after-asked-ChangeZone, see
+// vote_after_asked_link_test) until slice 995b asks the vote after the search; this runs the resolver's BlankLine and
+// search pieces. It answers whichever question is pending, so it asserts the end state, not the order asked.
+TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsAndHoldsTheVote)
+{
+    startGame();
+    Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *library = players[0]->getZones().value(ZoneNames::DECK);
+    const int lands = field->getCards().size();
+    GameEventStorage ges;
+    Server_Card *spell = put(players[0], "Test Path", ZoneNames::STACK);
+    const int libraryCards = library->getCards().size(); // after the spell was put on the stack
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the spell asks its questions";
+    answerAll({0, 1}, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(field->getCards().size(), lands + 2);
+    for (Server_Card *card : field->getCards()) {
+        EXPECT_EQ(card->getName(), QStringLiteral("Test Forest"));
+        EXPECT_TRUE(card->getTapped()) << "the basics enter tapped";
+    }
+    for (const QString &line : saysIn(ges)) {
+        EXPECT_FALSE(line.contains(QStringLiteral("BlankLine"))) << line.toStdString();
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(field->getCards().size(), lands) << "the basics left the battlefield";
+    EXPECT_EQ(library->getCards().size(), libraryCards) << "and went back to the library";
+}
+
+TEST_F(DiceCoinsTest, PathOfTheAnimistFetchesFewerThanTwoBasicsWhenUpToTwo)
+{
+    for (const QList<uint> &picks : {QList<uint>{}, QList<uint>{0}}) {
+        startGame();
+        Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
+        const int lands = field->getCards().size();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], put(players[0], "Test Path", ZoneNames::STACK), ges), Response::RespOk);
+        answerAll(picks, ges);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(field->getCards().size(), lands + picks.size());
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(field->getCards().size(), lands);
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(DiceCoinsTest, DieLowResultRunsItsRangeAndUndoRevertsTheEffect)

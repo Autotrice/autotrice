@@ -145,6 +145,8 @@ struct SegmentContext
     int rollsPlanned = 0;
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
+    /// review-G6-L3: the supportedLinks the plan expands late when it reaches them (late_link.h), by index.
+    QList<LateLink> lateLinks;
 };
 
 } // namespace resolvesegment
