@@ -3809,6 +3809,12 @@ bool branchPausableAt(const rules::CardFace &face,
     return rules::branchPausable(branch, links.mid(0, at), face.svars, after);
 }
 
+/// REPEAT-TYPES: the marker of a `RepeatTypesFrom$` loop over this resolve's imprinted cards.
+bool isTypesMarker(const rules::ScriptAbility &link)
+{
+    return link.api == QLatin1String("RepeatEach") && link.has(QStringLiteral("RepeatTypesFrom"));
+}
+
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch).
 bool pausableChain(const rules::CardFace &face,
@@ -3921,7 +3927,12 @@ bool pausableChain(const rules::CardFace &face,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
-                       links.at(i + 1).api == QLatin1String("GenericChoice"))) &&
+                       links.at(i + 1).api == QLatin1String("GenericChoice")) ||
+                      // REPEAT-TYPES: the reveal that imprints the pool, then the types marker the plan pauses at (the
+                      // marker's own passes and what follows them are planned in the resumed segment).
+                      (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
+                       isTypesMarker(links.at(i + 1))) ||
+                      isTypesMarker(step)) &&
                     std::any_of(links.cbegin() + i + 1, links.cend(), [](const rules::ScriptAbility &after) {
                         return after.api != QLatin1String("Cleanup");
                     }))) {
@@ -12549,7 +12560,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.fromImprinted) {
                 // Only this resolve's imprinted cards (remembered.imprinted), never the ones earlier activations left
                 // on the source permanent.
-                blocker = effectsupport::imprintedRepeatBlocker(supportedLinks, linkIndex, remembered.imprinted);
+                blocker = effectsupport::imprintedRepeatBlocker(supportedLinks, linkIndex, remembered.imprinted,
+                                                                plan.over == rules::RepeatEachPlan::Over::Types);
             } else if (plan.fromChosen) {
                 blocker =
                     remembered.chosenProduced ? QString() : QStringLiteral("repeat:RepeatEach.chosen-no-producer");
@@ -12570,7 +12582,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.fromImprinted) {
                 // The cards are real now: read each one's zone and controller live, keep those in the loop's zones that
                 // the selector matches as imprinted cards.
-                const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
+                const rules::ValidSelector selector = rules::ValidSelector::parse(
+                    plan.over == rules::RepeatEachPlan::Over::Types ? plan.typesValid : plan.cardsValid);
                 QList<Server_Card *> matching;
                 for (Server_Card *each : std::as_const(subjects)) {
                     if (!plan.zones.contains(each->getZone()->getName())) {
@@ -12702,6 +12715,54 @@ QString runResolveSegment(SegmentContext &seg,
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
                 group = qMax(group, it.value().first + 1);
+            }
+            if (plan.over == rules::RepeatEachPlan::Over::Types) {
+                // REPEAT-TYPES (CR 205.2a, 608.2c): one pass per distinct card type among the pool's cards, in the order
+                // they first appear; a card of several types counts for each. The type stands in for `ChosenType` in
+                // the pass's links (the pass is written out, so nothing reads a chosen type while it runs).
+                static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment", "Instant",
+                                                      "Kindred",  "Land",    "Planeswalker", "Sorcery", "Tribal"};
+                QStringList types;
+                for (Server_Card *each : std::as_const(subjects)) {
+                    const rules::CardFacts facts =
+                        factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    if (!facts.typesKnown) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.types-unknown"),
+                                            QStringLiteral("can't tell the types of %1; resolve it by hand")
+                                                .arg(nameOf(each)));
+                    }
+                    for (const QString &type : facts.types) {
+                        if (cardTypes.contains(type) && !types.contains(type)) {
+                            types.append(type);
+                        }
+                    }
+                }
+                if (types.isEmpty()) {
+                    choiceResolvedToNoOp = true; // no card in the pool: no pass
+                }
+                QList<rules::ScriptAbility> typeSpliced;
+                QList<int> typePassOf;
+                static const QRegularExpression chosenTypeWord(QStringLiteral("\\bChosenType\\b"));
+                for (int typePass = 0; typePass < types.size(); ++typePass) {
+                    for (rules::ScriptAbility eachLink : plan.chain) {
+                        for (auto &pair : eachLink.params) {
+                            pair.second.replace(chosenTypeWord, types.at(typePass));
+                        }
+                        typeSpliced.append(eachLink);
+                        typePassOf.append(typePass);
+                    }
+                }
+                if (typeSpliced.size() > 64) {
+                    return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
+                                        QStringLiteral("this repeats too many effects to plan; resolve it by hand"));
+                }
+                seg.repeatPassCards[group] = {};
+                if (prompts.truncated) {
+                    break;
+                }
+                spliceAt(linkIndex, typeSpliced, &typePassOf, group);
+                --linkIndex;
+                continue;
             }
             QList<rules::ScriptAbility> spliced;
             QList<int> passOf;              // for each spliced link, its pass
