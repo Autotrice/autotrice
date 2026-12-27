@@ -482,6 +482,15 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges);
 /// The declare attackers step began: what stands before anything is declared (a must-attack static) is reported.
 void attackStepBegan(Server_Game *game, GameEventStorage &ges);
+/// ATTACK-REQ (#4306): why a step change from @p fromPhase to @p toPhase (or a pass of the turn when @p leavingTurn)
+/// would pass the declare attackers step with an able creature still required to attack (CR 508.1d), or empty when
+/// it may go ahead. The requirements are read from the live board and the current combat state; the caller refuses
+/// the change unless it is forced.
+QString attackRequirementWarning(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int fromPhase,
+                                 int toPhase,
+                                 bool leavingTurn);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
 } // namespace combat

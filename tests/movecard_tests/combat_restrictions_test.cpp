@@ -454,7 +454,15 @@ TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_EQ(result[0].playerId, 0);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(result[0].reason.contains("Test Rage"));
-    EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
+    // Even with nobody declared yet, the creatures that stay home are reported (#4306).
+    QStringList undeclared;
+    for (const CombatIssue &issue : issues({})) {
+        if (issue.cardId == home->getId()) {
+            undeclared.append(issue.reason);
+        }
+    }
+    ASSERT_EQ(undeclared.size(), 1);
+    EXPECT_TRUE(undeclared.first().contains("must attack if able because of Test Rage"));
     EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
 }
 

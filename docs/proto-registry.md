@@ -85,6 +85,7 @@ Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-
 | `CardToMove` field | 5 | `active_face` |
 | | 10, 11 | `free_x`, `free_y` (FREEFORM) |
 | `ServerInfo_Card` fields | 18 | `damage` |
+| | 51, 52 | `goaded_by`, `must_attack` (ATTACK-REQ) |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
 | | 23 | `granted_keywords` |
@@ -186,3 +187,4 @@ extendee, so the same number may appear under different extendees.
 - MULTI-TARGET-SLOTS (multi-target-slots, 2026-12-21): message-local only: Response_ValidTargets.TargetSlot (fields 1-9) and Response_ValidTargets field 11 `target_slots`. No global numbers.
 - T8-616 (train-t8-616-other-static-restrictions, 2026-12-25): message-local only: Command_ActivateAbility field 11 `ignore_effect`. No global numbers.
 - OPPONENT-RESOLVES (opp-resolve, 2026-12-27): message-local only: Command_ResolveCard fields 5 `player_id`, 6 `expected_offer_count`; StackEntry field 3 `resolver_player_id`; Event_GameLogNotice field 11 `resolved_by_player_id`; ServerInfo_ResolveHistoryEntry field 13 `resolved_by_player_id`. No global numbers.
+- ATTACK-REQ (attack-requirements-4306, 2026-12-27): ServerInfo_Card fields 51 `goaded_by` (repeated string), 52 `must_attack`; Event_CardEffectsChanged.CardEffects fields 5 `goaded_by`, 6 `must_attack`; Command_NextTurn field 1 `force`; Command_SetActivePhase field 2 `force`. No global numbers.

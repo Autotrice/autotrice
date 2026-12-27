@@ -3,8 +3,10 @@
 
 #include "server_combat.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 class Server_Game;
 class Server_Card;
@@ -31,6 +33,24 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
+
+/// ATTACK-REQ (#4306): only the attack requirements the current @p attacks leave unmet (goaded creatures, MustAttack
+/// statics, PlayerMustAttack statics and MustAttackPlayer$ buffs), with or without declared attacks. Read by the same
+/// pass where combatRestrictionIssues() reads them, including the "check by hand" warning when able-ness is unknown.
+QList<CombatIssue>
+attackRequirementIssues(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatAttack> &attacks);
+
+/// ATTACK-REQ (#4306): the marker a client shows on one permanent for its attack requirements.
+struct AttackRequirementMarker
+{
+    QStringList goadedBy;    ///< names of the players goading it, in seat order
+    bool mustAttack = false; ///< a MustAttack static, a MustAttackPlayer$ buff or a goad applies
+};
+
+/// ATTACK-REQ (#4306): attack-requirement markers for every face-up permanent on the battlefield, keyed by the card.
+/// Computed in one pass over the goad buffs and Goad statics and the MustAttack / PlayerMustAttack statics.
+QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Server_Game *game,
+                                                                             const rules::CardScriptLibrary &library);
 
 /// ILLEGAL-BLOCKS: whether @p blocker may block @p attacker. Illegal only when the server is certain (a static can't
 /// block / can't be blocked by it could read in full, flying, protection, shadow, landwalk), with the reason; Unknown

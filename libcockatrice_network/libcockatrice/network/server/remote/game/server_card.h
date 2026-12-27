@@ -283,6 +283,13 @@ struct CardRulesState
     /// them back, and the full state that follows notes the values it carries.
     QString eotBuffsReported;
     QStringList grantedKeywordsReported;
+    /// ATTACK-REQ (#4306): the attack-requirement markers shown on the card (goaded_by / must_attack) and what
+    /// clients were last told (Event_CardEffectsChanged). Derived from the board by syncCardEffects; not compared by
+    /// the snapshot undo equality (they say nothing the board doesn't). Z: any reset; R: no; U: kept live.
+    QStringList attackGoadedBy;
+    bool attackMustAttack = false;
+    QStringList attackGoadedByReported;
+    bool attackMustAttackReported = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -2900,14 +2907,34 @@ public:
     {
         rules.hasteReported = haste;
     }
-    /// Notes what clients are told is applied to the permanent; false when they were told the same before.
-    bool noteEffectsReported(const QString &eotBuffs, const QStringList &grantedKeywords)
+    /// ATTACK-REQ (#4306): the markers syncCardEffects computed for this card.
+    void setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack)
     {
-        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords) {
+        rules.attackGoadedBy = goadedBy;
+        rules.attackMustAttack = mustAttack;
+    }
+    const QStringList &getAttackGoadedBy() const
+    {
+        return rules.attackGoadedBy;
+    }
+    bool getAttackMustAttack() const
+    {
+        return rules.attackMustAttack;
+    }
+    /// Notes what clients are told is applied to the permanent; false when they were told the same before.
+    bool noteEffectsReported(const QString &eotBuffs,
+                             const QStringList &grantedKeywords,
+                             const QStringList &goadedBy,
+                             bool mustAttack)
+    {
+        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords &&
+            rules.attackGoadedByReported == goadedBy && rules.attackMustAttackReported == mustAttack) {
             return false;
         }
         rules.eotBuffsReported = eotBuffs;
         rules.grantedKeywordsReported = grantedKeywords;
+        rules.attackGoadedByReported = goadedBy;
+        rules.attackMustAttackReported = mustAttack;
         return true;
     }
     quint64 getControlStamp() const

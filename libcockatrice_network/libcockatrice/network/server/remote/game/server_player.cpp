@@ -71,6 +71,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
@@ -2446,7 +2447,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
 }
 
 Response::ResponseCode
-Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage & /*ges*/)
+Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
@@ -2456,13 +2457,27 @@ Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
+    // ATTACK-REQ (#4306): passing the turn before the declare attackers step gives up the required attacks.
+    const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    if (!isJudge() && !cmd.force() && library) {
+        const QString reason = combat::attackRequirementWarning(game, *library, game->getActivePhase(), -1, true);
+        if (!reason.isEmpty()) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+            event.set_reason(reason.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
+    }
+
     game->passTurn(isJudge()); // a judge's pass is not held by an oversized hand
     return Response::RespOk;
 }
 
-Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd,
-                                                        ResponseContainer & /*rc*/,
-                                                        GameEventStorage & /*ges*/)
+Response::ResponseCode
+Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
@@ -2481,6 +2496,22 @@ Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActiveP
     // Cockatrice phases run from untap (0) to end step (10); anything else would index past the phase tables.
     if (cmd.phase() > 10) {
         return Response::RespInvalidData;
+    }
+
+    // ATTACK-REQ (#4306): leaving combat or skipping the declare attackers step gives up the required attacks.
+    const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    if (!isJudge() && !cmd.force() && library) {
+        const QString reason =
+            combat::attackRequirementWarning(game, *library, game->getActivePhase(), int(cmd.phase()), false);
+        if (!reason.isEmpty()) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+            event.set_reason(reason.toStdString());
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
     }
 
     game->setActivePhase(cmd.phase());

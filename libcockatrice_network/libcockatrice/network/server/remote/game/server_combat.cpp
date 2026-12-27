@@ -1284,6 +1284,32 @@ void attackStepBegan(Server_Game *game, GameEventStorage &ges)
     }
 }
 
+QString attackRequirementWarning(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int fromPhase,
+                                 int toPhase,
+                                 bool leavingTurn)
+{
+    if (!game || !game->getAutomateCardEffects() || game->getActivePlayer() < 0) {
+        return {};
+    }
+    // The declare attackers step is the one chance to satisfy these requirements (CR 508.1d): warn when it would be
+    // passed (a step past it) or when the turn would end before it.
+    const bool passesDeclareAttackers =
+        fromPhase <= DECLARE_ATTACKERS_PHASE && (leavingTurn || toPhase > DECLARE_ATTACKERS_PHASE);
+    if (!passesDeclareAttackers) {
+        return {};
+    }
+    const int activePlayer = game->getActivePlayer();
+    QStringList reasons;
+    for (const CombatIssue &issue : attackRequirementIssues(game, library, game->getCombat().getAttacks())) {
+        if (issue.playerId == activePlayer && !issue.reason.isEmpty() && !reasons.contains(issue.reason)) {
+            reasons.append(issue.reason);
+        }
+    }
+    return reasons.join(QStringLiteral("; "));
+}
+
 void offerBlockTriggers(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,

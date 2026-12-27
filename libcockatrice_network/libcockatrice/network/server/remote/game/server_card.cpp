@@ -174,6 +174,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     hasteReported = false;
     eotBuffsReported.clear();
     grantedKeywordsReported.clear();
+    attackGoadedBy.clear();
+    attackMustAttack = false;
+    attackGoadedByReported.clear();
+    attackMustAttackReported = false;
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -478,6 +482,10 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveHasteReported = hasteReported;
     const QString liveEotBuffsReported = eotBuffsReported;
     const QStringList liveGrantedKeywordsReported = grantedKeywordsReported;
+    const QStringList liveAttackGoadedBy = attackGoadedBy;
+    const bool liveAttackMustAttack = attackMustAttack;
+    const QStringList liveAttackGoadedByReported = attackGoadedByReported;
+    const bool liveAttackMustAttackReported = attackMustAttackReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -492,6 +500,10 @@ void CardRulesState::restore(const CardRulesState &snap)
     hasteReported = liveHasteReported;
     eotBuffsReported = liveEotBuffsReported;
     grantedKeywordsReported = liveGrantedKeywordsReported;
+    attackGoadedBy = liveAttackGoadedBy;
+    attackMustAttack = liveAttackMustAttack;
+    attackGoadedByReported = liveAttackGoadedByReported;
+    attackMustAttackReported = liveAttackMustAttackReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -1120,6 +1132,14 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
             const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
+            }
+            if (!hidden && game->getAutomateCardEffects()) {
+                for (const QString &goader : rules.attackGoadedBy) {
+                    info->add_goaded_by(goader.toStdString());
+                }
+                if (rules.attackMustAttack) {
+                    info->set_must_attack(true);
+                }
             }
             // Keywords the battlefield's statics grant this card, recomputed from the board for each snapshot.
             if (!hidden && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {

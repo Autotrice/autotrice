@@ -2305,7 +2305,7 @@ void Server_Game::noteEntered(QObject *card)
     }
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
     noteTokenBatch(TriggerEvent(pendingTriggerEvents.last())); // a copy: the batch joins the same list
-    noteDoorUnlocked(card); // a Room cast as one half enters with that door unlocked
+    noteDoorUnlocked(card);                                    // a Room cast as one half enters with that door unlocked
 }
 
 void Server_Game::noteTokenBatch(const TriggerEvent &entered)
@@ -7552,7 +7552,14 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     if (activePhase == combat::DECLARE_ATTACKERS_PHASE && state.getAttackersConfirmed() &&
         !state.getAttacks().isEmpty() && !state.getBlockersConfirmed() && state.getBlockConfirmedBy().isEmpty() &&
         state.getDamageStep() == 0) {
-        advance(combat::DECLARE_BLOCKERS_PHASE);
+        // ATTACK-REQ: an unmet goad / must-attack requirement holds the step so the player sees it and confirms.
+        const rules::CardScriptLibrary *library =
+            room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (!library ||
+            combat::attackRequirementWarning(this, *library, activePhase, combat::DECLARE_BLOCKERS_PHASE, false)
+                .isEmpty()) {
+            advance(combat::DECLARE_BLOCKERS_PHASE);
+        }
         return;
     }
     if (activePhase == combat::DECLARE_BLOCKERS_PHASE && state.getAttackersConfirmed() &&
