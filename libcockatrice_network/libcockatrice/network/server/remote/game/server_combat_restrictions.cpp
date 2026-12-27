@@ -918,8 +918,7 @@ QString effectiveChosenDirection(Context &ctx, const Server_Card *source)
     }
     const Server_Card *winner = source;
     for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
-        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             if (card == source || card->getChosenParity().isEmpty() || card->getFaceDown()) {
                 continue;
             }

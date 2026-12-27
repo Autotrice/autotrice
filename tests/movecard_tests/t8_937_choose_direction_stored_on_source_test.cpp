@@ -334,6 +334,52 @@ TEST_F(ChooseDirectionTest, TwoBarriersKeepOnlyTheLastChosenDirection)
     EXPECT_EQ(attack(3).size(), 1);
 }
 
+TEST_F(ChooseDirectionTest, APhasedOutBarriersLaterChoiceDoesNotDisplaceTheOnePhasedIn)
+{
+    seats = 4;
+    startGame();
+    auto enterAndChoose = [&](int owner, int key) -> Server_Card * {
+        Server_Card *barrier = enterBattlefield(players[owner], "Test Barrier");
+        EXPECT_NE(barrier, nullptr);
+        Server_Card *offer = nullptr;
+        for (Server_Card *card : players[owner]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                offer = card;
+            }
+        }
+        EXPECT_NE(offer, nullptr);
+        if (!barrier || !offer) {
+            return nullptr;
+        }
+        GameEventStorage trig;
+        EXPECT_EQ(resolve(players[owner], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+        GameEventStorage answered;
+        EXPECT_EQ(choose(players[owner], pendingId(), key, answered), Response::RespOk);
+        return barrier;
+    };
+    Server_Card *first = enterAndChoose(0, 0); // left
+    ASSERT_NE(first, nullptr);
+    Server_Card *second = enterAndChoose(1, 1); // right: the latest choice
+    ASSERT_NE(second, nullptr);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    auto attack = [&](int defender) {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = a->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false);
+    };
+    EXPECT_TRUE(attack(3).isEmpty());
+    EXPECT_EQ(attack(1).size(), 1);
+    // CR 702.26: the phased-out Barrier does not exist, so its choice no longer displaces the first one's left.
+    second->setPhasedOut(true);
+    EXPECT_TRUE(attack(1).isEmpty());
+    EXPECT_EQ(attack(3).size(), 1);
+    second->setPhasedOut(false);
+    EXPECT_TRUE(attack(3).isEmpty());
+    EXPECT_EQ(attack(1).size(), 1);
+}
+
 TEST_F(ChooseDirectionTest, TheOlderBarrierAppliesAgainWhenTheNewerOneLeavesAndUndoNeedsNothingSpecial)
 {
     seats = 4;
