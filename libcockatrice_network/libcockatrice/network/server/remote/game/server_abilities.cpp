@@ -304,7 +304,6 @@ void noteAbilityActivated(Server_Player *player,
                           Server_Card *source,
                           Server_Card *token,
                           const QStringList &kinds,
-                          bool tappedCostPending,
                           bool tappedCostPaid)
 {
     Server_Game *game = player ? player->getGame() : nullptr;
@@ -325,7 +324,6 @@ void noteAbilityActivated(Server_Player *player,
     event.originZone = source->getZone() ? source->getZone()->getName() : QString();
     event.facts = serverrules::factsOf(library, source, true);
     event.activationKinds = kinds;
-    event.tappedCostPending = tappedCostPending;
     event.tappedCostPaid = tappedCostPaid;
     game->noteTriggerEvent(event);
 }
@@ -371,14 +369,10 @@ void noteActivation(Server_Player *player,
     if (equipAbility) {
         kinds.append(QStringLiteral("Equip")); // Count$ThisTurnActivated_Activated.Equip, the first-equip alt cost
     }
-    bool tapsCards = false;
-    for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
-        tapsCards = tapsCards || part.kind == QLatin1String("tapXType");
-    }
     if (token) {
         token->setOfferedActivationKinds(kinds);
     }
-    noteAbilityActivated(player, library, source, token, kinds, tapsCards);
+    noteAbilityActivated(player, library, source, token, kinds);
 }
 
 /// GAP-LOG: the structured reasons (checkSupport codes) an ability the server won't run was refused for.
