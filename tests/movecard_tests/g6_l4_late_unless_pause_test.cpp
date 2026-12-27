@@ -455,9 +455,8 @@ TEST_F(G6L4Game, ALateUnlessMovingACardNotYetOnTheBattlefieldStaysRefused)
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }
 
-/// Still refused: the server can't take a cost priced from a remembered card (DefinedCost_Remembered) from the
-/// floating mana, so "pay" asks again with its reason, and nothing runs.
-TEST_F(G6L4Game, PayingACostPricedFromTheRememberedCardStillAsksAgain)
+/// Paying the cost priced from the remembered card takes the floating mana, skips the effect, and undoes with the rest.
+TEST_F(G6L4Game, PayingACostPricedFromTheRememberedCardTakesTheMana)
 {
     START_SPELL("Test Scry Flash");
     const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
@@ -468,18 +467,20 @@ TEST_F(G6L4Game, PayingACostPricedFromTheRememberedCardStillAsksAgain)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
     const int life = lifeOf(players[0]);
-    const QList<int> afterScry = libraryIds(players[0]);
     GameEventStorage paid;
     ASSERT_EQ(answer(0, paid), Response::RespOk) << noticeText(paid).toStdString();
-    const PendingResolve *again = game->getPendingResolve();
-    ASSERT_NE(again, nullptr);
-    EXPECT_EQ(again->spec.kind, PromptSpec::UnlessPay);
-    EXPECT_TRUE(again->spec.text.startsWith(QStringLiteral("The server can't pay {2}, its mana cost from the "
-                                                           "floating mana")))
-        << again->spec.text.toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_TRUE(onTable(players[0], bear));
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
     EXPECT_EQ(players[0]->getCounters().value(green)->getCount(), 3);
     EXPECT_EQ(lifeOf(players[0]), life);
-    EXPECT_EQ(libraryIds(players[0]), afterScry);
+    EXPECT_EQ(libraryIds(players[0]), library);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().first()->getId(), bear);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }
 
 } // namespace

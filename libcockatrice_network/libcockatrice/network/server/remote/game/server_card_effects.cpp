@@ -1203,10 +1203,64 @@ rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLi
     return CostPayer::unlessConversion(payer->getGame(), &library, payer);
 }
 
+/// The mana cost @p card has now, for a cost priced from it ("pay its mana cost"). `noCost` when it has none (CR 118.6:
+/// it can't be paid): a face-down object, whose hidden face is not read (CR 708.2a), a copy made without one, a face
+/// with no `ManaCost:`. Nothing when the card is gone or its cost can't be read. A card an earlier link of the resolve
+/// puts onto the battlefield is read as what it will be there (@p planned): a Clone has the copied creature's cost.
+std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &library,
+                                               const Server_Card *card,
+                                               const RememberedCards *planned)
+{
+    if (!card) {
+        return std::nullopt;
+    }
+    rules::ManaCost none;
+    none.noCost = true;
+    const bool asEntered = planned && planned->enteringManaCosts.contains(card);
+    if (!asEntered && (card->getFaceDown() || card->getCopyMods().noManaCost)) {
+        return none;
+    }
+    QStringList costs;
+    if (asEntered) {
+        const std::optional<QString> entered = planned->enteringManaCosts.value(card);
+        if (!entered) {
+            return std::nullopt;
+        }
+        costs.append(*entered);
+    } else if (card->getUnlockedDoors().size() > 1) {
+        // CR 709.5: a Room with both doors unlocked has the mana costs of both halves.
+        const auto lookup = library.find(card->getName()); // a copy records no doors
+        for (const QString &door : card->getUnlockedDoors()) {
+            const int half = lookup ? lookup.script->faceIndex(door) : -1;
+            if (half < 0) {
+                return std::nullopt;
+            }
+            costs.append(lookup.script->faces[half].manaCost);
+        }
+    } else {
+        const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+        if (!face) {
+            return std::nullopt;
+        }
+        if (planned && planned->enteringBattlefield.contains(card) && rules::EtbCopySpec::parse(*face).present) {
+            return std::nullopt; // it enters by a link that asks what to copy only once it is there
+        }
+        costs.append(face->manaCost);
+    }
+    const rules::ManaCost printed = rules::ManaCost::parse(costs.join(QLatin1Char(' ')));
+    if (printed.noCost || (printed.valid && printed.isEmpty())) {
+        return none;
+    }
+    return printed.valid ? std::optional<rules::ManaCost>(printed) : std::nullopt;
+}
+
 /// UNLESS-VARIABLE-MANA: what the payer owes for @p unless, with the text the prompt shows. A literal cost is
 /// @p literalText as written; a variable one is the generic mana its SVar works out to now. Returns false when that
 /// amount can't be known (a manual cast that charged no X). @p free is set when the amount is zero or less: nothing
-/// is owed, so the payer has paid.
+/// is owed, so the payer has paid. @p unpayable is set when the cost is priced from a card with no mana cost. A cost
+/// priced from a card comes back as plain mana: @p cost and @p text no longer name the part it was priced from, so
+/// every payer pays it like a printed mana cost. @p hiddenPrice is set when that card is hidden from the other players,
+/// who must not read its cost in the prompt.
 bool unlessOwed(const rules::UnlessSpec &unless,
                 const QString &literalText,
                 const EffectPlanContext &ctx,
@@ -1214,9 +1268,13 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 QString &text,
                 bool &free,
                 int times = 0,
-                bool *unpayable = nullptr)
+                bool *unpayable = nullptr,
+                bool *hiddenPrice = nullptr)
 {
     free = false;
+    if (hiddenPrice) {
+        *hiddenPrice = false;
+    }
     if (unpayable) {
         *unpayable = false;
     }
@@ -1278,25 +1336,20 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 }
                 priceCard = named.first().card;
             }
-            if (priceCard && priceCard->getFaceDown() && unpayable) {
-                // CR 708.2a / 118.6: a face-down object has no mana cost, so it can't be paid, and its hidden face
-                // is not read.
-                *unpayable = true;
-                return true;
-            }
-            const rules::CardFace *face =
-                priceCard && ctx.library ? serverrules::printedFaceOf(*ctx.library, priceCard) : nullptr;
-            if (!face) {
+            const std::optional<rules::ManaCost> printed =
+                ctx.library ? manaCostToPrice(*ctx.library, priceCard, ctx.remembered) : std::nullopt;
+            if (!printed || (printed->noCost && !unpayable)) {
                 return false; // the card that prices the cost is gone or not one card: it can't be read
             }
-            const rules::ManaCost printed = rules::ManaCost::parse(face->manaCost);
-            if ((printed.noCost || printed.isEmpty()) && unpayable) {
-                // CR 118.6: a card with no mana cost has no cost to pay, so the payer can't pay: it counts as declined.
-                *unpayable = true;
+            if (printed->noCost) {
+                *unpayable = true; // CR 118.6: no cost to pay, so the payer can't pay: it counts as declined
                 return true;
             }
+            if (hiddenPrice && !effectsupport::isPublicCard(priceCard)) {
+                *hiddenPrice = true;
+            }
             int reduce = priced->reduce;
-            for (rules::ManaShard shard : printed.shards) {
+            for (rules::ManaShard shard : printed->shards) {
                 if (shard.kind == rules::ManaShard::X) {
                     // CR 107.3a / 202.3e: an X shard counts 0 off the stack or battlefield, but a spell on the stack
                     // counts the X its caster chose.
@@ -1325,9 +1378,21 @@ bool unlessOwed(const rules::UnlessSpec &unless,
                 }
                 cost.mana.shards.append(shard);
             }
+            if (reduce > 0 && printed->count(rules::ManaShard::TwoBrid) > 0) {
+                // CR 107.4e, 118.7a: a {2/W} the payer reads as {2} is generic mana the rest of the reduction takes
+                // from. The cost can't hold that choice, so it is refused rather than charged in full.
+                return false;
+            }
         }
         if (namedNothing && cost.mana.shards.isEmpty() && !unless.hasMana) {
             free = true; // the card the cost prices is not there: the effect has nothing to act on, nothing is owed
+        }
+        if (ownManaCost) {
+            // Priced: only the mana is left to pay here. The word it was priced from is no part anyone can pay (the
+            // payment planner refuses it), and the other parts are paid through paymentLinks().
+            cost.parts.clear();
+            cost.unknownTokens.clear();
+            cost.empty = false;
         }
         text = literalText;
         if (unless.hasPart) {
@@ -1338,8 +1403,23 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             for (const rules::ManaShard &shard : shards) {
                 pieces.append(QStringLiteral("{%1}").arg(shard.text));
             }
+            if (ownManaCost && !namedNothing && pieces.isEmpty()) {
+                pieces.append(QStringLiteral("{0}")); // reduced to nothing, or only an X: still a cost to say yes to
+            }
             const QString mana = pieces.join(QString());
-            const QString parts = unless.partText();
+            QStringList words;
+            for (const rules::CostPart &each : unless.allParts()) {
+                if (!mana.isEmpty() && rules::definedCostSource(each.kind)) {
+                    continue; // the mana says it
+                }
+                rules::UnlessSpec one;
+                one.hasPart = true;
+                one.part = each;
+                if (const QString word = one.partText(); !word.isEmpty()) {
+                    words.append(word);
+                }
+            }
+            const QString parts = words.join(QStringLiteral(", "));
             text = mana.isEmpty() ? parts : parts.isEmpty() ? mana : mana + QStringLiteral(", ") + parts;
         }
         return true;
@@ -8622,6 +8702,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 QString costText;
                 bool owedFree = false;
                 bool owedUnpayable = false;
+                bool hiddenPrice = false;
                 // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
                 // resolve put on it (the age counter goes on first, and counts, after counter replacements).
                 int perCounterTimes = 0;
@@ -8941,7 +9022,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 if (amountsKnown && !(askedBefore && keys.first() == QLatin1String("decline")) &&
                     !unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                                costText, owedFree, perCounterTimes, &owedUnpayable)) {
+                                costText, owedFree, perCounterTimes, &owedUnpayable, &hiddenPrice)) {
                     amountsKnown = false;
                 }
                 if (unless.waterbend > 0 && askedBefore && amountsKnown) {
@@ -8963,6 +9044,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 PromptSpec spec;
                 spec.kind = PromptSpec::UnlessPay;
                 spec.responderId = payer->getPlayerId();
+                spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
                 spec.text = unless.switched
                                 ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
                                 : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
@@ -11492,8 +11574,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             QString costText;
             bool owedFree = false;
             bool owedUnpayable = false;
+            bool hiddenPrice = false;
             if (!unlessOwed(unless, withUnless.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
-                            costText, owedFree, 0, &owedUnpayable)) {
+                            costText, owedFree, 0, &owedUnpayable, &hiddenPrice)) {
                 return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
                     .arg(withUnless.param(QStringLiteral("UnlessCost")).trimmed());
             }
@@ -11501,6 +11584,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             PromptSpec spec;
             spec.kind = PromptSpec::UnlessPay;
             spec.responderId = payer->getPlayerId();
+            spec.hidesAmounts = hiddenPrice;
             if (withUnless.api == QLatin1String("Counter")) {
                 spec.text = unless.switched
                                 ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
