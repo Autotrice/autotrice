@@ -150,6 +150,41 @@ const char *kScripts[][2] = {
               "SVar:LoseCtr:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"
                      "A:SP$ Counter | ValidTgts$ Card | TargetType$ Spell\n"},
+    // #4372: the replacement lines of real cards, each about one player, one step or some cards only.
+    {"necropotence", "Name:Necropotence\nManaCost:B B B\nTypes:Enchantment\n"
+                     "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True\n"},
+    {"time_vault", "Name:Time Vault\nManaCost:2\nTypes:Artifact\n"
+                   "R:Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.Self+tapped | "
+                   "Optional$ True | ReplaceWith$ DBUntap\nSVar:DBUntap:DB$ Untap | Defined$ Self\n"},
+    {"enduring_angel",
+     "Name:Enduring Angel\nManaCost:2 W W W\nTypes:Creature Angel\nPT:3/3\n"
+     "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You | Result$ LE0 | ReplaceWith$ Transform\n"
+     "SVar:Transform:DB$ SetState | Defined$ Self | Mode$ Transform\n"},
+    {"dr_mccoy", "Name:Dr. McCoy, Surly Surgeon\nManaCost:2 W W\nTypes:Legendary Creature Human Doctor\nPT:2/2\n"
+                 "R:Event$ Destroy | ValidCard$ Creature.Other+YouCtrl+counters_GE1_P1P1 | ReplaceWith$ "
+                 "DBRemoveCounter | ActiveZones$ Battlefield\n"
+                 "SVar:DBRemoveCounter:DB$ RemoveCounter | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ "
+                 "All | SubAbility$ DBHeal\nSVar:DBHeal:DB$ HealDamage | Defined$ ReplacedCard\n"},
+    {"etching", "Name:Etching of Kumano\nManaCost:R\nTypes:Enchantment Creature Human Shaman\nPT:2/2\n"
+                "R:Event$ Moved | ValidLKI$ Creature.DamagedByCard.YouCtrl;Emblem.YouCtrl | Destination$ Graveyard | "
+                "ReplaceWith$ DBExile | ActiveZones$ Battlefield\n"
+                "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile\n"},
+    {"kira", "Name:Kira Nerys, Firebrand\nManaCost:1 R W\nTypes:Legendary Creature Bajoran Soldier\nPT:4/3\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+             "ReplaceWith$ MoveToBattlefield | IsPresent$ Creature.attacking+YouCtrl\n"
+             "SVar:MoveToBattlefield:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard "
+             "| Tapped$ True | Attacking$ True\n"},
+    {"kunoros", "Name:Kunoros, Hound of Athreos\nManaCost:1 W B\nTypes:Legendary Creature Dog\nPT:3/3\n"
+                "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Graveyard | Destination$ Battlefield | ValidLKI$ "
+                "Creature.Other | Prevent$ True | Layer$ CantHappen\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
+    {"beginning", "Name:Test Beginning\nManaCost:3 R\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Beginning\n"},
+    {"drain", "Name:Test Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
+    {"kill", "Name:Test Kill\nManaCost:B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
+    {"banish", "Name:Test Banish\nManaCost:W\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Exile\n"},
+    {"rebuild", "Name:Test Rebuild\nManaCost:W\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Card | TgtZone$ "
+                "Graveyard | Origin$ Graveyard | Destination$ Battlefield\n"},
     {"add_phase", "Name:Test Add Phase\nManaCost:3 R\nTypes:Sorcery\n"
                   "A:SP$ AddPhase | ExtraPhase$ Combat\n"},
     {"skip_phase", "Name:Test Skip Phase\nManaCost:2 W\nTypes:Instant\n"
@@ -302,6 +337,18 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Puts @p name on the stack, aims it at @p target if there is one, and resolves it.
+    static Response::ResponseCode
+    resolveNamed(Server_Player *player, const QString &name, Server_Card *target = nullptr)
+    {
+        Server_Card *spell = put(player, name, ZoneNames::STACK);
+        if (target) {
+            EXPECT_EQ(aim(player, spell, target), Response::RespOk);
+        }
+        GameEventStorage ges;
+        return resolve(player, spell, ges);
     }
 
     static Response::ResponseCode incCounter(Server_Player *player, const QString &name, int delta)
@@ -663,6 +710,111 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_NE(game->getActivePlayer(), first) << "queued extra turn must not automate past BeginTurn replacer";
     EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
+}
+
+// #4372: a line about one player or one step leaves the others alone. Each test uses a real card's own line.
+TEST_F(ReplacementGateRetireTest, ASkippedDrawStepLeavesExtraCombatsAlone)
+{
+    startGame();
+    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *other = active == players[0] ? players[1] : players[0];
+    put(other, QStringLiteral("Necropotence"), ZoneNames::TABLE);
+    put(active, QStringLiteral("Necropotence"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Add Phase")), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    // An extra beginning phase does contain a draw step.
+    EXPECT_NE(resolveNamed(active, QStringLiteral("Test Beginning")), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    EXPECT_NE(resolveNamed(active, QStringLiteral("Test Skip Phase")), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, AnotherPlayersSkippedDrawStepIsNotYours)
+{
+    startGame();
+    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    put(active == players[0] ? players[1] : players[0], QStringLiteral("Necropotence"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Beginning")), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Skip Phase")), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, ATimeVaultOnlyTouchesItsControllersTurns)
+{
+    startGame();
+    put(players[0], QStringLiteral("Time Vault"), ZoneNames::TABLE);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Add Turn")), Response::RespOk);
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Add Turn")), Response::RespOk);
+    EXPECT_EQ(game->getExtraTurnQueue(), QList<int>{players[1]->getPlayerId()});
+    game->nextTurn();
+    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty()) << "the other player's extra turn is taken";
+    // The extra turn of Time Vault's controller waits: they may skip it.
+    game->addExtraTurns(players[0]->getPlayerId(), 1);
+    game->nextTurn();
+    EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
+}
+
+TEST_F(ReplacementGateRetireTest, AnEnduringAngelOnlyGuardsItsControllersLife)
+{
+    startGame();
+    put(players[0], QStringLiteral("Enduring Angel"), ZoneNames::TABLE);
+    const int mine = pool(players[0], QStringLiteral("life"));
+    const int theirs = pool(players[1], QStringLiteral("life"));
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Drain")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QStringLiteral("life")), mine);
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Drain")), Response::RespOk);
+    EXPECT_EQ(pool(players[1], QStringLiteral("life")), theirs - 2);
+    GameEventStorage ges;
+    EXPECT_EQ(undo(players[1], ges), Response::RespOk);
+    EXPECT_EQ(pool(players[1], QStringLiteral("life")), theirs);
+}
+
+TEST_F(ReplacementGateRetireTest, ADestroyLineLeavesOtherMovesAndOtherCreaturesAlone)
+{
+    startGame();
+    const auto plus = [](Server_Card *card) { EXPECT_TRUE(card->setCounterByType(QStringLiteral("P1P1"), 1)); };
+    put(players[0], QStringLiteral("Dr. McCoy, Surly Surgeon"), ZoneNames::TABLE);
+    Server_Card *guarded = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *plain = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    plus(guarded);
+    plus(theirs);
+    EXPECT_NE(resolveNamed(players[1], QStringLiteral("Test Kill"), guarded), Response::RespOk);
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Kill"), plain), Response::RespOk);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Kill"), theirs), Response::RespOk);
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Banish"), guarded), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, AMoveLineOnlyTouchesTheCardsItNames)
+{
+    startGame();
+    put(players[0], QStringLiteral("Etching of Kumano"), ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], QStringLiteral("Test Rock"), ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Kill"), rock), Response::RespOk);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Kill"), bear), Response::RespOk)
+        << "whether this creature was dealt damage by your source isn't known here";
+}
+
+TEST_F(ReplacementGateRetireTest, AnEnterLineOnlyTouchesTheCardsItNames)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *rock = put(players[0], QStringLiteral("Test Rock"), ZoneNames::GRAVE);
+    put(players[0], QStringLiteral("Kira Nerys, Firebrand"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Rebuild"), rock), Response::RespOk);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Rebuild"), bear), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, ACantEnterLineOnlyTouchesTheCardsItNames)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *rock = put(players[0], QStringLiteral("Test Rock"), ZoneNames::GRAVE);
+    put(players[1], QStringLiteral("Kunoros, Hound of Athreos"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Rebuild"), rock), Response::RespOk);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Rebuild"), bear), Response::RespOk);
 }
 
 TEST_F(ReplacementGateRetireTest, ExtraTurnSkipLineDropsTheExtraTurn)

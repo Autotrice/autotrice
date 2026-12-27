@@ -396,17 +396,22 @@ TEST_F(MovedRunchainTest, EnterExileLineOnlyBlocksCardsItMayTouch)
               nullptr);
 }
 
-TEST_F(MovedRunchainTest, UnparsedEnterLineStillBlocksEverything)
+TEST_F(MovedRunchainTest, UnparsedEnterLineBlocksOnlyTheCardsItNames)
 {
     startGame();
     const QList<Server_Player *> live = serverrules::livePlayers(game);
     Server_Card *land = put(players[0], "Test Field", ZoneNames::HAND);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
     Server_Card *mystery = put(players[1], "Test Mystery");
     ASSERT_NE(land, nullptr);
+    ASSERT_NE(bear, nullptr);
     ASSERT_NE(mystery, nullptr);
-    EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::MoveEvent, land,
-                                              QStringLiteral("Hand"), QStringLiteral("Battlefield")),
-              mystery); // ValidCause$ is not read: the line keeps refusing, whatever the card is
+    const auto blocker = [&](const Server_Card *card) {
+        return effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::MoveEvent, card,
+                                               QStringLiteral("Hand"), QStringLiteral("Battlefield"));
+    };
+    EXPECT_EQ(blocker(bear), mystery); // ValidCause$ is not read, so any creature may be meant
+    EXPECT_EQ(blocker(land), nullptr); // #4372: a land is no creature, whatever the cause is
 }
 
 // S2a1: a Moved replacement that sends the card elsewhere also applies to a move made by hand.

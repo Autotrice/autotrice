@@ -4096,7 +4096,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                         return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
                     }
                     const QString blocked = effectsupport::replacementRefusal(
-                        library, players, rules::ReplacementSpec::LifeGainEvent, nullptr,
+                        library, players, rules::ReplacementSpec::LifeGainEvent, p,
                         QStringLiteral("how life is gained"), QStringLiteral("send the damage by hand"));
                     if (!blocked.isEmpty()) {
                         return refuse(blocked);
