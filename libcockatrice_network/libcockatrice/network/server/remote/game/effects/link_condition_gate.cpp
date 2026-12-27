@@ -231,6 +231,13 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                 return {};
             }
             if (!ctx.sourcePermanent) {
+                // t8-1060: a spell has no permanent to keep them, but an earlier look of this resolve that imprinted
+                // (possibly nothing) holds the set in the resolve's memory.
+                if (!chosen && ctx.remembered &&
+                    (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
+                    out.append(ctx.remembered->imprinted);
+                    return {};
+                }
                 return manual;
             }
             out.append(chosen ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards());
@@ -394,6 +401,17 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     const rules::LinkGate gate = rules::LinkGate::parse(link);
     if (!gate.present) {
         return {};
+    }
+    // t8-1060: a look earlier in the chain that imprints what it reveals fixes the imprinted set of a spell's resolve,
+    // also when its own gate skipped it (nothing imprinted): the later gate on `Imprinted` reads that set.
+    if (ctx.remembered && !ctx.sourcePermanent &&
+        link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Imprinted")) {
+        for (int i = 0; i < earlier && i < links.size(); ++i) {
+            if (links.at(i).api == QLatin1String("PeekAndReveal") &&
+                links.at(i).param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->imprintedProduced = true;
+            }
+        }
     }
     if (!gate.isSupported() || !ctx.library || !ctx.caster) {
         return manual;
