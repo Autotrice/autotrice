@@ -8911,7 +8911,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         whole.text = QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
                         whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
                                          {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
-                        if (!ask(whole, keys)) {
+                        if (askedShort) {
+                            // Short pool: the one question is asked later, with the tap-your-mana-first notice, so
+                            // a decline is final and a Pay answer is not stored for a later, different question.
+                            keys = QStringList{QStringLiteral("pay")};
+                        } else if (!ask(whole, keys)) {
                             return;
                         }
                         waterbendTaps = least;

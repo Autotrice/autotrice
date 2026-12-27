@@ -474,6 +474,28 @@ TEST_F(T81037WaterbendUnlessCostTest, UntappedLandCanStillPayWithAnEmptyPool)
     EXPECT_EQ(handSize(), hand) << "still no discard after re-ask";
 }
 
+TEST_F(T81037WaterbendUnlessCostTest, DecliningWithAShortPoolIsFinalAndAsksOnlyOnce)
+{
+    startGame();
+    Server_Card *lone = put(players[0], "Test Bear");
+    Server_Card *land = put(players[0], "Test Land");
+    ASSERT_TRUE(lone && land);
+    const int hand = handSize();
+    GameEventStorage ges;
+    startLesson(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage no;
+    ASSERT_EQ(answer({1}, no), Response::RespOk) << noticeText(no).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the discard is picked";
+    EXPECT_NE(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay) << "the decline is not asked a second time";
+    GameEventStorage pick;
+    ASSERT_EQ(answer({0}, pick), Response::RespOk) << noticeText(pick).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(handSize(), hand + 2);
+}
+
 TEST_F(T81037WaterbendUnlessCostTest, TappingOneCreatureAndPayingOneManaWhenBothAreAvailable)
 {
     startGame();
