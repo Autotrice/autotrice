@@ -68,6 +68,41 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using serverrules::faceOf;
 
+Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
+                                               const QString &cardName,
+                                               const QString &reason,
+                                               std::optional<int> value,
+                                               int cardId,
+                                               const char *zone)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(type);
+    if (cardId != effecthandlers::kNoticeCardIdUnset) {
+        notice.set_card_id(cardId);
+    }
+    notice.set_card_name(cardName.toStdString());
+    if (zone && *zone) {
+        notice.set_zone_name(zone);
+    }
+    if (value) {
+        notice.set_value(*value);
+    }
+    notice.set_reason(reason.toStdString());
+    return notice;
+}
+
+void effecthandlers::notice(GameEventStorage &ges,
+                            int playerId,
+                            Event_GameLogNotice::NoticeType type,
+                            const QString &cardName,
+                            const QString &reason,
+                            std::optional<int> value,
+                            int cardId,
+                            const char *zone)
+{
+    ges.enqueueGameEvent(makeNotice(type, cardName, reason, value, cardId, zone), playerId);
+}
+
 namespace effectsupport
 {
 
@@ -4361,13 +4396,9 @@ void noticeEffectPrevented(GameEventStorage &ges,
                            int amount,
                            const QString &effectName)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
-    notice.set_card_id(victimCard ? victimCard->getId() : -1);
-    notice.set_card_name(victimCard ? victimCard->getName().toStdString() : std::string());
-    notice.set_value(amount);
-    notice.set_reason(effectName.toStdString());
-    ges.enqueueGameEvent(notice, noticePlayerId);
+    effecthandlers::notice(ges, noticePlayerId, Event_GameLogNotice::DAMAGE_PREVENTED,
+                           victimCard ? victimCard->getName() : QString(), effectName, amount,
+                           victimCard ? victimCard->getId() : -1);
 }
 
 namespace

@@ -12,9 +12,12 @@
 #include <QString>
 #include <QStringList>
 #include <functional>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <limits>
 #include <memory>
+#include <optional>
 
 class GameEventStorage;
 class Response_ValidTargets;
@@ -505,6 +508,26 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// Leaves a notice's card_id unwritten (the protobuf default), as opposed to writing -1.
+constexpr int kNoticeCardIdUnset = std::numeric_limits<int>::min();
+/// Builds an Event_GameLogNotice: type, card name and reason are always written; card_id only when @p cardId is not
+/// kNoticeCardIdUnset, value only when @p value is set, zone_name only when @p zone is not empty. Written this way
+/// so a converted hand-built notice stays byte-identical.
+Event_GameLogNotice makeNotice(Event_GameLogNotice::NoticeType type,
+                               const QString &cardName,
+                               const QString &reason = {},
+                               std::optional<int> value = std::nullopt,
+                               int cardId = kNoticeCardIdUnset,
+                               const char *zone = nullptr);
+/// makeNotice() queued for everyone through @p ges, tagged with @p playerId.
+void notice(GameEventStorage &ges,
+            int playerId,
+            Event_GameLogNotice::NoticeType type,
+            const QString &cardName,
+            const QString &reason = {},
+            std::optional<int> value = std::nullopt,
+            int cardId = kNoticeCardIdUnset,
+            const char *zone = nullptr);
 /// A Handler undo step for @p family on one card (the shared header every handler step starts with).
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
 /// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step

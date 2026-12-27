@@ -70,13 +70,8 @@ inline int libraryPosition(const Server_CardZone *deck, int cardId)
 
 inline void announce(GameEventStorage &ges, Server_Player *who, const QString &what, const QString &reason, int value)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-    notice.set_card_name(what.toStdString());
-    notice.set_zone_name(ZoneNames::DECK);
-    notice.set_value(value);
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, who->getPlayerId());
+    effecthandlers::notice(ges, who->getPlayerId(), Event_GameLogNotice::LIBRARY_LOOKED, what, reason, value,
+                           effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
 }
 
 inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int cardId, bool toBottom)
