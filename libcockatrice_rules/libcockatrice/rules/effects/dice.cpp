@@ -331,11 +331,11 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     flagOf(QStringLiteral("UseHighestRoll"), spec.useHighestRoll);
     flagOf(QStringLiteral("StoreResults"), spec.storeResults);
     flagOf(QStringLiteral("RerollResults"), spec.rerollResults);
-    if (spec.rerollResults && (spec.storeResults || ability.has(QStringLiteral("Amount")) ||
-                               ability.has(QStringLiteral("ResultSubAbilities")) || spec.subsForEach ||
-                               spec.useHighestRoll || ability.has(QStringLiteral("ChosenSVar")) ||
-                               ability.has(QStringLiteral("ResultSVar")) || ability.has(QStringLiteral("Modifier")) ||
-                               ability.has(QStringLiteral("IgnoreLower")))) {
+    if (spec.rerollResults &&
+        (spec.storeResults || ability.has(QStringLiteral("Amount")) ||
+         ability.has(QStringLiteral("ResultSubAbilities")) || spec.subsForEach || spec.useHighestRoll ||
+         ability.has(QStringLiteral("ChosenSVar")) || ability.has(QStringLiteral("ResultSVar")) ||
+         ability.has(QStringLiteral("Modifier")) || ability.has(QStringLiteral("IgnoreLower")))) {
         // A reroll only replaces stored dice: it has no dice of its own to count, sum or branch on.
         veto(QStringLiteral("RerollResults"));
         spec.rerollResults = false;
@@ -589,6 +589,40 @@ QStringList checkPlanarDice(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// Planeswalk and ChaosEnsues are logged no-ops (CR 901: no planar deck outside Planechase). Optional$ and
+/// Defined$ are ignored; any other key stays manual.
+QStringList checkPlanarNoop(const ScriptAbility &ability, bool)
+{
+    static const QSet<QString> allowed = {"SubAbility", "Cost",        "SpellDescription", "StackDescription",
+                                          "AILogic",    "PrecostDesc", "SorcerySpeed",     "InstantSpeed",
+                                          "LockInText", "Optional",    "Defined"};
+    QStringList reasons;
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key)) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+        }
+    }
+    return reasons;
+}
+
+/// BlankLine is a spacer in a spell's text (Path of the Animist): no effect, only its SubAbility chain runs.
+/// The keys beyond the chain and text ones (AILogic, the speed keys) are accepted as inert, like checkPlanarNoop
+/// does. Cost$ is not: BlankLine never pays it, so it stays refused.
+QStringList checkBlankLine(const ScriptAbility &ability, bool)
+{
+    static const QSet<QString> allowed = {"SubAbility",  "SpellDescription", "StackDescription", "AILogic",
+                                          "PrecostDesc", "SorcerySpeed",     "InstantSpeed",     "LockInText"};
+    QStringList reasons;
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!allowed.contains(key)) {
+            reasons.append(QStringLiteral("param:BlankLine.%1").arg(key));
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerDiceChecks(EffectRegistry &registry)
@@ -601,6 +635,13 @@ void registerDiceChecks(EffectRegistry &registry)
     EffectCheck planar;
     planar.check = checkPlanarDice;
     registry.add(QStringLiteral("RollPlanarDice"), planar);
+    EffectCheck noop;
+    noop.check = checkPlanarNoop;
+    registry.add(QStringLiteral("Planeswalk"), noop);
+    registry.add(QStringLiteral("ChaosEnsues"), noop);
+    EffectCheck blank;
+    blank.check = checkBlankLine;
+    registry.add(QStringLiteral("BlankLine"), blank);
 }
 
 } // namespace rules

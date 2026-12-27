@@ -200,10 +200,15 @@ bool Server_AbstractPlayer::deleteArrow(int arrowId)
 
 /**
  * Creates the create token event.
- * By default, will set event's name and color fields to empty if the token is face-down
+ * By default, will set event's name and color fields to empty if the token is face-down, and leaves out the source of
+ * an ability when that isn't public (Server_Card::isOfferedSourcePublic)
  */
-static Event_CreateToken
-makeCreateTokenEvent(Server_CardZone *zone, Server_Card *card, int xCoord, int yCoord, bool revealFacedownInfo = false)
+static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
+                                              Server_Card *card,
+                                              int xCoord,
+                                              int yCoord,
+                                              bool revealFacedownInfo = false,
+                                              bool knowsAbilitySource = false)
 {
     Event_CreateToken event;
     event.set_zone_name(zone->getName().toStdString());
@@ -227,7 +232,8 @@ makeCreateTokenEvent(Server_CardZone *zone, Server_Card *card, int xCoord, int y
     event.set_destroy_on_zone_change(card->getDestroyOnZoneChange());
     if (card->isOfferedTrigger()) {
         event.set_ability_token(true);
-        if (const Server_Card *source = card->getOfferedTriggerSource()) {
+        if (const Server_Card *source = card->getOfferedTriggerSource();
+            source && (knowsAbilitySource || card->isOfferedSourcePublic())) {
             event.set_ability_source_id(source->getId());
         }
         if (card->isOfferedAbility()) {
@@ -981,7 +987,11 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 return Response::RespNameNotFound;
             }
 
-            const int resolvedY = resolveTableRow(game, card, targetzone, yCoord);
+            // A card entering face down is a creature with no other type (CR 708.2a): the row must not tell what it is.
+            const bool hidesType = yCoord == kAutoTableRow && targetzone->hasCoords() &&
+                                   shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone);
+            const int resolvedY = hidesType ? rules::tableGridRow({QStringLiteral("Creature")})
+                                            : resolveTableRow(game, card, targetzone, yCoord);
             if (violatesAttachmentRules(card, startzone, targetzone, xCoord, resolvedY)) {
                 continue;
             }
@@ -3160,7 +3170,16 @@ void Server_AbstractPlayer::sendCreateTokenEvents(Server_CardZone *zone,
 {
     // Token is not face-down; things are easy
     if (!card->getFaceDown()) {
-        ges.enqueueGameEvent(makeCreateTokenEvent(zone, card, xCoord, yCoord), playerId);
+        const auto event = makeCreateTokenEvent(zone, card, xCoord, yCoord);
+        if (card->isOfferedSourcePublic() || !Server_CardZone::mayKnowCard(card->getOfferedTriggerSource(), this)) {
+            ges.enqueueGameEvent(event, playerId);
+            return;
+        }
+        // Only this player may know which face-down card the ability came from. Another player who may know it (the
+        // source's controller, when that is someone else) is told with the next full state.
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToOthers, playerId);
+        ges.enqueueGameEvent(makeCreateTokenEvent(zone, card, xCoord, yCoord, false, true), playerId,
+                             GameEventStorageItem::SendToPrivate, playerId);
         return;
     }
 

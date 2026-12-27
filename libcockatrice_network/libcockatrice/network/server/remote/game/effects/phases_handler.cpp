@@ -692,9 +692,7 @@ public:
         }
         // RememberAffected / RememberValids: the permanents this link phases out (or in, for the swap), for the
         // later links of the resolve (`Defined$ Remembered`). Collected once nothing can refuse any more.
-        const auto flag = [&link](const char *key) {
-            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
-        };
+        const auto flag = [&link](const char *key) { return link.flag(QString::fromLatin1(key)); };
         if ((flag("RememberAffected") || flag("RememberValids")) && ctx.remembered) {
             for (const QList<EffectTarget> *list : {&kept, &returning}) {
                 for (const EffectTarget &each : *list) {

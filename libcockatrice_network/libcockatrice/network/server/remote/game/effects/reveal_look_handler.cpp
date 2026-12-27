@@ -21,6 +21,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "choice_handlers.h"
+#include "library_moves.h"
 
 #include <QHash>
 #include <QRandomGenerator>
@@ -40,6 +41,10 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using librarymoves::arrangeTop;
+using librarymoves::fromVariants;
+using librarymoves::topIds;
+using librarymoves::toVariants;
 
 namespace
 {
@@ -48,58 +53,6 @@ const QString kFamily = QStringLiteral("RevealLook");
 constexpr int kMaxRearrange = 20;
 constexpr int kRankKeyStride = 100000; // card ids are per player
 constexpr int kMaxRank = 1000000;
-
-bool isTrue(const rules::ScriptAbility &link, const QString &key)
-{
-    return link.param(key).trimmed() == QLatin1String("True");
-}
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> topIds(const Server_CardZone *deck, int n)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards().mid(0, n)) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-/// Puts the library cards @p ids on top in the order given, first on top. The library is addressed by position.
-void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    if (topIds(deck, ids.size()) == ids) {
-        return;
-    }
-    for (int i = ids.size() - 1; i >= 0; --i) {
-        const QList<Server_Card *> &cards = deck->getCards();
-        for (int pos = 0; pos < cards.size(); ++pos) {
-            if (cards[pos]->getId() == ids[i]) {
-                CardToMove move;
-                move.set_card_id(pos);
-                mutators::moveCard(player, ges, deck, {&move}, deck, 0, 0);
-                break;
-            }
-        }
-    }
-}
 
 QList<int> idsOf(const Server_CardZone *zone)
 {
@@ -367,7 +320,7 @@ public:
         QList<int> final = after;
         if (random) {
             final = before;
-            std::shuffle(final.begin(), final.end(), *QRandomGenerator::global());
+            effectsupport::shuffleInPlace(final, *QRandomGenerator::global());
         }
         if (final == before) {
             return;
@@ -515,7 +468,7 @@ private:
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
         }
-        const bool mayShuffle = isTrue(link, QStringLiteral("MayShuffle"));
+        const bool mayShuffle = link.flag(QStringLiteral("MayShuffle"));
         for (Server_Player *p : players) {
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             if (!deck) {
@@ -596,22 +549,9 @@ private:
     static QList<Server_Card *>
     pickAtRandom(Server_Card *spell, int playerId, const QList<Server_Card *> &candidates, int count)
     {
-        QList<QPair<int, Server_Card *>> ranked;
-        for (Server_Card *c : candidates) {
-            const int key = -(playerId * kRankKeyStride + c->getId() + 1);
-            std::optional<int> rank = spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, kMaxRank));
-                spell->setRolledResult(key, *rank);
-            }
-            ranked.append({*rank, c});
-        }
-        std::stable_sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-        QList<Server_Card *> picked;
-        for (const auto &entry : ranked.mid(0, count)) {
-            picked.append(entry.second);
-        }
-        return picked;
+        return effectsupport::randomSubset(spell, candidates, count, kMaxRank, [playerId](const Server_Card *c) {
+            return -(playerId * kRankKeyStride + c->getId() + 1);
+        });
     }
 
     static QString planReveal(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
@@ -620,7 +560,7 @@ private:
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
         }
-        const bool remember = isTrue(link, QStringLiteral("RememberRevealed"));
+        const bool remember = link.flag(QStringLiteral("RememberRevealed"));
         if (remember && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
@@ -630,10 +570,10 @@ private:
         if (link.has(QStringLiteral("RevealAllValid"))) {
             return planRevealAllValid(link, ctx, out, players, remember);
         }
-        const bool revealAll = isTrue(link, QStringLiteral("RevealAll"));
-        const bool anyNumber = isTrue(link, QStringLiteral("AnyNumber"));
-        const bool optional = isTrue(link, QStringLiteral("Optional"));
-        const bool random = isTrue(link, QStringLiteral("Random"));
+        const bool revealAll = link.flag(QStringLiteral("RevealAll"));
+        const bool anyNumber = link.flag(QStringLiteral("AnyNumber"));
+        const bool optional = link.flag(QStringLiteral("Optional"));
+        const bool random = link.flag(QStringLiteral("Random"));
         int amount = 1;
         if (!revealAll && !anyNumber &&
             (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
@@ -815,16 +755,16 @@ private:
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
         }
-        const bool look = isTrue(link, QStringLiteral("Look"));
-        const bool remember = isTrue(link, QStringLiteral("RememberRevealed"));
-        const bool imprint = isTrue(link, QStringLiteral("ImprintRevealed"));
+        const bool look = link.flag(QStringLiteral("Look"));
+        const bool remember = link.flag(QStringLiteral("RememberRevealed"));
+        const bool imprint = link.flag(QStringLiteral("ImprintRevealed"));
         if ((remember || imprint) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
         QList<Server_Card *> imprinted;
         // `Optional$ True` is the resolver's own "do you want to" confirm before this link runs.
         const bool rememberPlayers =
-            isTrue(link, QStringLiteral("RememberRevealedPlayer")) || isTrue(link, QStringLiteral("RememberTargets"));
+            link.flag(QStringLiteral("RememberRevealedPlayer")) || link.flag(QStringLiteral("RememberTargets"));
         if (rememberPlayers && !ctx.remembered) {
             return QStringLiteral("this effect remembers players and has nowhere to keep them; resolve it by hand");
         }
@@ -954,7 +894,7 @@ private:
         if (before.size() < 2) {
             return {};
         }
-        const bool random = isTrue(link, QStringLiteral("Random"));
+        const bool random = link.flag(QStringLiteral("Random"));
         QList<int> after = before;
         if (!random) {
             QHash<QString, int> byKey;

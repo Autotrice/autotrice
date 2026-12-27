@@ -138,7 +138,8 @@ struct CantDiscardStatic
 };
 
 /// `Mode$ CantSacrifice | ValidCard$ ... | ValidCause$ ... | ForCost$ True|False`: the matching permanents can't be
-/// sacrificed.
+/// sacrificed. `Mode$ CantExile` (same shape, `exile` set) stops an exile instead; it reads only the
+/// `ValidCause$ Triggered.YouCtrl | ForCost$ False` form.
 struct CantSacrificeStatic
 {
     /// Which sacrifices the static stops.
@@ -156,6 +157,10 @@ struct CantSacrificeStatic
     /// `ValidCause$ SpellAbility.OppCtrl`: only a sacrifice caused by an opponent's spell or ability. The server
     /// compares the causing player with the static's controller.
     bool causeOpponent = false;
+    /// `ValidCause$ Triggered.YouCtrl`: only a sacrifice or exile a triggered ability the static's controller controls
+    /// causes (never a cost).
+    bool causeTriggered = false;
+    bool exile = false; ///< `Mode$ CantExile`
     StaticCondition condition;
     QStringList reasons;
 

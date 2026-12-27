@@ -356,7 +356,7 @@ public:
             seed = seed * 31ull + static_cast<quint64>(part);
         }
         std::mt19937_64 gen(static_cast<std::uint64_t>(seed));
-        std::shuffle(pool.begin(), pool.end(), gen);
+        effectsupport::shuffleInPlace(pool, gen);
         pool = pool.mid(0, kDraftOffered);
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;

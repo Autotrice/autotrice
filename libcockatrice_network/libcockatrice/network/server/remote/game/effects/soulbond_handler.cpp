@@ -25,15 +25,10 @@ namespace
 
 const QString kFamily = QStringLiteral("Soulbond");
 
-bool onTable(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-}
-
 /// 0 when @p card is an unpaired creature on a battlefield, 1 when it is not, -1 when its types can't be told.
 int pairable(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (!onTable(card) || serverrules::livePartnerOf(library, card)) {
+    if (!serverrules::onBattlefield(card) || serverrules::livePartnerOf(library, card)) {
         return 1;
     }
     const rules::CardFacts facts = serverrules::factsOf(library, card, true);
@@ -103,7 +98,7 @@ public:
             (mode != QLatin1String("Pick") && mode != QLatin1String("Entering"))) {
             return refuse(QStringLiteral("this Soulbond can't be done by the server; pair by hand"));
         }
-        if (!source || !onTable(source)) {
+        if (!serverrules::onBattlefield(source)) {
             return {}; // the soulbond creature left: nothing to pair
         }
         auto *sourceHolder = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
@@ -171,7 +166,7 @@ public:
                 return refuse(QStringLiteral("the chosen creature is no longer there; pair by hand"));
             }
         }
-        if (partner == source || !onTable(partner) || partner->getZone() != source->getZone() ||
+        if (partner == source || !serverrules::onBattlefield(partner) || partner->getZone() != source->getZone() ||
             (ctx.isLeaving && ctx.isLeaving(partner))) {
             return {}; // the partner left or changed controller
         }

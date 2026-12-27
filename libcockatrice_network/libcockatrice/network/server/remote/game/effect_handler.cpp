@@ -24,6 +24,11 @@ std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
 std::shared_ptr<const EffectHandler> makePutStickerHandler();
 } // namespace effecthandlers
 
+QString EffectPlanContext::sourceLabel() const
+{
+    return spell && !spell->getFaceDown() ? spell->getName() : QString();
+}
+
 QStringList EffectHandler::targetZones() const
 {
     return {QString::fromLatin1(ZoneNames::TABLE)};
@@ -195,6 +200,28 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId)
 QString nameOf(const Server_Card *card)
 {
     return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+}
+
+ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = family;
+    step.playerId = playerId;
+    step.cardId = cardId;
+    return step;
+}
+
+ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
+                                  const QList<EndOfTurnBuff> &buffs,
+                                  const QString &family,
+                                  QList<ResolveUndoStep> &undoSteps)
+{
+    game->addEotBuffs(buffs);
+    ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
+    step.addedBuffs = buffs;
+    undoSteps.append(step);
+    return undoSteps.last();
 }
 
 } // namespace effecthandlers

@@ -5,6 +5,7 @@
 #include "ability_facts.h"
 #include "animate_spec.h"
 #include "cost.h"
+#include "count_expr.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
@@ -759,6 +760,27 @@ bool isDontUntapEffect(const ScriptAbility &ability, const QMap<QString, QString
            repl.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen");
 }
 
+/// `SubAbility$` `DB$ Pump | Defined$ Self | KW$ HIDDEN During your next untap step, as you untap your permanents,
+/// return <name> to its owner's hand.` (Undiscovered Paradise): the permanent returns to hand at its controller's
+/// next untap step.
+bool isReturnAtUntapPump(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Pump") ||
+        !onlyParams(sub, {QStringLiteral("Defined"), QStringLiteral("KW"), QStringLiteral("Duration")}) ||
+        sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    // The real script spells `Duration$ Permanent` (the mark lasts until the untap step); no other value.
+    if (sub.has(QStringLiteral("Duration")) &&
+        sub.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+        return false;
+    }
+    const QString kw = sub.param(QStringLiteral("KW")).trimmed();
+    return kw.startsWith(QLatin1String("HIDDEN During your next untap step, as you untap your permanents, return ")) &&
+           kw.endsWith(QLatin1String(" to its owner's hand."));
+}
+
 /// MANA-BATTERY: `SubAbility$` `DB$ Mana | Produced$ <same> | Amount$ X` (`X:Count$xPaid`) beside `SubCounter<X/...>`.
 bool parseBatterySubAbility(const ScriptAbility &ability, const QMap<QString, QString> &svars, const QString &xCounter)
 {
@@ -848,9 +870,7 @@ QStringList stackManaReasons(const CardFace &face, const ScriptAbility &ability)
     if (!shape.blocker.isEmpty()) {
         return {QStringLiteral("mana-cost:") + shape.blocker};
     }
-    if (shape.mill) {
-        return {QStringLiteral("mana-cost:Mill")}; // only the mana path mills for a cost
-    }
+    // t8-1042: a Mill<N> cost is paid by CostPayer when the line is activated on the stack.
     if (shape.sacAmountIsX || shape.sacToExile) {
         return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
     }
@@ -888,6 +908,133 @@ QStringList manaAbilityReasons(const CardFace &face, int abilityIndex)
 
 namespace
 {
+/// MANA-SPENT-TRIGGER: whether the `TriggersWhenSpent$` SVar @p svar of @p face is a line the server runs when the
+/// mana is spent on a spell: `Mode$ SpellCast` with a `ValidCard$` selector that parses and `ValidActivatingPlayer$
+/// You` (or none) - or `Mode$ SpellAbilityCast` with `ValidSA$ Spell,Activated` - and an `Execute$` body that is a
+/// single Draw, GainLife or Scry link with a literal amount (or a copy of the spell or ability).
+bool spentTriggerRunnable(const CardFace &face, const QString &svar)
+{
+    if (svar.isEmpty() || !face.svars.contains(svar)) {
+        return false;
+    }
+    const ScriptAbility line = ScriptAbility::parse(face.svars.value(svar));
+    // `Mode$ SpellAbilityCast | ValidSA$ Spell,Activated` (Sunken Palace): the mana was spent on a spell or on an
+    // activated ability's cost (never a mana ability, CR 605.3b). Only that exact pair is read; any narrower
+    // ValidSA$ would need the ability's facts judged, which the server does not do for this mana.
+    const bool abilityCast = line.api == QLatin1String("SpellAbilityCast");
+    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
+        (line.api != QLatin1String("SpellCast") && !abilityCast)) {
+        return false;
+    }
+    static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "Execute", "TriggerDescription"};
+    for (const auto &pair : line.params) {
+        if (!known.contains(pair.first) && !(abilityCast && pair.first == QLatin1String("ValidSA"))) {
+            return false;
+        }
+    }
+    if (abilityCast) {
+        QStringList kinds = line.param(QStringLiteral("ValidSA")).split(QLatin1Char(','));
+        for (QString &kind : kinds) {
+            kind = kind.trimmed();
+        }
+        kinds.sort();
+        if (kinds != QStringList{QStringLiteral("Activated"), QStringLiteral("Spell")} ||
+            line.has(QStringLiteral("ValidCard"))) {
+            return false;
+        }
+    }
+    // An absent ValidActivatingPlayer is accepted as "You": offers only come from a host on the caster's own
+    // TABLE (server_trigger_offers.cpp), so an opponent's cast can never reach this line.
+    const QString player = line.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
+    if (!player.isEmpty() && player != QLatin1String("You")) {
+        return false;
+    }
+    const QString valid = line.param(QStringLiteral("ValidCard")).trimmed();
+    if (!valid.isEmpty() && !ValidSelector::parse(valid).isSupported()) {
+        return false;
+    }
+    const QString execute = line.param(QStringLiteral("Execute")).trimmed();
+    if (!face.svars.contains(execute)) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(execute));
+    if (!body.isValid() || body.has(QStringLiteral("SubAbility")) || body.has(QStringLiteral("ValidTgts")) ||
+        body.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    // `DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True` (Pyromancer's Goggles, Primal
+    // Wellspring): copies the spell the mana was spent on; the copy handler reads the spell from the offer's event.
+    if (body.api == QLatin1String("CopySpellAbility")) {
+        static const QSet<QString> copyKeys = {"Defined", "MayChooseTarget", "SpellDescription"};
+        for (const auto &pair : body.params) {
+            if (!copyKeys.contains(pair.first)) {
+                return false;
+            }
+        }
+        const QString mayChoose = body.param(QStringLiteral("MayChooseTarget")).trimmed();
+        return body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbility") &&
+               (mayChoose.isEmpty() || mayChoose == QLatin1String("True"));
+    }
+    // `DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ P | Toughness$ T` (Andrios): the spell the
+    // mana was spent on becomes a permanent with that base P/T; the animate handler keeps the buff on the stack spell.
+    if (body.api == QLatin1String("Animate")) {
+        static const QSet<QString> animateKeys = {"Defined", "Duration", "Power", "Toughness", "SpellDescription"};
+        for (const auto &pair : body.params) {
+            if (!animateKeys.contains(pair.first)) {
+                return false;
+            }
+        }
+        bool powerOk = false;
+        bool toughnessOk = false;
+        body.param(QStringLiteral("Power")).trimmed().toInt(&powerOk);
+        body.param(QStringLiteral("Toughness")).trimmed().toInt(&toughnessOk);
+        return body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredCard") &&
+               body.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent") && powerOk && toughnessOk;
+    }
+    // `DB$ Token | TokenScript$ <script> | TokenOwner$ You` (The Unluckiest Planeswalker): a token for the caster.
+    if (body.api == QLatin1String("Token")) {
+        static const QSet<QString> tokenKeys = {"TokenScript", "TokenOwner", "TokenAmount", "SpellDescription"};
+        for (const auto &pair : body.params) {
+            if (!tokenKeys.contains(pair.first)) {
+                return false;
+            }
+        }
+        const QString owner = body.param(QStringLiteral("TokenOwner")).trimmed();
+        bool amountOk = true;
+        if (body.has(QStringLiteral("TokenAmount"))) {
+            body.param(QStringLiteral("TokenAmount")).trimmed().toInt(&amountOk);
+        }
+        return !body.param(QStringLiteral("TokenScript")).trimmed().isEmpty() &&
+               (owner.isEmpty() || owner == QLatin1String("You")) && amountOk;
+    }
+    static const QHash<QString, QString> amountKey = {
+        {"Draw", "NumCards"}, {"GainLife", "LifeAmount"}, {"Scry", "ScryNum"}};
+    if (!amountKey.contains(body.api)) {
+        return false;
+    }
+    const QString amountParam = amountKey.value(body.api);
+    for (const auto &pair : body.params) {
+        if (pair.first != amountParam &&
+            (pair.first != QLatin1String("Defined") || pair.second.trimmed() != QLatin1String("You")) &&
+            pair.first != QLatin1String("SpellDescription")) {
+            return false;
+        }
+    }
+    bool ok = true;
+    if (body.has(amountParam)) {
+        const QString amount = body.param(amountParam).trimmed();
+        amount.toInt(&ok);
+        if (!ok && body.api == QLatin1String("Scry")) {
+            // A Scry may count the commander's casts (Study Hall's `X`): an SVar that reads
+            // `TriggeredCard$CommanderCastFromCommandZone`, nothing computed from any other count.
+            ok = face.svars.contains(amount) &&
+                 face.svars.value(amount).trimmed() == QLatin1String("TriggeredCard$CommanderCastFromCommandZone") &&
+                 CountExpr::parseAmount(amount, face.svars).isSupported();
+        }
+    }
+    return ok;
+}
+
 /// One `AB$ Mana` / `ManaReflected` line as a ManaAbility; false when its cost has a part the mana path does not read.
 /// @p face supplies the SVars the line names (the grantor's, for a granted line).
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
@@ -904,9 +1051,18 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     // mana.condition below, which the server checks on activation. SorcerySpeed$ and ActivationPhases$ are not
     // listed either: they are read below (MANA-ACTIVATION-GATES) and the server enforces them at the tap.
     // InstantSpeed$ only widens timing, and the server has no priority model to enforce it against.
-    // TriggersWhenSpent$: the "when this mana is spent" trigger (CR 106.6) is not implemented, so the mana would be
-    // added without it; refuse as `param:Mana.TriggersWhenSpent`.
-    static const QStringList vetoed = {QStringLiteral("Activator"), QStringLiteral("TriggersWhenSpent")};
+    // TriggersWhenSpent$: the "when this mana is spent" trigger (CR 106.6) is run only for a SpellCast line that
+    // spentTriggerRunnable() accepts (read below); any other would add the mana without it, so it is refused as
+    // `param:Mana.TriggersWhenSpent`.
+    QStringList vetoed = {QStringLiteral("Activator")};
+    if (ability.has(QStringLiteral("TriggersWhenSpent"))) {
+        const QString svar = ability.param(QStringLiteral("TriggersWhenSpent")).trimmed();
+        if (spentTriggerRunnable(face, svar)) {
+            mana.spentTriggerSvar = svar;
+        } else {
+            vetoed << QStringLiteral("TriggersWhenSpent");
+        }
+    }
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
@@ -1054,6 +1210,8 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             mana.xAddsBase = true;
         } else if (shape.tap && !shape.sacSelf && isDontUntapEffect(ability, face.svars)) {
             mana.doesntUntap = true;
+        } else if (shape.tap && !shape.sacSelf && isReturnAtUntapPump(ability, face.svars)) {
+            mana.returnsAtUntap = true;
         } else if (isSacrificeWhenEmpty(ability, face.svars, shape.counterType)) {
             mana.sacrificesWhenEmpty = true;
         } else if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {

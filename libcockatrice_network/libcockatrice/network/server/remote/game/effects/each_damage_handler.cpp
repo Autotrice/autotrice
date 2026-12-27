@@ -163,11 +163,6 @@ private:
     QList<Hit> hits;
 };
 
-bool onBattlefield(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-}
-
 bool hasType(const rules::CardFace *face, const QString &type)
 {
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
@@ -327,7 +322,7 @@ public:
         QList<Hit> hits;
         for (qsizetype damagerIndex = 0; damagerIndex < damagers.size(); ++damagerIndex) {
             const EffectTarget &damager = damagers.at(damagerIndex);
-            if (!onBattlefield(damager.card) || !damager.controller || ctx.isLeaving(damager.card)) {
+            if (!serverrules::onBattlefield(damager.card) || !damager.controller || ctx.leaving(damager.card)) {
                 return QStringLiteral("a damaging creature is not on the battlefield; do it by hand");
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, damager.card, damager.controller == ctx.caster);
@@ -380,7 +375,8 @@ public:
                 toHit = {damagers.at(1 - damagerIndex)};
             }
             for (const EffectTarget &recipient : toHit) {
-                if (!onBattlefield(recipient.card) || !recipient.controller || ctx.isLeaving(recipient.card)) {
+                if (!serverrules::onBattlefield(recipient.card) || !recipient.controller ||
+                    ctx.leaving(recipient.card)) {
                     return QStringLiteral("a creature to be damaged is not on the battlefield; do it by hand");
                 }
                 const rules::CardFacts recipientFacts =

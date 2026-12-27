@@ -27,6 +27,7 @@
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
+#include "game/effects/library_ledger.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -48,6 +49,7 @@
 #include "left_effects.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
+#include "libcockatrice/protocol/pb/command_mulligan.pb.h"
 #include "libcockatrice/protocol/pb/command_test_player.pb.h"
 #include "libcockatrice/protocol/pb/event_resolve_history_changed.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
@@ -1448,6 +1450,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         rolledFirstPlayer = rollForFirstPlayer(seated, ges);
         ges.sendToGame(this);
     }
+    drawTestPlayerHands();
     nextTurn();
     if (keep) {
         GameEventStorage ges;
@@ -1468,6 +1471,23 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     gameInfo.set_game_id(gameId);
     gameInfo.set_started(true);
     emit gameInfoChanged(gameInfo);
+}
+
+void Server_Game::drawTestPlayerHands()
+{
+    // By the command their admin would send, so clients see the usual opening hand and can still mulligan it.
+    constexpr int openingHandSize = 7;
+    for (Server_AbstractPlayer *player : getPlayers()) {
+        if (!player->isTestPlayer() || player->getConceded()) {
+            continue;
+        }
+        Command_Mulligan draw;
+        draw.set_number(openingHandSize);
+        ResponseContainer rc(-1);
+        GameEventStorage ges; // one each: the mulligan context belongs to all events of a container
+        player->cmdMulligan(draw, rc, ges);
+        ges.sendToGame(this);
+    }
 }
 
 QList<Server_Card *> Server_Game::exileKeptCards(const RestartRequest &keep)
@@ -1543,13 +1563,14 @@ void Server_Game::resetRulesForNewGame()
     // copies, control effects, end-of-turn buffs, end-step duties, extra phases and the offered trigger events.
     // Also reset: the enter prompts and manual-tap marks, the play permission book (grants, cast keywords, allowances
     // and per-turn budgets), turn direction, static offer queue, sent effect lines, SBA state, state-trigger latches,
-    // untap and held-hop holds, combat advance, stack bookkeeping, resolve depths, effect offers, saga bookkeeping,
-    // the token batch and the command journal.
-    // Also reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and
-    // their sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap
-    // record and the published resolve ids. Of the players: the once-per-game companion action.
-    // Match-scoped and kept on purpose: the id counters (nextEffectId, nextTimestamp, nextPromptId,
-    // nextResolveRecordId), the gap recorder and the replay bookkeeping.
+    // untap and held-hop holds, the optional untaps still to be asked, the command-zone emblems and exchanged text
+    // boxes (both name cards by ids the new game gives out again), a started extra phase, combat advance, stack
+    // bookkeeping, resolve depths, effect offers, saga bookkeeping, the token batch and the command journal. Also
+    // reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and their
+    // sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap record and
+    // the published resolve ids. Of the players: the once-per-game companion action. Match-scoped and kept on purpose:
+    // the id counters (nextEffectId, nextTimestamp, nextPromptId, nextResolveRecordId), the gap recorder and the replay
+    // bookkeeping.
     for (Server_AbstractPlayer *participant : getPlayers()) {
         if (auto *player = qobject_cast<Server_Player *>(participant)) {
             player->setCompanionActionUsed(false);
@@ -1565,6 +1586,10 @@ void Server_Game::resetRulesForNewGame()
     rules->stateTriggerLatches.clear();
     rules->stateTriggerResolvesSeen = 0;
     rules->untapHolds.clear();
+    rules->optionalUntapAsk.clear();
+    rules->abilityEmblems.clear();
+    rules->textBoxSwaps.clear();
+    rules->startingExtraPhase = {};
     rules->heldHopPhase = -1;
     rules->heldHopEpoch = -1;
     rules->combatAdvance.reset();
@@ -2543,6 +2568,43 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    // MANA-SPENT-TRIGGER (`Mode$ SpellAbilityCast`): the cost of an activated ability on the stack was paid. Only the
+    // spent-mana triggers read this event; never for a mana ability (CR 605.3b).
+    if (spell && spell->isOfferedAbility()) {
+        if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
+            !spell->getSpentFrom().known) {
+            return;
+        }
+        Server_Card *source = spell->getOfferedTriggerSource();
+        const int index = spell->getOfferedAbility();
+        rules::ScriptAbility line;
+        const rules::CardFace *face = nullptr;
+        if (index == rules::kGrantedAbilityOffer) {
+            const GrantedAbilityLine granted = grantedAbilityLineOf(*library, spell);
+            face = granted.face;
+            line = granted.line;
+        } else if (source && index >= 0) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, source);
+            if (choice) {
+                face = &choice.script->faces[choice.face];
+                rules::AttachSpec::activatedAbility(*face, index, line);
+            }
+        }
+        if (!face || !line.isValid() || rules::isManaAbility(*face, line)) {
+            return;
+        }
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::SpellCast;
+        event.spellPaidEvent = true;
+        event.abilityPaidEvent = true;
+        event.subject = spell;
+        event.name = spell->getName();
+        event.controllerId = caster->getPlayerId();
+        event.turnPlayerId = getActivePlayer();
+        event.spell.spentFrom = spell->getSpentFrom();
+        noteTriggerEvent(event);
+        return;
+    }
     const QString &origin = spell ? spell->getCastFromZone() : QString();
     // The same spells the cast event covers (see noteSpellTargeted).
     if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
@@ -2641,15 +2703,20 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!automateCardEffects || !c || !library || c->isOfferedTrigger() || c->getFaceDown()) {
+    if (!automateCardEffects || !c || !library || c->isOfferedTrigger()) {
         return;
     }
+    // CR 708.2: a face-down permanent is sacrificed all the same ("whenever a player sacrifices a permanent" fires),
+    // but it carries no name or printed identity into the event.
+    const bool faceDown = c->getFaceDown();
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::Sacrificed;
     event.subject = card;
-    event.name = c->getName();
-    event.activeFace = c->getActiveFace();
-    event.providerId = c->getProviderId();
+    if (!faceDown) {
+        event.name = c->getName();
+        event.activeFace = c->getActiveFace();
+        event.providerId = c->getProviderId();
+    }
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = controllerId; // the sacrificer, who controls it
     event.ownerId = -1;
@@ -2662,7 +2729,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     noteTriggerEvent(event);
 }
 
-void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced)
+void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
@@ -2671,7 +2738,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     // TAPPED-LAND-FOR-MANA: a land tapped for mana is recorded for `Player.TappedLandForManaThisTurn` (Desolation).
     if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
         if (const rules::CardFace *face = serverrules::printedFaceOf(*library, c);
-            face && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
+            face && !nonManaAbility && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
             editTurnHistory().tappedLandForMana.insert(playerId);
         }
     }
@@ -2683,7 +2750,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     event.activeFace = c->getActiveFace();
     event.providerId = c->getProviderId();
     event.controllerId = playerId;
-    event.produced = produced;
+    event.produced = nonManaAbility ? produced + QLatin1Char('*') : produced;
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
@@ -3364,6 +3431,14 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
             if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellTargetEvent &&
                 !event.spellPaidEvent && spell) {
                 rules->castOffers[{event.controllerId, spell->getId()}] = made;
+            } else if (event.kind == rules::TriggerSpec::Event::SpellCast && event.spellPaidEvent && spell) {
+                // MANA-SPENT-TRIGGER: the offers the spent mana raised are taken back with the cast.
+                QList<QPair<int, int>> &kept = rules->castOffers[{event.controllerId, spell->getId()}];
+                for (const QPair<int, int> &offer : made) {
+                    if (!kept.contains(offer)) {
+                        kept.append(offer);
+                    }
+                }
             }
         }
     }
@@ -4361,16 +4436,7 @@ bool Server_Game::hasPendingRestart() const
 
 bool Server_Game::restartReady() const
 {
-    if (!rules->pendingRestart || !gameStarted || rules->pendingResolve) {
-        return false;
-    }
-    for (Server_AbstractPlayer *player : getPlayers()) {
-        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        if (stack && !stack->getCards().isEmpty()) {
-            return false; // the stack still resolves: the restart would delete the objects being resolved
-        }
-    }
-    return true;
+    return rules->pendingRestart && gameStarted;
 }
 
 bool Server_Game::runPendingRestart(GameEventStorage &ges)
@@ -4378,6 +4444,17 @@ bool Server_Game::runPendingRestart(GameEventStorage &ges)
     if (!restartReady()) {
         return false;
     }
+    // CR 727.1: the game ends here, with whatever is left on the stack. An open question goes with it, without what
+    // closing it would do in the old game (asking the next one, moving a card).
+    if (rules->pendingResolve) {
+        Event_PromptClosed closed;
+        closed.set_prompt_id(rules->pendingResolve->promptId);
+        closed.set_reason(Event_PromptClosed::CANCELLED);
+        ges.enqueueGameEvent(closed, rules->pendingResolve->casterId);
+        rules->pendingResolve.reset();
+    }
+    rules->spliceOffers.clear();
+    syncSpliceOffers(ges); // tells the casters that were sent one
     ges.flushToGame(this); // what the command queued belongs to the game that ends: send it before the new one starts
     // Take the request first: beginNewGame resets the rules state, and the request must run exactly once.
     const RestartRequest request = *rules->pendingRestart;
@@ -5406,8 +5483,8 @@ void emptyManaPools(Server_Game *game)
             bool ambiguous = false;
             convertTo = loseManaConvertFor(game, *library, player, ambiguous);
             if (ambiguous) {
-                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), player->getPlayerName(), {},
-                                  QStringLiteral("LoseMana"),
+                // No single card is at fault, so the record has none.
+                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), {}, {}, QStringLiteral("LoseMana"),
                                   QStringLiteral("several LoseMana replacements apply and the player chooses one"),
                                   QStringLiteral("emptyManaPools"));
                 continue;
@@ -6144,6 +6221,25 @@ void Server_Game::holdUntapRestricted()
         return;
     }
     GameEventStorage ges;
+    // A mana ability marked these permanents to return to their owner's hand as their controller untaps (Undiscovered
+    // Paradise): a turn-based action of the untap step (CR 502.3), so they leave instead of untapping.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        QList<Server_Card *> marked;
+        for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+            if (card->getReturnAtUntap()) {
+                marked.append(card);
+            }
+        }
+        for (Server_Card *card : marked) {
+            card->setReturnAtUntap(false);
+            Server_Player *owner = effectsupport::cardOwner(this, card, active);
+            Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+            if (hand) {
+                effectsupport::moveCards(ges, active, activeTable, {card}, hand, 0);
+            }
+        }
+    }
     // OPT-ATTACK-COST: an exerted permanent skips its controller's next untap step; the mark is spent here.
     if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
@@ -7739,20 +7835,19 @@ void Server_Game::runEndStepHooks()
     int loseLife = 0;
     if (automateCardEffects) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            const effectsupport::DrawReplacementPlan plan =
-                effectsupport::planDrawReplacement(this, *library, monarch, 1, {}, effectsupport::DrawBodies::Allow);
-            if (plan.refusedBy) {
-                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.refusedBy->getName(), {},
-                                  plan.gapApi, plan.refusalReason, QStringLiteral("monarch"));
+            const effectsupport::OutsideDraw plan = effectsupport::planDrawOutside(this, *library, monarch, {});
+            if (plan.kind == effectsupport::OutsideDraw::Refused) {
+                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.cardName, {}, plan.api,
+                                  plan.reason, QStringLiteral("monarch"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_name("Monarch draw");
-                notice.set_reason(plan.refusalReason.toStdString());
+                notice.set_reason(plan.reason.toStdString());
                 ges.enqueueGameEvent(notice, rules->monarchId);
                 ges.sendToGame(this);
                 return;
             }
-            if (!plan.outcomes.isEmpty()) {
+            if (plan.kind == effectsupport::OutsideDraw::OnStack) {
                 // CY2: a replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
                 effecthandlers::offerMonarchEndStepDraw(this, monarch, ges);
                 ges.sendToGame(this);

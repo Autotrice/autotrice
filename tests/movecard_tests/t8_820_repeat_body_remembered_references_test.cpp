@@ -358,10 +358,10 @@ TEST(RepeatBodyRememberedT8820, EyeOfSingularity)
     EXPECT_EQ(r.join(",").toStdString(), std::string());
 }
 
-// Still manual: the server does not run this body's per-pass memory read yet.
-TEST(RepeatBodyRememberedT8820, EzurisPredationStaysManual)
+// Supported since #3081 (the per-pass Fight partner).
+TEST(RepeatBodyRememberedT8820, EzurisPredationIsSupported)
 {
-    EXPECT_TRUE(reasonsOfCard(kEzurisPredation).contains(QStringLiteral("repeat:Fight.Defined")));
+    EXPECT_FALSE(reasonsOfCard(kEzurisPredation).contains(QStringLiteral("repeat:Fight.Defined")));
 }
 
 // Still manual: the server does not run this body's per-pass memory read yet.

@@ -52,11 +52,6 @@ private:
     EndOfTurnBuff buff;
 };
 
-bool onBattlefield(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-}
-
 class Handler : public EffectHandler
 {
 public:
@@ -76,13 +71,13 @@ public:
         QList<EffectTarget> attackers;
         const QString definedAttacker = link.param(QStringLiteral("DefinedAttacker")).trimmed();
         if (definedAttacker.isEmpty() || definedAttacker == QLatin1String("Self")) {
-            if (!onBattlefield(ctx.sourcePermanent)) {
+            if (!serverrules::onBattlefield(ctx.sourcePermanent)) {
                 return QStringLiteral("the creature to be blocked is not on the battlefield; do it by hand");
             }
             attackers.append({nullptr, ctx.sourcePermanent,
                               qobject_cast<Server_Player *>(ctx.sourcePermanent->getZone()->getPlayer())});
         } else if (definedAttacker == QLatin1String("ParentTarget")) {
-            if (!onBattlefield(ctx.parentTargetCard)) {
+            if (!serverrules::onBattlefield(ctx.parentTargetCard)) {
                 return QStringLiteral("the creature to be blocked is not a permanent the earlier link targeted; do "
                                       "it by hand");
             }
