@@ -1329,12 +1329,26 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
     EXPECT_FALSE(controls.rememberedCounters.needsRemembered);
     EXPECT_TRUE(controls.rememberedCounters.validCard.isSupported());
 
-    // An amount only a spell's cost can give stays manual.
+    // An amount only a spell's cost can give: the card's own line reads the creature its cast returned, which the
+    // server records (t8_913d_web_slinging_returned_mv_test; with no record it refuses the counters by hand).
     const ReplacementSpec castAmount = counterFace(line.arg("Card.Self+wasCast"),
                                                    "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
                                                    "CounterNum$ X",
                                                    {{"X", "CastSA>Returned$CardManaCost"}});
-    EXPECT_EQ(castAmount.kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(castAmount.kind, ReplacementSpec::SelfEntersWithCounters);
+    EXPECT_TRUE(castAmount.rememberedCounters.counterReturnedMv);
+    // On an Effect's line about another entering card, `CastSA` is the Effect host's cast: it stays manual.
+    const ReplacementSpec heldCastAmount =
+        counterFace(line.arg("Creature.YouCtrl"),
+                    "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ X",
+                    {{"X", "CastSA>Returned$CardManaCost"}});
+    EXPECT_EQ(heldCastAmount.kind, ReplacementSpec::Unsupported);
+    // Other cost reads still stay manual.
+    const ReplacementSpec otherCast = counterFace(line.arg("Card.Self+wasCast"),
+                                                  "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
+                                                  "CounterNum$ X",
+                                                  {{"X", "CastSA>Collected$Amount"}});
+    EXPECT_EQ(otherCast.kind, ReplacementSpec::Unsupported);
 
     // An Effect link holding the counter line (a literal amount) is automated whole.
     CardFace effect;
