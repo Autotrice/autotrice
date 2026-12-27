@@ -1,6 +1,7 @@
 #include "server_mana.h"
 
 #include "effect_support.h"
+#include "effects/library_ledger.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
@@ -2581,15 +2582,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (deckSize < extra.mill) {
             return refused(QStringLiteral("your library has %1 cards and it mills %2").arg(deckSize).arg(extra.mill));
         }
-        for (int i = 0; i < extra.mill; ++i) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(library, serverrules::livePlayers(game), deck->getCards().at(i), player,
-                                           player, QStringLiteral("Library"), QStringLiteral("Graveyard"));
-            if (verdict.blocker || verdict.redirector) {
-                return refused(QStringLiteral("%1 changes where cards go; mill them by hand")
-                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
-                               true);
-            }
+        LibraryLedger millLedger;
+        if (const Server_Card *replacer =
+                millLedger.millBlocker(library, serverrules::livePlayers(game), player, extra.mill)) {
+            return refused(QStringLiteral("%1 changes where cards go; mill them by hand").arg(replacer->getName()),
+                           true);
         }
     }
     if (ability.selfDamage > 0) {
@@ -8727,15 +8724,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (!millDeck || millDeck->getCards().size() < millAmount) {
                 millProblem = QStringLiteral("your library has fewer than %1 cards to mill").arg(millAmount);
             } else if (library) {
-                for (int i = 0; i < millAmount; ++i) {
-                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                        *library, serverrules::livePlayers(game), millDeck->getCards().at(i), player, player,
-                        QStringLiteral("Library"), QStringLiteral("Graveyard"));
-                    if (verdict.blocker || verdict.redirector) {
-                        millProblem = QStringLiteral("%1 changes where cards go")
-                                          .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName());
-                        break;
-                    }
+                LibraryLedger millLedger;
+                if (const Server_Card *replacer =
+                        millLedger.millBlocker(*library, serverrules::livePlayers(game), player, millAmount)) {
+                    millProblem = QStringLiteral("%1 changes where cards go").arg(replacer->getName());
                 }
             }
         }

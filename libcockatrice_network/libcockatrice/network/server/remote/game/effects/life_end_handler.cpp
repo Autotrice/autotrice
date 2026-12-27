@@ -26,6 +26,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "library_ledger.h"
 #include "life_replace.h"
 #include "replacement_body.h"
 
@@ -1188,11 +1189,8 @@ private:
         }
         for (Server_Player *p : drawersNow) {
             // Earlier links' cards are still in the library here, but count as drawn for this one.
-            effectsupport::DrawCheckContext check;
-            const int drawnEarlier = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
-            check.handSizeDelta = drawnEarlier;
-            check.drawnThisTurnDelta = drawnEarlier;
-            check.librarySizeDelta = ctx.libraryTaken ? -ctx.libraryTaken->value(p) : 0;
+            const effectsupport::DrawCheckContext check =
+                ctx.libraryPlan ? ctx.libraryPlan->checkFor(p) : effectsupport::DrawCheckContext();
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                 ctx.game, *ctx.library, p, pickedAmount.value(p, amount), check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
