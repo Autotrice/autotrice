@@ -5401,9 +5401,12 @@ void checkChain(const CardFace &face,
                   // t8-1039: the resolver pauses before this move, so its gate is read on the board the earlier links
                   // left (a remembered read still needs a producer: condition:Remembered-without-producer below)
                   (asksExiledCardMove(ability) && (!remembered || flow.remembers)))) {
-                // A token can't change a count of the source alone (Reads::selfOnly), so the link that disturbs it is
-                // the first earlier one that is not a Token.
-                const bool notTheToken = gate.reads.selfOnly && !flow.earlierNotToken.isEmpty();
+                // The label names the first earlier write that conflicts. For a gate on the source alone, name the
+                // first non-Token link only when the writes without the Token conflict; otherwise the Token is it.
+                linkfacts::Writes withoutToken = flow.writes;
+                withoutToken.tokens = linkfacts::Facts();
+                const bool notTheToken = gate.reads.selfOnly && !flow.earlierNotToken.isEmpty() &&
+                                         linkfacts::conflicts(gate.reads, withoutToken);
                 reasons.append(QStringLiteral("condition:after-") + (notTheToken  ? flow.earlierNotToken
                                                                      : afterBoard ? flow.board
                                                                                   : flow.earlier));
