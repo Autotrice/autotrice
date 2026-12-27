@@ -112,6 +112,7 @@ const char *kScripts[][2] = {
              "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
     {"adder", "Name:Test Adder\nManaCost:1 G\nTypes:Creature Snake\nPT:3/3\nK:Deathtouch\n"},
     {"bulwark", "Name:Test Bulwark\nManaCost:4\nTypes:Creature Wall\nPT:0/5\n"},
+    {"cub", "Name:Test Cub\nManaCost:1 G\nTypes:Creature Bear\nPT:1/1\n"},
     {"sourcedblast",
      "Name:Test Sourced Blast\nManaCost:G\nTypes:Sorcery\n"
      "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDamage\n"
@@ -127,7 +128,7 @@ std::string makeDeck()
     deck.addCard("Test Twoblast", "main");
     for (const char *name : {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast",
                              "Test Twoblast", "Test Gone", "Test Star", "Test Adder", "Test Bulwark",
-                             "Test Sourced Blast"}) {
+                             "Test Sourced Blast", "Test Cub"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -301,6 +302,19 @@ TEST_F(T81048ExcessDamageTriggerTest, ExactlyLethalDamageOffersNothing)
     GameEventStorage ges;
     CAST_AT("Test Threeblast", wall, ges);
     EXPECT_TRUE(offersOf(players[0]).isEmpty());
+}
+
+TEST_F(T81048ExcessDamageTriggerTest, ExcessUsesToughnessAtDamageTimeNotAfterTheCreatureDied)
+{
+    startGame();
+    put(players[0], "Test Furnace");
+    Server_Card *cub = put(players[1], "Test Cub");
+    ASSERT_NE(cub, nullptr);
+    ASSERT_TRUE(cub->setCounterByType(QStringLiteral("+1/+1"), 1));
+    GameEventStorage ges;
+    CAST_AT("Test Twoblast", cub, ges);
+    EXPECT_TRUE(offersOf(players[0]).isEmpty())
+        << "2 damage to a 2/2 with a +1/+1 counter is exactly lethal, though the dead card's printed toughness is 1";
 }
 
 TEST_F(T81048ExcessDamageTriggerTest, FallOfCairAndrosCountsDeathtouchExcessPastOnePoint)

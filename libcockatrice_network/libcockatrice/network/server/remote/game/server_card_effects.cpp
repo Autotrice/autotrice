@@ -20049,7 +20049,8 @@ creaturedamage::LethalLeft creaturedamage::lethalLeft(const rules::CardScriptLib
                                                        bool deathtouchSource,
                                                        int damageAlready,
                                                        int toughnessDelta,
-                                                       bool alreadyLethal)
+                                                       bool alreadyLethal,
+                                                       const rules::CardFacts *facts)
 {
     LethalLeft result;
     if (!card) {
@@ -20063,12 +20064,16 @@ creaturedamage::LethalLeft creaturedamage::lethalLeft(const rules::CardScriptLib
         return result;
     }
     int toughness = 0;
-    if (!toughnessOf(library, card, toughness)) {
+    const bool hasKnownToughness = facts && facts->powerKnown;
+    if (!hasKnownToughness && !toughnessOf(library, card, toughness)) {
         if (isCreature(library, card)) {
             result.status = LethalLeftStatus::Unknown;
             result.reason = QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(nameOf(card));
         }
         return result;
+    }
+    if (hasKnownToughness) {
+        toughness = facts->toughness;
     }
     result.status = LethalLeftStatus::Known;
     const int effectiveToughness = toughness + toughnessDelta;

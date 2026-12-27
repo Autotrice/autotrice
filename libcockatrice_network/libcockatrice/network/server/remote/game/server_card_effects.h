@@ -28,6 +28,7 @@ struct GameStateDelta;
 namespace rules
 {
 class CountExpr;
+struct CardFacts;
 }
 
 class CombatState;
@@ -787,13 +788,16 @@ struct LethalLeft
 /// @p toughnessDelta the toughness change planned earlier in this resolve. A creature needs its toughness left, or
 /// one point from a source with @p deathtouchSource while it has taken no lethal damage yet; a planeswalker or
 /// battle needs its loyalty or defense counters left. @p alreadyLethal is for a damage batch whose earlier hits
-/// already dealt lethal damage (a deathtouch hit, say): every further point is excess.
+/// already dealt lethal damage (a deathtouch hit, say): every further point is excess. When @p facts are given and
+/// know its P/T, their toughness is used instead of reading the live card (damage offers run after the victim may
+/// have died and lost its counters).
 LethalLeft lethalLeft(const rules::CardScriptLibrary &library,
                       const Server_Card *card,
                       bool deathtouchSource,
                       int damageAlready = -1,
                       int toughnessDelta = 0,
-                      bool alreadyLethal = false);
+                      bool alreadyLethal = false,
+                      const rules::CardFacts *facts = nullptr);
 
 /// What the lethal-damage decision says about one creature.
 enum class LethalVerdict

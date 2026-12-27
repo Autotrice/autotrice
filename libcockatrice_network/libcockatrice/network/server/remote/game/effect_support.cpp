@@ -6506,7 +6506,8 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
         }
         const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
         const creaturedamage::LethalLeft lethal =
-            creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, lethalTaken.value(victim));
+            creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, lethalTaken.value(victim),
+                                       &event.damagedFacts);
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             if (hasWatcher() && event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
                 gaplog::recordGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(),

@@ -10344,7 +10344,7 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
                 event.facts.keywordsKnown && effectsupport::keywordDamageOf(event.facts.keywords).deathtouch;
             const int before = qMax(0, victim->getDamage() - event.eventAmount);
             const creaturedamage::LethalLeft lethal =
-                creaturedamage::lethalLeft(*library, victim, deathtouchSource, before);
+                creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, false, &event.damagedFacts);
             if (lethal.status == creaturedamage::LethalLeftStatus::Known) {
                 damage.excess = qMax(0, event.eventAmount - lethal.left);
                 damage.excessKnown = true;
