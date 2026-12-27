@@ -4652,23 +4652,35 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
     return false;
 }
 
+/// t8-995b (CR 608.2c): @p link asks its question when the chain runs, not while it is planned: a library, hand or
+/// graveyard pick, a chosen Discard or Sacrifice, a GenericChoice or a move the player is asked about once the card is
+/// shown.
+bool asksAtResolveTime(const rules::ScriptAbility &earlier, const QMap<QString, QString> &svars)
+{
+    if (earlier.api == QLatin1String("ChangeZone")) {
+        const QString origin = earlier.param(QStringLiteral("Origin"));
+        return (origin.contains(QLatin1String("Library")) || origin.contains(QLatin1String("Hand")) ||
+                origin.contains(QLatin1String("Graveyard"))) &&
+               earlier.has(QStringLiteral("ChangeType")) && !earlier.has(QStringLiteral("Defined")) &&
+               !earlier.has(QStringLiteral("ValidTgts"));
+    }
+    return rules::pausedPick(earlier, &svars) || earlier.api == QLatin1String("GenericChoice") ||
+           rules::asksExiledCardMove(earlier);
+}
+
 /// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain asks its question when the
-/// chain runs (a library search, or a pick from the hand or graveyard), so the vote has to be asked after it, not while
-/// the chain is planned. Card and player votes and EachVote$ passes keep asking at plan time.
-bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
+/// chain runs, so the vote has to be asked after it, not while the chain is planned. Card and player votes and
+/// EachVote$ passes keep asking at plan time.
+bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain,
+                                 const QMap<QString, QString> &svars)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
         link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote")) ||
         link.has(QStringLiteral("__VoteLate"))) {
         return false;
     }
-    return std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
-        return earlier.api == QLatin1String("ChangeZone") &&
-               (earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) ||
-                earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Hand")) ||
-                earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard"))) &&
-               earlier.has(QStringLiteral("ChangeType")) && !earlier.has(QStringLiteral("Defined")) &&
-               !earlier.has(QStringLiteral("ValidTgts"));
+    return std::any_of(chain.cbegin(), chain.cend(), [&](const rules::ScriptAbility &earlier) {
+        return asksAtResolveTime(earlier, svars);
     });
 }
 
@@ -6930,7 +6942,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                minigames::expand(
                    link, face, library, caster, players, chain, ask,
                    [&](const auto &b) { expandLink(state, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
-    } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain)) {
+    } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain, face.svars)) {
         // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
         // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
         // vote's own sub-links follow it there). Nothing is asked or written now.

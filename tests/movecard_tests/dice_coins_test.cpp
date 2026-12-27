@@ -1,7 +1,7 @@
 /** @file dice_coins_test.cpp
  *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
- *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a
- * copy of the card's chain.
+ *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is
+ *         a copy of the card's chain.
  *  @ingroup Tests
  */
 
@@ -272,7 +272,6 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    /// Answers the pending vote prompt with @p option, as its responder.
     /// Answers every pending question: a PickCards one is the search (@p basics), any other a vote (the third
     /// answered is for chaos). Order-agnostic, so it does not depend on whether the search or the vote is asked first.
     void answerAll(const QList<uint> &basics, GameEventStorage &ges)
@@ -294,6 +293,7 @@ protected:
         }
     }
 
+    /// Answers the pending vote prompt with @p option, as its responder.
     Response::ResponseCode vote(unsigned option, GameEventStorage &ges)
     {
         const auto *pending = game->getPendingResolve();
@@ -486,7 +486,6 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
 // Path of the Animist's shape (a copy of the card's chain; the spacer and vote are verbatim): the ChangeZone
 // search, the BlankLine spacer, then the vote. The test answers whichever question is pending (a PickCards
 // question is the search, anything else a vote) so it asserts the end state, not the order the resolver asks in.
-// Known gap: the resolver currently asks the vote before the search, though the card text (CR 608.2c) searches first.
 TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsAndHoldsTheVote)
 {
     for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {

@@ -1,6 +1,6 @@
 /** @file t8_995b_vote_chain_order_test.cpp
- *  @brief t8-995b: a vote spliced after a resolve-time question is asked in chain order (CR 608.2c): t8-995b: a vote
- * spliced after a resolve-time question is asked in chain order (CR 608.2c) Uses made-up scripts only.
+ *  @brief t8-995b: a vote spliced after a resolve-time question is asked in chain order (CR 608.2c).
+ *         Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -100,18 +101,25 @@ const char *kScripts[][2] = {
      "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | "
      "LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | "
      "SpellDescription$ Lose\n"},
+    // Path of the Schemer's chain order only (graveyard pick, BlankLine, vote): the Mill, GainControl$ and static parts
+    // are left out.
     {"pathgrave",
      "Name:Test Path Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
      "Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ True | SubAbility$ DBSpace\nSVar:DBSpace:DB$ "
      "BlankLine | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ "
      "GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | "
      "LifeAmount$ 2 | SpellDescription$ Lose\n"},
-    {"twoblank",
-     "Name:Test Two Blank\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
-     "ChangeType$ Creature | ChangeNum$ 1 | SubAbility$ DBSpace\nSVar:DBSpace:DB$ BlankLine | SubAbility$ DBSpace2\n"
-     "SVar:DBSpace2:DB$ BlankLine | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ "
-     "DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
-     "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"twovotes",
+     "Name:Test Two Votes\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+     "ChangeType$ Creature | ChangeNum$ 1 | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ "
+     "DBGain,DBLose | SubAbility$ DBVote2\nSVar:DBVote2:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | "
+     "Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"discardvote",
+     "Name:Test Discard Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ "
+     "TgtChoose | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ "
+     "GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | "
+     "LifeAmount$ 2 | SpellDescription$ Lose\n"},
     {"poll", "Name:Test Poll\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
              "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
@@ -124,7 +132,8 @@ std::string makeDeck()
     deck.addCard("Test Poll", "main");
     deck.addCard("Test Path Seek", "main");
     deck.addCard("Test Path Grave", "main");
-    deck.addCard("Test Two Blank", "main");
+    deck.addCard("Test Two Votes", "main");
+    deck.addCard("Test Discard Vote", "main");
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -337,7 +346,7 @@ TEST_F(T8995bVoteChainOrderTest, PathChainWithABlankLineAsksTheSearchThenTheVote
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
 }
 
-TEST_F(T8995bVoteChainOrderTest, AGraveyardPickIsAskedBeforeTheVoteAndTheVoteSeesTheBoard)
+TEST_F(T8995bVoteChainOrderTest, PathOfTheSchemerChainOrderAsksTheGraveyardPickThenTheVote)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
@@ -376,14 +385,44 @@ TEST_F(T8995bVoteChainOrderTest, UndoAtThePauseRestoresTheSearch)
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
 }
 
+TEST_F(T8995bVoteChainOrderTest, ADiscardPickIsAskedBeforeTheVote)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::HAND), nullptr);
+    CAST(spell, "Test Discard Vote", players[0]);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges, picked;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the discard comes first, in text order (CR 608.2c)";
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, picked), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(isVote(game->getPendingResolve()));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1) << "the discard has run";
+}
+
 TEST_F(T8995bVoteChainOrderTest, AVoteThatCannotWaitForTheSearchIsRefusedNotAskedFirst)
 {
     startGame();
-    CAST(spell, "Test Two Blank", players[0]);
+    CAST(spell, "Test Two Votes", players[0]);
+    const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the vote is never asked ahead of the search";
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the search is asked";
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "never the vote first";
+    GameEventStorage searched;
+    EXPECT_NE(answer(players[0], game->getPendingResolve()->promptId, {0}, searched), Response::RespOk)
+        << "the plan can't stop before the second vote, so the chain is refused once the search is answered";
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no vote is asked";
+    QStringList seen;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        seen << gap.code + QStringLiteral("/") + gap.api + QStringLiteral("/") + gap.detail;
+    }
+    EXPECT_TRUE(seen.join(QStringLiteral(";")).contains(QStringLiteral("vote:late:no-pause")))
+        << "the refusal is logged; saw " << seen.join("; ").toStdString();
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore) << "the search did not run";
 }
 
 TEST_F(T8995bVoteChainOrderTest, AVoteWithNoEarlierQuestionIsStillAskedWhilePlanning)
