@@ -20371,7 +20371,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                p->changeLife(-step.lifeDelta, ges);
+                p->changeLife(-step.lifeDelta, ges, false, true);
                 break;
             }
             case ResolveUndoStep::Mill:

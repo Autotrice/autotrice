@@ -3848,6 +3848,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
         Event::Dies, Event::Cycled, Event::Discarded, Event::DiscardedAll, Event::Sacrificed, Event::Exploited,
         Event::TapsForMana, Event::LifeLost,
+        Event::LifeGained, // life an effect gained (GainLife, lifelink): the life change hook notes it once per gain
         Event::DamagePrevented, // damage to a player an effect or combat prevention stopped
         Event::Drawn,           // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
