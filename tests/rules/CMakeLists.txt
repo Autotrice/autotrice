@@ -286,3 +286,5 @@ cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS li
 cockatrice_add_test(NAME card_shape_driver SOURCES card_shape_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME card_script_test SOURCES t8_127_card_valued_references_choicezone_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME card_script_test SOURCES t8_374_effect_memory_remembered_and_imprinted_rememb_p2_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME asks_at_resolve_test SOURCES asks_at_resolve_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME asks_pick_test SOURCES asks_pick_test.cpp LIBS libcockatrice_rules)

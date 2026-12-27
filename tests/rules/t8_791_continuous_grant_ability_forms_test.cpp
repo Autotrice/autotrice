@@ -25,7 +25,7 @@ const char *kMonasterySiege =
     "Name:Monastery Siege\nManaCost:2 U\nTypes:Enchantment\nK:ETBReplacement:Other:SiegeChoice\n"
     "SVar:SiegeChoice:DB$ GenericChoice | Choices$ Khans,Dragons | Defined$ You | SetChosenMode$ True | AILogic$ Khans "
     "| ShowChoice$ ExceptSelf | SpellDescription$ As CARDNAME enters, choose Khans or Dragons.\n"
-    "SVar:Khans:DB$ Pump | SpellDescription$ Khans\nSVar:Dragons:DB$ Pump | SpellDescription$ Dragons\n"
+    "SVar:Khans:DB$ Nothing | SpellDescription$ Khans\nSVar:Dragons:DB$ Nothing | SpellDescription$ Dragons\n"
     "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeDragons | AddStaticAbility$ DragonsST | "
     "Description$ x\n"
     "SVar:DragonsST:Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl+inZoneBattlefield | Activator$ Opponent | Type$ "

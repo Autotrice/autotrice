@@ -68,10 +68,78 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using serverrules::faceOf;
 
+Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
+                                               const QString &cardName,
+                                               const QString &reason,
+                                               std::optional<int> value,
+                                               int cardId,
+                                               const char *zone)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(type);
+    if (cardId != effecthandlers::kNoticeCardIdUnset) {
+        notice.set_card_id(cardId);
+    }
+    notice.set_card_name(cardName.toStdString());
+    if (zone && *zone) {
+        notice.set_zone_name(zone);
+    }
+    if (value) {
+        notice.set_value(*value);
+    }
+    notice.set_reason(reason.toStdString());
+    return notice;
+}
+
+void effecthandlers::notice(GameEventStorage &ges,
+                            int playerId,
+                            Event_GameLogNotice::NoticeType type,
+                            const QString &cardName,
+                            const QString &reason,
+                            std::optional<int> value,
+                            int cardId,
+                            const char *zone)
+{
+    ges.enqueueGameEvent(makeNotice(type, cardName, reason, value, cardId, zone), playerId);
+}
+
 namespace effectsupport
 {
 
-void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered)
+QList<ReplacementHolder> liveReplacementLines(const QList<Server_Player *> &players,
+                                              const rules::CardScriptLibrary &library,
+                                              int events,
+                                              ReplacementScanGuards guards)
+{
+    QList<ReplacementHolder> out;
+    for (Server_Player *holder : players) {
+        if (guards.skipConceded && holder->getConceded()) {
+            continue;
+        }
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut() ||
+                (guards.skipOffered && permanent->isOfferedTrigger())) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &r : face->replacements) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.events & events) {
+                    out.append({face, &r, spec, holder, permanent});
+                }
+            }
+        }
+    }
+    return out;
+}
+
+void applyRememberedRef(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        const RememberedCards *remembered)
 {
     if (!remembered || !remembered->produced) {
         return; // no memory: sharesNameWith Remembered stays Unknown, never "every card"
@@ -81,11 +149,80 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
         if (!card || card->getFaceDown()) {
             continue; // CR 708.2: a face-down card has no name
         }
-        const QString name = card->getName();
+        const QString name = currentNameOf(library, card); // a remembered copy has the copied card's name (CR 707.2)
         if (!name.isEmpty() && !facts.rememberedRef.names.names.contains(name)) {
             facts.rememberedRef.names.names.append(name);
         }
     }
+}
+
+QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!card || card->getFaceDown()) {
+        return {};
+    }
+    const QString effectName = serverrules::nameInEffect(library, card);
+    if (!effectName.isEmpty()) {
+        return effectName;
+    }
+    if (!card->getCopyOf().isEmpty()) {
+        return library.realName(card->getCopyOf()); // the copied printing may carry an alternate title
+    }
+    if (!card->getActiveFace().isEmpty() && serverrules::onBattlefield(card)) {
+        // The face name is client-supplied: only a face of this very script counts. A split card (a Room) keeps its
+        // whole name.
+        const std::shared_ptr<const rules::CardScript> script = card->getTokenScript().isEmpty()
+                                                                    ? library.find(card->getName()).script
+                                                                    : library.findToken(card->getTokenScript());
+        const int face = script && !script->isSplit() ? script->faceIndex(card->getActiveFace()) : -1;
+        if (face > 0) {
+            return script->faces[face].name;
+        }
+    }
+    return library.realName(card->getName());
+}
+
+void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!serverrules::onBattlefield(card)) {
+        return;
+    }
+    const QString name = currentNameOf(library, card);
+    if (!name.isEmpty()) {
+        facts.nameKnown = true;
+        facts.name = name;
+    }
+}
+
+QString sweepUnknownReason(const Server_Card *card, const QString &valid)
+{
+    const QString name = nameOf(card).isEmpty() ? QStringLiteral("a card with no known name") : nameOf(card);
+    if (valid.contains(QLatin1String("sharesNameWith Targeted")) ||
+        valid.contains(QLatin1String("Targeted.sameName")) || valid.contains(QLatin1String("TargetedCard.sameName"))) {
+        return QStringLiteral("can't tell whether %1 has the same name as the target and is affected too; resolve it "
+                              "by hand")
+            .arg(name);
+    }
+    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(name, valid);
+}
+
+rules::CardFacts::NameRef
+nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known)
+{
+    rules::CardFacts::NameRef ref;
+    ref.known = known;
+    for (const Server_Card *card : cards) {
+        if (!card || card->getFaceDown()) {
+            continue; // CR 708.2: a face-down card has no name, so nothing shares one with it
+        }
+        const QString name = currentNameOf(library, card);
+        if (name.isEmpty()) {
+            ref.known = false;
+        } else if (!ref.names.contains(name)) {
+            ref.names.append(name);
+        }
+    }
+    return ref;
 }
 
 void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
@@ -204,6 +341,27 @@ bool optionalCostPlanned(const rules::CardScriptLibrary &library, const Server_C
                                [keyword](const QString &line) { return line.startsWith(keyword); });
 }
 } // namespace
+
+QList<Server_Player *> playersInSeatOrder(const Server_Game *game, const QList<Server_Player *> &players)
+{
+    const QList<int> order = game ? game->getSeatOrder() : QList<int>();
+    QList<Server_Player *> seated;
+    for (Server_Player *player : players) {
+        if (player && !player->getConceded()) {
+            seated.append(player);
+        }
+    }
+    const auto seatOf = [&order](const Server_Player *player) {
+        const qsizetype at = order.indexOf(player->getPlayerId());
+        return at < 0 ? order.size() : at;
+    };
+    std::sort(seated.begin(), seated.end(), [&seatOf](const Server_Player *a, const Server_Player *b) {
+        const qsizetype seatA = seatOf(a);
+        const qsizetype seatB = seatOf(b);
+        return seatA != seatB ? seatA < seatB : a->getPlayerId() < b->getPlayerId();
+    });
+    return seated;
+}
 
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster)
 {
@@ -1214,9 +1372,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     rules::CardFacts &facts = (*board.imprinted)[i];
                     const Server_Card *card = imprintSource->getImprintedCards().at(i);
                     if (facts.ownerId < 0 && card) {
-                        if (const Server_Player *owner = cardOwner(
-                                ctx.game, card,
-                                qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                        if (const Server_Player *owner =
+                                cardOwner(ctx.game, card,
+                                          qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer()
+                                                                                        : nullptr))) {
                             facts.ownerId = owner->getPlayerId();
                         }
                     }
@@ -1781,7 +1940,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
             }
             // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
-            applyRememberedRef(facts, ctx.remembered);
+            applyRememberedRef(facts, library, ctx.remembered);
             list.append(facts);
         }
         board.imprinted = list;
@@ -3348,6 +3507,12 @@ KeywordDamage keywordDamageOf(const QStringList &sourceKeywords)
             kind.poison = true;
         } else if (name == QLatin1String("Wither")) {
             kind.minusCounters = true;
+        } else if (name == QLatin1String("Lifelink")) {
+            kind.lifelink = true;
+        } else if (name == QLatin1String("Deathtouch")) {
+            kind.deathtouch = true;
+        } else if (name.section(QLatin1Char(' '), 0, 0) == QLatin1String("Protection")) {
+            kind.protection = true;
         }
     }
     return kind;
@@ -3601,6 +3766,43 @@ QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFo
         verdict.blocker = verdict.redirector;
     }
     return reason;
+}
+
+bool exileRedirect(const MoveVerdict &verdict)
+{
+    return !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE);
+}
+
+bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag)
+{
+    return exileRedirect(verdict) && verdict.redirector == card && (!requireMadnessFlag || verdict.madness);
+}
+
+CostMoveJudgement costMoveRefusal(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  Server_Player *payer,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  bool allowExile,
+                                  bool lookUpOwner)
+{
+    CostMoveJudgement out;
+    Server_Player *owner = payer;
+    if (lookUpOwner) {
+        owner = nullptr;
+        out.ownerProblem = findOwner(game, card, payer, owner);
+        if (!out.ownerProblem.isEmpty()) {
+            return out;
+        }
+    }
+    out.verdict = moveVerdict(library, serverrules::livePlayers(game), card, payer, owner, origin, destination);
+    if (out.verdict.blocker) {
+        out.culprit = out.verdict.blocker;
+    } else if (out.verdict.redirector && !(allowExile && out.verdict.zone == QLatin1String(ZoneNames::EXILE))) {
+        out.culprit = out.verdict.redirector;
+    }
+    return out;
 }
 
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
@@ -4355,13 +4557,9 @@ void noticeEffectPrevented(GameEventStorage &ges,
                            int amount,
                            const QString &effectName)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
-    notice.set_card_id(victimCard ? victimCard->getId() : -1);
-    notice.set_card_name(victimCard ? victimCard->getName().toStdString() : std::string());
-    notice.set_value(amount);
-    notice.set_reason(effectName.toStdString());
-    ges.enqueueGameEvent(notice, noticePlayerId);
+    effecthandlers::notice(ges, noticePlayerId, Event_GameLogNotice::DAMAGE_PREVENTED,
+                           victimCard ? victimCard->getName() : QString(), effectName, amount,
+                           victimCard ? victimCard->getId() : -1);
 }
 
 namespace
@@ -4578,6 +4776,17 @@ bool damageCantBePrevented(Server_Game *game,
             }
             return false;
         });
+}
+
+bool shieldCounterPrevents(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *source,
+                           int sourceControllerId,
+                           const Server_Card *victimCard)
+{
+    return game->getAutomateCardEffects() && victimCard &&
+           victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0 &&
+           !damageCantBePrevented(game, library, source, sourceControllerId, false, victimCard);
 }
 
 bool effectPreventsDamage(Server_Game *game,
@@ -7104,11 +7313,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             nested.bodyDepth = ctx.bodyDepth + 1;
             nested.usedReplacements = ctx.usedReplacements;
             nested.usedReplacements.insert({c.card, c.card->getZoneChanges(), c.lineIndex});
-            const int extra = extraDrawn.value(who);
             const bool same = who == drawer;
-            nested.handSizeDelta = (same ? ctx.handSizeDelta : 0) + extra;
-            nested.librarySizeDelta = (same ? ctx.librarySizeDelta : 0) - extra;
-            nested.drawnThisTurnDelta = (same ? ctx.drawnThisTurnDelta : 0) + extra;
+            const auto plannedFor = [&](const Server_Player *player) {
+                PlannedDraws planned =
+                    player == drawer ? PlannedDraws{ctx.handSizeDelta, ctx.librarySizeDelta, ctx.drawnThisTurnDelta}
+                                     : ctx.others.value(player);
+                const int extra = extraDrawn.value(player);
+                planned.hand += extra;
+                planned.library -= extra;
+                planned.drawnThisTurn += extra;
+                return planned;
+            };
+            const PlannedDraws own = plannedFor(who);
+            nested.handSizeDelta = own.hand;
+            nested.librarySizeDelta = own.library;
+            nested.drawnThisTurnDelta = own.drawnThisTurn;
+            for (const Server_Player *player : players) {
+                if (player != who) {
+                    nested.others.insert(player, plannedFor(player));
+                }
+            }
             nested.assumeUnknownDrawStep = ctx.assumeUnknownDrawStep || !same;
             nested.assumeUnknownHand = ctx.assumeUnknownHand || !same;
             const DrawReplacementPlan sub = planDrawReplacement(game, library, who, amount, nested, bodies);
@@ -7423,3 +7647,17 @@ void addCounters(GameEventStorage &ges,
 }
 
 } // namespace effecthandlers
+
+namespace effectsupport
+{
+Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
+                                Server_CardZone *stack,
+                                const TokenCardRef &ref,
+                                const QString &annotation,
+                                const AbilityTokenMark &mark,
+                                GameEventStorage &ges)
+{
+    return player->createTokenCard(stack, ref, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
+                                   QString(), mark);
+}
+} // namespace effectsupport

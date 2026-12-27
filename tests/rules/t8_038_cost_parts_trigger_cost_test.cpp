@@ -116,15 +116,25 @@ TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsIsReadOnlyForTheTriggerCost)
     expectManual(kEnters, "Behold<2/Dragon>");
 }
 
-TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
+TEST(T8CostPartsTriggerCost, CollectEvidenceTakesACountedAmount)
 {
-    // CollectEvidence<N> with a literal N is paid since t8-712 (a MinTotalCMC$ graveyard pick); an X is not.
-    expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
+    // The amount is worked out when the cost is paid, like PayLife<X> (#4219), also after another supported part.
+    const char *counted = "SVar:X:Count$Valid Artifact.YouCtrl\n";
+    for (const char *cost : {"CollectEvidence<X>", "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>"}) {
+        const UnlessSpec spec = specOf(cost, counted);
+        EXPECT_TRUE(spec.isSupported()) << cost << ": " << spec.unsupported.join(',').toStdString();
+    }
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>", counted));
+    // An X nothing defines stays manual.
+    EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>"));
+}
+
+TEST(T8CostPartsTriggerCost, RememberedPicksStayManual)
+{
     expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "ExiledMoveToGrave<1/Card.YouOwn/card>");
     // One supported part followed by an unread one is refused as a whole, naming the whole cost.
-    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>",
-                 "SVar:X:Count$Valid Artifact.YouCtrl\n");
+    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> ExiledMoveToGrave<1/Card.YouOwn/card>");
 }
 
 TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerIsRead)

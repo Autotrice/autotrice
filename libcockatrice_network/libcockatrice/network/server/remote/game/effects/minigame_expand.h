@@ -70,13 +70,8 @@ inline int libraryPosition(const Server_CardZone *deck, int cardId)
 
 inline void announce(GameEventStorage &ges, Server_Player *who, const QString &what, const QString &reason, int value)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-    notice.set_card_name(what.toStdString());
-    notice.set_zone_name(ZoneNames::DECK);
-    notice.set_value(value);
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, who->getPlayerId());
+    effecthandlers::notice(ges, who->getPlayerId(), Event_GameLogNotice::LIBRARY_LOOKED, what, reason, value,
+                           effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
 }
 
 inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int cardId, bool toBottom)
@@ -129,12 +124,41 @@ inline bool changesLibraryTop(const rules::ScriptAbility &link)
     return false;
 }
 
-/// Whether a live replacement line may send a moved card into a library instead (Gravebane Zombie's "if it would die,
-/// put it on top of its owner's library instead"). Then any earlier link that destroys, sacrifices, discards, counters
-/// or kills a card may change a library's top before the Clash reveals it. Reads the lines of the permanents and
-/// command-zone cards (the replacement index), the effects', and the own lines of the cards in hands and on the stack.
-/// Granted lines, which this does not read, count. A line the move verdict can't apply already refuses the move.
-inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScriptLibrary &library)
+/// Whether @p link moves cards out of a hand. Which card goes, and so whether a replacement line of its own sends it to
+/// a library, is hidden while the chain is planned.
+inline bool movesHandCards(const rules::ScriptAbility &link)
+{
+    return link.api == QLatin1String("Discard") || link.api == QLatin1String("Balance") ||
+           link.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"));
+}
+
+/// #4403: whether the clash @p link waits until the links before it in @p chain have run, because one of them moves
+/// cards out of a hand. It then reads the libraries as they really are, and nothing is refused (or shown) up front
+/// because of a card in a hand.
+inline bool clashWaitsForHandMove(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
+{
+    return link.api == QLatin1String("Clash") && std::any_of(chain.cbegin(), chain.cend(), movesHandCards);
+}
+
+/// Whether @p link may take a permanent off the battlefield or a spell off the stack, which a replacement line may then
+/// send into a library. Only APIs that move neither are left out; any other counts.
+inline bool mayMovePublicCards(const rules::ScriptAbility &link)
+{
+    static const QSet<QString> still = {"Draw",       "GainLife", "LoseLife",      "Fog",       "PreventDamage",
+                                        "Protection", "Token",    "Tap",           "TapAll",    "Untap",
+                                        "UntapAll",   "Cleanup",  "Nothing",       "BlankLine", "TargetOnly",
+                                        "StoreSVar",  "Reveal",   "PeekAndReveal", "RevealHand"};
+    return !still.contains(link.api);
+}
+
+/// Whether a live replacement line may send a card an earlier link moves into a library instead (Gravebane Zombie's "if
+/// it would die, put it on top of its owner's library instead"). Then a link that destroys, sacrifices, counters or
+/// kills a card may change a library's top before the Clash reveals it. Reads public cards only (#4403): the lines of
+/// the face-up permanents and command-zone cards (the replacement index), the effects', and, when @p fromStack (a link
+/// counters a spell), the own lines of the face-up cards on the stack. A face-down card has no such line (CR 708.2),
+/// and a card in a hand is not read: a clash after a link that moves one waits (clashWaitsForHandMove). Granted lines,
+/// which this does not read, count. A line the move verdict can't apply already refuses the move.
+inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScriptLibrary &library, bool fromStack)
 {
     if (!game) {
         return false;
@@ -164,8 +188,11 @@ inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScr
             if (!ref.card || !(ref.events & rules::ReplacementSpec::MoveEvent) || ref.zone.isEmpty()) {
                 continue; // effects are read below
             }
+            if (ref.card->getFaceDown()) {
+                continue; // the index lists its printed lines, which don't work and which nobody may learn of
+            }
             const rules::CardFace *printed = serverrules::textBoxFaceOf(library, ref.card);
-            const rules::CardFace *face = ref.card->getFaceDown() ? printed : serverrules::faceOf(library, ref.card);
+            const rules::CardFace *face = serverrules::faceOf(library, ref.card);
             if ((printed && toLibrary(*printed, printed->replacements)) ||
                 (face && toLibrary(*face, face->replacements))) {
                 return true;
@@ -178,14 +205,12 @@ inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScr
             }
         }
     }
-    for (Server_Player *player : serverrules::livePlayers(game)) {
-        for (const char *zoneName : {ZoneNames::HAND, ZoneNames::STACK}) {
-            const Server_CardZone *zone = player ? player->getZones().value(zoneName, nullptr) : nullptr;
-            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
-                if (printed && !printed->replacements.isEmpty() && toLibrary(*printed, printed->replacements)) {
-                    return true;
-                }
+    for (Server_Player *player : fromStack ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
+        const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+        for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *printed = card->getFaceDown() ? nullptr : serverrules::textBoxFaceOf(library, card);
+            if (printed && !printed->replacements.isEmpty() && toLibrary(*printed, printed->replacements)) {
+                return true;
             }
         }
     }
@@ -818,11 +843,16 @@ bool expand(const rules::ScriptAbility &link,
 
     // Every earlier library-changing link must be a Draw of a fixed size by the caster; the clash then reveals the
     // card just below the ones drawn (the caster's library is offset by the sum, the opponent's is not).
-    // Any earlier link may also move a card that a replacement line then puts into a library instead.
+    // An earlier link may also move a card that a replacement line then puts into a library instead. No earlier link
+    // moves cards out of a hand here: such a clash waits for it (clashWaitsForHandMove).
     int casterDrawn = 0;
-    const bool redirected = !chain.isEmpty() && caster && boardRedirectsMovesToLibrary(caster->getGame(), library);
+    const bool counters = std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
+        return earlier.api == QLatin1String("Counter");
+    });
+    const bool redirected = caster && std::any_of(chain.cbegin(), chain.cend(), mayMovePublicCards) &&
+                            boardRedirectsMovesToLibrary(caster->getGame(), library, counters);
     for (const rules::ScriptAbility &earlier : chain) {
-        if (!redirected && !changesLibraryTop(earlier)) {
+        if (!(redirected && mayMovePublicCards(earlier)) && !changesLibraryTop(earlier)) {
             continue;
         }
         bool fixed = earlier.api == QLatin1String("Draw");

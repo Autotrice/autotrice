@@ -36,8 +36,10 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -50,6 +52,7 @@
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_card_effects_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -236,6 +239,21 @@ const char *kScripts[][2] = {
     {"test_draw_skipper", "Name:Test Draw Skipper\nManaCost:2 B\nTypes:Creature Zombie\nPT:3/3\n"
                           "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | "
                           "Skip$ True\n"},
+    // #4319: the lines of Frostcliff Siege, a goader, and statics that grant a goad or name nothing.
+    {"test_siege", "Name:Test Siege\nManaCost:1 U R\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
+                   "AddStaticAbility$ TemurStatic\n"
+                   "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+                   "AddKeyword$ Trample & Haste\n"},
+    {"test_goader", "Name:Test Goader\nManaCost:2 R\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
+    {"test_goad_lender", "Name:Test Goad Lender\nManaCost:2 R\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Urge\n"
+                         "SVar:Urge:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
+    {"test_captain", "Name:Test Captain\nManaCost:2 W\nTypes:Creature Human\nPT:2/2\nK:Haste\n"
+                     "S:Mode$ AttackVigilance | ValidCard$ Creature.YouCtrl+Other | IsPresent$ Card.Self+untapped\n"},
+    {"test_lost_lender", "Name:Test Lost Lender\nManaCost:2 R\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Nowhere\n"},
 };
 
 std::string makeDeck()
@@ -482,6 +500,81 @@ protected:
         // Prime initial statics once.
         GameEventStorage ges;
         game->recomputeStatics(ges);
+    }
+
+    /// #4319: what the statics on the board make of @p card: P/T, keywords and whether it is goaded.
+    QStringList stateOf(const Server_Card *card, bool cacheEnabled)
+    {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        {
+            GameEventStorage ges;
+            game->recomputeStatics(ges);
+        }
+        bool unknown = false;
+        QStringList state = combatKeywordsOf(server.library, card, &unknown);
+        state.sort();
+        const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        state.prepend(card->getPT());
+        state.append(!facts.combat.goadedKnown ? QStringLiteral("goaded?")
+                     : facts.combat.goaded     ? QStringLiteral("goaded")
+                                               : QStringLiteral("not goaded"));
+        if (unknown) {
+            state.append(QStringLiteral("unknown keywords"));
+        }
+        serverrules::setEvalCacheEnabledForTest(true);
+        return state;
+    }
+
+    /// #4319: a Test Siege on Temur and 49 other permanents.
+    void populateSiegeBoard(Server_Card *&attackerOut)
+    {
+        for (int p = 0; p < 4; ++p) {
+            for (int i = 0; i < 6; ++i) {
+                ASSERT_NE(putQuiet(players[p], QStringLiteral("Test Forest")), nullptr);
+                Server_Card *bear = putQuiet(players[p], QStringLiteral("Test Bear"));
+                ASSERT_NE(bear, nullptr);
+                if (p == 0) {
+                    attackerOut = bear;
+                }
+            }
+        }
+        ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Keyword Lord")), nullptr);
+        Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
+        ASSERT_NE(siege, nullptr);
+        siege->setChosenMode(QStringLiteral("Temur"));
+    }
+
+    /// #4319: @p attacker of player 0 attacks player 1.
+    Response::ResponseCode declareAttack(const Server_Card *attacker)
+    {
+        GameCommand command;
+        auto *declare = command.MutableExtension(Command_DeclareAttacker::ext);
+        declare->set_card_id(attacker->getId());
+        declare->set_defender_player_id(players[1]->getPlayerId());
+        declare->set_defender_card_id(-1);
+        return send(players[0], command);
+    }
+
+    Response::ResponseCode confirmAttackers()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::ATTACKERS);
+        return send(players[0], command);
+    }
+
+    void beginDeclareAttackers()
+    {
+        game->setActivePlayer(players[0]->getPlayerId());
+        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
+    }
+
+    quint64 factsBuiltByRecompute()
+    {
+        const quint64 before = serverrules::factsBuiltCount();
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        return serverrules::factsBuiltCount() - before;
     }
 
     /// #3911: cycles a card and passes the turn on a large board with a Humility.
@@ -1144,6 +1237,76 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     EXPECT_LT(floodMs, 2000.0);
     EXPECT_LT(tapMs, 200.0);
     EXPECT_LT(targetsMs, 200.0);
+}
+
+// Event_CardEffectsChanged: with many tokens, four devotion gods and keyword lords, a recompute that changes nothing
+// sends nothing, a pump on every creature sends each changed card once, and both stay within the limits above.
+TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Devotion God")), nullptr);
+    }
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Keyword Lord")), nullptr);
+    }
+    Server_Card *flood = putQuiet(players[0], QStringLiteral("Test Token Flood"), ZoneNames::STACK);
+    ASSERT_NE(flood, nullptr);
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(flood->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto changedCards = [](const GameEventStorage &ges) {
+        int cards = 0;
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_CardEffectsChanged::ext)) {
+                cards += item->getGameEvent().GetExtension(Event_CardEffectsChanged::ext).cards_size();
+            }
+        }
+        return cards;
+    };
+    const auto recompute = [&](GameEventStorage &ges) {
+        const auto start = std::chrono::steady_clock::now();
+        game->recomputeStatics(ges);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    {
+        GameEventStorage settle;
+        recompute(settle);
+    }
+    GameEventStorage quiet;
+    const double quietMs = recompute(quiet);
+    EXPECT_EQ(changedCards(quiet), 0);
+
+    // A buff on each of the player's permanents: the summaries are read for all of them.
+    const QList<Server_Card *> table = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_GE(table.size(), 50);
+    QList<EndOfTurnBuff> buffs;
+    for (const Server_Card *card : table) {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = players[0]->getPlayerId();
+        buff.targetCardId = card->getId();
+        buff.addKeywords = {QStringLiteral("Trample")};
+        buff.sourceName = QStringLiteral("Test Overrun");
+        buffs.append(buff);
+    }
+    game->addEotBuffs(buffs);
+    GameEventStorage pumped;
+    const double pumpedMs = recompute(pumped);
+    EXPECT_EQ(changedCards(pumped), table.size());
+    GameEventStorage still;
+    const double stillMs = recompute(still);
+    EXPECT_EQ(changedCards(still), 0);
+    std::cerr << "[PERF] CardEffectsEventOnALargeBoard (" << table.size()
+              << " permanents of one player): quiet=" << quietMs << " ms, pumped=" << pumpedMs
+              << " ms, still pumped=" << stillMs << " ms\n";
+    EXPECT_LT(quietMs, 200.0); // the limit of one tap on the board of MassTokenCreationLatency
+    EXPECT_LT(pumpedMs, 200.0);
+    EXPECT_LT(stillMs, 200.0);
 }
 
 TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)
@@ -2117,6 +2280,149 @@ TEST_F(RulesRecomputePerfTest, CrescendoPumpAllRecastAndCapMessages)
         }
         EXPECT_TRUE(sawCapWarning);
     }
+}
+
+// #4319: Frostcliff Siege's granted static, alone and beside a real goader and a real keyword remover.
+TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
+{
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Flyer"));
+    Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
+    ASSERT_TRUE(flyer && theirs && siege);
+    const auto expectState = [&](const Server_Card *card, const QStringList &expected) {
+        EXPECT_EQ(stateOf(card, true), expected) << stateOf(card, true).join(QLatin1Char('|')).toStdString();
+        EXPECT_EQ(stateOf(card, false), expected) << stateOf(card, false).join(QLatin1Char('|')).toStdString();
+    };
+    // The facts one recompute builds when nothing is kept between reads.
+    const auto uncachedFacts = [&] {
+        serverrules::setEvalCacheEnabledForTest(false);
+        const quint64 built = factsBuiltByRecompute();
+        serverrules::setEvalCacheEnabledForTest(true);
+        return built;
+    };
+    expectState(flyer, {"2/1", "Flying", "not goaded"}); // no mode chosen
+
+    siege->setChosenMode(QStringLiteral("Temur"));
+    expectState(flyer, {"3/1", "Flying", "Haste", "Trample", "not goaded"});
+    expectState(theirs, {"2/1", "Flying", "not goaded"});
+    EXPECT_FALSE(serverrules::boardStaticMayCarry(game, server.library, QStringLiteral("Goad")));
+    EXPECT_FALSE(serverrules::boardStaticMayCarry(game, server.library, QStringLiteral("RemoveKeyword")));
+
+    const quint64 siegeOnly = uncachedFacts();
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goader")), nullptr);
+    expectState(flyer, {"3/1", "Flying", "Haste", "Trample", "goaded"});
+    expectState(theirs, {"2/1", "Flying", "not goaded"});
+
+    const quint64 withGoader = uncachedFacts();
+    ASSERT_NE(putQuiet(players[2], QStringLiteral("Test Remove Flying")), nullptr);
+    expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
+    expectState(theirs, {"2/1", "not goaded"});
+    const quint64 withAll = uncachedFacts();
+    // Measured: 702, 6327 and 26680. Without a cache each further kind of read still costs a multiple; when the goad,
+    // keyword and removal reads each worked out the Siege's grant this took over a minute.
+    EXPECT_LT(withAll, 50000U);
+    std::cerr << "[PERF] GrantedStaticBesideGoadAndKeywordRemoval: facts built without a cache: siege=" << siegeOnly
+              << ", and goader=" << withGoader << ", and remover=" << withAll << "\n";
+}
+
+// #4319: a static that may grant a goad, or whose granted line can't be read, keeps the full read.
+TEST_F(RulesRecomputePerfTest, GrantedGoadKeepsTheFullRead)
+{
+    const auto may = [&](const char *key) {
+        const bool plain = serverrules::boardStaticMayCarry(game, server.library, QString::fromLatin1(key));
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const bool scoped = serverrules::boardStaticMayCarry(game, server.library, QString::fromLatin1(key));
+        EXPECT_EQ(plain, scoped) << key;
+        return scoped;
+    };
+    EXPECT_FALSE(may("Goad"));
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goad Lender")), nullptr);
+    EXPECT_TRUE(may("Goad"));
+    EXPECT_FALSE(may("RemoveKeyword"));
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Lost Lender")), nullptr);
+    EXPECT_TRUE(may("RemoveKeyword"));
+
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    ASSERT_NE(flyer, nullptr);
+    EXPECT_EQ(stateOf(flyer, true), stateOf(flyer, false));
+}
+
+// #4319: the live server hung on a board like this one. The limits count facts worked out from scratch, not time: the
+// unfixed walk needed about 2 * 50^3 = 250000 for one recompute.
+TEST_F(RulesRecomputePerfTest, GrantedStaticStaysCheapOnABigBoard)
+{
+    constexpr quint64 kRecomputeLimit = 5000;
+    constexpr quint64 kCommandLimit = 20000;
+    Server_Card *attacker = nullptr;
+    populateSiegeBoard(attacker);
+    ASSERT_NE(attacker, nullptr);
+    const quint64 recompute = factsBuiltByRecompute();
+    EXPECT_GT(recompute, 0U);
+    EXPECT_LT(recompute, kRecomputeLimit);
+    EXPECT_EQ(attacker->getPT(), QStringLiteral("3/2"));
+
+    ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+    const quint64 before = serverrules::factsBuiltCount();
+    ASSERT_EQ(declareAttack(attacker), Response::RespOk);
+    const quint64 declared = serverrules::factsBuiltCount() - before;
+    EXPECT_TRUE(attacker->getAttacking());
+    EXPECT_LT(declared, kCommandLimit);
+
+    // With a real goader and a real keyword remover the full reads run, but not once per card and receiver.
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goader")), nullptr);
+    ASSERT_NE(putQuiet(players[2], QStringLiteral("Test Remove Flying")), nullptr);
+    const quint64 full = factsBuiltByRecompute();
+    EXPECT_LT(full, kCommandLimit);
+    std::cerr << "[PERF] GrantedStaticStaysCheapOnABigBoard: facts built: recompute=" << recompute
+              << ", declare attacker=" << declared << ", recompute with goad and removal=" << full << "\n";
+}
+
+// #4319: confirming the attack judges every attacker in one scope, so ten of them don't each read the board again.
+TEST_F(RulesRecomputePerfTest, ConfirmingTenAttackersStaysCheapOnABigBoard)
+{
+    constexpr quint64 kCommandLimit = 20000;
+    Server_Card *last = nullptr;
+    populateSiegeBoard(last);
+    ASSERT_NE(last, nullptr);
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(makeCard(players[0], QStringLiteral("Test Bear")), nullptr);
+    }
+    QList<Server_Card *> attackers;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            attackers.append(card);
+        }
+    }
+    ASSERT_EQ(attackers.size(), 10);
+    factsBuiltByRecompute(); // the Siege's haste and trample reach the new ones
+    ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+    for (const Server_Card *attacker : std::as_const(attackers)) {
+        ASSERT_EQ(declareAttack(attacker), Response::RespOk);
+    }
+    const quint64 before = serverrules::factsBuiltCount();
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    const quint64 confirmed = serverrules::factsBuiltCount() - before;
+    for (const Server_Card *attacker : std::as_const(attackers)) {
+        EXPECT_TRUE(attacker->getTapped());
+    }
+    EXPECT_LT(confirmed, kCommandLimit);
+    std::cerr << "[PERF] ConfirmingTenAttackersStaysCheapOnABigBoard: facts built: confirm=" << confirmed << "\n";
+}
+
+// CR 508.1f: attackers tap together, so one that taps first doesn't switch off its static for the others.
+TEST_F(RulesRecomputePerfTest, AttackersAreJudgedBeforeAnyOfThemTaps)
+{
+    Server_Card *captain = makeCard(players[0], QStringLiteral("Test Captain"));
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Haste Banner")), nullptr);
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(captain && bear);
+    factsBuiltByRecompute();
+    ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+    ASSERT_EQ(declareAttack(captain), Response::RespOk);
+    ASSERT_EQ(declareAttack(bear), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    EXPECT_TRUE(captain->getTapped());
+    EXPECT_FALSE(bear->getTapped()) << "the Captain was untapped when both were declared";
 }
 
 } // namespace

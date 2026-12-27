@@ -41,6 +41,13 @@ struct ChainLibraryUse
 {
     QHash<const Server_Player *, int> drawn;
     QHash<const Server_Player *, int> milled;
+    /// #4441: the libraries the links of bodies planned so far use (draw from, mill, look at or change). A body the
+    /// server can't read uses every player's.
+    QSet<const Server_Player *> used;
+    /// #4433: the libraries whose top cards a Dig or DigUntil body read at plan time. Nothing else may use them after.
+    QSet<const Server_Player *> dug;
+    /// #4433: the libraries the other draws of a Draw link used. A Dig body can't trust the top of one of these.
+    QSet<const Server_Player *> usedByOtherDraws;
     /// t8-597: the last RemoveCounter link that remembers what it removed (`RememberRemoved$ True`): the card, the
     /// counters it held before the removal and the number asked for. A later `Sacrifice` gated on "fewer removed
     /// than asked" reads these at plan time (the counters come off when the plan runs, not before).
@@ -66,7 +73,8 @@ struct ReplacementBodyRequest
     const QSet<effectsupport::ReplacementUse> *usedReplacements = nullptr;
     /// #2054: what earlier bodies of the same resolve drew and milled; the body adds its own. Null: this body alone.
     ChainLibraryUse *chainUse = nullptr;
-    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies).
+    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies,
+    /// whose cards are in @ref chainUse: a card is in one of the two, never in both).
     /// Null: EffectPlanContext::plannedDrawn stands in for it.
     const QHash<const Server_Player *, int> *libraryTakenBefore = nullptr;
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
@@ -123,12 +131,16 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
 /// (the gap is recorded), or an empty string with @p out filled; when a question is not answered yet it returns an
 /// empty string with what was planned so far, and the resolver reports the question.
 /// A Dig body is allowed only when EffectPlanContext::libraryChangedBefore / libraryTouchedLater are clear (the
-/// resolver fills them from the other links of the chain) and it is the only outcome that uses a library.
+/// resolver fills them from the other links of the chain), it is the only outcome that uses a library, and no other
+/// draw of the link used the library it reads (ChainLibraryUse::usedByOtherDraws).
+/// @p noteDraw counts each plain draw where the caller keeps its draws (the ledger); without it they count in
+/// EffectPlanContext::chainUse. Never both, or a later draw sees the card gone twice (#4432).
 QString planDrawOutcomes(const EffectPlanContext &ctx,
                          Server_Player *drawer,
                          const effectsupport::DrawReplacementPlan &plan,
                          const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
-                         QList<std::shared_ptr<PlannedEffect>> &out);
+                         QList<std::shared_ptr<PlannedEffect>> &out,
+                         const std::function<void(Server_Player *who, int amount)> &noteDraw = {});
 
 /// S2b: what the DamageBodyLine of one damage event did when planned by planDamageRedirectBody.
 struct DamageRedirectBodyPlan

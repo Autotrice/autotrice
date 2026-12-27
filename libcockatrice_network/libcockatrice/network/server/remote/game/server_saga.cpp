@@ -81,10 +81,9 @@ struct Batch
             firstCapped = firstCapped ? firstCapped : controller;
             return false;
         }
-        Server_Card *token =
-            controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()}, stack->getCards().size(), 0,
-                                        annotation.left(MAX_TEXT_LENGTH), true, *ges, false, QString(), QString(),
-                                        AbilityTokenMark{saga, -1, index});
+        Server_Card *token = effectsupport::createAbilityOffer(
+            controller, stack, {saga->getName(), saga->getProviderId()}, annotation.left(MAX_TEXT_LENGTH),
+            AbilityTokenMark{saga, -1, index}, *ges);
         ++created;
         if (made) {
             made->append({controller->getPlayerId(), token->getId()});

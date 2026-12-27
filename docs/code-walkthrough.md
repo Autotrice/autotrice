@@ -42,7 +42,7 @@ records.
 Location: `libcockatrice_rules/libcockatrice/rules/`
 
 ### Script Loading & AST
-- `card_script_library.{h,cpp}` (`CardScriptLibrary`): Loads Forge `.txt` scripts from `game/forge_cardsfolder` and `game/forge_tokenscripts` (configured in `servatrice/src/servatrice.cpp`) on demand and indexes faces/split/MDFC/token names.
+- `card_script_library.{h,cpp}` (`CardScriptLibrary`): Loads Forge `.txt` scripts from `game/forge_cardsfolder`, `game/forge_tokenscripts` and `game/forge_editions` (configured in `servatrice/src/servatrice.cpp`) on demand and indexes faces/split/MDFC/token names.
 - `card_script`:
   - `CardScript` holds a card's `CardFace` entries plus `alternateMode` (`Split`, `DoubleFaced`, `Adventure`,
     `Modal`, `Flip`, ...).

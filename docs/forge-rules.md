@@ -16,12 +16,18 @@ Getting the data (shallow, sparse, about 25 MB / 34.5k files):
 
 ```
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git forge-cards
-cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts
+cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts forge-gui/res/editions
 ```
 
 The token scripts (`forge-gui/res/tokenscripts`, 864 files) are read the same way and never vendored. The
 server reads them from `game/forge_tokenscripts`, defaulting to the `tokenscripts` folder beside the
 cardsfolder.
+
+The edition files (`forge-gui/res/editions`) give the alternate titles cards were printed with (`flavorName`). The
+server reads them from `game/forge_editions`, defaulting to the `editions` folder beside the cardsfolder. Without them,
+a deck card listed under such a title has no script and stays manual, and the server logs one warning at startup.
+
+A server in a container needs a mount for each of the three folders (see the README and `docker-compose.yml`).
 
 ## Why interpret the scripts in C++
 

@@ -620,17 +620,10 @@ struct Parser
         if (spec.atEotTrig.isEmpty()) {
             return;
         }
-        const bool exile = spec.atEotTrig == QLatin1String("Exile");
-        const QString name =
-            exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
+        const CopyEndStepTrigger trigger = CopyEndStepTrigger::of(spec.atEotTrig);
         QStringList lines = spec.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        lines.append(QStringLiteral("T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ %1 | "
-                                    "TriggerDescription$ At the beginning of the end step, %2 CARDNAME.")
-                         .arg(name, exile ? QStringLiteral("exile") : QStringLiteral("sacrifice")));
-        lines.append(exile ? QStringLiteral("SVar:%1:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | "
-                                            "Destination$ Exile")
-                                 .arg(name)
-                           : QStringLiteral("SVar:%1:DB$ Sacrifice | SacValid$ Self").arg(name));
+        lines.append(QStringLiteral("T:") + trigger.line);
+        lines.append(QStringLiteral("SVar:%1:%2").arg(trigger.execute, trigger.chain));
         spec.grantedAbility = lines.join(QLatin1Char('\n'));
     }
 
@@ -1074,6 +1067,23 @@ bool CopySpec::isCopyApi(const QString &api)
            api == QLatin1String("CopySpellAbility");
 }
 
+CopyEndStepTrigger CopyEndStepTrigger::of(const QString &value)
+{
+    const bool exile = value == QLatin1String("Exile");
+    if (!exile && value != QLatin1String("Sacrifice")) {
+        return {};
+    }
+    CopyEndStepTrigger trigger;
+    trigger.execute = exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
+    trigger.svar = trigger.execute + QStringLiteral("Trigger");
+    trigger.line = QStringLiteral("Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ %1 | "
+                                  "TriggerDescription$ At the beginning of the end step, %2 CARDNAME.")
+                       .arg(trigger.execute, exile ? QStringLiteral("exile") : QStringLiteral("sacrifice"));
+    trigger.chain = exile ? QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile")
+                          : QStringLiteral("DB$ Sacrifice | SacValid$ Self");
+    return trigger;
+}
+
 /// COPY-PLAYER-TARGET: `ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl` targets a player and copies
 /// that player's cards. The arrow is a player, not a card, so the card selector never reads it; the copy handler
 /// matches the cards with the targeted player set.
@@ -1240,8 +1250,10 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
             continue; // read by Parser::gainThisAbility / grantedModifiers once every parameter is known
         }
         // A Branch's two sides arrive as links carrying ConditionCheckSVar$; the resolver's generic gate (a registered
-        // family, see hasRegisteredCondition) runs it before the copy is planned, so the copy itself ignores it.
-        if (out.api == Api::CopyPermanent &&
+        // family, see hasRegisteredCondition) runs it before the copy is planned, so the copy itself ignores it. A
+        // Clone with its own condition ("if you're not the monarch, this becomes a copy") is gated the same way; the
+        // enters-as-a-copy form has no such gate, and EtbCopySpec refuses the keys itself.
+        if ((out.api == Api::CopyPermanent || out.api == Api::Clone) &&
             (key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare"))) {
             continue;
         }

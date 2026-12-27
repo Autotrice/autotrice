@@ -199,6 +199,13 @@ const char *kScripts[][2] = {
     {"siege", "Name:Test Siege\nManaCost:2 U\nTypes:Enchantment\n"
               "S:Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl+inZoneBattlefield | Activator$ Opponent | "
               "Type$ Spell | Amount$ 2\n"},
+    // The same tax as one of two modes named as it enters (#4337).
+    {"modesiege", "Name:Test Mode Siege\nManaCost:2 U\nTypes:Enchantment\nK:ETBReplacement:Other:PickMode\n"
+                  "SVar:PickMode:DB$ GenericChoice | Choices$ East,West | Defined$ You | SetChosenMode$ True\n"
+                  "SVar:East:DB$ Nothing | SpellDescription$ East\nSVar:West:DB$ Nothing | SpellDescription$ West\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeWest | AddStaticAbility$ Tax\n"
+                  "SVar:Tax:Mode$ RaiseCost | ValidTarget$ You,Card.YouCtrl+inZoneBattlefield | Activator$ Opponent | "
+                  "Type$ Spell | Amount$ 2 | Secondary$ True\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -255,6 +262,7 @@ std::string makeDeck(bool withBanner)
                              "Test Beyond",
                              "Test Colored Beyond",
                              "Test Siege",
+                             "Test Mode Siege",
                              "Test Incubator",
                              "Test Crafter",
                              "Test Ogre"}) {
@@ -1428,6 +1436,47 @@ TEST_F(CostChangeTest, ATaxOnSpellsAimedAtYouReadsPlayerTargets)
     EXPECT_EQ(cost(atPlayer(players[1]), 1), "3 R");
     EXPECT_EQ(cost(at(theirs), 1), "3 R");
     EXPECT_EQ(cost(atPlayer(players[0]), 0), "3 R"); // your own spell
+}
+
+/// #4337: the granted tax counts only once the mode that grants it was named as the card entered.
+TEST_F(CostChangeTest, ATaxGrantedByAModeNamedAsItEntersFollowsTheMode)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const auto enterChoosing = [&](const QString &mode) {
+        Server_Card *inHand = put(p, "Test Mode Siege", ZoneNames::HAND);
+        ASSERT_NE(inHand, nullptr);
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(p->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->set_target_player_id(p->getPlayerId());
+        move->set_target_zone(ZoneNames::TABLE);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+        ResponseContainer moveRc(0);
+        GameEventStorage moveGes;
+        ASSERT_EQ(p->processGameCommand(command, moveRc, moveGes), Response::RespOk);
+        const int option = pendingOptionIndex(game, mode);
+        ASSERT_GE(option, 0) << "the mode is asked as the card enters";
+        Command_PromptResponse pick;
+        pick.set_prompt_id(static_cast<quint32>(game->getPendingResolve()->promptId));
+        pick.add_option(static_cast<quint32>(option));
+        ResponseContainer pickRc(0);
+        GameEventStorage pickGes;
+        ASSERT_EQ(p->cmdPromptResponse(pick, pickRc, pickGes), Response::RespOk);
+    };
+    const auto cost = [&] {
+        Server_Card *spell = put(players[1], "Test Beyond", ZoneNames::STACK);
+        EXPECT_EQ(aimAtPlayer(players[1], spell, p), Response::RespOk);
+        GameEventStorage ges;
+        return pay(players[1], spell, ges, Pay{.preview = true}).response.cost();
+    };
+    ASSERT_NO_FATAL_FAILURE(enterChoosing(QStringLiteral("East")));
+    EXPECT_EQ(cost(), "3 R");
+    ASSERT_NO_FATAL_FAILURE(enterChoosing(QStringLiteral("West")));
+    EXPECT_EQ(cost(), "5 R");
 }
 
 /// #1191: the type picked in the prompt as the card enters is the one the card shows and the one that is priced.

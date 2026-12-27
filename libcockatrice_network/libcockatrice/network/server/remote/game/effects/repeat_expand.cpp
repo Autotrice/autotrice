@@ -172,7 +172,7 @@ bool imprintedMatching(const QString &present, const EffectPlanContext &ctx, int
         }
         const bool mine = card->getZone()->getPlayer() == ctx.caster;
         rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine);
-        applyRememberedRef(facts, ctx.remembered);
+        applyRememberedRef(facts, *ctx.library, ctx.remembered);
         const rules::Match match = valid.matches(facts);
         if (match == rules::Match::Unknown) {
             return false;

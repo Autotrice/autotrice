@@ -28,16 +28,18 @@ Fork of Cockatrice. Work here = Forge-script rules automation for Servatrice; th
 Always use the quiet wrapper from the repo root. Raw `cmake`/`ctest` output costs tens of thousands of tokens.
 `build/` is already configured (Ninja, Release, server + tests).
 ```
-tools/claude/check.sh <test_target> [-R 'Suite.*']   # builds the target, runs its tests, prints failures only;
-                                                     # it is an error if no test runs
+tools/claude/check.sh <test_target> [-R 'Suite.*']   # builds the target, runs its tests, prints failures only
 tools/claude/check.sh                                # builds everything, no tests
 ```
 - **While iterating:** run only the target you are changing (e.g. `check.sh card_effects_test -R 'PromptTest.*'`).
 - **Before opening the PR:** run every target you touched, plus `effect_handler_test`, `guarded_effect_test`,
   `resolve_pause_test` and `undo_fidelity_test` if you touched the server game layer. Run `./format.sh` on the
   files you changed (CI checks formatting).
-- **The full suite does not run on GitHub at the moment:** the `Server Tests` workflow is switched off, so green
-  checks don't mean the tests passed. Run the tests your change affects and name them in the PR.
+- **Leave the full suite to CI.** `Server Tests` runs every server test on each PR into `develop` that isn't a draft,
+  and sets the status `Tests passed`. Merges into `develop` aren't tested again, only its newest commit once a night.
+- **Or run it yourself:** `git fetch origin develop pull/<N>/head`, check out the PR's head merged with the newest
+  `develop` (commit the merge), then `tools/claude/full_suite.py run --pr <N> --by <name>`. It announces the run,
+  cancels the one on GitHub, builds, tests and sets `Tests passed`. No result after 90 minutes: GitHub tests again.
 
 ## Regenerating coverage
 A coverage PR refreshes three things, and its body gives old → new figures for each.
@@ -64,6 +66,14 @@ A coverage PR refreshes three things, and its body gives old → new figures for
   `effect_support.h`.
 - A rules check that belongs to an event lives only in its block, never at a call site. When you add or fix one,
   cover every path that handles the event, or list the paths you didn't cover as gaps in the PR body.
+- Judge duplication against the whole codebase, not your diff. Before adding a check, rg every caller of the event's
+  path. A check added only at the call sites you happened to find leaves the other paths open, even when its tests
+  pass (#4310 added `canExile` at three sites). Put it in the one function every path goes through (#4353 puts it in
+  `moveVerdict`), and if there is none, make one.
+- When you find a rule already checked at several call sites, move it into the block and delete the copies. If that
+  is too big for the PR, file an issue for it and name the gap under `## Still manual`.
+- Once a block exists, add a test that fails when a caller bypasses it, or one that lists the allowed exceptions,
+  each with a reason.
 - The third copy of a mechanical helper becomes a block. A real difference between two paths becomes a named
   parameter of the block, not a copy.
 

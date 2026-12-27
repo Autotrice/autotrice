@@ -1154,6 +1154,20 @@ TEST_F(RestrictionTest, NamedSelectorsLimitWhoCantAttackOrBlock)
     EXPECT_EQ(issues({attack(glimmer, 0, 1)}).size(), 1);
 }
 
+// CR 707.2: a copy has the copied card's name, whatever title that printing carries, and not its own.
+TEST_F(RestrictionTest, NamedSelectorsReadTheNameACopyHas)
+{
+    server.library.addEdition("1 C Test Bear @Some Artist ${\"flavorName\": \"Test Cub\"}\n");
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *glimmer = put(players[0], "Test Glimmer");
+    bear->setCopyOf("Test Glimmer");
+    glimmer->setCopyOf("Test Cub");
+    put(players[1], "Test Lobster Ban");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    EXPECT_EQ(issues({attack(glimmer, 0, 1)}).size(), 1);
+}
+
 TEST_F(RestrictionTest, EnchantedByYourAuraNeedsTheControllersAura)
 {
     startGame();

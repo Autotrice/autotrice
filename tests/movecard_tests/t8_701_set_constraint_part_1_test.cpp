@@ -194,9 +194,12 @@ const char *kForgeScripts[] = {
     "t/threats_undetected.txt", "w/winter_cynical_opportunist.txt",
 };
 
-std::string makeDeck()
+std::string makeDeck(bool altTitles)
 {
     DeckList deck;
+    for (int i = 0; altTitles && i < 4; ++i) {
+        deck.addCard("Test Cub", "main"); // Test Bear under another title
+    }
     for (const char *name : {"Test Void", "Test Judgment", "Test Clarion", "Test Confrontation", "Test Dichotomancy",
                              "Test Chant", "Test Rescuer", "Test Landscape", "Test Niv", "Test Rip", "Test Seasons",
                              "Test Vanguard", "Test Delirium", "Test Threats"}) {
@@ -221,6 +224,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    bool altTitles = false; ///< Test Bear printed as "Test Cub" in every deck
 
     void SetUp() override
     {
@@ -273,7 +277,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(altTitles));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -632,6 +636,30 @@ TEST_F(SetConstraintTest, OneSearchedCreaturePerCreatureControlled)
     EXPECT_EQ(countIn(p, ZoneNames::TABLE, "Test Imp"), 2);
     undo();
     EXPECT_EQ(countIn(p, ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+// #4302: SameNameAsEach$ matches a card's printings by its real name, whichever of them is on the battlefield.
+TEST_F(SetConstraintTest, AnAlternateTitleSharesItsNameWithTheRealCard)
+{
+    server.library.addEdition("1 C Test Bear @Some Artist ${\"flavorName\": \"Test Cub\"}\n");
+    altTitles = true;
+    startGame();
+    // Player 0 controls one title and finds the other; the opponent's library is searched the other way round.
+    put(players[0], "Test Cub");
+    GameEventStorage ges;
+    cast("Test Chant", ges);
+    EXPECT_GT(offered(ges, "Test Cub"), 0) << refusalOf(ges).toStdString();
+    EXPECT_EQ(offered(ges, "Test Imp"), 0) << "a different card doesn't share the name";
+    pick(ges, {"Test Bear"});
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 1) << refusalOf(ges).toStdString();
+
+    put(players[1], "Test Bear")->setTapped(true);
+    GameEventStorage other;
+    cast("Test Dichotomancy", other, players[1]);
+    EXPECT_GT(offered(other, "Test Bear"), 0) << refusalOf(other).toStdString();
+    EXPECT_EQ(offered(other, "Test Imp"), 0);
+    pick(other, {"Test Cub"});
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Cub"), 2) << refusalOf(other).toStdString();
 }
 
 TEST_F(SetConstraintTest, ACopiedPermanentLeavesTheReferencedNamesUnknown)

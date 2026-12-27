@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -97,6 +98,31 @@ const char *kScripts[][2] = {
                 "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
     {"anthem", "Name:Test Anthem\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"flyer", "Name:Test Flyer Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n"},
+    {"oppflyer", "Name:Test Opposing Flyer Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Flying\n"},
+    {"shieldwall", "Name:Test Shield Wall\nManaCost:1 G\nTypes:Creature Wall\nPT:0/9\n"
+                   "K:Prevent all damage that would be dealt to CARDNAME.\n"},
+    {"oppdeath", "Name:Test Opposing Lifelink Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Lifelink\n"},
+    {"mydeath", "Name:Test Lifelink Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying & Lifelink\n"},
+    {"srcfog", "Name:Test Source Fog\nManaCost:1 G\nTypes:Creature Wall\nPT:2/9\n"
+               "K:Prevent all damage that would be dealt by CARDNAME.\n"},
+    {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
+    {"dragonlink", "Name:Test Dragon Lifelink Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.Dragon | AddKeyword$ Lifelink\n"},
+    {"giant", "Name:Test Giant\nManaCost:5 G\nTypes:Creature Giant\nPT:6/6\n"},
+    {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:3/5\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
+    {"dmgdoubler", "Name:Test Damage Doubler\nManaCost:2 R\nTypes:Artifact\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | "
+                   "ReplaceWith$ DmgTwice\n"
+                   "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"fogstatic", "Name:Test Fog Static\nManaCost:2 G\nTypes:Enchantment\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Creature | Prevent$ True\n"},
     {"predation", "Name:Test Predation\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature.OppCtrl | "
                   "ChooseOrder$ True | UseImprinted$ True | RepeatSubAbility$ DBToken\n"
                   "SVar:DBToken:DB$ Token | TokenScript$ g_4_4_beast | TokenOwner$ You | RememberTokens$ True | "
@@ -111,7 +137,10 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem"}) {
+    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
+                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre", "Test Brute",
+                             "Test Damage Doubler", "Test Fog Static", "Test Opposing Lifelink Anthem",
+                             "Test Lifelink Anthem", "Test Source Fog", "Test Dragon Lifelink Anthem", "Test Giant"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -311,7 +340,7 @@ TEST_F(T8607Test, EachBeastFightsADifferentCreatureAndUndoTakesItAllBack)
 TEST_F(T8607Test, ALethallyDamagedCreatureDiesAndUndoBringsItBack)
 {
     startGame();
-    put(players[1], "Test Bear");
+    Server_Card *bear = put(players[1], "Test Bear");
     Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
@@ -323,6 +352,7 @@ TEST_F(T8607Test, ALethallyDamagedCreatureDiesAndUndoBringsItBack)
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(beasts(players[0]).size(), 0);
+    EXPECT_EQ(bear->getDamage(), 0) << "undo clears the damage the fight marked";
 }
 
 TEST_F(T8607Test, ATokenDoublerRefusesTheFightInsteadOfSkippingIt)
@@ -352,6 +382,116 @@ TEST_F(T8607Test, AnAnthemOnTheBoardRefusesTheFightBecauseTheTokenIsNotItsScript
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
+
+/// Resolves Predation against one opposing creature with `ownCard` already on the board. A refused case must record a
+/// gap whose detail contains `reason`, so each case is tied to its own refusal branch.
+#define REFUSAL_CASE(Name, ownCard, oppCard, reason)                                                                   \
+    TEST_F(T8607Test, Name)                                                                                            \
+    {                                                                                                                  \
+        startGame();                                                                                                   \
+        if (qstrlen(ownCard) > 0) {                                                                                    \
+            put(players[0], ownCard);                                                                                  \
+        }                                                                                                              \
+        Server_Card *victim = put(players[1], oppCard);                                                                \
+        Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);                                      \
+        ASSERT_NE(spell, nullptr);                                                                                     \
+        GameEventStorage ges;                                                                                          \
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);                                                  \
+        EXPECT_EQ(beasts(players[0]).size(), 0);                                                                       \
+        EXPECT_EQ(victim->getDamage(), 0);                                                                             \
+        EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);                                           \
+        bool found = false;                                                                                            \
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {                                     \
+            found = found || gap.detail.contains(QStringLiteral(reason));                                              \
+        }                                                                                                              \
+        EXPECT_TRUE(found) << "no gap mentions: " << reason;                                                           \
+    }
+
+TEST_F(T8607Test, ControlWithNothingInTheWayTheFightResolves)
+{
+    startGame();
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 1);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0) << "undo clears the damage on a creature that survived the fight";
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+// The refusal turns on the fighter's power reaching the 4/4 token's toughness: 3 fights on, 4 (below) refuses.
+TEST_F(T8607Test, AFighterWithPowerJustBelowTheTokensToughnessStillFights)
+{
+    startGame();
+    Server_Card *brute = put(players[1], "Test Brute");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(beasts(players[0]).size(), 1);
+    EXPECT_EQ(brute->getDamage(), 4);
+    EXPECT_EQ(beasts(players[0]).first()->getDamage(), 3);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(brute->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, AFlyingOnlyKeywordStaticDoesNotStopTheFight)
+{
+    startGame();
+    put(players[0], "Test Flyer Anthem");
+    put(players[1], "Test Opposing Flyer Anthem");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+}
+
+TEST_F(T8607Test, AKeywordStaticThatCannotTouchEitherFighterDoesNotStopTheFight)
+{
+    startGame();
+    put(players[0], "Test Dragon Lifelink Anthem");
+    put(players[1], "Test Dragon Lifelink Anthem");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+REFUSAL_CASE(ALifelinkStaticOnTheCastersSideRefusesTheFight,
+             "Test Lifelink Anthem",
+             "Test Wall",
+             "keywords would change")
+REFUSAL_CASE(AFighterWithSourcePreventionRefusesTheFight, "", "Test Source Fog", "stops the fighter's damage")
+REFUSAL_CASE(AFighterWithProtectionRefusesTheFight, "", "Test Pro Bear", "keyword changes its damage")
+REFUSAL_CASE(ANonPreventionDamageReplacerRefusesTheFight,
+             "Test Damage Doubler",
+             "Test Wall",
+             "changes how damage is dealt")
+REFUSAL_CASE(ALifelinkStaticAffectingTheFighterRefusesTheFight,
+             "Test Opposing Lifelink Anthem",
+             "Test Wall",
+             "keywords would change")
+REFUSAL_CASE(APreventionReplacerRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage is dealt")
+REFUSAL_CASE(APreventionKeywordOnTheFighterRefusesTheFight, "", "Test Shield Wall", "stops the token's damage")
+REFUSAL_CASE(AFighterWithPowerAboveTheTokensToughnessRefusesTheFight, "", "Test Giant", "would die in the fight")
+REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
 
 } // namespace
 

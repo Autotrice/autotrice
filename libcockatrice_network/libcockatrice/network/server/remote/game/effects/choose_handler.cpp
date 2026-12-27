@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -85,6 +86,8 @@ const QString kNumber = QStringLiteral("number"); // -1: no number was chosen be
 const QString kNumberSecret = QStringLiteral("numberSecret");
 const QString kNumberAfter = QStringLiteral("numberAfter"); // a secret number is not in the summary
 const QString kParity = QStringLiteral("parity");
+const QString kMode = QStringLiteral("mode");
+const QString kParitySequence = QStringLiteral("paritySequence");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
 QString annotationWith(const QString &annotation, const QString &summary)
@@ -201,6 +204,35 @@ public:
 private:
     Server_Card *card;
     int value;
+};
+
+/// A closing ChooseDirection of a trigger (Mystic Barrier): the latest choice is kept on the source permanent,
+/// replacing the one before, for its `DefenderNotNearestToYouInChosenDirection` CantAttack static. Undone by the one
+/// undo step that restores the direction held before. Which Barrier's direction applies (NonStackingEffect) is worked
+/// out where the static is read (server_combat_restrictions.cpp), so no other permanent is written here.
+class KeepChosenDirectionEffect : public PlannedEffect
+{
+public:
+    KeepChosenDirectionEffect(Server_Card *_card, bool _right) : card(_card), right(_right)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return; // the source left the battlefield since planning: nothing keeps the direction
+        }
+        auto *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        if (!controller) {
+            return;
+        }
+        effecthandlers::applyChosenParity(card, controller, right ? QStringLiteral("Right") : QStringLiteral("Left"),
+                                          ges, undoSteps);
+    }
+
+private:
+    Server_Card *card;
+    bool right;
 };
 
 class ChooseEffect : public PlannedEffect
@@ -798,6 +830,11 @@ public:
         }
         if (step.data.contains(kParity)) {
             card->setChosenParity(step.data.value(kParity).toString());
+            card->setChosenParitySequence(step.data.value(kParitySequence).toULongLong());
+            serverrules::invalidateActiveEvalCache(game);
+        }
+        if (step.data.contains(kMode)) {
+            card->setChosenMode(step.data.value(kMode).toString());
             serverrules::invalidateActiveEvalCache(game);
         }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
@@ -825,9 +862,23 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kDirectionFamily);
-        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
+        // The choice is kept only by the offered trigger itself being one that keeps it for a static of the face, the
+        // same per-trigger test the support check uses.
+        rules::TriggerScope scope;
+        const rules::CardFace *face =
+            ctx.library && ctx.sourcePermanent ? serverrules::faceOf(*ctx.library, ctx.sourcePermanent) : nullptr;
+        scope.keepsDirection = ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger() && face &&
+                               rules::offeredTriggerKeepsDirection(*face, ctx.spell->getOfferedTrigger());
+        if (!check || !check->checkWithScope || !check->checkWithScope(link, false, ctx.svars, scope).isEmpty() ||
             !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");
+        }
+        if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            const Server_Card *source = ctx.sourcePermanent;
+            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                (ctx.isLeaving && ctx.isLeaving(source))) {
+                return QStringLiteral("the source is not on the battlefield to keep the direction");
+            }
         }
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
@@ -846,6 +897,13 @@ public:
             return {};
         }
         ctx.remembered->chosenRight = keys.value(0) == right.key;
+        if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            // The check only lets a closing link through when the source keeps the choice for its statics. The link
+            // changes state (the stored direction), so it counts as a change and out.counts stays true.
+            out.effects.append(
+                std::make_shared<KeepChosenDirectionEffect>(ctx.sourcePermanent, *ctx.remembered->chosenRight));
+            return {};
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -1318,7 +1376,10 @@ public:
                 const QList<Server_Player *> seats = from ? voteexpand::votersFrom(from, ctx.players) : ctx.players;
                 const int index = seats.indexOf(from);
                 if (index >= 0 && seats.size() > 1) {
-                    const int step = spec.controlledByRelative == QLatin1String("Left") ? 1 : seats.size() - 1;
+                    const int step =
+                        (serverrules::chosenDirectionSeatStep(spec.controlledByRelative == QLatin1String("Right")) +
+                         int(seats.size())) %
+                        int(seats.size());
                     relative = seats.at((index + step) % seats.size());
                 } else {
                     relative = from;
@@ -2192,12 +2253,60 @@ void effecthandlers::applyChosenParity(Server_Card *card,
     step.data.insert(kNames, card->getChosenNames());
     step.data.insert(kBeforeNote, card->getAnnotation());
     step.data.insert(kParity, card->getChosenParity());
+    step.data.insert(kParitySequence, QVariant::fromValue<qulonglong>(card->getChosenParitySequence()));
     card->setChosenParity(parity);
+    card->setChosenParitySequence(controller->getGame()->nextChoiceSequence());
     controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                                   annotationWith(card->getAnnotation(), card->chosenSummary()));
     serverrules::invalidateActiveEvalCache(controller->getGame());
     step.data.insert(kAfter, card->chosenSummary());
     undoSteps.append(step);
+}
+
+void effecthandlers::applyChosenMode(Server_Card *card,
+                                     Server_Player *controller,
+                                     const QString &mode,
+                                     GameEventStorage &ges,
+                                     QList<ResolveUndoStep> &undoSteps)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kType, card->getChosenType());
+    step.data.insert(kColor, card->getChosenColor());
+    step.data.insert(kName, card->getChosenName());
+    step.data.insert(kNames, card->getChosenNames());
+    step.data.insert(kBeforeNote, card->getAnnotation());
+    step.data.insert(kMode, card->getChosenMode());
+    card->setChosenMode(mode);
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                  annotationWith(card->getAnnotation(), card->chosenSummary()));
+    serverrules::invalidateActiveEvalCache(controller->getGame());
+    step.data.insert(kAfter, card->chosenSummary());
+    undoSteps.append(step);
+}
+
+PromptSpec effecthandlers::enterModePrompt(const rules::EtbChooseSpec &spec,
+                                           const rules::CardFace &face,
+                                           int responderId,
+                                           const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    prompt.text = spec.link.param(QStringLiteral("ChoicePrompt")).trimmed();
+    if (prompt.text.isEmpty()) {
+        prompt.text = QStringLiteral("Choose a mode for %1").arg(cardName);
+    }
+    for (const QString &name : spec.modeSvars) {
+        const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(name));
+        prompt.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+    }
+    return prompt;
 }
 
 PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &cardName)

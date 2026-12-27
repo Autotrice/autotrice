@@ -168,6 +168,8 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
+        {QStringLiteral("zone_handler.cpp|notice.set_reason(kSourceGone);"),
+         QStringLiteral("CR 400.7: the ability's source has left, so its move does nothing; nothing is left by hand")},
         {QStringLiteral(
              "server_player.cpp|notice.set_reason(\"companion action already used this game; nothing was paid "
              "for this move\");"),
@@ -240,6 +242,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("damageRedirect records refused:damage-redirect before it sets the refusal")},
         {QStringLiteral("replacement_body.cpp"),
          QStringLiteral("planReplacementBody records refused:resolve before it sets the refusal")},
+        {QStringLiteral("draw_handler.cpp"),
+         QStringLiteral("DrawState::refuse records refused:resolve before it returns the reason")},
         {QStringLiteral("server_combat.cpp"),
          QStringLiteral("deal() records the redirect-with-counter-removal refusal; damageRedirect records the rest")},
     };

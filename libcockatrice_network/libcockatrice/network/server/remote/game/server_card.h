@@ -60,6 +60,19 @@ struct DepartedEventCard
     int controllerId = -1;
 };
 
+/// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
+/// waited, as it last was. A multi-link spell judges each link's shortfall against the vanished targets that link could
+/// have taken, so what a link accepts is read from these facts, not from a count.
+struct VanishedTarget
+{
+    bool player = false;   ///< a player who left the game, not a card
+    bool known = false;    ///< the facts below were read; unread targets excuse no link's shortfall
+    QString zone;          ///< the zone the card was in, empty for a player
+    int controllerId = -1; ///< the player whose zone it was in (-1: a player, or unread)
+    rules::CardFacts facts;
+    bool operator==(const VanishedTarget &) const = default;
+};
+
 struct TriggerEventRecord
 {
     std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
@@ -264,6 +277,12 @@ struct CardRulesState
     /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
+    /// What clients were last told is applied to the permanent (eot_buffs / granted_keywords,
+    /// Event_CardEffectsChanged), so a change is sent once. Z: any reset; R: both (recomputed from the board); U: a
+    /// resolve undo keeps them live and the recompute after it sends the difference; a snapshot undo or rewind may put
+    /// them back, and the full state that follows notes the values it carries.
+    QString eotBuffsReported;
+    QStringList grantedKeywordsReported;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -388,10 +407,15 @@ struct CardRulesState
     /// t8-765: "Odd" or "Even" as chosen for this permanent as it entered (`cmcChosenEvenOdd`). Z: any reset except
     /// onto the stack; R: chosen (summary); U: yes (the Choose undo step restores it).
     QString chosenParity;
+    /// Where @ref chosenParity stands in the order choices were made (Server_Game::nextChoiceSequence(); 0 = none), so
+    /// "the most recent choice" is told by the order of the choices, not of the permanents. Z: with chosenParity;
+    /// R: no; U: yes (the Choose undo step restores it with the parity).
+    quint64 chosenParitySequence = 0;
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
     /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
     std::optional<int> pendingEnterDraw;
-    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
+    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
+    /// (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
     /// E3: Soulbond pair state: the creature this one is paired with (identity record, so a partner that left is
@@ -606,6 +630,9 @@ struct CardRulesState
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
+    /// What each vanished target was, one per count in vanishedTargets (a target the server could not read has
+    /// `known` false). Z: any zone change; R: no; U: yes (the resolve record keeps it beside the count).
+    QList<VanishedTarget> vanishedFacts;
     bool buybackPaid = false;
     /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
@@ -1954,6 +1981,14 @@ public:
     {
         rules.vanishedTargets = count;
     }
+    const QList<VanishedTarget> &getVanishedFacts() const
+    {
+        return rules.vanishedFacts;
+    }
+    void setVanishedFacts(const QList<VanishedTarget> &facts)
+    {
+        rules.vanishedFacts = facts;
+    }
     int getGiftPromisedTo() const
     {
         return rules.giftPromisedTo;
@@ -2251,6 +2286,14 @@ public:
     void setChosenParity(const QString &parity)
     {
         rules.chosenParity = parity;
+    }
+    quint64 getChosenParitySequence() const
+    {
+        return rules.chosenParitySequence;
+    }
+    void setChosenParitySequence(quint64 sequence)
+    {
+        rules.chosenParitySequence = sequence;
     }
     std::optional<int> getPendingEnterDraw() const
     {
@@ -2856,6 +2899,16 @@ public:
     void setHasteReported(bool haste)
     {
         rules.hasteReported = haste;
+    }
+    /// Notes what clients are told is applied to the permanent; false when they were told the same before.
+    bool noteEffectsReported(const QString &eotBuffs, const QStringList &grantedKeywords)
+    {
+        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords) {
+            return false;
+        }
+        rules.eotBuffsReported = eotBuffs;
+        rules.grantedKeywordsReported = grantedKeywords;
+        return true;
     }
     quint64 getControlStamp() const
     {

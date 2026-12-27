@@ -71,13 +71,15 @@ public:
     /// CantRegenerate).
     /// R6a: @p playLines reads the `MayPlay$` ones, @p panharmoniconLines the `Panharmonicon` ones, and
     /// @p replacementLines the `AddReplacementEffect$` ones (an `Event$` line each).
+    /// With @p onlyKey only grantors that may grant a line with that parameter count (rules::staticMayCarry).
     StaticGrants(Server_Game *game,
                  const rules::CardScriptLibrary &library,
                  bool costLines = false,
                  bool combatLines = false,
                  bool playLines = false,
                  bool panharmoniconLines = false,
-                 bool replacementLines = false);
+                 bool replacementLines = false,
+                 const QString &onlyKey = {});
 
     [[nodiscard]] bool empty() const
     {
@@ -137,7 +139,10 @@ public:
                          const QStringList *keywords = nullptr,
                          bool keywordsIncomplete = false) const;
 
-    void forEach(const std::function<void(const ContinuousStatic &)> &visit);
+    /// With @p onlyKey the visitor uses no line without that parameter, so a granted line that can't have it may be
+    /// left out. Working out the granted lines reads the facts of every receiver, and those reads start such walks
+    /// again.
+    void forEach(const std::function<void(const ContinuousStatic &)> &visit, const QString &onlyKey = {});
 
 private:
     Server_Game *game;
@@ -171,7 +176,9 @@ struct GrantedTriggerSet
         const rules::CardFace *face = nullptr;
         QStringList svars; ///< the AddTrigger$ names, in script order (a `#T<n>` marker for a gained printed trigger)
         /// GRANTED-ABILITIES-REST: the trigger is a printed one of @c face, gained through `GainsTriggerAbsOf$`
-        /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card.
+        /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card. Also a
+        /// trigger a copy has beside the copied card's own (`GainThisAbility$`, `AddTriggers$`, `AtEOTTrig$`), found
+        /// on the card that gave it.
         bool gained = false;
         const Server_Card *printedOn = nullptr; ///< the card the gained trigger is printed on
         /// The players the card that made the grant remembered (an Effect's, or the grantor card's own): what

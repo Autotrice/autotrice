@@ -4631,6 +4631,8 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     /// as `!earlier.isEmpty()`, passing over `RememberDrawn$` draws (a remembered draw may follow those)
     bool changedBesidesRememberedDraws = false;
+    bool linkSeen = false;   ///< a link of this chain has been read already (of any api)
+    bool headLink = false;   ///< the link being read is the first of the chain (of any api)
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
     /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The
@@ -5681,6 +5683,8 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     flow.untalliedDamage = flow.untalliedDamage || linkfacts::dealsUntalliedDamage(ability);
+    flow.headLink = !flow.linkSeen;
+    flow.linkSeen = true;
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
@@ -5750,6 +5754,7 @@ void checkChain(const CardFace &face,
     // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
     // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
     const bool movedBefore = flow.targetMoved; // by the links before this one
+    bool plainBeforeLink = flow.plain;         // the chain ran straight up to this link
     if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
@@ -5874,7 +5879,11 @@ void checkChain(const CardFace &face,
         // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
         // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
         const bool headCharm = api == QLatin1String("Charm") && flow.earlier == QLatin1String("charm");
-        flow.plain = flow.plain && (headCharm || plainBeforePause(api));
+        // t8-1034: a Shuffle that opens the chain keeps it plain, like pausableChain's head-Shuffle exemption.
+        const bool headShuffle =
+            api == QLatin1String("Shuffle") && flow.headLink && opensOptionalRepeatChoice(ability, face.svars);
+        plainBeforeLink = flow.plain;
+        flow.plain = flow.plain && (headCharm || headShuffle || plainBeforePause(api));
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
         // against the hand as the draw will leave it.
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
@@ -6215,6 +6224,33 @@ void checkChain(const CardFace &face,
                 modeLink = bindTempRememberedChooser(modeLink, -1, ability.has(QStringLiteral("TempRemember")));
                 modeFlow.tempChooser = true;
                 modeFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
+            }
+            if (ability.api == QLatin1String("GenericChoice") && oneMode) {
+                // t8-1034: the caster's own choice is asked while the chain is planned, and the picked branch is
+                // spliced in after it, so an optional Repeat heading the branch pauses between its passes like one
+                // in a plain chain (Dance with Calamity). A sibling branch that reads the cards it remembers (the
+                // Play) finds an empty set there when the branch with the loop was not picked.
+                if (isOptionalRepeat(modeLink)) {
+                    // The resolver splices the first branch whose pass matches, not the one picked, so a choice with
+                    // two optional-Repeat branches stays manual: one optional-Repeat branch per choice.
+                    if (optionalRepeatBranchCount(ability, face.svars) > 1) {
+                        reasons.append(QStringLiteral("repeat:choice-two-loops"));
+                    }
+                    // Only the choice that opens the chain, or follows a Shuffle that does, is followed link by link.
+                    // `flow.earlier == shuffle` is what keeps Dance plain: its choice is link 2, so flow.headLink is
+                    // false. It is safe because plainBeforeLink is true only after an exempt head Shuffle
+                    // (opensOptionalRepeatChoice above); paused_pick.h has no plain Shuffle entry otherwise.
+                    modeFlow.plain = plainBeforeLink && (flow.headLink || flow.earlier == QLatin1String("shuffle"));
+                } else if (!modeFlow.remembers && !chainProducesRemembered(name, face.svars)) {
+                    for (const QString &other : modes) {
+                        if (other.trimmed() != name && chainProducesRemembered(other, face.svars) &&
+                            isOptionalRepeat(ScriptAbility::parse(face.svars.value(other.trimmed())))) {
+                            modeFlow.remembers = true;
+                            modeFlow.remembersCards = true;
+                            modeFlow.rememberedPlanned = true;
+                        }
+                    }
+                }
             }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
@@ -7520,16 +7556,41 @@ bool staticLineRuns(const CardFace &face,
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
 }
 
+/// Whether @p trigger of @p face is one the server offers for a permanent that is on the battlefield (an enters trigger
+/// of the face itself, or a Phase trigger that fires from the battlefield) and executes a lone `DB$ ChooseDirection`
+/// (no SubAbility): Mystic Barrier's "when it enters or at the beginning of your upkeep, choose left or right". Dies,
+/// leaves and every other Mode are not: the permanent is gone by then, so it has nowhere to keep the choice.
+bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    const QString mode = trigger.api; // a `T:Mode$ X` line parses with kind "Mode" and api X
+    const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+    const bool enters = mode == QLatin1String("ChangesZone") &&
+                        trigger.param(QStringLiteral("Destination")) == QLatin1String("Battlefield") &&
+                        trigger.param(QStringLiteral("Origin")) != QLatin1String("Battlefield") &&
+                        trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+    // Only "at the beginning of your upkeep": any other step, or a trigger for another player, stays refused.
+    const bool phase = mode == QLatin1String("Phase") && (zones.isEmpty() || zones == QLatin1String("Battlefield")) &&
+                       trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("Upkeep") &&
+                       trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
+    if (!enters && !phase) {
+        return false;
+    }
+    const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
+    return execute.isValid() && execute.kind == QLatin1String("DB") &&
+           execute.api == QLatin1String("ChooseDirection") &&
+           execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
+}
+
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
-void checkTrigger(const CardFace &face,
-                  const ScriptAbility &trigger,
-                  QStringList &reasons,
-                  bool remembers = false,
-                  bool allowStaticRun = true,
-                  bool effectHosted = false,
-                  bool remembersPlayers = false,
-                  bool delayed = false)
+void checkTriggerImpl(const CardFace &face,
+                      const ScriptAbility &trigger,
+                      QStringList &reasons,
+                      bool remembers,
+                      bool allowStaticRun,
+                      bool effectHosted,
+                      bool remembersPlayers,
+                      bool delayed)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -7817,7 +7878,47 @@ void checkTrigger(const CardFace &face,
     checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope);
 }
 
+void checkTrigger(const CardFace &face,
+                  const ScriptAbility &trigger,
+                  QStringList &reasons,
+                  bool remembers = false,
+                  bool allowStaticRun = true,
+                  bool effectHosted = false,
+                  bool remembersPlayers = false,
+                  bool delayed = false)
+{
+    checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed);
+}
+
 } // namespace
+
+bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger)
+{
+    return loneDirectionChoiceTrigger(face, trigger);
+}
+
+bool hasChosenDirectionStatic(const CardFace &face)
+{
+    for (const ScriptAbility &s : face.statics) {
+        if (CombatRestriction::parse(s, face.svars).defenderNotNearestChosen) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex)
+{
+    return triggerIndex >= 0 && triggerIndex < face.triggers.size() &&
+           triggerKeepsDirection(face, face.triggers[triggerIndex]) && hasChosenDirectionStatic(face);
+}
+
+bool isNonStackingEffect(const CardFace &face)
+{
+    return face.svars.value(QStringLiteral("NonStackingEffect"))
+               .trimmed()
+               .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+}
 
 bool isWitherDamageStatic(const ScriptAbility &ability)
 {
@@ -8752,8 +8853,8 @@ bool chooserNamesOnePlayer(const QString &who)
         return false;
     }
     // One opponent at the table: the server asks the caster which one when several are left (chooserOrAsk). The
-    // PlayerSpec form is a set (all opponents), so it is read here instead.
-    if (form == QLatin1String("Opponent") || form == QLatin1String("Player.Opponent")) {
+    // PlayerSpec form is a set (all opponents), so it is read here instead (review-G1: any every-opponent word).
+    if (PlayerSpec::parse(form).isOpponentsOnly()) {
         return true;
     }
     // The server reads Forge's spelling of the attacked player as the trigger's defending player.
@@ -8781,18 +8882,16 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen,
                              const QMap<QString, QString> *svars,
                              const TriggerScope &triggerScope,
-                             bool hasTarget)
+                             bool hasTarget,
+                             LateUnless lateUnless)
 {
-    if (ability.has(QStringLiteral("__UnlessLate"))) {
-        // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
-        // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
-        ScriptAbility plain = ability;
-        const bool lateStore = ability.has(QStringLiteral("__UnlessLateEach"));
-        plain.params.removeIf([](const QPair<QString, QString> &p) {
-            return p.first == QLatin1String("__UnlessLate") || p.first == QLatin1String("__UnlessLateEach");
-        });
-        return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(plain, svars).payerText, lateStore);
+    if (lateUnless != LateUnless::No) {
+        // t8-796a: the resolver plans late a link whose UnlessCost$ reads the number an earlier ChooseNumber link of
+        // the same chain picks (the chain walk judged that the picker is the payer); it is judged with that picker
+        // known.
+        return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true,
+                                       UnlessSpec::parse(ability, svars).payerText,
+                                       lateUnless == LateUnless::LateStore);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
@@ -11004,6 +11103,12 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
         checkTrigger(face, face.triggers[i], entry.reasons);
+        // Only the face's own trigger keeps its closing direction choice for the face's own static: a granted or
+        // Effect-hosted trigger runs on a permanent whose face need not carry that static. The server's runtime asks
+        // the same helper about the trigger it resolves.
+        if (offeredTriggerKeepsDirection(face, i)) {
+            entry.reasons.removeAll(QStringLiteral("choosedirection:unused"));
+        }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);
     }
