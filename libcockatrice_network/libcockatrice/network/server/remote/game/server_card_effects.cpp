@@ -4378,8 +4378,14 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         record.steps.append(
             effecthandlers::movedPermanentSpellStep(game, caster->getPlayerId(), card, stackIndex, globalIndex));
         game->noteResolveEntered();
-    } else if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
-        return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+    } else {
+        // planPreMove has decided that a card with the chosen-control line which still reaches here enters under its
+        // caster (the line is lost to ability loss, CR 614.12), so the shared check must let this one card through, as
+        // it does on the chosen-opponent branch.
+        const Server_AbstractPlayer::EnterControlHonoured honoured(caster, card);
+        if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
+            return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+        }
     }
     if (spellCopy) {
         // The move itself skips tokens: note it so its enters replacements run and its enters triggers are offered.

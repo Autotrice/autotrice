@@ -132,6 +132,8 @@ const char *kScripts[][2] = {
                "SVar:TrigCopy:DB$ CopyPermanent | ValidTgts$ Permanent.Other\n"},
     {"humantutor", "Name:Test Human Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                    "Destination$ Battlefield | ChangeType$ Creature.Human | ChangeNum$ 1\n"},
+    {"humility", "Name:Test Humility\nManaCost:2 W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
     {"separator", "Name:Test Separator\nManaCost:3\nTypes:Artifact\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Creature | "
                   "RememberChanged$ True | SubAbility$ DBCopy\n"
@@ -182,6 +184,7 @@ std::string makeDeck()
     deck.addCard("Test Human Tutor", "main");
     deck.addCard("Test Cloner", "main");
     deck.addCard("Test Separator", "main");
+    deck.addCard("Test Humility", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -220,6 +223,7 @@ protected:
         server.library.addScript("humantutor", kScripts[6][1]);
         server.library.addScript("cloner", kScripts[5][1]);
         server.library.addScript("separator", kScripts[7][1]);
+        server.library.addScript("humility", kScripts[8][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -1017,4 +1021,33 @@ TEST_F(EnterUnderChosenTest, ARefusedLibraryMoveOntoTheBattlefieldReportsFailure
     EXPECT_EQ(landed, -1);
     EXPECT_EQ(deck->getCards().size(), before);
     EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 0);
+}
+
+// Humility-type ability loss: the planner decides the line is lost, so the card enters under its caster (CR 614.12:
+// the card is judged as it would exist on the battlefield, which Forge's lookahead LKI copy also does). The move must
+// agree with that plan instead of being refused by the shared hand-entry check.
+TEST_F(EnterUnderChosenTest, WhenTheLineIsLostToAbilityLossTheCardEntersUnderItsCasterAndUndoRestoresIt)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Humility", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u) << "nothing is asked: the line is lost";
+    Server_Card *abby = onTable(players[0], "Test Abby");
+    ASSERT_NE(abby, nullptr) << "the spell must resolve onto its caster's battlefield";
+    EXPECT_EQ(abby->getOwnerPlayerId(), players[0]->getPlayerId());
+    EXPECT_EQ(onTable(players[1], "Test Abby"), nullptr);
+    EXPECT_EQ(onTable(players[2], "Test Abby"), nullptr);
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
+    bool onStack = false;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        onStack = onStack || card->getName() == QLatin1String("Test Abby");
+    }
+    EXPECT_TRUE(onStack);
 }
