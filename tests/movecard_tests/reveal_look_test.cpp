@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -710,3 +711,20 @@ TEST_F(RevealLookTest, RevealDefinedRemembersWhatItRevealed)
 }
 
 } // namespace
+
+TEST(ScriptAbilityFlag, FlagAndFlagState)
+{
+    const auto a = rules::ScriptAbility::parse(QStringLiteral("DB$ Dig | A$ True | B$ true | C$  True  | D$ False"));
+    ASSERT_TRUE(a.isValid());
+    EXPECT_TRUE(a.flag(QStringLiteral("A")));
+    EXPECT_FALSE(a.flag(QStringLiteral("B")));
+    EXPECT_TRUE(a.flag(QStringLiteral("B"), Qt::CaseInsensitive));
+    EXPECT_TRUE(a.flag(QStringLiteral("C")));
+    EXPECT_FALSE(a.flag(QStringLiteral("D")));
+    EXPECT_FALSE(a.flag(QStringLiteral("Missing")));
+    using S = rules::ScriptAbility::FlagState;
+    EXPECT_EQ(a.flagState(QStringLiteral("A")), S::True);
+    EXPECT_EQ(a.flagState(QStringLiteral("B")), S::Other);
+    EXPECT_EQ(a.flagState(QStringLiteral("D")), S::Other);
+    EXPECT_EQ(a.flagState(QStringLiteral("Missing")), S::Absent);
+}

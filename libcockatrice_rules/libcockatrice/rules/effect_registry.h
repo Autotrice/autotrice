@@ -184,6 +184,10 @@ QString attackingDefenderOrPlaneswalkerForm();
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// t8-1045: an untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
+/// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
+/// server's planChosen both read this one helper.
+bool rememberedGainControlPick(const ScriptAbility &ability);
 /// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);
@@ -264,6 +268,16 @@ void registerExchangeTextBoxChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
+/// What a reflexive trigger's `Execute$` chain (and every SVar it names) reads beyond its own links: the objects
+/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...` and kin; a `Cleanup` link only forgets), and
+/// the trigger's own event amount (`TriggerCount$`). checkImmediateTrigger judges `RememberObjects$` against the first;
+/// the enter batch's follow-up gate (replacement_spec.cpp) refuses either when the trigger carries nothing.
+struct ImmediateExecuteReads
+{
+    bool carried = false;      ///< reads the carried objects, in any form
+    bool triggerCount = false; ///< reads `TriggerCount$` (the amount the trigger's own event carries)
+};
+ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);

@@ -1129,10 +1129,7 @@ public:
                 subjects.append(picked);
             }
         } else if (ctx.targeted) {
-            QList<EffectTarget> named = ctx.targets;
-            if (named.isEmpty() && ctx.targetCard) {
-                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-            }
+            QList<EffectTarget> named = effectsupport::linkTargets(ctx, true);
             const bool existing =
                 link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("ExistingCounter");
             if (existing && named.size() == 1 && named.first().player && !named.first().card) {

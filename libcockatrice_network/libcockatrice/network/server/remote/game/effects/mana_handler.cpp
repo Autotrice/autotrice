@@ -127,11 +127,14 @@ public:
                   Server_Card *_chooser = nullptr,
                   int _chosenAmount = 0,
                   std::function<std::optional<int>(const QString &)> _deferredAmount = {},
-                  KeywordRider _keywordRider = {})
+                  KeywordRider _keywordRider = {},
+                  Server_Game *_game = nullptr,
+                  Server_Card *_source = nullptr)
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
           restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
           chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount),
-          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider))
+          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider)), game(_game),
+          source(_source)
     {
     }
 
@@ -246,6 +249,10 @@ public:
             step.data.insert(QStringLiteral("provLots"), provLotList);
         }
         undoSteps.append(step);
+        // A permanent's non-mana ability added the mana (CR 605.1a): note ManaAdded with the ability marked non-mana.
+        if (game && source && source->getZone() && source->getZone()->getName() == ZoneNames::TABLE) {
+            game->noteTappedForMana(source, player->getPlayerId(), letters, true);
+        }
         for (const rules::ManaLot &lot : lots) {
             player->restrictedMana().add(lot);
         }
@@ -281,6 +288,8 @@ private:
     int chosenAmount = 0;
     std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
     KeywordRider keywordRider;                                         ///< MANA-ADDKEYWORDS rider carried in the pool
+    Server_Game *game = nullptr;                                       ///< where a ManaAdded event is noted
+    Server_Card *source = nullptr; ///< the permanent whose non-mana ability resolves
 };
 
 class DrainManaEffect : public PlannedEffect
@@ -752,7 +761,7 @@ public:
         for (Server_Player *receiver : receivers) {
             out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
                                                                chosenColor, chooser, qMax(0, amount), deferredAmount,
-                                                               keywordRider));
+                                                               keywordRider, ctx.game, ctx.sourcePermanent));
         }
         return {};
     }

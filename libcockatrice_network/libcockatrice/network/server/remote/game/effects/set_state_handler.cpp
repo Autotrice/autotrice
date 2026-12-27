@@ -1421,8 +1421,8 @@ private:
                 return refuse(QStringLiteral("%1 is not a %2; meld by hand").arg(otherName, secondaryType));
             }
         }
-        const auto isTrue = [&](const char *param) {
-            return link.param(QLatin1String(param)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        const auto isTrue = [&link](const char *key) {
+            return link.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
         };
         out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName,
                                                         isTrue("Tapped"), isTrue("Attacking")));

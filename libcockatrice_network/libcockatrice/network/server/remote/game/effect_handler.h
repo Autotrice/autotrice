@@ -12,12 +12,24 @@
 #include <QString>
 #include <QStringList>
 #include <functional>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <limits>
 #include <memory>
+#include <optional>
 
 class GameEventStorage;
 class Response_ValidTargets;
+class LibraryLedger;
+namespace effectsupport
+{
+struct DrawCheckContext;
+} // namespace effectsupport
+namespace effecthandlers
+{
+struct ChainLibraryUse;
+} // namespace effecthandlers
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -317,6 +329,14 @@ struct EffectPlanContext
     /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
     /// replaced player's and the body controller's, or every player's when the body names other players.
     QSet<const Server_Player *> *libraryTouched = nullptr;
+    /// B4: the ledger that owns the four pointers above (they point into it); null where no plan keeps one.
+    LibraryLedger *libraryPlan = nullptr;
+    /// #2054: what the Draw and Mill links of replacement bodies already planned in this resolve take, per player. A
+    /// draw adds to it and its draw check reads it; null where no plan keeps one.
+    effecthandlers::ChainLibraryUse *chainUse = nullptr;
+    /// A Draw planned inside a replacement body: fills the draw check for one drawer with what the body's chain already
+    /// used (the lines it came from, how deep it is, the cards earlier links took). Empty outside a body.
+    std::function<void(const Server_Player *, effectsupport::DrawCheckContext &)> bodyDrawCheck;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
@@ -353,6 +373,10 @@ struct EffectPlanContext
     /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
     /// says "if you can't, you lose the game": declining isn't allowed).
     bool mandatoryGameLoss = false;
+
+    /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
+    /// no spell or it is face down (its real name must not reach other players).
+    QString sourceLabel() const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -498,6 +522,26 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// Leaves a notice's card_id unwritten (the protobuf default), as opposed to writing -1.
+constexpr int kNoticeCardIdUnset = std::numeric_limits<int>::min();
+/// Builds an Event_GameLogNotice: type, card name and reason are always written; card_id only when @p cardId is not
+/// kNoticeCardIdUnset, value only when @p value is set, zone_name only when @p zone is not empty. Written this way
+/// so a converted hand-built notice stays byte-identical.
+Event_GameLogNotice makeNotice(Event_GameLogNotice::NoticeType type,
+                               const QString &cardName,
+                               const QString &reason = {},
+                               std::optional<int> value = std::nullopt,
+                               int cardId = kNoticeCardIdUnset,
+                               const char *zone = nullptr);
+/// makeNotice() queued for everyone through @p ges, tagged with @p playerId.
+void notice(GameEventStorage &ges,
+            int playerId,
+            Event_GameLogNotice::NoticeType type,
+            const QString &cardName,
+            const QString &reason = {},
+            std::optional<int> value = std::nullopt,
+            int cardId = kNoticeCardIdUnset,
+            const char *zone = nullptr);
 /// A Handler undo step for @p family on one card (the shared header every handler step starts with).
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
 /// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
@@ -834,10 +878,23 @@ std::shared_ptr<const EffectHandler> makeAttackEnlistHandler();
 QList<Server_Card *>
 enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *controller, const Server_Card *attacker);
 std::shared_ptr<const EffectHandler> makePlayHandler();
-/// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
-std::shared_ptr<const EffectHandler> makeLifeEndHandler();
+/// DRAW (effects/draw_handler.cpp): Draw.
+std::shared_ptr<const EffectHandler> makeDrawHandler();
+/// A body's Draw link only the Draw handler can plan (it remembers the drawn cards, or skips the players who must not
+/// draw); every other body Draw is planned by the resolver's chain draw.
+bool drawNeedsHandlerInBody(const rules::ScriptAbility &link);
+/// GAME-END (effects/game_end_handler.cpp): LosesGame, WinsGame, GameDrawn and Poison.
+std::shared_ptr<const EffectHandler> makeGameEndHandler();
+/// LIFE (effects/life_handler.cpp): SetLife, ExchangeLife and ExchangeLifeVariant (GainLife and LoseLife are chain
+/// arms).
+std::shared_ptr<const EffectHandler> makeLifeHandler();
+/// The one player a single-target player effect (SetLife, Poison, LosesGame...) acts on: the target, or the Defined$
+/// players. Returns the refusal when it has several arrows or a card target; @p affected is empty for nobody.
+QString
+singleTargetPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &affected);
 
-/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724, effects/venture_handler.cpp).
+/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724,
+/// effects/designation_handler.cpp).
 inline const QString kInitiativeUpkeepSvar = QStringLiteral("__venture_undercity__");
 inline const QString kInitiativeStealSvar = QStringLiteral("__take_initiative__");
 inline const QString kMonarchStealSvar = QStringLiteral("__become_monarch__");

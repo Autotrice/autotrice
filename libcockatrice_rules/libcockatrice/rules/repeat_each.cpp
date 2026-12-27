@@ -376,6 +376,38 @@ bool branchWordsFramed(const QString &text, bool overPlayers)
     return overPlayers ? playerPassWords(text) : iterationCardWords(text);
 }
 
+/// Whether the SVar `name`, or any SVar a parameter of it names (a SubAbility, Execute or StaticAbilities line, and
+/// the chain each of those carries on), satisfies `matches`. Follows every named SVar once, so a nested line is read.
+template <typename Matches>
+bool svarChainAny(const QMap<QString, QString> &svars, const QString &name, const Matches &matches)
+{
+    QSet<QString> visited;
+    QStringList pending{name.trimmed()};
+    while (!pending.isEmpty()) {
+        const QString at = pending.takeLast();
+        if (at.isEmpty() || visited.contains(at) || !svars.contains(at)) {
+            continue;
+        }
+        visited.insert(at);
+        const QString text = svars.value(at);
+        const ScriptAbility line = ScriptAbility::parse(text);
+        if (matches(text, line)) {
+            return true;
+        }
+        for (const auto &[key, value] : line.params) {
+            pending.append(value.trimmed());
+        }
+    }
+    return false;
+}
+
+bool svarChainMentionsRemembered(const QMap<QString, QString> &svars, const QString &name)
+{
+    return svarChainAny(svars, name, [](const QString &text, const ScriptAbility &) {
+        return text.contains(QLatin1String("Remembered"));
+    });
+}
+
 /// Selector words that read the chain's remembered set as it is (`IsRemembered` / `!IsRemembered`), without asking
 /// for the iteration card. With `UseImprinted$` the pass leaves that set alone, so the read is the same in every pass.
 bool readsRealRememberedSet(const QString &value)
@@ -1369,8 +1401,43 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
 
 } // namespace
 
-RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
+namespace
 {
+
+/// A GainControl whose `Choices$` names the iteration player's cards (`Creature.RememberedPlayerCtrl`, Seize the
+/// Spotlight) is "the caster chooses one of that player's permanents, then takes it". The take has no pool of its own,
+/// so the SVar is split into the pick the ChooseCard link already makes for the iteration player's cards (mandatory,
+/// asked of the caster, nothing when the player has none) and a GainControl of the card it chose.
+QMap<QString, QString> withGainControlPicksSplit(const QMap<QString, QString> &svars)
+{
+    QMap<QString, QString> out = svars;
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        const ScriptAbility sub = ScriptAbility::parse(it.value());
+        if (!sub.isValid() || sub.api != QLatin1String("GainControl") || !sub.has(QStringLiteral("Choices")) ||
+            sub.has(QStringLiteral("ValidTgts")) || sub.has(QStringLiteral("Defined")) ||
+            !sub.param(QStringLiteral("Choices")).contains(QLatin1String("RememberedPlayerCtrl"))) {
+            continue;
+        }
+        const QString pickName = it.key() + QStringLiteral("__Pick");
+        QString take = QStringLiteral("DB$ GainControl | Defined$ ChosenCard");
+        for (const auto &[key, value] : sub.params) {
+            if (key != QLatin1String("Choices")) {
+                take += QStringLiteral(" | %1$ %2").arg(key, value);
+            }
+        }
+        out.insert(pickName, take);
+        QString pick = QStringLiteral("DB$ ChooseCard | Defined$ You | Choices$ %1 | Mandatory$ True | SubAbility$ %2")
+                           .arg(sub.param(QStringLiteral("Choices")).trimmed(), pickName);
+        out.insert(it.key(), pick);
+    }
+    return out;
+}
+
+} // namespace
+
+RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QString, QString> &originalSvars)
+{
+    const QMap<QString, QString> svars = withGainControlPicksSplit(originalSvars);
     RepeatEachPlan plan;
     QStringList &r = plan.reasons;
     if (!link.isValid() || link.api != QLatin1String("RepeatEach")) {
@@ -1577,9 +1644,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
     }
+    // The one read of the raw `ClearRememberedBeforeLoop` string: the checks below and the resolver use the field.
+    plan.clearRememberedBeforeLoop =
+        link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True");
     if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
-        (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
-         plan.over != Over::Players ||
+        (!plan.clearRememberedBeforeLoop || plan.over != Over::Players ||
          (link.kind == QLatin1String("DB") && !plan.fromNoted && !plan.fromImprintedOwners) ||
          (!plan.fromNoted && !plan.fromImprintedOwners && players != QLatin1String("Player") &&
           players != QLatin1String("Opponent") && players != QLatin1String("Player.Opponent") &&
@@ -1708,6 +1777,40 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         amount.lastKnownList = amount.stat.startsWith(QLatin1String("RememberedLKI$"));
         deferredCounts.append(amount);
     };
+    // t8-978: a player pass whose body remembers the caster beside the pass player (`Bookkeeping | RememberObjects$
+    // You`) under `ClearRememberedBeforeLoop$ True`: each pass starts with the pass player alone remembered and forgets
+    // what it remembered at its end, so `Remembered` in the body names every player the pass holds (pass player and
+    // caster) rather than the pass player alone.
+    bool passRemembersPlayers = false;
+    // Only the noted splice clears the set around each pass, so any other player pass stays as it was.
+    if (plan.over == Over::Players && plan.clearRememberedBeforeLoop) {
+        QSet<QString> walked;
+        for (QString at = name; !at.isEmpty() && !walked.contains(at) && svars.contains(at);) {
+            walked.insert(at);
+            const ScriptAbility step = ScriptAbility::parse(svars.value(at));
+            if (step.api == QLatin1String("Bookkeeping") &&
+                step.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("You")) {
+                if (plan.fromNoted) {
+                    passRemembersPlayers = true;
+                } else {
+                    r << QStringLiteral("repeat:Bookkeeping.RememberObjects"); // nothing would forget the caster
+                }
+            }
+            // The caster joins the pass only from a link of the chain itself. One nested under another line (an
+            // Execute, StaticAbilities or Branch side, or the chain such a line carries on) is not run as part of the
+            // pass's chain, so the pass would not remember the caster there: refuse it like any unsupported form.
+            for (const auto &[key, value] : step.params) {
+                if (key != QLatin1String("SubAbility") &&
+                    svarChainAny(svars, value, [](const QString &, const ScriptAbility &line) {
+                        return line.api == QLatin1String("Bookkeeping") &&
+                               line.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("You");
+                    })) {
+                    r << QStringLiteral("repeat:Bookkeeping.RememberObjects");
+                }
+            }
+            at = step.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
     QSet<QString> seen;
     while (!name.isEmpty()) {
         if (seen.contains(name) || plan.chain.size() >= 8) {
@@ -1745,7 +1848,21 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 params.append({key, value});
                 continue;
             }
-            if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
+            const bool supportedPassRemembersRead =
+                passRemembersPlayers &&
+                (((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
+                  (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
+                     value.trimmed() == QLatin1String("Remembered") ||
+                 (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("RememberObjects") &&
+                  value.trimmed() == QLatin1String("You")));
+            if (passRemembersPlayers && !supportedPassRemembersRead &&
+                (value.contains(QLatin1String("Remembered")) || svarChainMentionsRemembered(svars, value))) {
+                // t8-978: one chokepoint. Remembered names {pass player, caster} here; only the supported shapes
+                // above read it that way, so every other read (a key, or the SVar it names: a Branch condition, an
+                // Execute/SubAbility/StaticAbilities line, or any line that chain carries on to) stays manual. This
+                // sits ahead of every branch that would otherwise accept a Remembered word.
+                r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
+            } else if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
                 // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in
                 // place; branch_spec checks the expression itself. The name may say Remembered (NumRememberedCard)
                 // without being a value of the iteration.
@@ -1763,6 +1880,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // subject and the parameter stays as written. A trigger's Execute runs later with its own memory:
                 // the trigger family check reads the objects it carries. Any other remembered word keeps the old
                 // refusal below.
+            } else if (passRemembersPlayers &&
+                       ((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
+                        (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
+                       value.trimmed() == QLatin1String("Remembered")) {
+                // t8-978: this and the passRemembersPlayers rules below sit ahead of every branch after them that
+                // accepts a `Remembered` read (the card and chooser branches), so none of them can plan a read of the
+                // pass player-plus-caster set. t8-978: left as written: the resolver reads every player the pass
+                // remembered (see above).
+            } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
+                       key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {
+                // t8-978: the caster joins the pass's remembered players; the pass forgets them at its end.
             } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
                 // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
@@ -2450,16 +2578,15 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
                            ? sub.param(QStringLiteral("Defined")).trimmed()
                            : QString();
         }
-        ScriptAbility judged = sub;
-        if (plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
-            sub.has(QStringLiteral("UnlessCost")) && sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
-            UnlessSpec::parse(sub, svars).readsChosenNumber) {
-            judged.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
-            judged.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
-        }
+        const LateUnless late = plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
+                                        sub.has(QStringLiteral("UnlessCost")) &&
+                                        sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
+                                        UnlessSpec::parse(sub, svars).readsChosenNumber
+                                    ? LateUnless::LateStore
+                                    : LateUnless::No;
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
-        reasons.append(checkAbilityLink(judged, playerChosen, svars, scope, hasTarget));
+        reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget, late));
         if (sub.api == QLatin1String("GenericChoice")) {
             // The link check above reads only the choice itself: every Choices$ branch (and the SubAbility$ chain
             // under it) is judged link by link here, as a chain walk would.

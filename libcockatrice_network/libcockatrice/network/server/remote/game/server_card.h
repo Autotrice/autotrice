@@ -60,6 +60,19 @@ struct DepartedEventCard
     int controllerId = -1;
 };
 
+/// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
+/// waited, as it last was. A multi-link spell judges each link's shortfall against the vanished targets that link could
+/// have taken, so what a link accepts is read from these facts, not from a count.
+struct VanishedTarget
+{
+    bool player = false;   ///< a player who left the game, not a card
+    bool known = false;    ///< the facts below were read; unread targets excuse no link's shortfall
+    QString zone;          ///< the zone the card was in, empty for a player
+    int controllerId = -1; ///< the player whose zone it was in (-1: a player, or unread)
+    rules::CardFacts facts;
+    bool operator==(const VanishedTarget &) const = default;
+};
+
 struct TriggerEventRecord
 {
     std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
@@ -388,6 +401,10 @@ struct CardRulesState
     /// t8-765: "Odd" or "Even" as chosen for this permanent as it entered (`cmcChosenEvenOdd`). Z: any reset except
     /// onto the stack; R: chosen (summary); U: yes (the Choose undo step restores it).
     QString chosenParity;
+    /// Where @ref chosenParity stands in the order choices were made (Server_Game::nextChoiceSequence(); 0 = none), so
+    /// "the most recent choice" is told by the order of the choices, not of the permanents. Z: with chosenParity;
+    /// R: no; U: yes (the Choose undo step restores it with the parity).
+    quint64 chosenParitySequence = 0;
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
     /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
     std::optional<int> pendingEnterDraw;
@@ -606,6 +623,9 @@ struct CardRulesState
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
+    /// What each vanished target was, one per count in vanishedTargets (a target the server could not read has
+    /// `known` false). Z: any zone change; R: no; U: yes (the resolve record keeps it beside the count).
+    QList<VanishedTarget> vanishedFacts;
     bool buybackPaid = false;
     /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
@@ -852,6 +872,8 @@ struct OfferedMember
     int originId = -1;
     /// Last known information (CR 113.7a): the player the source had chosen when the member was put on the stack.
     int chosenPlayerId = -1;
+    /// Last known information: the number the source had chosen when the member was put on the stack (`powerEQChosen`).
+    std::optional<int> chosenNumber;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -1952,6 +1974,14 @@ public:
     {
         rules.vanishedTargets = count;
     }
+    const QList<VanishedTarget> &getVanishedFacts() const
+    {
+        return rules.vanishedFacts;
+    }
+    void setVanishedFacts(const QList<VanishedTarget> &facts)
+    {
+        rules.vanishedFacts = facts;
+    }
     int getGiftPromisedTo() const
     {
         return rules.giftPromisedTo;
@@ -2249,6 +2279,14 @@ public:
     void setChosenParity(const QString &parity)
     {
         rules.chosenParity = parity;
+    }
+    quint64 getChosenParitySequence() const
+    {
+        return rules.chosenParitySequence;
+    }
+    void setChosenParitySequence(quint64 sequence)
+    {
+        rules.chosenParitySequence = sequence;
     }
     std::optional<int> getPendingEnterDraw() const
     {
@@ -2674,7 +2712,8 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId};
+        return {offeredEvent,    offeredTriggerSource,  rules.xPaid,
+                offeredOriginId, offeredChosenPlayerId, rules.offeredChosenNumber};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2686,7 +2725,7 @@ public:
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
         rules.offeredSourceZoneChanges = -1;
-        rules.offeredChosenNumber.reset();
+        rules.offeredChosenNumber = next.chosenNumber;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
         offeredChosenPlayerId = next.chosenPlayerId;
@@ -2699,7 +2738,7 @@ public:
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
         rules.offeredSourceZoneChanges = -1;
-        rules.offeredChosenNumber.reset();
+        rules.offeredChosenNumber = member.chosenNumber;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
         offeredChosenPlayerId = member.chosenPlayerId;

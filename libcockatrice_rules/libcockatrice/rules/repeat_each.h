@@ -226,6 +226,10 @@ struct RepeatEachPlan
     /// `ClearRemembered$ True` on a loop that is not over the remembered set: the set is cleared once before the
     /// first pass, so the chain's own Remember writes accumulate across the passes (Starlight Spectacular).
     bool clearRememberedBeforePasses = false;
+    /// `ClearRememberedBeforeLoop$ True`, read once here. On a loop over noted players whose body remembers the
+    /// caster, each pass starts and ends with its own players only (Master of Ceremonies); the resolver reads this
+    /// field to mark the pass group, and the support check above reads it to judge the body.
+    bool clearRememberedBeforeLoop = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
     /// The SVars the count amounts were read with, chain-state operands rewritten to their per-iteration

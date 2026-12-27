@@ -128,6 +128,7 @@ struct BoardEvalCache
     QList<StaticCardRef> etbOtherCounterCards;
     QList<OffBoardStaticRef> offBoardStaticCards;
     bool anyRemoveAllAbilities = false;
+    /// Some static or effect has `RemoveKeyword$`, or grants (or may grant) a static that has it.
     bool anyRemoveKeyword = false;
     bool anyStaticGrantor = false;
     /// R6a: some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
@@ -157,6 +158,9 @@ struct BoardEvalCache
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     std::shared_ptr<const void> parsedAbilityChanges;
+    /// GRANT-STATIC: every static one permanent grants another, per factsWalkFlags() (the walk state the grantors'
+    /// selectors were judged in). The list doesn't depend on the card a ContinuousWalk is about.
+    QHash<int, std::shared_ptr<const void>> grantedStatics;
     QHash<const Server_Card *, rules::AbilityFacts> abilityFacts;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
 

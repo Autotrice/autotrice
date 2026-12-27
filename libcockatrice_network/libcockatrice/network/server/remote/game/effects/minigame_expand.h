@@ -22,6 +22,8 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -42,6 +44,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace minigames
@@ -65,13 +70,8 @@ inline int libraryPosition(const Server_CardZone *deck, int cardId)
 
 inline void announce(GameEventStorage &ges, Server_Player *who, const QString &what, const QString &reason, int value)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-    notice.set_card_name(what.toStdString());
-    notice.set_zone_name(ZoneNames::DECK);
-    notice.set_value(value);
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, who->getPlayerId());
+    effecthandlers::notice(ges, who->getPlayerId(), Event_GameLogNotice::LIBRARY_LOOKED, what, reason, value,
+                           effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
 }
 
 inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int cardId, bool toBottom)
@@ -90,13 +90,101 @@ inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int ca
 // ---------------------------------------------------------------------------------------------------- Clash
 
 /// Links that change the top of a library. A Clash planned after one of them would read a library that is not the one
-/// it will meet, so it is refused rather than guessed.
-inline bool changesLibraryTop(const QString &api)
+/// it will meet, so it is refused rather than guessed. Besides the library APIs, any link whose destination is a
+/// library counts (Memory Lapse's `Counter | Destination$ TopOfLibrary`, a `ChangeZone | LibraryPosition$ 0`): its
+/// Destination$ / DestinationZone$ word names the library (Library, TopOfLibrary, BottomOfLibrary,
+/// ShuffleIntoLibrary), whatever its API. So does any link naming the top card of a library the way the manifest
+/// handler reads it (`Defined$ ValidLibrary Card.TopLibrary+ControlledBy P`, PlayerSpec::topOfLibraryPlayer), whatever
+/// its API. The APIs whose default source is the top of a library (Manifest, ManifestDread and Cloak with no Defined$)
+/// or that draw (Connive, Recruit, Learn) or reveal and bottom it (Ripple) are listed, as the script carries no word.
+inline bool changesLibraryTop(const rules::ScriptAbility &link)
 {
-    static const QSet<QString> apis = {"Draw",    "Mill", "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
-                                       "Shuffle", "Scry", "Surveil", "Cascade",  "Discover",   "Explore",
-                                       "Seek",    "Play", "Clash",   "Repeat",   "RepeatEach", "Rearrange"};
-    return apis.contains(api);
+    static const QSet<QString> apis = {
+        "Draw",     "Mill",          "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
+        "Shuffle",  "Scry",          "Surveil", "Cascade",  "Discover",   "Explore",
+        "Seek",     "Play",          "Clash",   "Repeat",   "RepeatEach", "RearrangeTopOfLibrary",
+        "Manifest", "ManifestDread", "Cloak",   "Connive",  "Recruit",    "Learn",
+        "Ripple"};
+    if (apis.contains(link.api) || link.has(QStringLiteral("LibraryPosition"))) {
+        return true;
+    }
+    for (const auto &param : link.params) {
+        if (!rules::PlayerSpec::topOfLibraryPlayer(param.second).isEmpty()) {
+            return true;
+        }
+    }
+    const QString library = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
+    for (const char *key : {"Destination", "DestinationZone"}) {
+        for (const QString &word : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (word.trimmed().endsWith(library)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// Whether a live replacement line may send a moved card into a library instead (Gravebane Zombie's "if it would die,
+/// put it on top of its owner's library instead"). Then any earlier link that destroys, sacrifices, discards, counters
+/// or kills a card may change a library's top before the Clash reveals it. Reads the lines of the permanents and
+/// command-zone cards (the replacement index), the effects', and the own lines of the cards in hands and on the stack.
+/// Granted lines, which this does not read, count. A line the move verdict can't apply already refuses the move.
+inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    if (!game) {
+        return false;
+    }
+    serverrules::BoardEvalScope scope(game, library);
+    const QString libraryWord = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
+    auto toLibrary = [&](const rules::CardFace &face, const QList<rules::ScriptAbility> &lines) {
+        for (const rules::ScriptAbility &line : lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+            if (spec.kind == rules::ReplacementSpec::Inert || !(spec.events & rules::ReplacementSpec::MoveEvent)) {
+                continue;
+            }
+            if ((spec.redirect.present && spec.redirect.newDestination == libraryWord) ||
+                (spec.moveBody.present && spec.moveBody.newDestination == libraryWord)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+    if (!cache || cache->anyReplacementGrantor) {
+        return true; // granted lines are not read here
+    }
+    serverrules::ensureReplacementIndex(*cache);
+    if (cache->replacementEventsMask & rules::ReplacementSpec::MoveEvent) {
+        for (const serverrules::BoardEvalCache::ReplacementRef &ref : cache->cardsWithReplacements) {
+            if (!ref.card || !(ref.events & rules::ReplacementSpec::MoveEvent) || ref.zone.isEmpty()) {
+                continue; // effects are read below
+            }
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, ref.card);
+            const rules::CardFace *face = ref.card->getFaceDown() ? printed : serverrules::faceOf(library, ref.card);
+            if ((printed && toLibrary(*printed, printed->replacements)) ||
+                (face && toLibrary(*face, face->replacements))) {
+                return true;
+            }
+        }
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(game, library)) {
+            if (!source.face || toLibrary(*source.face, source.lines)) {
+                return true;
+            }
+        }
+    }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        for (const char *zoneName : {ZoneNames::HAND, ZoneNames::STACK}) {
+            const Server_CardZone *zone = player ? player->getZones().value(zoneName, nullptr) : nullptr;
+            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
+                if (printed && !printed->replacements.isEmpty() && toLibrary(*printed, printed->replacements)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 class ClashEffect : public PlannedEffect
@@ -725,9 +813,11 @@ bool expand(const rules::ScriptAbility &link,
 
     // Every earlier library-changing link must be a Draw of a fixed size by the caster; the clash then reveals the
     // card just below the ones drawn (the caster's library is offset by the sum, the opponent's is not).
+    // Any earlier link may also move a card that a replacement line then puts into a library instead.
     int casterDrawn = 0;
+    const bool redirected = !chain.isEmpty() && caster && boardRedirectsMovesToLibrary(caster->getGame(), library);
     for (const rules::ScriptAbility &earlier : chain) {
-        if (!changesLibraryTop(earlier.api)) {
+        if (!redirected && !changesLibraryTop(earlier)) {
             continue;
         }
         bool fixed = earlier.api == QLatin1String("Draw");

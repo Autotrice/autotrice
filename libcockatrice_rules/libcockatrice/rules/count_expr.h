@@ -483,6 +483,20 @@ struct BoardView
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
 
+/// A player's life compared with a number: `life<op><operand>` (`lifeGTX`, `lifeEQ13`, `lifeLTCount$YourLifeTotal`),
+/// op one of EQ NE GE GT LE LT. The one reader of that Forge player property: `PlayerCount...$HasPropertylife...`,
+/// `AttackedTarget$ Opponent.life...` (AttackTargets::isLifeProp narrows it further) and the server's answer for the
+/// attacked player all read it here.
+struct LifeComparison
+{
+    QString op;      ///< EQ NE GE GT LE LT
+    QString operand; ///< an integer, an SVar name or an inline count; never empty and never holding a space
+    /// Unset when @p prop is not that form.
+    static std::optional<LifeComparison> parse(const QString &prop);
+    /// Whether @p life compares true against @p against.
+    [[nodiscard]] bool holds(int life, int against) const;
+};
+
 /**
  * A Forge count expression, the subset the server evaluates: `Count$Valid Creature.YouCtrl`,
  * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidGraveyard,Exile <sel>`,

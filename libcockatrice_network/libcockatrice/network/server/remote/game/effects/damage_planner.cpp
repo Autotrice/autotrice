@@ -249,13 +249,10 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
     if (serverrules::witherDamageActive(game, library)) {
         damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
     }
-    for (const QString &keyword : sourceKeywords) {
-        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-        for (const QString &banned : {QStringLiteral("Lifelink"), QStringLiteral("Deathtouch")}) {
-            if (name == banned) {
-                return QStringLiteral("this spell has %1; resolve it by hand").arg(banned);
-            }
-        }
+    if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(sourceKeywords);
+        kind.lifelink || kind.deathtouch) {
+        return QStringLiteral("this spell has %1; resolve it by hand")
+            .arg(kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
     }
     if (!bodyFirst) {
         if (const effectsupport::EventGateResult gate =

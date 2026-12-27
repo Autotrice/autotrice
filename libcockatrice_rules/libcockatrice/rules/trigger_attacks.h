@@ -60,7 +60,8 @@ struct AttackTargets
     bool any = true; ///< no restriction written
     QList<Alternative> alternatives;
 
-    /// `life<EQ|NE|GE|GT|LE|LT><number or SVar>`: a player life comparison the server evaluates per attacked player.
+    /// `life<GE|GT|LE|LT><SVar>`: a player life comparison (LifeComparison) the server evaluates per attacked player.
+    /// EQ, NE and a numeric operand are not among them.
     [[nodiscard]] static bool isLifeProp(const QString &prop);
     /// Every distinct life property any alternative names.
     [[nodiscard]] QStringList lifeProps() const;

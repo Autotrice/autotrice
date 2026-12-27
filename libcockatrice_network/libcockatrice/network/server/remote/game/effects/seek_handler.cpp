@@ -12,6 +12,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "library_moves.h"
 
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -27,6 +28,9 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using librarymoves::fromVariants;
+using librarymoves::positionOf;
+using librarymoves::toVariants;
 
 namespace
 {
@@ -34,35 +38,6 @@ namespace
 const QString kFamily = QStringLiteral("Seek");
 const QString kIds = QStringLiteral("ids");
 const QString kPositions = QStringLiteral("positions");
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-QVariantList toVariants(const QList<int> &ints)
-{
-    QVariantList list;
-    for (int i : ints) {
-        list.append(i);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ints;
-    for (const QVariant &v : value.toList()) {
-        ints.append(v.toInt());
-    }
-    return ints;
-}
 
 class SeekEffect : public PlannedEffect
 {

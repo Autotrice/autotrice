@@ -71,13 +71,15 @@ public:
     /// CantRegenerate).
     /// R6a: @p playLines reads the `MayPlay$` ones, @p panharmoniconLines the `Panharmonicon` ones, and
     /// @p replacementLines the `AddReplacementEffect$` ones (an `Event$` line each).
+    /// With @p onlyKey only grantors that may grant a line with that parameter count (rules::staticMayCarry).
     StaticGrants(Server_Game *game,
                  const rules::CardScriptLibrary &library,
                  bool costLines = false,
                  bool combatLines = false,
                  bool playLines = false,
                  bool panharmoniconLines = false,
-                 bool replacementLines = false);
+                 bool replacementLines = false,
+                 const QString &onlyKey = {});
 
     [[nodiscard]] bool empty() const
     {
@@ -137,7 +139,10 @@ public:
                          const QStringList *keywords = nullptr,
                          bool keywordsIncomplete = false) const;
 
-    void forEach(const std::function<void(const ContinuousStatic &)> &visit);
+    /// With @p onlyKey the visitor uses no line without that parameter, so a granted line that can't have it may be
+    /// left out. Working out the granted lines reads the facts of every receiver, and those reads start such walks
+    /// again.
+    void forEach(const std::function<void(const ContinuousStatic &)> &visit, const QString &onlyKey = {});
 
 private:
     Server_Game *game;

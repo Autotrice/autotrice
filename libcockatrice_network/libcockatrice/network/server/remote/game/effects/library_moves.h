@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../effect_handler.h"
+#include "../server_abstract_player.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -47,6 +48,16 @@ inline QList<int> libraryIds(const Server_CardZone *deck)
     return ids;
 }
 
+/// The card ids of the top @p n cards of @p deck, top first.
+inline QList<int> topIds(const Server_CardZone *deck, int n)
+{
+    QList<int> ids;
+    for (const Server_Card *card : deck->getCards().mid(0, n)) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
 inline int positionOf(const Server_CardZone *deck, int cardId)
 {
     const QList<Server_Card *> &cards = deck->getCards();
@@ -58,8 +69,51 @@ inline int positionOf(const Server_CardZone *deck, int cardId)
     return -1;
 }
 
-/// Moves the library card with @p cardId from @p player's library to @p target at @p x (the library's own bottom is
-/// size - 1). @p player makes the move; a battlefield target takes the automatic row.
+/// Moves the library card @p cardId from @p libraryOwner's library to @p target at @p x (the library's own bottom is
+/// size - 1), @p mover making the move: only a card a player moves onto their own battlefield is noted as entered,
+/// which its enter triggers and replacements need. A card moved onto the battlefield gets a table row; @p tapped and
+/// @p faceDown apply where named. When @p landedId is set it receives the card's id in @p target, or -1 when the card
+/// did not arrive. Returns true when the move succeeded.
+inline bool moveLibraryCard(Server_AbstractPlayer *mover,
+                            Server_Player *libraryOwner,
+                            GameEventStorage &ges,
+                            int cardId,
+                            Server_CardZone *target,
+                            int x,
+                            bool faceDown = false,
+                            bool tapped = false,
+                            int *landedId = nullptr)
+{
+    Server_CardZone *deck = libraryOwner->getZones().value(ZoneNames::DECK);
+    const int pos = positionOf(deck, cardId);
+    if (pos < 0) {
+        if (landedId) {
+            *landedId = -1;
+        }
+        return false;
+    }
+    Server_Card *card = deck->getCards().at(pos);
+    CardToMove move;
+    move.set_card_id(pos); // the library addresses cards by position
+    if (faceDown) {
+        move.set_face_down(true);
+    }
+    const bool table = target->getName() == QLatin1String(ZoneNames::TABLE);
+    if (tapped && table) {
+        move.set_tapped(true);
+    }
+    const qsizetype libraryBefore = deck->getCards().size();
+    // RespOk is also what a refused enter onto a battlefield answers (the card stays), so the library must have shrunk.
+    const bool moved =
+        mutators::moveCard(mover, ges, deck, {&move}, target, x, table ? kAutoTableRow : 0) == Response::RespOk &&
+        (!table || deck->getCards().size() < libraryBefore);
+    if (landedId) {
+        *landedId = moved && target->getCard(card->getId()) ? card->getId() : -1;
+    }
+    return moved;
+}
+
+/// Convenience for a library owner moving one of their own cards.
 inline bool moveFromLibrary(Server_Player *player,
                             GameEventStorage &ges,
                             int cardId,
@@ -67,19 +121,7 @@ inline bool moveFromLibrary(Server_Player *player,
                             int x,
                             bool faceDown = false)
 {
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return false;
-    }
-    CardToMove move;
-    move.set_card_id(pos); // the library addresses cards by position
-    if (faceDown) {
-        move.set_face_down(true);
-    }
-    return mutators::moveCard(player, ges, deck, {&move}, target, x,
-                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
-           Response::RespOk;
+    return moveLibraryCard(player, player, ges, cardId, target, x, faceDown);
 }
 
 /// Moves a card from @p from back into @p player's library at @p x.

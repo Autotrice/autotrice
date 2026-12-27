@@ -71,8 +71,8 @@ TEST(TurnFaceDownSpec, RealCards)
         bool handled;        ///< its SetState line is supported (other lines of the card may not be)
         bool sample = false; ///< every line of the card is supported
     };
-    // Obscuring Aether is not a sample: its `ValidSpell$ Spell.isCastFaceDown` cost reduction is refused since #1078
-    // (W23-1), on purpose. Before that the filter was ignored, which would have given every creature spell {1} less.
+    // Obscuring Aether is not a sample: its `ValidSpell$ Spell.isCastFaceDown` cost reduction is accepted only in the
+    // pricing seam (reducecost_amount_test), and other lines of the card are not all supported.
     for (const Card &card :
          {Card{"b/backslide", true, true}, Card{"m/master_of_the_veil", true, true},
           Card{"m/mischievous_quanar", true, true}, Card{"o/obscuring_aether", true},
