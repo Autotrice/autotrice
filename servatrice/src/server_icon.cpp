@@ -1,5 +1,7 @@
 #include "server_icon.h"
 
+#include "image_magic.h"
+
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QImage>
@@ -12,12 +14,6 @@ namespace servericon
 
 namespace
 {
-
-bool looksLikePngOrJpeg(const QByteArray &bytes)
-{
-    static const QByteArray png("\x89PNG\r\n\x1a\n", 8);
-    return bytes.startsWith(png) || bytes.startsWith(QByteArray("\xff\xd8\xff", 3));
-}
 
 bool hasUnsafeUrlChar(const QString &s)
 {
@@ -45,7 +41,7 @@ Prepared prepareImage(const QByteArray &upload, const Limits &limits)
         result.rejection = Rejection::TooLarge;
         return result;
     }
-    if (!looksLikePngOrJpeg(upload)) {
+    if (!servatrice::looksLikePngOrJpeg(upload)) {
         result.rejection = Rejection::NotAnImage;
         return result;
     }

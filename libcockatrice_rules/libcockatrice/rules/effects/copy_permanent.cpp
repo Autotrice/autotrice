@@ -17,11 +17,12 @@
 // player the RepeatEach pass is on. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
 // `AddKeywords$`, `SetPower$`, `SetToughness$`) are copy mods on the tokens. `AtEOT$ Exile|Sacrifice|Destroy` acts
 // on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who creates the tokens.
-// `NumCopies$` may be an SVar the server computes at resolve (countIsComputable). `NewName$` on a Clone (and on an
-// enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b); `GainThisAbility$ True` on an activated Clone
-// is kept as the copy's own ability (CopyMods::grantedAbility); the triggered `DB$` form (`AddSVars$` naming its own
-// SVar) keeps the host's trigger and the listed SVars, the handler refuses at resolve when the host has no such
-// trigger; `AddSVars$` without it and a Clone `Duration$` other than `UntilEndOfTurn` / `UntilYourNextTurn` stay manual
+// `NumCopies$` may be an SVar the server computes at resolve (CopySpec::numCopiesComputable). `NewName$` on a Clone
+// (and on an enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b); `GainThisAbility$ True` on an
+// activated Clone is kept as the copy's own ability (CopyMods::grantedAbility); the triggered `DB$` form (`AddSVars$`
+// naming its own SVar) keeps the host's trigger and the listed SVars, the handler refuses at resolve when the host
+// has no such trigger; `AddSVars$` without it and a Clone `Duration$` other than `UntilEndOfTurn` /
+// `UntilYourNextTurn` stay manual
 // (an end-of-turn Clone reverts at cleanup, an until-your-next-turn one at the controller's next turn start).
 // `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens, apart from a
 // `ConditionDefined$ Remembered | ConditionPresent$ Card.<Type>` gate on a targeted copy (t8-927; read from the
@@ -50,20 +51,6 @@ namespace rules
 
 namespace
 {
-
-/// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's event
-/// or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the chain. A
-/// value of the target needs this link to target a permanent. Keep in step with copy_permanent_handler.cpp.
-bool countIsComputable(const CopySpec &spec)
-{
-    const CountExpr &n = spec.numCopiesExpr;
-    const bool targetsPermanent = !spec.validTgts.isEmpty() && !spec.targetsController();
-    return n.isSupported() && (!n.usesTarget() || targetsPermanent) && !n.usesParentTarget() &&
-           !n.usesTriggerRememberedCmc() && !n.usesTriggerLifeAmount() && !n.usesTriggerDamageAmount() &&
-           !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
-           !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
-           !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
-}
 
 /// The `Defined$` subjects the CopyPermanent handler actually plans (copy_permanent_handler.cpp's plan): the
 /// ability's own permanent (`Self`), the trigger's card or batch (`TriggeredCard*`), the cards an earlier link
@@ -181,7 +168,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (!targeted && DefinedSpec::parse(spec.defined).kind == DefinedSpec::ValidCards) {
             reasons.append(DefinedSpec::parse(spec.defined).reasons(ability.api, true)); // P4b: selector parts
         }
-        if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
+        if (spec.numCopiesIsExpr ? !spec.numCopiesComputable() : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
         }
         // `TokenAttacking$ True` joins the combat for a copy the caster makes from a single source, a remembered or

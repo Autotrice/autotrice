@@ -645,14 +645,6 @@ const QStringList &cardTypeWords()
     return words;
 }
 
-/// The permanent card types (CR 205.2a): the card types a permanent can have. `$CardTypesPermanent` counts only
-/// these, so an instant or sorcery card is not one (Matzalantli, Korvold).
-const QStringList &permanentCardTypeWords()
-{
-    static const QStringList words = {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"};
-    return words;
-}
-
 /// The planeswalker types (CR 205.3j), which tell them apart from the creature types of a planeswalker that is also a
 /// creature.
 const QSet<QString> &planeswalkerTypes()
@@ -756,7 +748,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 if (!card.typesKnown || card.typesMutable) {
                     return false; // the type line can't be trusted, so the count would be a guess
                 }
-                for (const QString &word : node.cardTypesPermanent ? permanentCardTypeWords() : cardTypeWords()) {
+                for (const QString &word : node.cardTypesPermanent ? permanentTypeWords() : cardTypeWords()) {
                     if (card.types.contains(word)) {
                         typesSeen.insert(word);
                     }

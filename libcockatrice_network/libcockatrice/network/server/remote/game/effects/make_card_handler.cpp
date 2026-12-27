@@ -41,17 +41,6 @@ const QString kFamily = QStringLiteral("MakeCard");
 /// Draft offers this many cards from the spellbook.
 constexpr int kDraftOffered = 3;
 
-/// The card with id @p id in @p zone. A library addresses cards by position, so it is searched by id.
-Server_Card *findById(Server_CardZone *zone, int id)
-{
-    for (Server_Card *card : zone->getCards()) {
-        if (card->getId() == id) {
-            return card;
-        }
-    }
-    return nullptr;
-}
-
 class MakeCardEffect : public PlannedEffect
 {
 public:
@@ -403,7 +392,7 @@ public:
             return QStringLiteral("the player who conjured is no longer in the game");
         }
         for (const QVariant &id : step.data.value(QStringLiteral("ids")).toList()) {
-            if (!findById(zone, id.toInt())) {
+            if (!effectsupport::cardInZone(zone, id.toInt())) {
                 return QStringLiteral("a conjured card has left %1").arg(zone->getName());
             }
         }
@@ -416,7 +405,7 @@ public:
         Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zone")).toString());
         const QVariantList ids = step.data.value(QStringLiteral("ids")).toList();
         for (int i = int(ids.size()) - 1; i >= 0; --i) {
-            Server_Card *card = findById(zone, ids[i].toInt());
+            Server_Card *card = effectsupport::cardInZone(zone, ids[i].toInt());
             if (!card) {
                 continue;
             }

@@ -1084,6 +1084,17 @@ CopyEndStepTrigger CopyEndStepTrigger::of(const QString &value)
     return trigger;
 }
 
+bool CopySpec::numCopiesComputable() const
+{
+    const CountExpr &n = numCopiesExpr;
+    const bool targetsPermanent = !validTgts.isEmpty() && !targetsController();
+    return n.isSupported() && (!n.usesTarget() || targetsPermanent) && !n.usesParentTarget() &&
+           !n.usesTriggerRememberedCmc() && !n.usesTriggerLifeAmount() && !n.usesTriggerDamageAmount() &&
+           !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
+           !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
+           !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
+}
+
 /// COPY-PLAYER-TARGET: `ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl` targets a player and copies
 /// that player's cards. The arrow is a player, not a card, so the card selector never reads it; the copy handler
 /// matches the cards with the targeted player set.

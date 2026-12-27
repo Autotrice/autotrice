@@ -89,17 +89,6 @@ bool hasRepeatStop(const rules::ScriptAbility &link)
 namespace
 {
 
-/// The zone a `Valid<Zone>` count reads: `Count$Valid` counts the battlefield, `Count$ValidExile` exile, and so on.
-/// Empty when the suffix names no zone. Parity with rules/effects/repeat.cpp.
-QString countedZone(const QString &validSuffix)
-{
-    static const QSet<QString> zones = {"Exile", "Hand", "Graveyard", "Library", "Command", "Stack"};
-    if (validSuffix.isEmpty() || validSuffix == QLatin1String("Battlefield")) {
-        return QStringLiteral("Battlefield");
-    }
-    return zones.contains(validSuffix) ? validSuffix : QString();
-}
-
 /// Counts the planned Remembered or Imprinted set in the zone a `Count$Valid<Zone> ...Is(Remembered|Imprinted)`
 /// check names, when the pass puts the set there (the same model the support check reads). @p zone is the match of
 /// that form against the check's SVar body.
@@ -112,7 +101,7 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
     if (!ctx.remembered || !ctx.library) {
         return false;
     }
-    const QString counted = countedZone(zone.captured(1));
+    const QString counted = rules::countedZone(zone.captured(1));
     const bool imprinted = zone.captured(2) == QLatin1String("Imprinted");
     static const QMap<QString, QString> noSvars;
     const QPair<QString, QString> zones = rules::plannedSetZones(pass, ctx.svars ? *ctx.svars : noSvars);

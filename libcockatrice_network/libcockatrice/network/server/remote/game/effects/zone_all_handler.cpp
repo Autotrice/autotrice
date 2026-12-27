@@ -388,17 +388,6 @@ QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
     }
 }
 
-/// Card ids don't index a hidden zone (a library), so undo looks the card up by walking it.
-Server_Card *cardIn(const Server_CardZone *zone, int id)
-{
-    for (Server_Card *card : zone->getCards()) {
-        if (card->getId() == id) {
-            return card;
-        }
-    }
-    return nullptr;
-}
-
 /// "Shuffle your ... into your library" shuffles even when nothing was there to move: true when every
 /// alternative of @p valid names only the caster's cards.
 bool onlyCastersCards(const QString &valid, bool fromBattlefield)
@@ -409,26 +398,6 @@ bool onlyCastersCards(const QString &valid, bool fromBattlefield)
         }
     }
     return true;
-}
-
-/// Owner of @p card on @p holder's zone, reading an "Owner: name" annotation when present. Returns nullptr when the
-/// annotation names nobody in @p game.
-Server_Player *ownerOfCard(Server_Game *game, const Server_Card *card, Server_Player *holder)
-{
-    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
-    const QRegularExpressionMatch match = ownerRegex.match(card->getAnnotation());
-    if (!match.hasMatch()) {
-        return holder;
-    }
-    const QString name = match.captured(1).trimmed();
-    for (Server_AbstractPlayer *p : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(p);
-        if (player && player->getUserInfo() &&
-            QString::compare(QString::fromStdString(player->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
-            return player;
-        }
-    }
-    return nullptr;
 }
 
 struct SelectorAlt
@@ -998,7 +967,7 @@ public:
             // battlefield; known whenever the resolve has a targeted player.
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer && ctx.targetPlayer == holder;
-            cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
+            cardOwner = fromBattlefield ? effectsupport::cardOwner(ctx.game, card, holder) : holder;
             if (cardOwner) {
                 facts.ownerKnown = true;
                 facts.ownerId = cardOwner->getPlayerId();
@@ -1412,7 +1381,8 @@ public:
                 (gainControl && holder != owner && !owner->getZones().value(ZoneNames::TABLE))) {
                 return QStringLiteral("a player's zones are no longer available");
             }
-            const Server_Card *card = cardIn(zone, step.cardId >= 0 ? step.cardId : cards[i + 1].toInt());
+            const Server_Card *card =
+                effectsupport::cardInZone(zone, step.cardId >= 0 ? step.cardId : cards[i + 1].toInt());
             if (!card) {
                 return QStringLiteral("a card the spell moved is no longer in %1's %2")
                     .arg(zonePlayer->getPlayerName(), zoneName);
@@ -1432,7 +1402,8 @@ public:
             Server_Player *owner = findLivePlayer(game, cards[i].toInt());
             Server_CardZone *fromZone = (gainControl ? holder : owner)->getZones().value(zoneName);
             Server_CardZone *home = owner->getZones().value(fromName);
-            Server_Card *card = cardIn(fromZone, step.cardId >= 0 ? step.cardId : cards[i + 1].toInt());
+            Server_Card *card =
+                effectsupport::cardInZone(fromZone, step.cardId >= 0 ? step.cardId : cards[i + 1].toInt());
             if (!card) {
                 continue;
             }
