@@ -135,6 +135,11 @@ struct CardFace
     bool basePowerToughness(int &power, int &toughness) const;
 };
 
+/// Cleave (CR 702.145): the index in `face.abilities` of the `SP$` line a cast runs: the normal spell line, or the
+/// cleave line (a second `SP$` line marked `NonBasicSpell$ True`) when @p cleave is true. Returns -1 when the face has
+/// no such line; @p multiple says the face has several `SP$` lines in a shape this can't pair (normal and cleave).
+int spellAbilityIndexForCast(const CardFace &face, bool cleave, bool *multiple = nullptr);
+
 /// Whether the spell @p face is cast as can have one target at most, so the first target chosen is its only one. False
 /// when it could take more (TargetMax$, a second targeted step, modes) or the script does not settle it.
 bool spellTakesOneTarget(const CardFace &face);

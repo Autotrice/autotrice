@@ -250,6 +250,20 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
             entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
         }
     }
+    const int cleaveIndex = rules::spellAbilityIndexForCast(face, true);
+    if (cleaveIndex >= 0) {
+        const rules::ScriptAbility &cleaveLine = face.abilities[cleaveIndex];
+        const QString cost = cleaveLine.param(QStringLiteral("Cost")).trimmed();
+        const QString shown = cleaveLine.param(QStringLiteral("CostDesc")).trimmed();
+        Response_CardSupport::AltCost *entry = out.add_alt_costs();
+        entry->set_index(index++);
+        entry->set_text(QStringLiteral("Cleave %1")
+                            .arg(shown.isEmpty() ? costLabel(cost) : shown)
+                            .left(MAX_TEXT_LENGTH)
+                            .toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_automated(true);
+    }
 }
 
 } // namespace

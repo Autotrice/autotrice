@@ -1209,9 +1209,8 @@ rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLi
 /// it can't be paid): a face-down object, whose hidden face is not read (CR 708.2a), a copy made without one, a face
 /// with no `ManaCost:`. Nothing when the card is gone or its cost can't be read. A card an earlier link of the resolve
 /// puts onto the battlefield is read as what it will be there (@p planned): a Clone has the copied creature's cost.
-std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &library,
-                                               const Server_Card *card,
-                                               const RememberedCards *planned)
+std::optional<rules::ManaCost>
+manaCostToPrice(const rules::CardScriptLibrary &library, const Server_Card *card, const RememberedCards *planned)
 {
     if (!card) {
         return std::nullopt;
@@ -4638,14 +4637,11 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         }
         sourcePermanent = startCard->getOfferedTriggerSource();
     } else {
-        int spell = -1;
-        for (int i = 0; i < face.abilities.size(); ++i) {
-            if (face.abilities[i].kind == QLatin1String("SP")) {
-                if (spell != -1) {
-                    return Drawn::Unknown; // several modes
-                }
-                spell = i;
-            }
+        bool multiple = false;
+        const bool cleave = startCard->getAltCostPaid() > 0 && rules::spellAbilityIndexForCast(face, true) >= 0;
+        const int spell = rules::spellAbilityIndexForCast(face, cleave, &multiple);
+        if (multiple || (spell < 0 && cleave)) {
+            return Drawn::Unknown; // several modes
         }
         if (spell == -1) {
             // An Aura spell targets what its `K:Enchant:<restriction>` keyword says (303.4a).
@@ -9840,14 +9836,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             delayedPlayers = card->getRememberedPlayers();
             castRemembersPlayers = true;
         }
-        int spell = -1;
-        for (int i = 0; i < face.abilities.size(); ++i) {
-            if (face.abilities[i].kind == QLatin1String("SP")) {
-                if (spell != -1) {
-                    return QStringLiteral("this spell has several modes; resolve it by hand");
-                }
-                spell = i;
-            }
+        bool multipleSpells = false;
+        const bool cleaveCast = card->getAltCostPaid() > 0 && rules::spellAbilityIndexForCast(face, true) >= 0;
+        const int spell = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
+        if (multipleSpells) {
+            return QStringLiteral("this spell has several modes; resolve it by hand");
         }
         if (cursor && cursor->castProbe && (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
             return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
@@ -12409,7 +12402,7 @@ QString runResolveSegment(SegmentContext &seg,
         QSet<const Server_Card *> plannedDiscarded;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
-        QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
+        QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
         QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
@@ -18062,16 +18055,13 @@ static bool targetedLinks(const rules::CardFace &face,
                           Response_ValidTargets::Status &status,
                           QString &reason)
 {
-    int spellIdx = -1;
-    for (int i = 0; i < face.abilities.size(); ++i) {
-        if (face.abilities[i].kind == QLatin1String("SP")) {
-            if (spellIdx != -1) {
-                status = Response_ValidTargets::UNSUPPORTED;
-                reason = QStringLiteral("this spell has several modes");
-                return false;
-            }
-            spellIdx = i;
-        }
+    bool multipleSpells = false;
+    const bool cleaveCast = spell && spell->getAltCostPaid() > 0 && rules::spellAbilityIndexForCast(face, true) >= 0;
+    const int spellIdx = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
+    if (multipleSpells) {
+        status = Response_ValidTargets::UNSUPPORTED;
+        reason = QStringLiteral("this spell has several modes");
+        return false;
     }
     status = Response_ValidTargets::NO_TARGETS;
     if (spellIdx == -1) {

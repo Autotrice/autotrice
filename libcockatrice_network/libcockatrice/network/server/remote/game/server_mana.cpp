@@ -6310,6 +6310,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     } backFaceHold;
     rules::ScriptAbility spellAbility;
+    bool cleaveAlt = false; ///< the cast pays a Cleave line's alternative cost
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
     castFacts.known = true;
@@ -6485,12 +6486,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     costProblems << QStringLiteral("cost:no-ability");
                 }
             } else {
+                cleaveAlt = request.altCost && rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
+                const int spellIndex = rules::spellAbilityIndexForCast(*spellFace, cleaveAlt);
                 rules::ScriptAbility spellLine;
-                for (const rules::ScriptAbility &ability : spellFace->abilities) {
-                    if (ability.kind == QLatin1String("SP")) {
-                        spellLine = ability;
-                        break;
-                    }
+                if (spellIndex >= 0) {
+                    spellLine = spellFace->abilities[spellIndex];
                 }
                 spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
@@ -6867,6 +6867,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // The alternative costs are the front face's, also when the client already set the back face.
         QList<rules::AlternativeCostStatic> alts =
             rules::AlternativeCostStatic::forSpell(onBackFace ? *frontFace : *spellFace);
+        if (cleaveAlt) {
+            if (!alts.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                  QStringLiteral("cleave beside another alternative cost: the payer can't pick which"),
+                                  QStringLiteral("mana"));
+                return refusedPayment(result, QStringLiteral("alt-cost: cleave and another alternative cost can't be "
+                                                             "told apart: pay by hand"));
+            }
+            const int cleaveIndex = rules::spellAbilityIndexForCast(*spellFace, true);
+            rules::AlternativeCostStatic cleaveCost;
+            cleaveCost.valid = true;
+            cleaveCost.cost = rules::Cost::forSpell(*spellFace, spellFace->abilities[cleaveIndex]);
+            alts.append(cleaveCost);
+        }
         // GRAVEYARD-KEYWORDS: a Harmonize a Pump granted the card in the graveyard is offered like a printed one, so
         // the tap-a-creature reduction below reads it.
         if (const rules::AltCastSpec granted =
