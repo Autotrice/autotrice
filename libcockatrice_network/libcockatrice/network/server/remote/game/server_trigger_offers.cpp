@@ -466,6 +466,24 @@ bool putByOwnTrigger(const Server_Game *game, const TriggerEvent &event, const S
     }
     return serverrules::resolveCausedEvent(game->lastResolveRecord(), watcher->getId(), subject->getId());
 }
+
+/// Mode$ Championed: whether @p record is the resolve of a trigger of the permanent @p sourceCardId and it took the
+/// card @p cardId off a battlefield (the exile a Champion keyword's ChampionExile link makes).
+bool resolveTookFromBattlefield(const ResolveRecord &record, int sourceCardId, int cardId)
+{
+    if (record.spellSnapshot.offeredTriggerSourceId == sourceCardId) {
+        for (const ResolveUndoStep &step : record.steps) {
+            for (const ResolveSnapshotCard &left : step.leftBattlefield) {
+                if (left.cardId == cardId || left.movedCardId == cardId) {
+                    return true;
+                }
+            }
+        }
+    }
+    return std::any_of(record.members.cbegin(), record.members.cend(), [&](const ResolveRecord &member) {
+        return resolveTookFromBattlefield(member, sourceCardId, cardId);
+    });
+}
 } // namespace
 
 namespace serverrules
@@ -668,14 +686,59 @@ void offerTriggers(Server_Game *game,
         }
     } hauntLinkSweep{game};
 
+    // Mode$ Championed (CR 702.72): a card a champion exiled to pay its cost. The exile is the ZoneChanged its own
+    // resolve made (the Champion keyword's ChampionExile link), so the event is derived from it: the champion is the
+    // subject and the exiled card rides in the explored slot. Nothing is derived when the champion was sacrificed.
+    QList<TriggerEvent> championedEvents;
+    if (game->getCommandResolveDepth() > 0 && game->hasResolveHistory()) {
+        for (const TriggerEvent &e : rawEvents) {
+            const auto *exiled = qobject_cast<const Server_Card *>(e.subject.data());
+            if (e.kind != rules::TriggerSpec::Event::ZoneChanged || !exiled || e.originZone != ZoneNames::TABLE ||
+                e.destinationZone != ZoneNames::EXILE) {
+                continue;
+            }
+            for (Server_AbstractPlayer *abstractPlayer : game->getPlayers().values()) {
+                const auto *player = qobject_cast<const Server_Player *>(abstractPlayer);
+                if (!player) {
+                    continue;
+                }
+                for (Server_Card *champion : serverrules::permanentsOf(player)) {
+                    const rules::CardFace *face = serverrules::printedFaceOf(*library, champion);
+                    if (champion == exiled || !face || !face->svars.contains(QStringLiteral("ChampionExile")) ||
+                        !resolveTookFromBattlefield(game->lastResolveRecord(), champion->getId(), exiled->getId())) {
+                        continue;
+                    }
+                    TriggerEvent championed;
+                    championed.kind = rules::TriggerSpec::Event::Championed;
+                    championed.subject = champion;
+                    championed.subjectZoneChanges = champion->getZoneChanges();
+                    championed.name = champion->getName();
+                    championed.activeFace = champion->getActiveFace();
+                    championed.providerId = champion->getProviderId();
+                    championed.controllerId = player->getPlayerId();
+                    championed.turnPlayerId = game->getActivePlayer();
+                    championed.facts = serverrules::factsOf(*library, champion, true);
+                    championed.exploredCard = const_cast<Server_Card *>(exiled);
+                    championed.exploredFacts = e.facts;
+                    championed.exploredKnown = true;
+                    championedEvents.append(championed);
+                }
+            }
+        }
+    }
+    QList<TriggerEvent> withChampioned;
+    if (!championedEvents.isEmpty()) {
+        withChampioned = rawEvents + championedEvents;
+    }
+    const QList<TriggerEvent> &baseEvents = championedEvents.isEmpty() ? rawEvents : withChampioned;
     QList<TriggerEvent> expandedEvents;
-    const QList<TriggerEvent> *eventsPtr = &rawEvents;
-    const bool hasCreatedToken = std::any_of(rawEvents.cbegin(), rawEvents.cend(), [](const TriggerEvent &e) {
+    const QList<TriggerEvent> *eventsPtr = &baseEvents;
+    const bool hasCreatedToken = std::any_of(baseEvents.cbegin(), baseEvents.cend(), [](const TriggerEvent &e) {
         return e.kind == rules::TriggerSpec::Event::Entered && e.token && !e.faceDown;
     });
     if (hasCreatedToken) {
-        expandedEvents.reserve(rawEvents.size() * 3);
-        for (const TriggerEvent &e : rawEvents) {
+        expandedEvents.reserve(baseEvents.size() * 3);
+        for (const TriggerEvent &e : baseEvents) {
             expandedEvents.append(e);
             if (e.kind == rules::TriggerSpec::Event::Entered && e.token && !e.faceDown) {
                 TriggerEvent created = e;
@@ -2476,7 +2539,8 @@ void offerTriggers(Server_Game *game,
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (event.kind == rules::TriggerSpec::Event::BecomesSaddled) {
                 context.firstTimeSaddled = event.firstTimeSaddled;
-            } else if (event.kind == rules::TriggerSpec::Event::Explores) {
+            } else if (event.kind == rules::TriggerSpec::Event::Explores ||
+                       event.kind == rules::TriggerSpec::Event::Championed) {
                 // ValidExplored$ judges the revealed card as this watcher's controller sees it.
                 const int watcherId = watcher.controller->getPlayerId();
                 context.explored = event.exploredFacts;
@@ -3904,6 +3968,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // performed by their handler during a resolve.
         Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,
         Event::Investigated, Event::Connives, Event::Discover,
+        // Championed: derived from a champion's own exile resolve (the ZoneChanged it made).
+        Event::Championed,
         // A manifest dread and a library search are performed by their handler during a resolve.
         Event::ManifestDread, Event::SearchedLibrary,
         // A counterspell resolved by an effect (Step::Counter in the resolver).
