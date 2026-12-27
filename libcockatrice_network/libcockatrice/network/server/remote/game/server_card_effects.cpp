@@ -5242,22 +5242,9 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
     return false;
 }
 
-/// t8-995b (CR 608.2c): true when @p earlier is known to ask nothing when the chain runs: a spacer, a life change, a
-/// draw, a planar die's result or a Cleanup, with no "may" (`Optional$`) and no `UnlessCost$`. Anything else (a Dig or
-/// ChangeZone pick from any zone, a chosen Discard or Sacrifice, Scry, Surveil, GenericChoice, a moved card the player
-/// is asked about, an UnlessCost$ ...) may ask its question at resolve time, so a vote after it waits for it.
-bool neverAsksAtResolveTime(const rules::ScriptAbility &earlier)
-{
-    static const QSet<QString> quiet = {
-        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
-        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
-    return quiet.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
-           !earlier.has(QStringLiteral("UnlessCost"));
-}
-
-/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain is not known to be quiet
-/// (neverAsksAtResolveTime), so the vote has to be asked after it, not while the chain is planned. Card and player
-/// votes and EachVote$ passes keep asking at plan time.
+/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain may ask its question when the
+/// chain runs (rules::voteWaitsFor), so the vote has to be asked after it, not while the chain is planned. Card and
+/// player votes and EachVote$ passes keep asking at plan time.
 bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
@@ -5266,7 +5253,7 @@ bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<r
         return false;
     }
     return std::any_of(chain.cbegin(), chain.cend(),
-                       [](const rules::ScriptAbility &earlier) { return !neverAsksAtResolveTime(earlier); });
+                       [](const rules::ScriptAbility &earlier) { return rules::voteWaitsFor(earlier); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
