@@ -241,6 +241,10 @@ struct PlayerSpec
     QString compareToForm;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
+    /// `Player.Opponent+controlsLegendary.Creature_EQ0+controlsPlaneswalker_LE0`: further counted board properties
+    /// the player must also satisfy (this spec's own kind / selector / count is the first). Each entry carries only its
+    /// kind, selector and count; the base is the spec's own.
+    QList<PlayerSpec> allOf;
 
     static PlayerSpec parse(const QString &value);
 

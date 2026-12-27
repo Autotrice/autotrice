@@ -13,11 +13,13 @@
 #include "server_life_statics.h"
 #include "server_player.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <limits>
 
 namespace mutators
 {
@@ -247,7 +249,20 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
         undo->playerId = player->getPlayerId();
         undo->lifeDelta = delta;
     }
-    player->changeLife(delta, ges);
+    // A forward gain (after replacements; damage is never one) offers LifeGained triggers once, however large (CR
+    // 603.2, 119.9). Noted before the change so FirstTime$ sees the turn's earlier gains; the event also records the
+    // history. Undo calls Server_Player::changeLife directly and offers nothing.
+    // Only a gain that really lands counts: no life counter, or a counter already at its limit, gains nothing.
+    int actualGain = 0;
+    if (delta > 0 && !isDamage && game && player->hasLifeCounter()) {
+        actualGain =
+            int(std::min<long long>(delta, (long long)std::numeric_limits<int>::max() - player->getLifeTotal()));
+    }
+    const bool offersGain = actualGain > 0;
+    if (offersGain) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), actualGain);
+    }
+    player->changeLife(delta, ges, !offersGain);
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);
     }
