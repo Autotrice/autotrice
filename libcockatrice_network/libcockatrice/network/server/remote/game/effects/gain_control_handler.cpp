@@ -557,7 +557,7 @@ public:
                 shared = shared || (first.types.contains(kind) && second.types.contains(kind));
             }
             if (!shared) {
-                return QStringLiteral("these permanents must share a card type; exchange them by hand");
+                return {}; // CR 701.12b: targets that share no named card type: nothing is exchanged
             }
         }
         if (!spec.relatedProperty.isEmpty()) {
@@ -566,14 +566,12 @@ public:
                     return QStringLiteral("can't compare the permanents' powers; exchange them by hand");
                 }
                 if (second.power > first.power) {
-                    return QStringLiteral("the target's power must be less than or equal to the parent target's; "
-                                          "exchange them by hand");
+                    return {}; // the target no longer has the required power: nothing is exchanged
                 }
             } else if (!first.cmcKnown || !second.cmcKnown) {
                 return QStringLiteral("can't compare the permanents' mana values; exchange them by hand");
             } else if (second.cmc > first.cmc) {
-                return QStringLiteral("the target's mana value must be less than or equal to the parent target's; "
-                                      "exchange them by hand");
+                return {}; // the target no longer has the required mana value: nothing is exchanged
             }
         }
         const QString sourceName = ctx.sourceLabel();
@@ -702,8 +700,8 @@ public:
             chosenStep = *ctx.remembered->chosenRight ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
         }
         const int towardTaker = massTake || spec.randomPlayer ? 0
-                                : !spec.toOwner          ? int(seats.size()) - chosenStep
-                                                         : int(seats.size()) - 1;
+                                : !spec.toOwner               ? int(seats.size()) - chosenStep
+                                                              : int(seats.size()) - 1;
         // `ChangeController$ Random`: the draw is among the players still in the game.
         QList<Server_Player *> randomSeats;
         for (Server_Player *seat : seats) {
@@ -964,7 +962,7 @@ public:
                  .isEmpty()) {
             return QStringLiteral("this change of control is done by hand");
         }
-        const rules::ControlSpec spec = rules::ControlSpec::parse(link);
+        const rules::ControlSpec spec = rules::ControlSpec::parse(link, false, ctx.svars);
         if (!spec.allValid.isEmpty()) {
             return planAll(spec, ctx, out);
         }
