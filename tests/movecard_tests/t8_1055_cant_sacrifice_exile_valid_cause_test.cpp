@@ -28,10 +28,10 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -385,10 +385,10 @@ TEST(T81055CantSacrificeParser, TriggeredCauseNeedsForCostFalse)
     EXPECT_TRUE(reasons("Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl | "
                         "ForCost$ False")
                     .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl")
-                     .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ CantExile | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasons("Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl").isEmpty());
+    EXPECT_FALSE(
+        reasons("Mode$ CantExile | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl").isEmpty());
 }
 
 } // namespace
