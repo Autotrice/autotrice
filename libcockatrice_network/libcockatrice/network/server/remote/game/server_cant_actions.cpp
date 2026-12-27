@@ -174,7 +174,23 @@ bool drawsFromBottom(const Server_Player *player)
     return fromBottom;
 }
 
-bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer)
+namespace
+{
+/// True when a `ValidCause$ Triggered.YouCtrl` static controlled by @p controller covers the cause: a triggered ability
+/// (named by @p causeTriggered, or the one resolving now) that @p controller controls. The causing player is
+/// @p causePlayer, or the controller of the effect resolving now.
+bool triggeredByController(const Server_Game *game, bool causeTriggered, const Server_Player *causePlayer,
+                           const Server_Player *controller)
+{
+    if (!causeTriggered && !game->isResolvingTriggered()) {
+        return false;
+    }
+    const int causeId = causePlayer ? causePlayer->getPlayerId() : game->getResolvingControllerId();
+    return controller && causeId == controller->getPlayerId();
+}
+} // namespace
+
+bool canExile(const Server_Card *card, Server_Player *causePlayer, bool causeTriggered)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
         return true;
@@ -193,7 +209,43 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
                   const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(ability);
-                  if (!spec.isSupported()) {
+                  if (!spec.isSupported() || !spec.exile || !spec.causeTriggered ||
+                      !triggeredByController(game, causeTriggered, causePlayer, controller) ||
+                      (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, source, effect)) ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer, bool causeTriggered)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *effect) {
+                  const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(ability);
+                  if (!spec.isSupported() || spec.exile) {
+                      return false;
+                  }
+                  // `ValidCause$ Triggered.YouCtrl`: only a triggered ability its controller controls, never a cost.
+                  if (spec.causeTriggered &&
+                      (forCost || !triggeredByController(game, causeTriggered, causePlayer, controller))) {
                       return false;
                   }
                   const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
@@ -234,7 +286,7 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
             const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
                                       (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
                                       (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
-            if (!spec.isSupported() || !causeMatches ||
+            if (!spec.isSupported() || spec.exile || spec.causeTriggered || !causeMatches ||
                 (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, card)) ||
                 !conditionHolds(game, *library, players, spec.condition, *line.face, controller, card)) {
                 continue;
