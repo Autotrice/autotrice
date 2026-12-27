@@ -55,6 +55,7 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
@@ -77,33 +78,42 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     if (keywordRemovalWalk || keywordWalkActive()) {
         return removals;
     }
-    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
-        serverrules::ensureStaticIndex(*cache);
-        bool animated = false; // 687b: an Animate buff's static can take a keyword too
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            animated = animated || !buff.addStatics.isEmpty();
+    bool possible = false; // 687b: an Animate buff's static can take a keyword too
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        possible = possible || !buff.addStatics.isEmpty();
+    }
+    // The walk below keeps nothing it reads (readingHalfway), so it only runs when some line, printed or granted, may
+    // take a keyword away: with it a board of N permanents costs about N^3 (#4319).
+    if (!possible) {
+        if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+            serverrules::ensureStaticIndex(*cache);
+            possible = cache->anyRemoveKeyword;
+        } else {
+            possible = serverrules::boardStaticMayCarry(game, library, QStringLiteral("RemoveKeyword"));
         }
-        if (!cache->anyStaticGrantor && !cache->anyRemoveKeyword && !animated) {
-            return removals;
-        }
+    }
+    if (!possible) {
+        return removals;
     }
     keywordRemovalWalk = true;
     ContinuousWalk walk(game, library, card);
-    walk.forEach([&](const ContinuousStatic &line) {
-        if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
-            return;
-        }
-        const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
-        if (!removal.supported()) {
-            return; // a line the server can't read is manual: coverage names it
-        }
-        const rules::Match match = walk.affects(line, removal.affected);
-        if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
-            unknown = true;
-        } else if (match == rules::Match::Yes) {
-            removals.append({removal.keywords, line.timestamp});
-        }
-    });
+    walk.forEach(
+        [&](const ContinuousStatic &line) {
+            if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
+                return;
+            }
+            const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
+            if (!removal.supported()) {
+                return; // a line the server can't read is manual: coverage names it
+            }
+            const rules::Match match = walk.affects(line, removal.affected);
+            if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
+                unknown = true;
+            } else if (match == rules::Match::Yes) {
+                removals.append({removal.keywords, line.timestamp});
+            }
+        },
+        QStringLiteral("RemoveKeyword"));
     keywordRemovalWalk = false;
     return removals;
 }
@@ -940,6 +950,8 @@ static Server_Card *bandCard(Server_Game *game, int playerId, int cardId)
 /// a "bands with other" names brings one in.
 static void formBands(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    // Only reads until setBands, the last statement.
+    const serverrules::BoardEvalScope evalScope(game, library);
     CombatState &state = game->getCombat();
     const QList<CombatAttack> &attacks = state.getAttacks();
     const int n = attacks.size();
@@ -1041,6 +1053,10 @@ QString declareAttacker(Server_Game *game,
                         GameEventStorage &ges,
                         QString &cardName)
 {
+    // The checks below only read, so they share one scope. It has to end before anything changes: the attack being
+    // removed or declared, the attacking flag and the attack memory (recomputeStatics opens its own).
+    std::optional<serverrules::BoardEvalScope> checksScope;
+    checksScope.emplace(game, library);
     CombatState &state = game->getCombat();
     const int callerId = player->getPlayerId();
     // The creature is normally the caller's; a DeclaresAttackers static lets another player declare for the active
@@ -1068,6 +1084,7 @@ QString declareAttacker(Server_Game *game,
     }
 
     if (cmd.remove()) {
+        checksScope.reset();
         for (const CombatAttack &existing : state.getAttacks()) {
             if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
                 // ATTACKED-BY-SOURCE: undeclaring stands down the "already attacked" memory for this toggle.
@@ -1135,6 +1152,7 @@ QString declareAttacker(Server_Game *game,
         }
     }
 
+    checksScope.reset(); // the checks are done: from here on the combat and the card change
     for (const CombatAttack &existing : state.getAttacks()) {
         // ATTACKED-BY-SOURCE: setAttack() replaces this attacker's entry, so stand down the old defender first.
         // Clicking the same defender again, or retargeting to another permanent of the same player, must not
@@ -1180,6 +1198,8 @@ static bool hasBlockers(const CombatState &state)
 /// can't-attack / can't-block statics anywhere on the battlefield. Informational only.
 static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    // Every caller has made its changes by now, and this only reads until setIssues, the last statement.
+    const serverrules::BoardEvalScope evalScope(game, library);
     static const QStringList evasion = {QStringLiteral("Shadow"),         QStringLiteral("Horsemanship"),
                                         QStringLiteral("Fear"),           QStringLiteral("Intimidate"),
                                         QStringLiteral("Skulk"),          QStringLiteral("Landwalk"),
@@ -1362,6 +1382,9 @@ QString declareBlocker(Server_Game *game,
                        GameEventStorage &ges,
                        QString &cardName)
 {
+    // As in declareAttacker: one scope for the checks, ended before a block is removed or set.
+    std::optional<serverrules::BoardEvalScope> checksScope;
+    checksScope.emplace(game, library);
     CombatState &state = game->getCombat();
     const int callerId = player->getPlayerId();
     const CombatAttack *attack = state.findAttack(cmd.attacker_player_id(), cmd.attacker_card_id());
@@ -1390,6 +1413,7 @@ QString declareBlocker(Server_Game *game,
     }
 
     if (cmd.remove()) {
+        checksScope.reset();
         // Naming one of several blocked attackers takes back that block only.
         if (state.removeBlock(cmd.attacker_player_id(), cmd.attacker_card_id(), playerId, card->getId()) ||
             state.removeBlocker(playerId, card->getId())) {
@@ -1464,6 +1488,7 @@ QString declareBlocker(Server_Game *game,
     if (capacity > 1 && !cmd.force() && state.blockedAttackCount(playerId, card->getId()) >= capacity) {
         return QStringLiteral("%1 can block only %2 creatures").arg(name).arg(capacity);
     }
+    checksScope.reset(); // the block changes the combat the facts read
     state.setBlocker(cmd.attacker_player_id(), cmd.attacker_card_id(), playerId, card->getId(), capacity > 1);
     refreshIssues(game, library);
     sendChanged(game, ges);
@@ -2042,15 +2067,24 @@ QString confirmCombat(Server_Game *game,
     }
     // Attackers tap as they are declared, except those with vigilance (and those already tapped).
     game->clearTriggerEvents();
-    for (const CombatAttack &attack : state.getAttacks()) {
-        Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
-        // declared, so it doesn't.
-        if (!card || attack.enteredAttacking || card->getTapped() ||
-            hasKeyword(library, card, QStringLiteral("Vigilance")) || attackDoesntTap(game, library, card)) {
-            continue;
+    // They tap together (CR 508.1f), and a tap can change what the next read says ("as long as this is untapped"), so
+    // all are judged first, on the board before any tap, in one scope that ends before the first one.
+    QList<Server_Card *> tapping;
+    {
+        const serverrules::BoardEvalScope evalScope(game, library);
+        for (const CombatAttack &attack : state.getAttacks()) {
+            Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
+            // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
+            // declared, so it doesn't.
+            if (!card || attack.enteredAttacking || card->getTapped() ||
+                hasKeyword(library, card, QStringLiteral("Vigilance")) || attackDoesntTap(game, library, card)) {
+                continue;
+            }
+            tapping.append(card);
         }
-        state.addTappedByDeclare(playerId, attack.attackerCardId);
+    }
+    for (Server_Card *card : std::as_const(tapping)) {
+        state.addTappedByDeclare(playerId, card->getId());
         // It became tapped: "whenever ~ becomes tapped".
         mutators::setCardTapped(player, ges, card, true, true);
     }

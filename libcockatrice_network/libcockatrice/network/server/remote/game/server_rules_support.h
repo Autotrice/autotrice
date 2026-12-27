@@ -155,7 +155,9 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
 /// (or the card itself) and, for a swap with no source, the partner still there.
 /// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
 /// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
-const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
+                                                    quintptr cardKey,
+                                                    int zoneChangesThen,
                                                     const QList<std::pair<quintptr, int>> &sameEvent);
 
 /// printedFaceOf with a live text-box exchange applied (no ability-loss stripping, so the loss walk itself may read
@@ -497,6 +499,17 @@ bool isGrantingTypes();
 /// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
 /// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
 bool readingHalfway();
+
+/// The walk states above, and the others that change what factsOf answers, as one number: two reads of a board with the
+/// same number see the same facts. -1 while a resolving ability lends the facts its objects (those are never shared).
+int factsWalkFlags();
+
+/// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
+quint64 factsBuiltCount();
+
+/// Whether some static or effect in force has the parameter @p key, or may grant a static that has it
+/// (rules::staticMayCarry). Reads the script text only, so it is cheap outside a BoardEvalScope too.
+bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key);
 
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
