@@ -1859,6 +1859,18 @@ private:
         answerPrompts();
         Server_Card *inHand = bring(0, card, ZoneNames::HAND);
         if (!inHand) {
+            // The second copy's enters-the-battlefield effect (draw, then discard the hand) can have taken the copy meant for the hand: take it back from the graveyard.
+            if (Server_Card *gone = findNamed(0, card, {ZoneNames::GRAVE}, {})) {
+                const QSet<int> before = [&]() { QSet<int> ids; for (Server_Card *h : zone(0, ZoneNames::HAND)->getCards()) { ids.insert(h->getId()); } return ids; }();
+                send(0, moveCmd(0, ZoneNames::GRAVE, ZoneNames::HAND, gone->getId()), "setup " + card + " back from the graveyard");
+                for (Server_Card *h : zone(0, ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(h->getId()) && h->getName() == card) {
+                        inHand = h;
+                    }
+                }
+            }
+        }
+        if (!inHand) {
             fail("setup", "card not found in the deck");
             return;
         }
@@ -2160,7 +2172,8 @@ private:
                 if (send(0, act, "activate " + label) != Response::RespOk) {
                     probeFinding(ab.automated() ? "support_mismatch" : "manual",
                                  label + " refused, code " + QString::number(int(lastCode)) +
-                                     (ab.reason().empty() ? "" : ": " + QString::fromStdString(ab.reason())));
+                                     (lastRefusalReason.isEmpty() ? "" : ": server: " + lastRefusalReason) +
+                                     (ab.reason().empty() ? "" : ": support: " + QString::fromStdString(ab.reason())));
                     for (int i = 0; i < tapped; ++i) {
                         GameCommand undo;
                         undo.MutableExtension(Command_UndoMana::ext);
@@ -3386,7 +3399,9 @@ private:
                     }
                     default: {
                         // A card probe takes the first option even where "none" is legal, so a search actually finds something.
-                        const bool takeOne = prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0);
+                        // The probed card stays in the hand it is cast from: "begin the game with it on the battlefield" (Leylines) is declined.
+                        const bool declineOpeningHand = !opt.probeCard.isEmpty() && QString::fromStdString(prompt.text()).contains("opening hand", Qt::CaseInsensitive);
+                        const bool takeOne = !declineOpeningHand && (prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0));
                         const int want = qMax(int(prompt.min()), takeOne ? 1 : 0);
                         for (int i = 0; i < want && i < optionCount; ++i) {
                             cmd->add_option(unsigned((first + i) % optionCount));
@@ -4006,13 +4021,32 @@ private:
             }
             const int poolBeforePay = poolTotal(me);
             paid = send(me, pay, "pay " + name) == Response::RespOk;
+            // A pick cost (sacrifice, discard...) answers paid=false and opens a prompt for the spell: answer it, then pay again.
+            for (int again = 0; again < 3 && paid && !failed; ++again) {
+                const auto *pre = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
+                if (pre && pre->paid()) {
+                    break;
+                }
+                const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!snap.has_pending_prompt() || int(snap.pending_prompt().source_card_id()) != cardId) {
+                    break;
+                }
+                answerPrompts();
+                paid = send(me, pay, "pay " + name + " again after its cost prompt") == Response::RespOk;
+            }
             if (paid) {
                 const auto *re = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
                 paid = re && re->paid();
                 if (!paid) {
                     ++result.manaFailures;
                     ++result.payRefused;
-                    const QString line = QString("PAY_NOT_PAID: %1 status %2").arg(name).arg(re ? int(re->status()) : -1);
+                    QStringList issues;
+                    if (re) {
+                        for (const std::string &issue : re->issues()) {
+                            issues << QString::fromStdString(issue);
+                        }
+                    }
+                    const QString line = QString("PAY_NOT_PAID: %1 status %2%3").arg(name).arg(re ? int(re->status()) : -1).arg(issues.isEmpty() ? "" : ": " + issues.join("; "));
                     notes << line;
                     result.refusals << line;
                 } else {
