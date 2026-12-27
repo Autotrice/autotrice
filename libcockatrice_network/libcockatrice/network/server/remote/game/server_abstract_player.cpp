@@ -964,6 +964,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
 
     std::set<MoveCardStruct> cardsToMove;
     QSet<int> cardIdsToMove;
+    bool refusedEnter = false;
     QHash<const Server_Card *, int> resolvedRows;
     {
         std::optional<serverrules::BoardEvalScope> rowScope;
@@ -987,6 +988,18 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 return Response::RespNameNotFound;
             }
 
+            // A card that must enter under a player chosen as it enters (CR 614.12) never moves except as a resolving
+            // permanent spell that planned the choice (EnterControlHonoured names that one card). Refused here, before
+            // anything moves. This covers moves through moveCard only: createTokenCard and make_card_handler.cpp put
+            // cards on a battlefield without it (issue #4411).
+            // A card moved face down has no abilities (CR 708.2), so no such line applies to it.
+            if (targetIsTable && startzone->getName() != ZoneNames::TABLE && card != enterControlHonouredCard &&
+                !shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone) &&
+                EnterBatch::refuseUnhonourableHandEntry(game, this, card, ges)) {
+                refusedEnter = true;
+                continue;
+            }
+
             // A card entering face down is a creature with no other type (CR 708.2a): the row must not tell what it is.
             const bool hidesType = yCoord == kAutoTableRow && targetzone->hasCoords() &&
                                    shouldBeFaceDown(MoveCardStruct{card, position, cardToMove}, startzone, targetzone);
@@ -1008,9 +1021,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             cardsToMove.insert(MoveCardStruct{card, position, cardToMove});
         }
     }
-    // In case all moves were filtered out, abort.
+    // In case all moves were filtered out, abort. A refused enter was already reported to the players.
     if (cardsToMove.empty()) {
-        return Response::RespContextError;
+        return refusedEnter ? Response::RespOk : Response::RespContextError;
     }
 
     int xIndex = -1;

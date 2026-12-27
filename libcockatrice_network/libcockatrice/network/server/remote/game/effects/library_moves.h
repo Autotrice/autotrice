@@ -102,8 +102,11 @@ inline bool moveLibraryCard(Server_AbstractPlayer *mover,
     if (tapped && table) {
         move.set_tapped(true);
     }
+    const qsizetype libraryBefore = deck->getCards().size();
+    // RespOk is also what a refused enter onto a battlefield answers (the card stays), so the library must have shrunk.
     const bool moved =
-        mutators::moveCard(mover, ges, deck, {&move}, target, x, table ? kAutoTableRow : 0) == Response::RespOk;
+        mutators::moveCard(mover, ges, deck, {&move}, target, x, table ? kAutoTableRow : 0) == Response::RespOk &&
+        (!table || deck->getCards().size() < libraryBefore);
     if (landedId) {
         *landedId = moved && target->getCard(card->getId()) ? card->getId() : -1;
     }
