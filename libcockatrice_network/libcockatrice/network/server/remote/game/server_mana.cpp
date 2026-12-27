@@ -18,6 +18,7 @@
 #include "server_keyword_statics.h"
 #include "server_life_statics.h"
 #include "server_lost_abilities.h"
+#include "server_mill_cost.h"
 #include "server_mutators.h"
 #include "server_play_permissions.h"
 #include "server_player.h"
@@ -1539,7 +1540,7 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
                 out.loyalty += *delta; // negative: a minus loyalty ability
                 out.loyaltyCost = true;
             }
-        } else if (part.kind == QLatin1String("Mill")) {
+        } else if (serverrules::isMillCostPart(part)) {
             out.mill += part.amount;
         } else if (part.kind == QLatin1String("PayEnergy")) {
             out.energy += part.amount;
@@ -1640,9 +1641,7 @@ void payMillCost(Server_Game *game,
         }
         amount = nonManaCostOf(face, abilities[checked.abilityIndex]).mill;
     }
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
-    Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
-    if (amount <= 0 || !deck || !grave) {
+    if (amount <= 0) {
         return;
     }
     auto resolved = std::make_shared<ResolveRecord>();
@@ -1651,15 +1650,7 @@ void payMillCost(Server_Game *game,
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::Mill;
     step.playerId = player->getPlayerId();
-    for (int i = 0; i < amount && !deck->getCards().isEmpty(); ++i) {
-        Server_Card *milled = deck->getCards().at(0);
-        CardToMove top;
-        top.set_card_id(0); // the library is addressed by position, not card id
-        if (mutators::moveCard(player, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
-            break;
-        }
-        step.milledCardIds.append(milled->getId());
-    }
+    step.milledCardIds = serverrules::millForCost(player, ges, amount);
     if (!step.milledCardIds.isEmpty()) {
         resolved->steps.append(step);
         record.riderRecord = resolved;
@@ -2576,20 +2567,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (!ability.riderSvar.isEmpty()) {
             return refused(QStringLiteral("it mills and runs an extra effect; tap it by hand"), true);
         }
-        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
-        const int deckSize = deck ? int(deck->getCards().size()) : 0;
+        const int deckSize = serverrules::millableCards(player);
         if (deckSize < extra.mill) {
             return refused(QStringLiteral("your library has %1 cards and it mills %2").arg(deckSize).arg(extra.mill));
         }
-        for (int i = 0; i < extra.mill; ++i) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(library, serverrules::livePlayers(game), deck->getCards().at(i), player,
-                                           player, QStringLiteral("Library"), QStringLiteral("Graveyard"));
-            if (verdict.blocker || verdict.redirector) {
-                return refused(QStringLiteral("%1 changes where cards go; mill them by hand")
-                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
-                               true);
-            }
+        if (const Server_Card *changer = serverrules::millCostChanger(game, library, player, extra.mill)) {
+            return refused(QStringLiteral("%1 changes where cards go; mill them by hand").arg(changer->getName()),
+                           true);
         }
     }
     if (ability.selfDamage > 0) {
@@ -8712,30 +8696,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     int millAmount = 0;
     QString millProblem;
     if (spell->isOfferedAbility() && !request.hasCost) {
-        QList<rules::CostPart> keep;
-        for (const rules::CostPart &part : std::as_const(cost.parts)) {
-            if (part.kind == QLatin1String("Mill") && !part.amountIsX && part.amount > 0) {
-                millAmount += part.amount;
-            } else {
-                keep.append(part);
-            }
-        }
+        millAmount = serverrules::millCostOf(cost);
         if (millAmount > 0) {
-            cost.parts = keep;
+            cost.parts.removeIf(serverrules::isMillCostPart);
             cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
-            const Server_CardZone *millDeck = player->getZones().value(ZoneNames::DECK, nullptr);
-            if (!millDeck || millDeck->getCards().size() < millAmount) {
+            if (serverrules::millableCards(player) < millAmount) {
                 millProblem = QStringLiteral("your library has fewer than %1 cards to mill").arg(millAmount);
             } else if (library) {
-                for (int i = 0; i < millAmount; ++i) {
-                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                        *library, serverrules::livePlayers(game), millDeck->getCards().at(i), player, player,
-                        QStringLiteral("Library"), QStringLiteral("Graveyard"));
-                    if (verdict.blocker || verdict.redirector) {
-                        millProblem = QStringLiteral("%1 changes where cards go")
-                                          .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName());
-                        break;
-                    }
+                if (const Server_Card *changer = serverrules::millCostChanger(game, *library, player, millAmount)) {
+                    millProblem = QStringLiteral("%1 changes where cards go").arg(changer->getName());
                 }
             }
         }
@@ -9469,20 +9438,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.kickRecorded = true; // undone with the kick count
     }
     if (millAmount > 0) {
-        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
-        Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Mill;
         step.playerId = player->getPlayerId();
-        for (int i = 0; deck && grave && i < millAmount && !deck->getCards().isEmpty(); ++i) {
-            Server_Card *milled = deck->getCards().at(0);
-            CardToMove top;
-            top.set_card_id(0); // the library is addressed by position, not card id
-            if (mutators::moveCard(player, *ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
-                break;
-            }
-            step.milledCardIds.append(milled->getId());
-        }
+        step.milledCardIds = serverrules::millForCost(player, *ges, millAmount);
         if (!step.milledCardIds.isEmpty()) {
             if (!record.riderRecord) {
                 record.riderRecord = std::make_shared<ResolveRecord>();
