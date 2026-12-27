@@ -61,13 +61,22 @@ for t in "${TARGETS[@]}"; do
     program=${group%%$'\t'*}
     filter=${group#*$'\t'}
   fi
-  bin=$(find "$BUILD_DIR" -type f \( -name "$program" -o -name "$program.exe" \) -perm -u+x 2>/dev/null | head -1)
+  # Only look under tests/: a target such as servatrice must not be started.
+  bin=$(find "$BUILD_DIR/tests" -type f \( -name "$program" -o -name "$program.exe" \) -perm -u+x 2>/dev/null | head -1)
   if [[ -z $bin ]]; then
     echo "$t: NO TESTS RUN: it built, but there is no test program for it"
     status=1
     continue
   fi
   if [[ -n $group && -n $REGEX ]]; then
+    "$bin" --gtest_list_tests >"$LOG" 2>&1
+    code=$?
+    if [[ $code -ne 0 ]]; then
+      echo "$t: NO TESTS RUN: $program can't start (exit code $code)"
+      head -5 "$LOG"
+      status=1
+      continue
+    fi
     # Only the target's own tests, not others in the group that match -R too.
     filter=$(comm -12 <(list_tests "$bin" "$filter") <(list_tests "$bin" "$REGEX") | paste -sd:)
     if [[ -z $filter ]]; then
@@ -84,7 +93,8 @@ for t in "${TARGETS[@]}"; do
   grep -E '^\[  (PASSED|FAILED) +\]|^\[  SKIPPED \] [0-9]+ test|tests? ran' "$LOG" | sed "s/^/$t: /"
   if ! grep -qE '^\[=+\] [1-9][0-9]* tests? from .* ran' "$LOG"; then
     if [[ $code -ne 0 ]]; then
-      echo "$t: the test program stopped early (exit code $code)"
+      echo "$t: $program didn't start or stopped early (exit code $code)"
+      tail -5 "$LOG"
     else
       echo "$t: NO TESTS RUN${REGEX:+: no test matches -R '$REGEX'}"
     fi
