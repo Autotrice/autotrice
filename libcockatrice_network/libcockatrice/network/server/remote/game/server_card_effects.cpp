@@ -14,6 +14,7 @@
 #include "effects/guarded_effect.h"
 #include "effects/late_repeat.h"
 #include "effects/leave_planner.h"
+#include "effects/library_ledger.h"
 #include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
@@ -1255,7 +1256,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
                 priceCard = ctx.triggeredSpell;
             } else if (ctx.library && ctx.remembered) {
-                // The one card an earlier link chose or remembered. The link is planned late (`__UnlessLate`), once
+                // The one card an earlier link chose or remembered. The link is planned late (a late link record), once
                 // those links are, so the card is known here. Several can't be priced as one cost; none leaves nothing
                 // for the effect to act on, so nothing is owed.
                 QList<EffectTarget> named;
@@ -1660,9 +1661,7 @@ void runRegenFollowUps(Server_Game *game,
         QSet<QString> ran;
         while (!next.isEmpty() && !ran.contains(next)) {
             ran.insert(next);
-            QString text = face->svars.value(next);
-            text.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-            text.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+            QString text = rules::replacementBodyText(face->svars.value(next));
             const rules::ScriptAbility link = rules::ScriptAbility::parse(text);
             const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
             if (!handler) {
@@ -3171,8 +3170,124 @@ QString equalToughnessReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// CR 608.2b: every target the spell had has left (its arrows went with it), so nothing is left to act on.
+bool allTargetsVanished(const Server_Card *spell, qsizetype arrowCount)
+{
+    return arrowCount == 0 && spell->getVanishedTargets() > 0;
+}
+
+/// CR 608.2b: @p arrowCount arrows short of @p min, but the shortfall is targets that left while the spell waited (each
+/// deleted its arrow and was counted in getVanishedTargets), not an arrow the caster forgot to draw. The spell resolves
+/// with the targets it still has and each effect on a gone target does nothing. False with no arrow left: that is
+/// allTargetsVanished, which fizzles.
+bool vanishedCoversShortfall(const Server_Card *spell, int min, qsizetype arrowCount)
+{
+    return arrowCount > 0 && arrowCount < min && spell->getVanishedTargets() >= min - int(arrowCount);
+}
+
+/// CR 608.2b: which of @p spell's vanished targets (indexes into getVanishedFacts) @p link could have taken. A target
+/// whose facts were not read, or that the selector can't judge, fits no link: it excuses nothing (refusal stays
+/// refusal). A multi-link spell excuses a link's shortfall only with these, never with another link's targets.
+QString namedTargetController(Server_Player *caster,
+                              const Server_Card *spell,
+                              const Server_Card *source,
+                              const rules::ScriptAbility &link,
+                              Server_Player *parentTargetController,
+                              QList<Server_Player *> &named,
+                              bool &active);
+
+QList<int> vanishedFittingLink(Server_Player *caster,
+                               const Server_Card *spell,
+                               const Server_Card *source,
+                               const rules::ScriptAbility &link,
+                               const QStringList &otherZones,
+                               bool allowX,
+                               Server_Player *parentTargetController)
+{
+    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
+    const bool battlefieldAllowed = otherZones.isEmpty() || otherZones.contains(QLatin1String(ZoneNames::TABLE));
+    // TargetsWithDefinedController$: readLinkTargets refuses a target outside the named players, so a vanished target
+    // fits only if it was controlled by one of them (none nameable: it fits nothing).
+    QList<Server_Player *> named;
+    bool constrained = false;
+    const bool controllerKnown =
+        namedTargetController(caster, spell, source, link, parentTargetController, named, constrained).isEmpty();
+    QList<int> fits;
+    const QList<VanishedTarget> &gone = spell->getVanishedFacts();
+    for (int i = 0; i < gone.size(); ++i) {
+        const VanishedTarget &target = gone.at(i);
+        if (!target.known) {
+            continue;
+        }
+        if (target.player) {
+            if (!constrained && spec.players != rules::TargetSpec::None) {
+                fits.append(i);
+            }
+            continue;
+        }
+        if (constrained) {
+            bool named_ok = false;
+            for (const Server_Player *each : named) {
+                named_ok = named_ok || (controllerKnown && each && each->getPlayerId() == target.controllerId);
+            }
+            if (!named_ok) {
+                continue;
+            }
+        }
+        const bool onBattlefield = target.zone == QLatin1String(ZoneNames::TABLE);
+        if (!spec.hasCards || (onBattlefield ? !battlefieldAllowed : !otherZones.contains(target.zone))) {
+            continue;
+        }
+        if (spec.cards.matches(target.facts) == rules::Match::Yes) {
+            fits.append(i);
+        }
+    }
+    return fits;
+}
+
+/// One vanished target excuses one missing arrow of one link: whether every link's @p shortfalls entry can be given
+/// distinct targets from its own @p fits list (vanishedFittingLink), the matching vanishedCoversShortfall's arithmetic
+/// is the pooled form of.
+bool vanishedCoversLinkShortfalls(const QList<int> &shortfalls, const QList<QList<int>> &fits)
+{
+    int targets = 0;
+    for (const QList<int> &each : fits) {
+        for (const int index : each) {
+            targets = qMax(targets, index + 1);
+        }
+    }
+    QList<int> takenBy(targets, -1); // vanished target -> the slot (one per missing arrow) that holds it
+    QList<int> slotLink;
+    for (int i = 0; i < shortfalls.size(); ++i) {
+        for (int n = 0; n < shortfalls.at(i); ++n) {
+            slotLink.append(i);
+        }
+    }
+    const auto place = [&](const auto &self, int slot, QList<bool> &seen) -> bool {
+        for (const int target : fits.at(slotLink.at(slot))) {
+            if (seen.at(target)) {
+                continue;
+            }
+            seen[target] = true;
+            if (takenBy.at(target) < 0 || self(self, takenBy.at(target), seen)) {
+                takenBy[target] = slot;
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int slot = 0; slot < slotLink.size(); ++slot) {
+        QList<bool> seen(targets, false);
+        if (!place(place, slot, seen)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
-QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
+QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count)
 {
     if (count == 0 && max == 0) {
         return {}; // an amount worked out to no targets: nothing to point at
@@ -3190,7 +3305,7 @@ QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int
     if (max == 1 && count > 1) {
         return QStringLiteral("this spell has one target; remove the extra arrows");
     }
-    if (count > max || count < min) {
+    if (count > max || (count < min && !vanishedCoversShortfall(spell, min, count))) {
         return min == max ? QStringLiteral("this spell needs %1 targets, but has %2 arrows; draw or remove arrows")
                                 .arg(min)
                                 .arg(count)
@@ -3817,17 +3932,22 @@ bool isTypesMarker(const rules::ScriptAbility &link)
 }
 
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
-/// through (nothing spliced in by a choice, a vote or a Branch).
+/// through (nothing spliced in by a choice, a vote or a Branch). @p lateLinks: which of @p allLinks the plan expands
+/// late.
 bool pausableChain(const rules::CardFace &face,
                    const rules::ScriptAbility &first,
-                   const QList<rules::ScriptAbility> &allLinks)
+                   const QList<rules::ScriptAbility> &allLinks,
+                   const QList<resolvesegment::LateLink> &lateLinks)
 {
     // CY3: a handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
     // chain by the resolver, so they are not part of it.
     QList<rules::ScriptAbility> links;
-    for (const rules::ScriptAbility &link : allLinks) {
-        if (!link.has(QStringLiteral("ConniveStage"))) {
-            links.append(link);
+    QList<bool> voteLate; // t8-995b: per link of links, a vote that waits for an earlier question
+    for (int at = 0; at < allLinks.size(); ++at) {
+        if (!allLinks.at(at).has(QStringLiteral("ConniveStage"))) {
+            links.append(allLinks.at(at));
+            voteLate.append(
+                resolvesegment::lateLinkIs(lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion));
         }
     }
     // t8-707-s1b: a Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
@@ -3837,6 +3957,7 @@ bool pausableChain(const rules::CardFace &face,
         first.param(QStringLiteral("TokenRemembered")).trimmed() == QLatin1String("ExiledCards") && links.size() > 1 &&
         links.first().api == QLatin1String("ChangeZone")) {
         links.removeFirst();
+        voteLate.removeFirst();
     }
     // T8-678: a Charm that opens the chain stands for the modes the caster chose, spliced in its place; the chain is
     // those links read straight down, every one but the last running through (the parser's headCharm flow).
@@ -3852,6 +3973,20 @@ bool pausableChain(const rules::CardFace &face,
     }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
+        if (step.isValid() && step.api == QLatin1String("GenericChoice") &&
+            links.at(i).api != QLatin1String("GenericChoice")) {
+            // t8-1034: the caster's choice was asked while the chain was planned and the branch picked is spliced in
+            // its place; an optional Repeat heading it runs as if it stood in the chain, so the walk goes on there.
+            for (const QString &choice : step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(choice.trimmed()));
+                const rules::ScriptAbility pass = rules::ScriptAbility::parse(
+                    face.svars.value(branch.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+                if (rules::isOptionalRepeat(branch) && pass.isValid() && pass.api == links.at(i).api) {
+                    step = branch;
+                    break;
+                }
+            }
+        }
         bool asksInPass = false; // a stop-checked Repeat whose pass asks: planned and run like an optional one
         if (step.api == QLatin1String("Repeat")) {
             for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
@@ -3928,12 +4063,16 @@ bool pausableChain(const rules::CardFace &face,
             i += arms.size() - 1;
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
+                    // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
+                    // plain link (the choice that follows is asked as the chain is planned).
+                    !(i == 0 && step.api == QLatin1String("Shuffle") &&
+                      rules::opensOptionalRepeatChoice(step, face.svars)) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
-                      // t8-995b: the spacer a vote that waits (`__VoteLate`) follows asks nothing and has no effect.
-                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() &&
-                       links.at(i + 1).has(QStringLiteral("__VoteLate"))) ||
+                      // t8-995b: the spacer a vote that waits (its late link record) follows asks nothing and has no
+                      // effect.
+                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() && voteLate.at(i + 1)) ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice")) ||
                       // REPEAT-TYPES: the reveal that imprints the pool, then the types marker the plan pauses at (the
@@ -4300,6 +4439,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         item.displayName = card->getName();
         item.token = false;
         item.faceDown = card->getFaceDown();
+        item.honoursEnterControl = true;
         if (!EnterBatch::planPreMove(game, library, {item}, ask, plans, {}, &staleError)) {
             return staleError.isEmpty() ? prompts.refusal : staleError;
         }
@@ -4323,6 +4463,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.spellSnapshot.rules.optionalCostPaid = optionalCostBefore; // undo asks the question again
     // A spell that enters with a target it lost (bestow, mutate) gets it back on undo.
     record.spellVanishedTargets = card->getVanishedTargets();
+    record.spellVanishedFacts = card->getVanishedFacts();
     snapshotArrowsOf(game, card, record.spellArrows);
     const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (mutateHost) {
@@ -4336,15 +4477,57 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         }
         return {};
     }
-    if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
-        return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+    // "Enters under the control of an opponent of your choice": the planned player's battlefield gets the card, so the
+    // chosen player controls its enters triggers and the permanent from the start; the owner stays the caster.
+    Server_Player *taker = caster;
+    for (const EnterPlan &plan : plans) {
+        if (plan.enterControllerId >= 0) {
+            Server_Player *chosen = findLivePlayer(game, plan.enterControllerId);
+            if (!chosen) {
+                // The chosen player is gone: never enter under the wrong player.
+                return QStringLiteral("the chosen opponent is no longer in the game; use Play on it");
+            }
+            taker = chosen;
+        }
+    }
+    // The enter was planned above (refused earlier when it could not be), so moveCard() lets this card through.
+    if (taker != caster) {
+        Server_CardZone *takerTable = taker->getZones().value(ZoneNames::TABLE);
+        const int stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
+        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+        CardToMove move;
+        move.set_card_id(card->getId());
+        {
+            // The chosen player makes the move: a card enters the battlefield of the player who moves it, and that is
+            // what notes its entry for the enters triggers.
+            const Server_AbstractPlayer::CrossOwnerMoves cross(taker);
+            // Only this one card is let through the shared check, and only because the enter was planned above.
+            const Server_AbstractPlayer::EnterControlHonoured honoured(taker, card);
+            // RespOk is also what a refused enter answers (the card stays), so the spell must really have left.
+            if (!takerTable ||
+                mutators::moveCard(taker, ges, stack, {&move}, takerTable, 0, kAutoTableRow) != Response::RespOk ||
+                card->getZone() == stack) {
+                return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+            }
+        }
+        record.steps.append(
+            effecthandlers::movedPermanentSpellStep(game, caster->getPlayerId(), card, stackIndex, globalIndex));
+        game->noteResolveEntered();
+    } else {
+        // planPreMove has decided that a card with the chosen-control line which still reaches here enters under its
+        // caster (the line is lost to ability loss, CR 614.12), so the shared check must let this one card through, as
+        // it does on the chosen-opponent branch.
+        const Server_AbstractPlayer::EnterControlHonoured honoured(caster, card);
+        if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
+            return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+        }
     }
     if (spellCopy) {
         // The move itself skips tokens: note it so its enters replacements run and its enters triggers are offered.
         game->noteEntered(card);
     }
     if (!plans.isEmpty()) {
-        EnterBatch::commitPreMove(game, library, {card}, {caster}, plans, ges, record.steps, &record);
+        EnterBatch::commitPreMove(game, library, {card}, {taker}, plans, ges, record.steps, &record);
     }
     serverrules::checkPermanentAscend(game, library, ges);
     for (int pid : game->getCitysBlessingHolders()) {
@@ -5241,31 +5424,17 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
     return false;
 }
 
-/// t8-995b (CR 608.2c): true when @p earlier is known to ask nothing when the chain runs: a spacer, a life change, a
-/// draw, a planar die's result or a Cleanup, with no "may" (`Optional$`) and no `UnlessCost$`. Anything else (a Dig or
-/// ChangeZone pick from any zone, a chosen Discard or Sacrifice, Scry, Surveil, GenericChoice, a moved card the player
-/// is asked about, an UnlessCost$ ...) may ask its question at resolve time, so a vote after it waits for it.
-bool neverAsksAtResolveTime(const rules::ScriptAbility &earlier)
-{
-    static const QSet<QString> quiet = {
-        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
-        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
-    return quiet.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
-           !earlier.has(QStringLiteral("UnlessCost"));
-}
-
-/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain is not known to be quiet
-/// (neverAsksAtResolveTime), so the vote has to be asked after it, not while the chain is planned. Card and player
-/// votes and EachVote$ passes keep asking at plan time.
+/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain may ask its question when the
+/// chain runs (rules::voteWaitsFor), so the vote has to be asked after it, not while the chain is planned. Card and
+/// player votes and EachVote$ passes keep asking at plan time.
 bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
-        link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote")) ||
-        link.has(QStringLiteral("__VoteLate"))) {
+        link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote"))) {
         return false;
     }
     return std::any_of(chain.cbegin(), chain.cend(),
-                       [](const rules::ScriptAbility &earlier) { return !neverAsksAtResolveTime(earlier); });
+                       [](const rules::ScriptAbility &earlier) { return rules::voteWaitsFor(earlier); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
@@ -5277,6 +5446,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     const rules::CardFace &face = *state.face;
     PromptCursor &prompts = *state.prompts;
     GameEventStorage &ges = *state.ges;
+    // t8-796c: this link is a RepeatEach pass body the chain walk judged; the links behind it are not.
+    const bool unlessPerPass = std::exchange(state.unlessPerPassNext, false);
     Server_Card *&sourcePermanent = state.sourcePermanent;
     const QList<Server_Player *> &players = state.players;
     bool &spellAscends = state.spellAscends;
@@ -5571,6 +5742,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             followSubAbility(rawLink);
             return;
         }
+        state.unlessPerPassNext = unlessPerPass;
         expandLink(state, rules::withoutGiftGate(rawLink), depth);
         return;
     }
@@ -5604,6 +5776,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             followSubAbility(rawLink);
             return;
         }
+        state.unlessPerPassNext = unlessPerPass;
         expandLink(state, rules::withoutOptionalPaidGate(rawLink), depth);
         return;
     }
@@ -5667,20 +5840,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     const QMap<QString, QString> linkSvars = svarsWithProduced();
     // t8-796a: an UnlessCost$ that reads a picked number is judged with the picker known when a ChooseNumber link
     // is already in the chain (the late link, expanded alone, has the pick behind it by definition).
-    rules::ScriptAbility judgedLink = link;
+    rules::LateUnless judgedLate = rules::LateUnless::No;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
          std::any_of(chain.cbegin(), chain.cend(),
                      [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
-        judgedLink.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
-        if (!state.lateUnlessAllowed) {
-            // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads
-            // the SVar its store writes in the same plan).
-            judgedLink.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
-        }
+        // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads the SVar
+        // its store writes in the same plan).
+        judgedLate = unlessPerPass || !state.lateUnlessAllowed ? rules::LateUnless::LateStore : rules::LateUnless::Late;
     }
     const QStringList linkCheck =
-        rules::checkAbilityLink(judgedLink, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget);
+        rules::checkAbilityLink(link, playerWasChosen, &linkSvars, triggerScope, expandedHasTarget, judgedLate);
     if (!linkCheck.isEmpty()) {
         stoppedExpand = true;
         chain.append(link);
@@ -6151,7 +6321,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         rules::UnlessSpec::parse(each_link, &expandedSvars).readsChosenNumber) {
                         // t8-796c: the chain walk judged this pass body (its picker is the payer), so a late unless
                         // in it may sit on a store link too.
-                        each_link.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
+                        state.unlessPerPassNext = true;
                     }
                     expandLink(state, each_link, depth + 1);
                     if (halted) {
@@ -6282,7 +6452,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             marker.params.append({QStringLiteral("__RepeatPass"), QStringLiteral("1")});
             marker.params.append({QStringLiteral("__RepeatLinks"), QString::number(chain.size() - passStart)});
             if (late) {
-                marker.params.append({QStringLiteral("__RepeatLate"), QStringLiteral("1")});
+                resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                            resolvesegment::LateLink::Why::RepeatPass);
             }
             chain.append(marker);
         }
@@ -6797,11 +6968,41 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
         const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(svarName));
-            return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+            rules::ScriptAbility bound = rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+            if (tempRemember && bound.has(QStringLiteral("NoteCardsFor"))) {
+                // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast left
+                // under another branch's name does not count again (Seize the Spotlight never clears its notes).
+                QStringList others;
+                for (const QString &other : choiceNames) {
+                    const QString siblingName = rules::ScriptAbility::parse(expandFace->svars.value(other.trimmed()))
+                                                    .param(QStringLiteral("NoteCardsFor"))
+                                                    .trimmed();
+                    if (!siblingName.isEmpty() &&
+                        siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                        others << siblingName;
+                    }
+                }
+                if (!others.isEmpty()) {
+                    bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                }
+            }
+            return bound;
         };
         const auto expandBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const TempChooser saved = tempChooser;
             tempChooser = {true, chooser->getPlayerId(), tempRemember};
+            // #4406: a picked branch that is not the optional Repeat, beside a sibling that is, runs without the
+            // loop, so the memory the loop would have written is produced and empty (as a skipped link leaves it):
+            // a later `Defined$ Remembered` link reads that empty set instead of finding no remembering link.
+            if (!rules::isOptionalRepeat(rules::ScriptAbility::parse(expandFace->svars.value(svarName)))) {
+                for (const QString &sibling : choiceNames) {
+                    if (sibling.trimmed() != svarName && rules::isOptionalRepeat(rules::ScriptAbility::parse(
+                                                             expandFace->svars.value(sibling.trimmed())))) {
+                        delayedRemembers = true;
+                        break;
+                    }
+                }
+            }
             expandLink(state, boundBranch(svarName, chooser), depth + 1);
             tempChooser = saved;
         };
@@ -7565,9 +7766,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
         // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
         // vote's own sub-links follow it there). Nothing is asked or written now.
-        rules::ScriptAbility late = link;
-        late.params.append({QStringLiteral("__VoteLate"), QStringLiteral("1")});
-        chain.append(late);
+        resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                    resolvesegment::LateLink::Why::VoteAfterQuestion);
+        chain.append(link);
         return;
     } else if (linkCheck.isEmpty() &&
                voteexpand::playerVote(
@@ -7713,7 +7914,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                            // left. With more arrows another target may be legal, so the caster still chooses.
                            const int vanished = card->getVanishedTargets();
                            const bool lostArrow =
-                               arrows.isEmpty() && vanished > 0 && !card->isOfferedTrigger() && !charmModeChosen;
+                               allTargetsVanished(card, arrows.size()) && !card->isOfferedTrigger() && !charmModeChosen;
                            chosen.targetsGone = !targeted && (lostArrow || (arrows.size() == 1 && vanished == 0));
                            if (!targeted && arrows.isEmpty() && !lostArrow) {
                                choosers.clear(); // no target to read yet: nobody is asked and the link refuses
@@ -8064,7 +8265,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         prompts.refusal = pickWhy;
                         return;
                     }
-                    QString why = arrowCountReason(prev, earlyMin, earlyMax, earlyArrows.size());
+                    QString why = arrowCountReason(card, prev, earlyMin, earlyMax, earlyArrows.size());
                     QList<Target> earlyTargets;
                     if (why.isEmpty()) {
                         QStringList earlyDropped;
@@ -8250,13 +8451,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
+        std::optional<resolvesegment::LateLink::Why> toRunLate;
         const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
                                 unless.payer != rules::UnlessSpec::Payer::Targeted &&
                                 (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
-            // when it reaches this link. The link stays whole, tagged; the plan asks the payer then.
-            toRun.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
+            // when it reaches this link. The link stays whole, recorded as late; the plan asks the payer then.
+            toRunLate = unlessPerPass ? resolvesegment::LateLink::Why::UnlessPerPass
+                                      : resolvesegment::LateLink::Why::UnlessReadsPick;
         } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
                    unless.payer != rules::UnlessSpec::Payer::Targeted) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
@@ -8849,6 +9052,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 notAsked && std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
                     return !rules::linkfacts::Writes::isNeutral(earlier.api);
                 });
+            if (toRunLate) {
+                resolvesegment::setLateLink(state.lateLinks, int(chain.size()), *toRunLate);
+            }
             chain.append(mayTurnTrue ? guardedeffect::neverHappening(toRun) : toRun);
             // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
             if (toRun.has(QStringLiteral("ExcessSVar"))) {
@@ -8887,6 +9093,8 @@ ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, Prompt
     state.players = seg.players;
     state.spellAscends = seg.spellAscends;
     state.triggerScope.hasSpawner = seg.card->hasSpawnerEvent();
+    state.triggerScope.keepsDirection =
+        seg.card->isOfferedTrigger() && rules::offeredTriggerKeepsDirection(seg.face, seg.card->getOfferedTrigger());
     state.triggerScope.hasGift =
         !seg.card->isOfferedAbility() && !seg.card->isOfferedTrigger() && rules::hasGiftKeyword(seg.face);
     state.offerEvent = seg.card->isOfferedTrigger() ? &seg.card->getOfferedEvent() : nullptr;
@@ -8915,6 +9123,19 @@ ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, Prompt
             state.expandedSvars.insert(it.key(), it.value());
         }
     }
+    return state;
+}
+
+ExpansionState resumeLate(const resolvesegment::SegmentContext &seg,
+                          PromptCursor &prompts,
+                          GameEventStorage &ges,
+                          const RememberedCards &remembered,
+                          int plannedEnergyBase)
+{
+    ExpansionState state = resumeExpansion(seg, prompts, ges);
+    copyLateCounters(seg, state);
+    state.expansionRemembered = remembered;
+    state.plannedEnergyBase = plannedEnergyBase;
     return state;
 }
 
@@ -9473,7 +9694,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // as a creature spell instead.
         if (spell == -1 && card->isBestowed() && !card->isOfferedTrigger()) {
             const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
-            bool lostTarget = arrows.isEmpty() && card->getVanishedTargets() > 0;
+            bool lostTarget = allTargetsVanished(card, arrows.size());
             auto *host = arrows.size() == 1 ? dynamic_cast<Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
             // Like any spell, one aimed at something that never was legal is refused, not resolved.
             if (host && arrows.first()->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal) {
@@ -9504,7 +9725,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
-            !card->isOfferedTrigger() && card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
+            !card->isOfferedTrigger() && allTargetsVanished(card, arrowsFrom(caster, card).size());
         // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
         // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). With no arrow the caster
         // picks the target; a restriction the server can't read stays by hand.
@@ -9582,6 +9803,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
 
     const auto definedPlayers = [&expansion](const QString &defined) { return expansion.definedPlayers(defined); };
     triggerScope.hasSpawner = card->hasSpawnerEvent();
+    triggerScope.keepsDirection =
+        card->isOfferedTrigger() && rules::offeredTriggerKeepsDirection(face, card->getOfferedTrigger());
     triggerScope.hasGift = !card->isOfferedAbility() && !card->isOfferedTrigger() && rules::hasGiftKeyword(face);
     QStringList &skippedWarnings = expansion.skippedWarnings;
     if (support.vetoed && !typeCyclingOffer && !wardOffer && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
@@ -9835,8 +10058,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Once an unsupported link is encountered, stop running links so hidden-zone ordering,
     // Remembered/ParentTarget dependencies, and target legality cannot desync.
     QList<rules::ScriptAbility> supportedLinks;
-    QList<rules::ScriptAbility> linkGates; // CONDITION-GATE: each supported link as written, with its gate
-    QList<int> targetedIdx;                // indexes into supportedLinks of the links with ValidTgts$
+    QList<rules::ScriptAbility> linkGates;         // CONDITION-GATE: each supported link as written, with its gate
+    QList<resolvesegment::LateLink> supportedLate; // review-G6-L3: the supported links the plan expands late
+    QList<int> targetedIdx;                        // indexes into supportedLinks of the links with ValidTgts$
     // Kept for TargetDamageSource planning; always false under prefix-stop.
     QList<bool> skippedTargetedBefore;
     bool stoppedAtUnsupported = false;
@@ -9862,11 +10086,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 judged.params.append({QStringLiteral("ValidTgts"), lead.param(QStringLiteral("ValidTgts"))});
             }
         }
-        if (link.has(QStringLiteral("__VoteLate"))) {
+        const resolvesegment::LateLink *late = resolvesegment::lateLinkAt(expansion.lateLinks, int(at));
+        if (late && late->why == resolvesegment::LateLink::Why::VoteAfterQuestion) {
             judged = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")); // judged when it is expanded
         }
-        const QStringList linkReasons =
-            rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
+        const rules::LateUnless judgedLate = !resolvesegment::isLateUnless(late) ? rules::LateUnless::No
+                                             : late->why == resolvesegment::LateLink::Why::UnlessPerPass
+                                                 ? rules::LateUnless::LateStore
+                                                 : rules::LateUnless::Late;
+        const QStringList linkReasons = rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope,
+                                                                !targetedIdx.isEmpty(), judgedLate);
         if (stoppedAtUnsupported) {
             if (link.api == QLatin1String("Bookkeeping") && link.has(QStringLiteral("ClearNotedCardsFor")) &&
                 linkReasons.isEmpty()) {
@@ -9900,6 +10129,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                  rules::changeCombatantsAfterMadeCard(link, chainSvars)
                              ? rules::LinkGate::without(link)
                              : link);
+        if (late) {
+            resolvesegment::setLateLink(supportedLate, int(supportedLinks.size()), late->why);
+        }
         supportedLinks.append(rules::LinkGate::without(link));
         if (link.has(QStringLiteral("ExcessSVar"))) {
             chainSvars.insert(link.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
@@ -10076,8 +10308,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                    each.param(QStringLiteral("CantFizzle")).trimmed() == QLatin1String("True"));
             }
             // Its drawn target is gone: the exchange finds nothing to swap (no new target is asked) and the rest runs.
-            const bool targetsVanishedCantFizzle = cantFizzle && arrows.isEmpty() && card->getVanishedTargets() > 0;
-            if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen &&
+            const bool targetsVanishedCantFizzle = cantFizzle && allTargetsVanished(card, arrows.size());
+            if (allTargetsVanished(card, arrows.size()) && !card->isOfferedTrigger() && !charmModeChosen &&
                 !anyChosen && !allRandom && !cantFizzle) {
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
@@ -10243,7 +10475,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (ranges.size() == 1) {
                     const LinkRange &range = ranges.first();
                     if (const QString reason =
-                            arrowCountReason(supportedLinks.at(range.index), range.min, range.max, arrows.size());
+                            arrowCountReason(card, supportedLinks.at(range.index), range.min, range.max, arrows.size());
                         !reason.isEmpty()) {
                         return reason;
                     }
@@ -10261,7 +10493,39 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
-                    if (arrows.size() < sumMin || arrows.size() > sumMax) {
+                    const bool shortfallIsVanished = vanishedCoversShortfall(card, sumMin, arrows.size());
+                    // vanishedCoversShortfall is the gate on the summed minimums. Past it each link is judged on its
+                    // own: only the vanished targets that link could have taken (vanishedFittingLink) may leave its
+                    // minimum unmet, and no vanished target excuses two links (vanishedCoversLinkShortfalls, checked
+                    // over all links, the last one included, once arrows are assigned).
+                    QList<QList<int>> vanishedFits;
+                    if (shortfallIsVanished) {
+                        for (const LinkRange &range : ranges) {
+                            // ParentTargetedController: the controller of the one target the nearest earlier link
+                            // took, read from the arrow drawn for it (the first arrows are the earlier links').
+                            Server_Player *parent = nullptr;
+                            qsizetype next = 0;
+                            for (const LinkRange &before : ranges) {
+                                if (&before == &range) {
+                                    break;
+                                }
+                                if (before.max == 1 && next < arrows.size()) {
+                                    Target probe;
+                                    QString ignored;
+                                    if (readTarget(library, caster, card, sourcePermanent,
+                                                   supportedLinks.at(before.index), arrows.at(next), probe,
+                                                   before.otherZones, ignored, allowX, targetX) == Legality::Legal) {
+                                        parent = probe.controller ? probe.controller : probe.player;
+                                    }
+                                }
+                                next += qMax(0, qMin(before.max, int(arrows.size() - next)));
+                            }
+                            vanishedFits.append(vanishedFittingLink(caster, card, sourcePermanent,
+                                                                    supportedLinks.at(range.index), range.otherZones,
+                                                                    allowX, parent));
+                        }
+                    }
+                    if ((arrows.size() < sumMin && !shortfallIsVanished) || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
                                    "remove arrows")
@@ -10332,6 +10596,34 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             augment(a);
                         }
                     }
+                    if (shortfallIsVanished) {
+                        // The matching hands an arrow to the first link that fits it, so an optional link ahead of a
+                        // mandatory one can hold an arrow the mandatory link needs to reach its minimum. A link
+                        // holding more than its own minimum yields such an arrow to a link still short of it.
+                        for (int needy = 0; needy < ranges.size(); ++needy) {
+                            while (matchedTo.at(needy).size() < ranges.at(needy).min) {
+                                bool moved = false;
+                                for (int donor = 0; donor < ranges.size() && !moved; ++donor) {
+                                    if (donor == needy || matchedTo.at(donor).size() <= ranges.at(donor).min) {
+                                        continue;
+                                    }
+                                    for (int k = 0; k < matchedTo.at(donor).size(); ++k) {
+                                        const int moving = matchedTo.at(donor).at(k);
+                                        if (arrowFits(supportedLinks.at(ranges.at(needy).index), arrows.at(moving),
+                                                      ranges.at(needy).otherZones)) {
+                                            matchedTo[donor].removeAt(k);
+                                            matchedTo[needy].append(moving);
+                                            moved = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!moved) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     for (int i = 0; i < ranges.size(); ++i) {
                         const LinkRange &range = ranges.at(i);
                         minAfter -= range.min;
@@ -10340,11 +10632,36 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             assigned[i] = rest;
                             break;
                         }
-                        const int lo = qMax(range.min, int(rest.size()) - maxAfter);
-                        const int hi = qMin(range.max, int(rest.size()) - minAfter);
-                        if (allFixed || (lo == hi && lo == int(rest.size()))) {
+                        int lo = qMax(range.min, int(rest.size()) - maxAfter);
+                        int hi = qMin(range.max, int(rest.size()) - minAfter);
+                        if (shortfallIsVanished) {
+                            // Some targets already left: the link takes the arrows the matching gave it, and only
+                            // the vanished shortfall may leave its minimum unmet (it does nothing, CR 608.2b).
+                            hi = qMin(range.max,
+                                      qMax(int(matchedTo.at(i).size()), range.min - int(vanishedFits.at(i).size())));
+                            // It can only take what really is here for it: its own matched arrows and arrows that
+                            // fit no link, never one matched to (or only fitting) another link.
+                            int available = 0;
+                            for (const Server_Arrow *arrow : std::as_const(rest)) {
+                                const int a = arrows.indexOf(arrow);
+                                available += (a < 0 || !arrowMatched.at(a) || matchedTo.at(i).contains(a)) ? 1 : 0;
+                            }
+                            hi = qMin(hi, available);
+                            // A minimum left unmet beyond this link's own vanished targets is a missing arrow.
+                            if (qMax(0, range.min - hi) > int(vanishedFits.at(i).size())) {
+                                return QStringLiteral("this spell needs %1 targets across its effects, but has %2 "
+                                                      "usable arrows; draw or remove arrows")
+                                    .arg(sumMin)
+                                    .arg(arrows.size());
+                            }
+                            lo = hi;
+                        }
+                        if (allFixed || shortfallIsVanished || (lo == hi && lo == int(rest.size()))) {
                             // Unambiguous count: the link takes `hi` arrows, the ones the matching gave it
-                            // first, keeping the drawn order; arrows that fit no link fill any slots left.
+                            // first, keeping the drawn order; arrows that fit no link fill any slots left. This
+                            // first fallback loop can take an unmatched arrow that fits a full link (any link
+                            // fitting it was at capacity); readLinkTargets then drops it as illegal (dropIllegal
+                            // holds once N>1), so it is never aimed at.
                             QList<Server_Arrow *> fits;
                             for (int a = 0; a < arrows.size() && fits.size() < hi; ++a) {
                                 if (matchedTo.at(i).contains(a) && rest.contains(arrows.at(a))) {
@@ -10409,6 +10726,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         for (Server_Arrow *arrow : assigned[i]) {
                             rest.removeOne(arrow);
+                        }
+                    }
+                    if (shortfallIsVanished) {
+                        // The last link took what was left with no minimum check above: judge every link's minimum
+                        // against the targets that vanished from that link.
+                        QList<int> unmet;
+                        for (int i = 0; i < ranges.size(); ++i) {
+                            unmet.append(qMax(0, ranges.at(i).min - int(assigned.at(i).size())));
+                        }
+                        if (!vanishedCoversLinkShortfalls(unmet, vanishedFits)) {
+                            return QStringLiteral("this spell needs %1 targets across its effects, but has %2 "
+                                                  "usable arrows; draw or remove arrows")
+                                .arg(sumMin)
+                                .arg(arrows.size());
                         }
                     }
                 }
@@ -10723,6 +11054,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             repeatPass = newPass;
             repeatPassPlayers[group] = passPlayers;
+            resolvesegment::spliceLateLinks(supportedLate, marker, int(spliced.size()) - 1);
             supportedLinks.removeAt(marker);
             linkGates.removeAt(marker);
             skippedTargetedBefore.removeAt(marker);
@@ -10865,6 +11197,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             repeatPassCards[group] = passSubjectCards;
             repeatPassPlayers[group] = passSubjectPlayers;
         }
+        resolvesegment::spliceLateLinks(supportedLate, marker, int(spliced.size()) - 1);
         supportedLinks.removeAt(marker);
         linkGates.removeAt(marker);
         skippedTargetedBefore.removeAt(marker);
@@ -11128,6 +11461,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                     : QStringLiteral("DB$ Nothing"));
                 supportedLinks[index] = none;
                 linkGates[index] = none;
+                resolvesegment::dropLateLinkAt(supportedLate, index);
             }
             choiceResolvedToNoOp = true;
         }
@@ -11139,6 +11473,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
                     supportedLinks[sub] = none;
                     linkGates[sub] = none;
+                    resolvesegment::dropLateLinkAt(supportedLate, sub);
                     linkTargets.remove(sub);
                     droppedSubIdx.append(sub);
                 }
@@ -11216,6 +11551,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.rollsPlanned = expansion.rollsPlanned;
     seg.offersPlanned = expansion.offersPlanned;
     seg.randomCharmsPlanned = expansion.randomCharmsPlanned;
+    seg.lateLinks = std::move(supportedLate);
     seg.chosenPlayer = chosenPlayer;
     seg.playerWasChosen = playerWasChosen;
     seg.playerPickedHere = playerPickedHere;
@@ -11751,14 +12087,16 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.tokensPlanned = &tokensPlanned;
     handlerContext.nextTokenGroup = &nextTokenGroup;
     handlerContext.plannedTokenFacts = &plannedTokenFacts;
-    QHash<const Server_Player *, int>
-        milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
-    // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
-    // Discard can ask about them before anything has moved (the library's top cards are known to the server).
-    QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
-    QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
-    effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
-    QSet<const Server_Player *> libraryTouched; // libraries a replacement body may have changed
+    // B4: what earlier Mill and Draw links take off each library and put into each hand (the library's top cards are
+    // known to the server, so a later Discard can ask about them before anything has moved).
+    LibraryLedger libraryLedger;
+    auto &milledSoFar = libraryLedger.milledSoFar;
+    auto &plannedDrawn = libraryLedger.plannedDrawn;
+    auto &libraryBodyRan = libraryLedger.libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
+    auto &libraryTouched = libraryLedger.libraryTouched; // libraries a replacement body may have changed
+    effecthandlers::ChainLibraryUse chainUse;            // #2054: what replacement bodies' Draw and Mill links take
+    handlerContext.libraryPlan = &libraryLedger;
+    handlerContext.chainUse = &chainUse;
     handlerContext.plannedDrawn = &plannedDrawn;
     handlerContext.libraryTaken = &milledSoFar;
     handlerContext.libraryBodyRan = &libraryBodyRan;
@@ -11977,12 +12315,13 @@ QString runResolveSegment(SegmentContext &seg,
     // t8-1007b: the Branch count (BranchSideDescription's count name) -> whether its true side holds, read once at the
     // first arm link of a Branch planned after a pause.
     QHash<QString, bool> pausedBranchVerdicts;
-    // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
-    const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
-                                           [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
-    const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
-                            !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
-                            (seg.isResume || pausableChain(face, firstLink, supportedLinks)); // judged once
+    // review-G6-L4: a late unless (t8-796a) no longer stops the chain from pausing. It asks its payer when the plan
+    // reaches it, before a pause or in the segment a pause resumes (the saved segment carries its LateLink and the
+    // chosen number), so a later question still waits for the steps before it.
+    const bool allowPause =
+        prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
+        !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
+        (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
     // enter plans wait here and commit together once the last pass has made its tokens.
     resolvearms::TokenBatcher tokenBatcher(game, &library);
@@ -12036,6 +12375,7 @@ QString runResolveSegment(SegmentContext &seg,
         seg.linkTargets = newTargets;
         seg.branchTags = newBranch;
         seg.repeatPass = newPass;
+        resolvesegment::spliceLateLinks(seg.lateLinks, marker, shift);
         seg.supportedLinks.removeAt(marker);
         seg.linkGates.removeAt(marker);
         seg.skippedTargetedBefore.removeAt(marker);
@@ -12062,11 +12402,20 @@ QString runResolveSegment(SegmentContext &seg,
         QList<Server_Card *> savedChosen;
         bool chosenNarrowed = false;
         bool savedProduced = false;
+        /// The remembered amount a player pass cleared (`clearSaved`), put back when the pass ends.
+        std::optional<int> savedAmount;
+        bool amountCleared = false;
         /// The loop had `ClearRemembered$ True`: the subject list was taken, so the pass starts from an empty memory
         /// and puts an empty one back afterwards.
         bool clearSaved = false;
         bool imprintedAdded = false;
         Server_Player *playerSubject = nullptr;
+        /// t8-978: the pass is a player pass whose loop cleared the remembered set around it, so what the body
+        /// remembers (the caster joining the pass player) is the pass's own and is forgotten at its end.
+        [[nodiscard]] bool forgetsPassPlayers() const
+        {
+            return playerSubject && clearSaved;
+        }
         QList<Server_Player *> savedPlayers;
         bool savedPlayersProduced = false;
         bool playerAdded = false;
@@ -12129,7 +12478,9 @@ QString runResolveSegment(SegmentContext &seg,
             subjectImprinted = false;
             imprintedAdded = false;
             if (playerSubject) {
-                if (playerAdded) {
+                if (clearSaved) {
+                    remembered.players = savedPlayers;
+                } else if (playerAdded) {
                     remembered.players.removeAll(playerSubject);
                 }
                 if (remembered.players == savedPlayers) {
@@ -12147,8 +12498,13 @@ QString runResolveSegment(SegmentContext &seg,
                     // A RememberAll that found nothing still produced a known (empty) set: keep that knowledge.
                     remembered.produced = savedProduced || remembered.producedExplicitly;
                 }
+                if (amountCleared) {
+                    remembered.amount = savedAmount;
+                }
                 savedPlayers.clear();
             }
+            amountCleared = false;
+            savedAmount.reset();
             playerSubject = nullptr;
             playerAdded = false;
         }
@@ -12188,10 +12544,16 @@ QString runResolveSegment(SegmentContext &seg,
             savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
             savedProduced = clearSaved ? false : remembered.produced;
             if (clearSaved) {
+                savedAmount = remembered.amount;
+                amountCleared = true;
                 remembered.amount.reset();
             }
             savedPlayers = remembered.players;
             savedPlayersProduced = remembered.playersProduced;
+            if (clearSaved) {
+                // t8-978: the pass starts with itself alone remembered and forgets what it remembered at its end.
+                remembered.players.clear();
+            }
             playerAdded = !remembered.players.contains(player);
             if (playerAdded) {
                 remembered.players.append(player);
@@ -12340,7 +12702,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (supportedLinks.at(linkIndex).has(QStringLiteral("__VoteLate"))) {
+        if (resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
             // t8-995b: a vote that follows a link asking at resolve time. The links before it run first (their
             // questions come first, CR 608.2c) and the vote is expanded, and asked, when the resolve carries on here.
             // Where the plan can't stop, asking it now would put it ahead of the earlier question: refused.
@@ -12355,12 +12717,12 @@ QString runResolveSegment(SegmentContext &seg,
                 pauseApiName = QStringLiteral("Vote");
                 break;
             }
-            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
-            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
-            lateState.expansionRemembered = remembered;
+            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             linkexpand::expandLink(lateState, lateLink, 0);
-            seg.answersUsed += lateState.answersTaken; // the votes are answers this segment used
+            linkexpand::commitLate(seg, lateState); // the votes are answers this segment used
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
             }
@@ -12372,34 +12734,26 @@ QString runResolveSegment(SegmentContext &seg,
             }
             choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
             spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
             --linkIndex;
             continue;
         }
-        if (supportedLinks.at(linkIndex).has(QStringLiteral("__UnlessLate"))) {
+        if (resolvesegment::isLateUnless(resolvesegment::lateLinkAt(seg.lateLinks, linkIndex))) {
             // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
             // by now, so the number is known: the one link is expanded again with it, and what that makes (the
             // payments, then the link without its unless, or nothing when the payer's answer drops the effect)
             // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
             // reaches the same ones.
-            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            lateLink.params.removeIf([](const auto &pair) {
-                return pair.first == QLatin1String("__UnlessLate") || pair.first == QLatin1String("__UnlessLateEach");
-            });
-            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
-            lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
-            lateState.expansionRemembered = remembered;
-            lateState.unlessPoolLeft = seg.unlessPoolLeft;
-            lateState.unlessGraveTaken = seg.unlessGraveTaken;
-            lateState.unlessQuestions = seg.unlessQuestions;
             linkexpand::expandLink(lateState, lateLink, 0);
+            linkexpand::commitLate(seg, lateState);
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
             }
-            seg.unlessPoolLeft = lateState.unlessPoolLeft;
-            seg.unlessGraveTaken = lateState.unlessGraveTaken;
-            seg.unlessQuestions = lateState.unlessQuestions;
             for (const auto &payment : std::as_const(lateState.unlessPayments)) {
                 Step payStep{Step::Handler, {}, 0};
                 payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
@@ -12408,6 +12762,7 @@ QString runResolveSegment(SegmentContext &seg,
             choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
             remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
             spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
             continue;
         }
@@ -12557,6 +12912,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!spliced.isEmpty()) {
                 seg.repeatPassPlayers[group] = passPlayers;
+                if (plan.fromNoted && plan.clearRememberedBeforeLoop) {
+                    seg.repeatPassClear.insert(group); // each pass starts and ends with its own players only
+                }
             } else {
                 choiceResolvedToNoOp = true;
             }
@@ -13418,7 +13776,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             // "This and up to one target": with no target chosen, the link still acts on its own permanent. Not when
             // every target the resolve had became illegal or left (CR 608.2b), nor when a paid unless cost emptied the
-            // link.
+            // link. Any vanished target counts here, unlike vanishedCoversShortfall (a shortfall against a minimum):
+            // this link names no targets of its own, so a vanished one means it must not act alone.
             const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
                                                        [](const QList<Target> &each) { return !each.isEmpty(); });
             const bool actsWithoutTargets =
@@ -13516,6 +13875,30 @@ QString runResolveSegment(SegmentContext &seg,
                     !reason.isEmpty()) {
                     return reason;
                 }
+                // __DropNotedFor (set by the choice splice): these players leave the other names first.
+                for (const QString &dropName :
+                     link.param(QStringLiteral("__DropNotedFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    QSet<int> kept = remembered.notedPlanned.contains(dropName.trimmed())
+                                         ? remembered.notedPlanned.value(dropName.trimmed())
+                                         : handlerContext.game->notedPlayers(dropName.trimmed());
+                    QList<int> dropped;
+                    for (const Server_Player *each : noting) {
+                        if (kept.remove(each->getPlayerId())) {
+                            dropped.append(each->getPlayerId());
+                        }
+                    }
+                    if (dropped.isEmpty()) {
+                        continue;
+                    }
+                    remembered.notedPlanned.insert(dropName.trimmed(), kept);
+                    QList<int> keptList = kept.values();
+                    std::sort(keptList.begin(), keptList.end());
+                    Step dropStep{Step::Handler, {}, 0};
+                    dropStep.effect =
+                        effecthandlers::makeNotedPlayersEffect(handlerContext.game, dropName.trimmed(), keptList, true);
+                    steps.append(dropStep);
+                    ++supportedEffects;
+                }
                 const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
                 QSet<int> now = remembered.notedPlanned.contains(noteName)
                                     ? remembered.notedPlanned.value(noteName)
@@ -13547,7 +13930,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (!remember.isEmpty()) {
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
                 boardPlayers = who.kind == rules::PlayerSpec::Kind::IsCorrupted;
-                if (who.usesTriggered() || boardPlayers) {
+                // t8-978: inside a player pass `You` is the caster, joining the pass player; the pass forgets it.
+                const bool passCaster = who.kind == rules::PlayerSpec::Kind::You && passFrame.forgetsPassPlayers();
+                if (who.usesTriggered() || boardPlayers || passCaster) {
                     if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
                         !reason.isEmpty()) {
                         return reason;
@@ -13693,7 +14078,8 @@ QString runResolveSegment(SegmentContext &seg,
                  // kept too: it says no player qualified when the spell was cast.
                  (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::STACK) && boardPlayers));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
-            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
+            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory &&
+                !passFrame.forgetsPassPlayers()) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
                 // is written out with the new objects and becomes known.
                 const bool known = sourcePermanent->isRememberedKnown();
@@ -13967,7 +14353,26 @@ QString runResolveSegment(SegmentContext &seg,
                             parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
                             (parsed.api == QLatin1String("ChangeZone") &&
                              parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
-                    spliced.append(rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember));
+                    rules::ScriptAbility bound =
+                        rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+                    if (tempRemember && links == 0 && bound.has(QStringLiteral("NoteCardsFor"))) {
+                        // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
+                        // left under another branch's name does not count again (Seize the Spotlight never clears).
+                        QStringList others;
+                        for (const QString &other : choiceNames) {
+                            const rules::ScriptAbility sibling =
+                                rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
+                            const QString siblingName = sibling.param(QStringLiteral("NoteCardsFor")).trimmed();
+                            if (!siblingName.isEmpty() &&
+                                siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                                others << siblingName;
+                            }
+                        }
+                        if (!others.isEmpty()) {
+                            bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                        }
+                    }
+                    spliced.append(bound);
                     key = parsed.param(QStringLiteral("SubAbility")).trimmed();
                 }
                 if (gatedOnImprinted && spent) {
@@ -14535,278 +14940,14 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 const bool skippedBefore = seg.skippedTargetedBefore.at(linkIndex);
                 seg.linkTargets = shifted;
+                resolvesegment::insertLateLinkGap(seg.lateLinks, at);
                 seg.supportedLinks.insert(at, next);
                 seg.linkGates.insert(at, next);
                 seg.skippedTargetedBefore.insert(at, skippedBefore);
             }
             continue;
         }
-        if (api == QLatin1String("Draw")) {
-            QList<Server_Player *> drawers;
-            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, drawers); !why.isEmpty()) {
-                return why;
-            }
-            int drawn = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn,
-                                         QStringLiteral("1"))) {
-                return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
-            }
-            if (targeted && defined == QLatin1String("TargetedAndYou") && caster && caster != target.player) {
-                drawers.prepend(caster); // "you and target opponent each draw"
-            }
-            const bool drawUpto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
-            // DRAW-REVEAL: the drawn cards are shown to everyone (the support check reads only True/All).
-            const bool revealDrawn = link.has(QStringLiteral("Reveal"));
-            // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
-            const QString mayDrawDecider = link.param(QStringLiteral("OptionalDecider")).trimmed();
-            for (Server_Player *p : drawers) {
-                int drawnHere = drawn;
-                if (!mayDrawDecider.isEmpty()) {
-                    if (mayDrawDecider == QLatin1String("Opponent") && p == caster) {
-                        const QString why = QStringLiteral("this draw is up to an opponent, but you would draw; draw "
-                                                           "by hand");
-                        return gaplog::refuseResolve(game, nameOf(card), link.api, why);
-                    }
-                    const PromptSpec may = confirmPrompt(
-                        p->getPlayerId(), QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(card)));
-                    const std::optional<bool> mayDraw = effectsupport::askYesNo(handlerContext, may);
-                    if (!mayDraw) {
-                        return prompts.refusal; // empty when the cursor holds the question
-                    }
-                    if (!*mayDraw) {
-                        continue; // declined: this player draws nothing, no step
-                    }
-                }
-                if (drawUpto) {
-                    // DRAW-UPTO: the drawer picks how many of the NumCards$ cards to draw, 0 included.
-                    PromptSpec howMany;
-                    howMany.kind = PromptSpec::PickMode;
-                    howMany.min = 1;
-                    howMany.max = 1;
-                    howMany.responderId = p->getPlayerId();
-                    howMany.text = QStringLiteral("Draw up to %1 cards for %2").arg(drawn).arg(nameOf(card));
-                    for (int n = 0; n <= drawn; ++n) {
-                        howMany.options.append({QString::number(n), QString::number(n)});
-                    }
-                    QStringList howKeys;
-                    if (!handlerContext.ask(howMany, howKeys)) {
-                        return prompts.refusal; // empty when the cursor holds the question
-                    }
-                    bool howOk = false;
-                    drawnHere = howKeys.value(0).toInt(&howOk);
-                    if (!howOk || drawnHere < 0 || drawnHere > drawn) {
-                        const QString badPick = QStringLiteral("the number chosen is not on offer; draw by hand");
-                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, badPick,
-                                          QStringLiteral("resolve"));
-                        return badPick;
-                    }
-                    if (drawnHere == 0) {
-                        continue; // draws nothing: no step, nothing to undo
-                    }
-                }
-                effectsupport::DrawCheckContext dctx;
-                dctx.isCycling = card->isOfferedTrigger() &&
-                                 card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
-                                 card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
-                // #2054: the cards replacement bodies planned earlier draw and mill count too.
-                dctx.handSizeDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
-                dctx.librarySizeDelta = -milledSoFar.value(p) - chainUse.drawn.value(p) - chainUse.milled.value(p);
-                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
-                const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-                    game, library, p, drawnHere, dctx, effectsupport::DrawBodies::Allow);
-                if (drawPlan.refusedBy) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, drawPlan.gapApi,
-                                      drawPlan.refusalReason, QStringLiteral("resolve"));
-                    return drawPlan.refusalReason;
-                }
-                // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
-                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const auto planDrawBy = [&](Server_Player *who, int amount) {
-                    Server_CardZone *whoDeck = who == p ? deck : who->getZones().value(ZoneNames::DECK);
-                    const int already = milledSoFar.value(who);
-                    const int size = whoDeck ? int(whoDeck->getCards().size()) : 0;
-                    const int taken = qMax(0, qMin(amount, size - already));
-                    for (int i = 0; i < taken; ++i) {
-                        plannedDrawn[who].append(whoDeck->getCards().at(already + i));
-                    }
-                    milledSoFar[who] = already + taken;
-                    Step drawStep{Step::Draw, {who}, amount};
-                    drawStep.reveal = revealDrawn;
-                    steps.append(drawStep);
-                };
-                const auto planDraw = [&](int amount) { planDrawBy(p, amount); };
-                // C1-5: a replaced draw is a list of outcomes in order: cards drawn, or a permanent's body run once.
-                // The body is planned after the draws before it, so it sees the library they leave.
-                if (drawPlan.outcomes.isEmpty()) {
-                    planDraw(drawPlan.draws);
-                }
-                for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
-                    if (outcome.skipInstead) {
-                        // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the controller chooses
-                        // whether to skip this draw; "no" draws it normally.
-                        PromptSpec may;
-                        may.kind = PromptSpec::Confirm;
-                        may.responderId =
-                            outcome.bodyController ? outcome.bodyController->getPlayerId() : p->getPlayerId();
-                        may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
-                        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                       {QStringLiteral("no"), QStringLiteral("No")}};
-                        QStringList mayKeys;
-                        if (!handlerContext.ask(may, mayKeys)) {
-                            return prompts.refusal;
-                        }
-                        if (mayKeys.value(0) != QLatin1String("yes")) {
-                            planDrawBy(p, std::max(1, outcome.replacedDraws));
-                        }
-                        continue;
-                    }
-                    if (!outcome.body) {
-                        // C1-9: a replacing body can make another player draw.
-                        Server_Player *drawerOfOutcome = p;
-                        if (outcome.drawer) {
-                            drawerOfOutcome = nullptr;
-                            for (Server_Player *candidate : players) {
-                                if (candidate == outcome.drawer) {
-                                    drawerOfOutcome = candidate;
-                                }
-                            }
-                        }
-                        if (!drawerOfOutcome) {
-                            const QString reason = QStringLiteral("this draw is replaced by a player the server can't "
-                                                                  "find; draw by hand");
-                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
-                                              reason, QStringLiteral("resolve"));
-                            return reason;
-                        }
-                        planDrawBy(drawerOfOutcome, outcome.draws);
-                        continue;
-                    }
-                    Server_Card *bodyCard = const_cast<Server_Card *>(outcome.body);
-                    Server_Player *bodyController = nullptr;
-                    for (Server_Player *candidate : players) {
-                        if (candidate == outcome.bodyController) {
-                            bodyController = candidate;
-                        }
-                    }
-                    const rules::CardFace *bodyFace = faceOf(library, bodyCard);
-                    const bool effectHeld = outcome.effectId >= 0;
-                    // t8-341: a line a static granted is not in the face's replacements either; it carries its own
-                    // line, and the face whose SVars define its body.
-                    const bool lineHeld = !effectHeld && outcome.line.isValid() && outcome.lineIndex < 0;
-                    const rules::CardFace *readFace =
-                        (effectHeld || lineHeld) && outcome.lineFace ? outcome.lineFace : bodyFace;
-                    if (!bodyController || !bodyFace ||
-                        ((effectHeld || lineHeld)
-                             ? !outcome.line.isValid()
-                             : (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
-                        const QString reason =
-                            QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
-                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
-                                          QStringLiteral("resolve"));
-                        return reason;
-                    }
-                    // C1-7: "you may": the decider is asked once per replaced draw, in order, before the body is
-                    // planned. "No" is a real draw (the line is used up for it, and only one body line can apply).
-                    if (outcome.optional) {
-                        PromptSpec may;
-                        may.kind = PromptSpec::Confirm;
-                        may.responderId = bodyController->getPlayerId();
-                        may.text =
-                            QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard));
-                        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                       {QStringLiteral("no"), QStringLiteral("No")}};
-                        QStringList mayKeys;
-                        if (!handlerContext.ask(may, mayKeys)) {
-                            return prompts.refusal; // empty when the cursor holds the question
-                        }
-                        if (mayKeys.value(0) != QLatin1String("yes")) {
-                            planDraw(1);
-                            continue;
-                        }
-                    }
-                    const rules::ReplacementSpec bodySpec =
-                        (effectHeld || lineHeld)
-                            ? rules::ReplacementSpec::parse(*readFace, outcome.line)
-                            : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
-                    effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
-                                                                   *readFace,      bodySpec};
-                    request.lineIndex = (effectHeld || lineHeld)
-                                            ? -1
-                                            : outcome.lineIndex; // #2054: a Draw link of the body skips this line
-                    if (effectHeld) {
-                        // The Effect's memory lives in its EffectStatic, not on the source card: seed it as the body's
-                        // Remembered set (Mangara's Tome puts the top card of the pile it exiled into its owner's
-                        // hand).
-                        for (const Server_Card *held : outcome.remembered) {
-                            request.seededRemembered.append(const_cast<Server_Card *>(held));
-                            request.rememberedCards.append(const_cast<Server_Card *>(held));
-                        }
-                        request.rememberedPlayers = outcome.rememberedPlayers;
-                        request.hasRemembered = true;
-                        request.heldEffectId = outcome.effectId;
-                        // t8-438d: and the number it was given (`SetChosenNumber$`), read as `Count$ChosenNumber`. The
-                        // draw gate retires the Effect after the body, so the body's own tail link is left out.
-                        for (const EffectStatic &held : game->getEffectStatics()) {
-                            if (held.id == outcome.effectId) {
-                                request.seededChosenNumber = held.chosenNumber;
-                                break;
-                            }
-                        }
-                        request.effectRetiredByCaller = true;
-                    }
-                    request.usedReplacements = &dctx.usedReplacements;
-                    request.chainUse = &chainUse;
-                    request.libraryTakenBefore = &milledSoFar;
-                    // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
-                    request.libraryChangedBefore =
-                        milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() || libraryBodyRan.contains(p);
-                    // Earlier links are only planned (steps queued), not run, so a library change by one is invisible
-                    // to the body's read of the real top cards: refuse rather than plan from stale cards.
-                    for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
-                        if (linkTouchesLibrary(supportedLinks.at(earlier))) {
-                            request.libraryChangedBefore = true;
-                        }
-                    }
-                    for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
-                        if (linkTouchesLibrary(supportedLinks.at(later))) {
-                            request.libraryTouchedLater = true;
-                        }
-                    }
-                    libraryBodyRan.insert(p);
-                    for (auto *participant :
-                         game->getPlayers()) { // this path doesn't read whose libraries the body uses
-                        if (const auto *any = qobject_cast<const Server_Player *>(participant)) {
-                            libraryTouched.insert(any);
-                        }
-                    }
-                    QList<std::shared_ptr<PlannedEffect>> bodyEffects;
-                    if (const QString reason = effecthandlers::planReplacementBody(request, bodyEffects);
-                        !reason.isEmpty()) {
-                        return reason; // planReplacementBody recorded the gap itself (refuse())
-                    }
-                    for (const std::shared_ptr<PlannedEffect> &effect : bodyEffects) {
-                        Step step{Step::Handler, {}, 0};
-                        step.effect = effect;
-                        steps.append(step);
-                    }
-                    if (effectHeld) {
-                        // D3: the once-only Effect is used up after its body ran; undo puts it back.
-                        Step retire{Step::Handler, {}, 0};
-                        retire.effect = std::make_shared<RetireEffectEffect>(game, outcome.effectId);
-                        steps.append(retire);
-                    }
-                    if (halted) {
-                        return prompts.refusal; // the body asked a question; empty when the cursor holds it
-                    }
-                }
-                if (drawPlan.loseLife > 0) {
-                    Step lossStep{Step::Life, {p}, -drawPlan.loseLife};
-                    lossStep.noLossCause = true;
-                    steps.append(lossStep);
-                }
-            }
-            ++supportedEffects;
-        } else if (api == QLatin1String("Mill")) {
+        if (api == QLatin1String("Mill")) {
             QList<Server_Player *> milling;
             if (const QString why = definedresolver::affectedPlayers(link, handlerContext, milling); !why.isEmpty()) {
                 return why;
@@ -16287,6 +16428,7 @@ QString runResolveSegment(SegmentContext &seg,
         seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
+        record.spellVanishedFacts = card->getVanishedFacts();
         record.spellBestowed = card->isBestowed();
         snapshotArrowsOf(game, card, record.spellArrows);
         if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
@@ -16930,41 +17072,17 @@ QString runResolveSegment(SegmentContext &seg,
                         combat::offerBlockTriggers(game, library, ges, changes);
                     }
                 }
-                if (step.imprintOnSource && !undoStep.createdTokenIds.isEmpty() && sourcePermanent &&
-                    sourcePermanent->getZone() &&
-                    sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                    // IMPRINT-TOKENS: the made tokens are imprinted on the source permanent (Defined$ Imprinted).
-                    // Each resolve imprints its own tokens only: tokens an earlier resolve imprinted stop being the
-                    // source's imprinted set, so a later `Defined$ Imprinted` link never reaches them again (a grant
-                    // given twice would trigger them twice, CR 611.2c). Undo puts the earlier set back.
-                    const QList<Server_Card *> earlier = sourcePermanent->getImprintedCards();
-                    QList<Server_Card *> imprinted;
-                    QVariantList imprintedIds;
+                if (step.imprintOnSource) {
+                    // IMPRINT-TOKENS: the made tokens join the source permanent's imprinted set (Defined$ Imprinted),
+                    // the policy CopyPermanent shares (effectsupport::imprintMadeTokens). Undo puts the earlier set
+                    // back.
+                    QList<Server_Card *> tokens;
                     for (int tokenId : undoStep.createdTokenIds) {
                         if (Server_Card *token = table->getCard(tokenId)) {
-                            if (!imprinted.contains(token)) {
-                                imprinted.append(token);
-                            }
-                            imprintedIds.append(tokenId);
+                            tokens.append(token);
                         }
                     }
-                    if (!imprintedIds.isEmpty()) {
-                        QVariantList earlierPlayerIds;
-                        QVariantList earlierCardIds;
-                        for (Server_Card *each : earlier) {
-                            if (each->getZone() && each->getZone()->getPlayer()) {
-                                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
-                                earlierCardIds.append(each->getId());
-                            }
-                        }
-                        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
-                        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
-                        sourcePermanent->setImprintedCards(imprinted);
-                        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
-                                             sourcePermanent->getZone()->getPlayer()->getPlayerId());
-                        undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
-                        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
-                    }
+                    effectsupport::imprintMadeTokens(sourcePermanent, tokens, undoStep);
                 }
                 if (!step.rememberExiledOnTokens.isEmpty()) {
                     // TokenRemembered$ ExiledCards: each token remembers the cards the cost exiled. Undo removes the
@@ -17245,6 +17363,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->rollsPlanned = seg.rollsPlanned;
         resume->offersPlanned = seg.offersPlanned;
         resume->randomCharmsPlanned = seg.randomCharmsPlanned;
+        resume->lateLinks = seg.lateLinks;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -17472,6 +17591,7 @@ QString resumeSegment(Server_Game *game,
     seg.rollsPlanned = st.rollsPlanned;
     seg.offersPlanned = st.offersPlanned;
     seg.randomCharmsPlanned = st.randomCharmsPlanned;
+    seg.lateLinks = st.lateLinks;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);
@@ -19430,6 +19550,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
     if (spellBack && spellBack->getZone() == casterStack) {
         spellBack->setVanishedTargets(record.spellVanishedTargets);
+        spellBack->setVanishedFacts(record.spellVanishedFacts);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
             // Back to whoever drew it: another player's pointer must not come back as one of the caster's targets.
             Server_Player *drawer =

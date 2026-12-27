@@ -49,6 +49,7 @@ using librarymoves::arrangeTop;
 using librarymoves::chooseAttackDefender;
 using librarymoves::fromVariants;
 using librarymoves::libraryIds;
+using librarymoves::moveLibraryCard;
 using librarymoves::moveToLibrary;
 using librarymoves::positionOf;
 using librarymoves::toVariants;
@@ -63,23 +64,6 @@ constexpr int kMaxRevealed = 60;
 /// The most revealed cards the server can't check that one dig asks its player about, one prompt each; past that the
 /// dig is mostly by hand anyway.
 constexpr int kMaxUncheckedAsks = 5;
-
-/// Moves the card with @p cardId from @p player's library to @p target at @p x (the library's own bottom is size - 1).
-/// The target's player makes the move: only a card a player moves onto their own battlefield is noted as entered, which
-/// its enter triggers and replacements need.
-bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return false;
-    }
-    CardToMove move;
-    move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(target->getPlayer(), ges, deck, {&move}, target, x,
-                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
-           Response::RespOk;
-}
 
 /// Who holds the found cards of @p step: the caster after a `GainControl$ True`, else the library's player.
 Server_Player *foundHolder(Server_Game *game, const ResolveUndoStep &step)
@@ -152,7 +136,7 @@ public:
             }
             const int pos = positionOf(deck, foundId);
             const Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
-            if (!moveFromLibrary(player, ges, foundId, foundTo, 0)) {
+            if (!moveLibraryCard(foundTo->getPlayer(), player, ges, foundId, foundTo, 0)) {
                 continue;
             }
             // Card ids are per player: a card that changed hands has a new one on the taker's battlefield.
@@ -188,7 +172,7 @@ public:
         for (int id : order) {
             const bool toLibrary = result.restZone == QLatin1String(ZoneNames::DECK);
             const int x = !toLibrary ? 0 : (result.restTop ? topIndex : int(deck->getCards().size()) - 1);
-            if (moveFromLibrary(player, ges, id, restTo, x)) {
+            if (moveLibraryCard(restTo->getPlayer(), player, ges, id, restTo, x)) {
                 placed.append(id);
                 if (result.restTop) {
                     ++topIndex;
@@ -422,9 +406,7 @@ public:
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         const bool shuffleOnlyWhenNoneFound =
             link.param(QStringLiteral("ShuffleCondition")).trimmed() == QLatin1String("NoneFound");
-        const auto isTrue = [&link](const char *key) {
-            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
-        };
+        const auto isTrue = [&link](const char *key) { return link.flag(QString::fromLatin1(key)); };
         result.keepRest = isTrue("NoMoveRevealed");
         // Without a FoundDestination$ a NoMoveRevealed$ dig moves nothing at all: the found card stays in the library.
         // NoMoveFound$ keeps the found card in the library while the rest still moves.

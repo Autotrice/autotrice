@@ -41,7 +41,9 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -833,7 +835,35 @@ TEST(ReduceCostAmountParse, IsCastFaceDownIsReadAsASpellGate)
                                                    "Spell.isCastFaceDown | Activator$ You | Amount$ 1")),
         {});
     EXPECT_TRUE(mod.isSupported()) << mod.reasons.join(",").toStdString();
-    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.isCastFaceDown")).isSupported());
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.isCastFaceDown"), true).isSupported());
+}
+
+// isCastFaceDown is only read where the price is computed; the shared selector refuses it for every other consumer.
+TEST(ReduceCostAmountParse, IsCastFaceDownIsRefusedOutsidePricing)
+{
+    EXPECT_FALSE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.isCastFaceDown")).isSupported());
+    EXPECT_FALSE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Creature+isCastFaceDown")).isSupported());
+    // An unrelated cast mode is unchanged.
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Flashback")).isSupported());
+
+    const rules::CastRestrictionStatic flash = rules::CastRestrictionStatic::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell.isCastFaceDown | Caster$ You")));
+    EXPECT_FALSE(flash.isSupported());
+    EXPECT_TRUE(flash.reasons.contains(QStringLiteral("valid_sa:Spell.isCastFaceDown")))
+        << flash.reasons.join(",").toStdString();
+    // A negated term is refused under the word as written.
+    const rules::SpellAbilitySelector negated =
+        rules::SpellAbilitySelector::parse(QStringLiteral("Spell.!isCastFaceDown"));
+    EXPECT_FALSE(negated.isSupported());
+    EXPECT_TRUE(negated.unsupported.contains(QStringLiteral("!isCastFaceDown")))
+        << negated.unsupported.join(",").toStdString();
+
+    const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(
+        rules::ScriptAbility::parse(
+            QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.isCastFaceDown | EffectZone$ All | Cost$ 1")),
+        {});
+    EXPECT_TRUE(alt.reasons.contains(QStringLiteral("validSA:Spell.isCastFaceDown")))
+        << alt.reasons.join(",").toStdString();
 }
 
 } // namespace

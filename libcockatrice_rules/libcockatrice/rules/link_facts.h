@@ -605,6 +605,18 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     return overlaps(reads.facts, all);
 }
 
+/// T8-1050: whether @p link's own writes disturb @p reads when the permanents it puts onto the battlefield are left
+/// out. A neutral link (Writes::isNeutral) writes nothing and a Token link writes only new permanents, so neither is
+/// named; every other link is judged by its own writes. Only picks which link a refusal label names: the conflict
+/// itself still counts the tokens (conflicts()).
+inline bool disturbsBesidesTokens(const Reads &reads, const ScriptAbility &link)
+{
+    Writes own;
+    own.add(link);
+    own.tokens = Facts();
+    return conflicts(reads, own);
+}
+
 /// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Types, colours and names add no bits: an effect
 /// that alters them (Animate, SetState ...) writes everything, and a type that comes in or leaves with the battlefield
 /// is Members, which the caller adds. Not covered: a static ability that ties a type to state (a Spacecraft is a

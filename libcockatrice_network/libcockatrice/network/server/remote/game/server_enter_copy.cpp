@@ -12,6 +12,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_cost_parts.h"
 #include "server_enter_event.h"
 #include "server_etb_counters.h"
 #include "server_eval_cache.h"
@@ -97,6 +98,10 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
             }
             // A card in a graveyard is always its plain printed self; it only needs a script to be copied.
             const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
+            if (EnterBatch::entersUnderChosenControl(library, card)) {
+                blocked = true;
+                continue;
+            }
             const bool copyable = grave ? (!card->getFaceDown() && card->getCopyOf().isEmpty() && graveFace &&
                                            graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
                                         : effecthandlers::copyBlockReason(library, card).isEmpty();
@@ -574,26 +579,13 @@ QList<Server_Card *> sacrificeCandidates(const Server_Game *game,
                                          Server_Player *controller,
                                          Server_Card *entering)
 {
-    QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
     const QSet<const Server_Card *> batch = enteringWith(game, entering);
-    const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-        // PHASING: phased-out permanents can't be devoured.
-        if (batch.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
-            continue;
-        }
-        // CR 701.17 / CantSacrifice (Assault Suit, Sigarda): a creature that can't be sacrificed isn't a candidate.
-        if (!serverrules::canSacrifice(card, false, controller)) {
-            continue;
-        }
-        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        const rules::Match m = selector.matches(facts);
-        if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
-            candidates.append(card);
-        }
-    }
-    return candidates;
+    costparts::SacrificeFilter filter;
+    filter.forCost = false;
+    filter.unknownCountsWhenTypesKnown = true;
+    filter.skip = &batch;
+    filter.skipOfferedTriggers = true; // PHASING: phased-out permanents can't be devoured.
+    return costparts::sacrificeCandidates(library, rules::ValidSelector::parse(selectorText), controller, filter);
 }
 
 /// The cards in @p controller's hand that match @p selectorText: what an enter discard may take (Mox Diamond).
@@ -647,8 +639,7 @@ int sacrificeChosen(Server_Game *game,
 {
     QList<QPair<Server_Player *, Server_Card *>> leaving;
     for (Server_Card *c : chosen) {
-        game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
-        serverrules::noteSacrificeHistory(game, controller, c);
+        serverrules::noteSacrifice(game, controller, c); // before the move, while it is what it was
         leaving.append({controller, c});
     }
     int moved = 0;
@@ -684,12 +675,14 @@ bool finishPayBefore(Server_Game *game,
         creaturedamage::moveZeroToughness(game, library, leaving, record, ges, controller->getPlayerId());
         const QList<TriggerEvent> events = game->takeTriggerEvents();
         QList<TriggerEvent> kept;
-        for (const TriggerEvent &event : events) {
-            bool mentions = event.subject == card;
-            for (const ZoneBatchCard &batchCard : event.batch) {
-                mentions = mentions || batchCard.cardKey == quintptr(card);
+        for (TriggerEvent event : events) {
+            if (event.subject == card) {
+                continue;
             }
-            if (!mentions) {
+            // The other cards of a batch still moved (two tokens made together, one of them not paid for).
+            const bool wasBatch = !event.batch.isEmpty();
+            event.batch.removeIf([card](const ZoneBatchCard &entry) { return entry.cardKey == quintptr(card); });
+            if (!wasBatch || !event.batch.isEmpty()) {
                 kept.append(event);
             }
         }
@@ -717,7 +710,7 @@ bool finishPayBefore(Server_Game *game,
                 library, serverrules::livePlayers(game), c, controller, controller, QStringLiteral("Hand"),
                 QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
                 controller->getPlayerId()); // the entering card's controller pays its own discard
-            if (exile && !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+            if (exile && effectsupport::exileRedirect(verdict)) {
                 toExile.append(c);
             } else {
                 toGrave.append(c);
@@ -849,10 +842,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         QList<QPair<Server_Player *, Server_Card *>> leaving;
         QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
         for (Server_Card *c : chosen) {
-            game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
+            serverrules::noteSacrifice(game, controller, c); // before the move, while it is what it was
             // The devoured card as it was: the trigger is judged once it is gone (Mode$ Devoured).
             devouredCards.append({c, serverrules::factsOf(*library, c, true, false)});
-            serverrules::noteSacrificeHistory(game, controller, c);
             leaving.append({controller, c});
         }
         const auto moves =
@@ -1042,14 +1034,8 @@ QString planBackupGrant(Server_Game *game,
         return QStringLiteral("Animate is not available");
     }
     const rules::ScriptAbility link = rules::ScriptAbility::parse(face.svars.value(backup.svar));
-    EffectPlanContext ctx;
-    ctx.game = game;
-    ctx.caster = controller;
-    ctx.library = &library;
-    ctx.spell = card;
-    ctx.sourcePermanent = target;
-    ctx.svars = &face.svars;
-    ctx.players = serverrules::livePlayers(game);
+    EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, target, &face.svars,
+                                                           serverrules::livePlayers(game));
     ctx.targeted = true;
     ctx.targetCard = target;
     ctx.targetController = qobject_cast<Server_Player *>(target->getZone()->getPlayer());
@@ -1747,8 +1733,8 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
                 library, serverrules::livePlayers(game), candidate, controller, controller, QStringLiteral("Hand"),
                 QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
                 controller->getPlayerId()); // the entering card's controller pays its own discard
-            const bool toExile = verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE) &&
-                                 !verdict.shuffle && !verdict.madness && !verdict.reveal;
+            const bool toExile =
+                effectsupport::exileRedirect(verdict) && !verdict.shuffle && !verdict.madness && !verdict.reveal;
             if (verdict.blocker || (verdict.redirector && !toExile)) {
                 refuse(game, controller, card,
                        QStringLiteral("%1 changes where a discarded card goes")

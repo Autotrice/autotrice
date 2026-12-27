@@ -25,6 +25,7 @@ set(HEADERS
     game/server_cant_actions.h
     game/server_cant_target.h
     game/server_cardzone.h
+    game/server_cost_parts.h
     game/server_counter.h
     game/game_config.h
     game/server_deck_validation_strategy.h
@@ -105,7 +106,7 @@ add_library(
   game/effects/fight_handler.cpp
   game/effects/explore_handler.cpp
   game/effects/immediate_trigger_handler.cpp
-  game/effects/venture_handler.cpp
+  game/effects/designation_handler.cpp
   game/effects/ring_tempts_handler.cpp
   game/effects/attack_enlist_handler.cpp
   game/effects/attack_exert_handler.cpp
@@ -169,7 +170,8 @@ add_library(
   game/effects/dice_handler.cpp
   game/effects/peek_reveal_handler.cpp
   game/effects/reveal_look_handler.cpp
-  game/effects/life_end_handler.cpp
+  game/effects/draw_handler.cpp
+  game/effects/game_end_handler.cpp
   game/effects/life_handler.cpp
   game/effects/discard_sacrifice_arm.cpp
   game/resolve_pause.cpp
@@ -210,6 +212,7 @@ add_library(
   game/server_top_card_statics.cpp
   game/server_player.cpp
   game/server_life_statics.cpp
+  game/server_mill_cost.cpp
   game/server_pt_statics.cpp
   game/server_eval_cache.cpp
   game/server_rules_support.cpp

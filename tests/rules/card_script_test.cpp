@@ -3805,9 +3805,12 @@ TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
     context.facts.youControl = true;
     context.produced = "R";
     EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
-    // A non-mana ability is not what the event notes.
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
-                                                      "Execute$ TrigMana"))
-                  .unsupported,
-              QStringList{"trigger-param:ManaAdded.ValidSA"});
+    // A non-mana ability that resolves a Mana effect is noted too (Caged Sun's second trigger); any other ValidSA$ is
+    // not.
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                        "Execute$ TrigMana"))
+                    .supported());
+    EXPECT_EQ(
+        TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ Spell | Execute$ TrigMana")).unsupported,
+        QStringList{"trigger-param:ManaAdded.ValidSA"});
 }

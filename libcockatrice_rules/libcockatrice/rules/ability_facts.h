@@ -74,6 +74,10 @@ struct AbilityFacts
 bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line);
 /// The AddStaticAbility$ half of the above: a static the line grants can itself change these facts.
 bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line);
+/// Whether static @p line of @p face has the parameter @p key, or grants (AddStaticAbility$, also through a granted
+/// line's own AddStaticAbility$) a static that has it. A granted name that can't be read counts as one that has it, so
+/// a No is certain.
+bool staticMayCarry(const CardFace &face, const ScriptAbility &line, const QString &key);
 /// The type half: the line may add or remove a basic land type or the Land type.
 bool changesLandTypes(const ScriptAbility &line);
 /// Whether such a line takes types away, rather than only adding some.

@@ -14,6 +14,7 @@
 #include <utility>
 
 class GameEventStorage;
+class Server_AbstractPlayer;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -86,8 +87,9 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
-    int chosenPlayerId = -1; ///< an "as it enters, choose a player" line was answered with this player
-    QString chosenBranch;    ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
+    int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
+    int chosenPlayerId = -1;    ///< an "as it enters, choose a player" line was answered with this player
+    QString chosenBranch;       ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
     std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
     bool chosenNumberSecret = false;
     QString chosenParity;            ///< t8-765: "Odd" or "Even" as chosen as it enters
@@ -118,6 +120,9 @@ struct PreMoveEnterItem
     bool token = false;
     bool faceDown = false;
     bool effectTapped = false;
+    /// True only for a route that puts the card on `EnterPlan::enterControllerId`'s battlefield (the resolving
+    /// permanent spell); any other route is refused for an "enters under an opponent's control" line.
+    bool honoursEnterControl = false;
     QMap<QString, int> effectCounters;
 };
 
@@ -186,6 +191,20 @@ public:
                               GameEventStorage &ges,
                               QList<ResolveUndoStep> &undoSteps,
                               ResolveRecord *recordOut = nullptr);
+
+    /// True when @p card's printed face enters under the control of an opponent of its caster's choice. A copy of it
+    /// would be on the table before that choice could be made (CR 614.12), so it is never offered as a copy source.
+    static bool entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+    /// True (after a refusal notice) when @p card would enter by a plain move under an "enters under an opponent's
+    /// control of your choice" line: such a move cannot put it on the chosen player's battlefield, so it must not move
+    /// at all. The one decision every battlefield-entering move asks; it is false (nothing refused) when the game's
+    /// automate-card-effects setting is off, because the players then move cards by hand and the server does not
+    /// interfere.
+    static bool refuseUnhonourableHandEntry(Server_Game *game,
+                                            Server_AbstractPlayer *mover,
+                                            const Server_Card *card,
+                                            GameEventStorage &ges);
 
     /// Refreshes last-known facts in TurnHistory for an entering token after Copy/transform settles.
     static void

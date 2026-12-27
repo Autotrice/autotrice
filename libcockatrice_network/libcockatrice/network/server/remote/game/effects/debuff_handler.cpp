@@ -119,10 +119,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        auto onBattlefield = [](const Server_Card *card) { return serverrules::onBattlefield(card); };
         Server_Card *a = ctx.sourcePermanent;
         Server_Card *b = ctx.targetCard;
-        if (!onBattlefield(a) || !onBattlefield(b)) {
+        if (!serverrules::onBattlefield(a) || !serverrules::onBattlefield(b)) {
             out.counts = false; // nothing to exchange
             return {};
         }
@@ -217,7 +216,7 @@ public:
             }
         } else {
             Server_Card *card = ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+            if (!serverrules::onBattlefield(card)) {
                 return QStringLiteral("the permanent is not on the battlefield; do it by hand");
             }
             subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
