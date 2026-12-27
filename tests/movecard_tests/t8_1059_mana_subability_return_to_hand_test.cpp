@@ -1,6 +1,7 @@
 /** @file t8_1059_mana_subability_return_to_hand_test.cpp
- *  @brief t8-1059: Mana ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise): t8-1059: Mana ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise)
- *         Loads the real Undiscovered Paradise script text.
+ *  @brief t8-1059: Mana ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise): t8-1059: Mana
+ * ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise) Loads the real Undiscovered Paradise
+ * script text.
  *  @ingroup Tests
  */
 
@@ -18,11 +19,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
