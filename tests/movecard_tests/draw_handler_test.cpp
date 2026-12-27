@@ -130,6 +130,17 @@ const char *kScripts[][2] = {
 };
 
 const char *kExtraScripts[][2] = {
+    {"bodymayupto", "Name:Test Body May Upto\nManaCost:1 U\nTypes:Enchantment\n"
+                    "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
+                    "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ MayDraw\n"
+                    "SVar:MayDraw:DB$ Draw | Defined$ You | NumCards$ 2 | OptionalDecider$ True | Upto$ True | "
+                    "RememberDrawn$ True | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"bodyabstain", "Name:Test Body Abstain\nManaCost:1 U\nTypes:Enchantment\n"
+                    "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
+                    "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ First\n"
+                    "SVar:First:DB$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True | SubAbility$ Rest\n"
+                    "SVar:Rest:DB$ Draw | Defined$ OppNonRememberedOwner | NumCards$ 1 | SubAbility$ DBClean\n"
+                    "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
     {"gainbody", "Name:Test Gain Body\nManaCost:1 U\nTypes:Enchantment\n"
                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
                  "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
@@ -154,9 +165,10 @@ const char *kExtraScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents",
-                             "Test Gain Body", "Test Remember Body", "Test Body Then Opp", "Test May Upto Two",
-                             "Test May Upto Remember", "Test Familiar", "Test One Draw"}) {
+    for (const char *name :
+         {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents", "Test Gain Body",
+          "Test Body May Upto", "Test Body Abstain", "Test Remember Body", "Test Body Then Opp", "Test May Upto Two",
+          "Test May Upto Remember", "Test Familiar", "Test One Draw"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -530,6 +542,54 @@ TEST_F(DrawBodyTest, ReplacementQuestionComesBeforeTheNextDrawersQuestions)
     }
     EXPECT_GE(asked, 3);
     EXPECT_GE(lastSeat, 1);
+}
+
+// A body's Draw that asks "may draw" and "how many" is the Draw handler's (it remembers what it drew), so the
+// holder is asked both questions and draws what it picks; one undo takes the cards back.
+TEST_F(DrawBodyTest, BodyDrawWithOptionalDeciderAndUptoAsksTheHolder)
+{
+    startGame();
+    put(players[0], "Test Body May Upto");
+    Server_Card *spell = put(players[0], "Test One Draw", ZoneNames::STACK);
+    const int hand = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    int asked = 0;
+    while (const PendingResolve *prompt = game->getPendingResolve()) {
+        ASSERT_LT(asked, 4);
+        const int seat = seatOf(players, prompt->spec.responderId);
+        ASSERT_EQ(seat, 0);
+        EXPECT_EQ(prompt->spec.kind, asked == 0 ? PromptSpec::Confirm : PromptSpec::PickMode);
+        Command_PromptResponse answer;
+        answer.set_prompt_id(prompt->promptId);
+        answer.add_option(prompt->spec.kind == PromptSpec::Confirm ? 0 : 1);
+        GameEventStorage answerEvents;
+        ASSERT_EQ(players[seat]->cmdPromptResponse(answer, rc, answerEvents), Response::RespOk);
+        answerEvents.sendToGame(game);
+        ++asked;
+    }
+    EXPECT_EQ(asked, 2);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+}
+
+// A body's "each opponent of the remembered owner" draw is not a form the body reader supports: the resolve is
+// refused and nobody draws (the handler's abstainer exclusion is for top-level draws only).
+TEST_F(DrawBodyTest, BodyDrawOfOppNonRememberedOwnerStaysRefused)
+{
+    startGame();
+    put(players[0], "Test Body Abstain");
+    Server_Card *spell = put(players[0], "Test One Draw", ZoneNames::STACK);
+    const int hand0 = size(players[0], ZoneNames::HAND);
+    const int hand1 = size(players[1], ZoneNames::HAND);
+    const int hand2 = size(players[2], ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
 }
 
 } // namespace

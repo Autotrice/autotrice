@@ -2021,8 +2021,8 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                      link.api == QLatin1String("DealDamage") || link.api == QLatin1String("HealDamage")) &&
                     (!plain || !plain->handles(link)))) {
             // t5b: the links the resolver runs itself have no handler family to plan them. A body's Draw is planned
-            // here (planChainDraw reads the draw replacements with the body's used lines); a Draw that remembers or skips
-            // players goes to the Draw handler, which reads the same used lines through ctx.bodyDrawCheck.
+            // here (planChainDraw reads the draw replacements with the body's used lines); a Draw that remembers or
+            // skips players goes to the Draw handler, which reads the same used lines through ctx.bodyDrawCheck.
             if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
                 return refuse(request, link.api, reason);
             }
