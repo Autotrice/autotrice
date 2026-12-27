@@ -109,6 +109,10 @@ const char *kScripts[][2] = {
                "Destination$ Exile\n"},
     {"selfmaker", "Name:Test Selfmaker\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ Token | TokenScript$ w_1_1_selfsac | TokenAmount$ 1\n"},
+    {"selfexiler", "Name:Test Selfexiler\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigExile\n"
+                   "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                   "Defined$ Valid Creature.token+YouCtrl\n"},
     {"actmaker", "Name:Test Actmaker\nManaCost:1\nTypes:Sorcery\n"
                  "A:SP$ Token | TokenScript$ w_1_1_actsac | TokenAmount$ 1\n"},
     {"spellsweep", "Name:Test Spell Sweep\nManaCost:2\nTypes:Sorcery\n"
@@ -122,7 +126,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler",
-                             "Test Spell Sweep", "Test Selfmaker", "Test Actmaker"}) {
+                             "Test Spell Sweep", "Test Selfmaker", "Test Actmaker", "Test Selfexiler"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -359,6 +363,18 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredExileSkipsTokens)
     EXPECT_TRUE(onTable(players[0], token));
     EXPECT_FALSE(onTable(players[0], bear));
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1) << "only the bear";
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredChangeZoneExileOfATokenIsRefused)
+{
+    startGame();
+    put(players[0], "Test Master");
+    Server_Card *token = makeToken(players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(runUpkeepTrigger("Test Selfexiler", ges), Response::RespOk) << "the planner refuses the exile";
+    EXPECT_TRUE(noticeText(ges).contains("can't be exiled by a triggered ability")) << noticeText(ges).toStdString();
+    EXPECT_TRUE(onTable(players[0], token));
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
 TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredSacrificeThisAfterABoardChangeSkipsTheToken)

@@ -1136,7 +1136,7 @@ public:
                     continue; // "can't be sacrificed" (Assault Suit, Sigarda): it stays
                 }
                 if (fromBattlefield && destination == QLatin1String(ZoneNames::EXILE) &&
-                    !serverrules::canExile(card, ctx.caster, ctx.spell && ctx.spell->isOfferedTrigger())) {
+                    !serverrules::canExile(card, ctx.caster, ctx.game && ctx.game->isResolvingTriggered())) {
                     continue; // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability leaves it where it is
                 }
                 if (fromExile && card->getFaceDown()) {
