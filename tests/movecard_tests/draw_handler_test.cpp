@@ -157,6 +157,24 @@ const char *kExtraScripts[][2] = {
      "OptionalDecider$ True | Upto$ True | RememberDrawn$ True\n"},
     {"mayupto2", "Name:Test May Upto Two\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
                  "OptionalDecider$ True | Upto$ True\n"},
+    {"testbodyplainupto", "Name:Test Body Plain Upto\nManaCost:1 U\nTypes:Enchantment\n"
+                          "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
+                          "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ Plain\n"
+                          "SVar:Plain:DB$ Draw | Defined$ You | NumCards$ 2 | Upto$ True"},
+    {"testbodyplainoptional", "Name:Test Body Plain Optional\nManaCost:1 U\nTypes:Enchantment\n"
+                              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
+                              "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ Plain\n"
+                              "SVar:Plain:DB$ Draw | Defined$ You | NumCards$ 2 | OptionalDecider$ True"},
+    {"testbodyplainreveal", "Name:Test Body Plain Reveal\nManaCost:1 U\nTypes:Enchantment\n"
+                            "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Gain\n"
+                            "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ Plain\n"
+                            "SVar:Plain:DB$ Draw | Defined$ You | NumCards$ 2 | Reveal$ True"},
+    {"bodymilldraw", "Name:Test Body Mill Draw\nManaCost:1 U\nTypes:Enchantment\n"
+                     "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ MillIt\n"
+                     "SVar:MillIt:DB$ Mill | Defined$ Opponent | NumCards$ 1 | SubAbility$ DrawIt\n"
+                     "SVar:DrawIt:DB$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True | SubAbility$ Put\n"
+                     "SVar:Put:DB$ ChangeZone | Defined$ Remembered | Origin$ Hand | Destination$ Battlefield | "
+                     "SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
     {"familiar", "Name:Test Familiar\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\n"
                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ FamDraw | "
                  "Optional$ True\nSVar:FamDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
@@ -168,7 +186,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents", "Test Gain Body",
           "Test Body May Upto", "Test Body Abstain", "Test Remember Body", "Test Body Then Opp", "Test May Upto Two",
-          "Test May Upto Remember", "Test Familiar", "Test One Draw"}) {
+          "Test May Upto Remember", "Test Familiar", "Test One Draw", "Test Body Plain Upto",
+          "Test Body Plain Optional", "Test Body Plain Reveal", "Test Body Mill Draw"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -590,6 +609,56 @@ TEST_F(DrawBodyTest, BodyDrawOfOppNonRememberedOwnerStaysRefused)
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
     EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
+}
+
+// A body Draw that asks "may" / "how many" / reveals but does not remember what it drew is not a form the body reader
+// supports: it is refused instead of being planned as a plain full draw.
+TEST_F(DrawBodyTest, BodyDrawWithUnreadKeysAndNoRememberDrawnIsRefused)
+{
+    for (const char *name : {"Test Body Plain Upto", "Test Body Plain Optional", "Test Body Plain Reveal"}) {
+        SCOPED_TRACE(name);
+        delete game;
+        game = nullptr;
+        startGame();
+        put(players[0], name);
+        Server_Card *spell = put(players[0], "Test One Draw", ZoneNames::STACK);
+        const int hand0 = size(players[0], ZoneNames::HAND);
+        const int hand1 = size(players[1], ZoneNames::HAND);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
+        EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
+    }
+}
+
+// A body RememberDrawn Draw remembers the cards below the ones an earlier body Mill took off the same library.
+TEST_F(DrawBodyTest, BodyRememberDrawnSkipsWhatAnEarlierBodyMillTook)
+{
+    startGame();
+    put(players[0], "Test Body Mill Draw");
+    for (int seat : {1, 2}) {
+        leaveInLibrary(players[seat], 0);
+        put(players[seat], "Forest", ZoneNames::DECK);
+        put(players[seat], "Test Bear", ZoneNames::DECK); // top: Bear, then Forest
+    }
+    Server_Card *spell = put(players[0], "Test One Draw", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    for (int seat : {1, 2}) {
+        SCOPED_TRACE(seat);
+        const QList<Server_Card *> table = zone(players[seat], ZoneNames::TABLE)->getCards();
+        ASSERT_EQ(table.size(), 1);
+        EXPECT_EQ(table.first()->getName(), QString("Forest"));
+        const QList<Server_Card *> yard = zone(players[seat], ZoneNames::GRAVE)->getCards();
+        ASSERT_EQ(yard.size(), 1);
+        EXPECT_EQ(yard.first()->getName(), QString("Test Bear"));
+    }
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    for (int seat : {1, 2}) {
+        EXPECT_EQ(size(players[seat], ZoneNames::TABLE), 0);
+        EXPECT_EQ(size(players[seat], ZoneNames::GRAVE), 0);
+    }
 }
 
 } // namespace

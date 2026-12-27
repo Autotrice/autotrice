@@ -1295,6 +1295,17 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         link.api != QLatin1String("Draw")) {
         return {};
     }
+    if (link.api == QLatin1String("Draw")) {
+        // A body Draw is planned here only when it is a plain, mandatory, whole draw. The handler reads the keys
+        // below (it takes the RememberDrawn and abstainer forms); a body Draw that carries one without them is a
+        // form nothing here reads, so it stays unsupported instead of being planned as a full draw.
+        for (const char *key : {"OptionalDecider", "Upto", "Reveal"}) {
+            if (link.has(QString::fromLatin1(key))) {
+                return QStringLiteral("a Draw with %1$ inside a replacement body is not supported here; draw by hand")
+                    .arg(QString::fromLatin1(key));
+            }
+        }
+    }
     const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     const QList<Server_Player *> named = ctx.definedPlayers ? ctx.definedPlayers(who) : QList<Server_Player *>();
     if (named.isEmpty()) {
@@ -1402,8 +1413,19 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // function returns, so it must not refer to the local ctx).
     Server_Game *const game = outer.game;
     Server_Card *const source = request.source;
-    const auto definedOne = [controller, replaced, sourceControllerId, players, game, source,
-                             remembered](const QString &defined) {
+    // `Player.Chosen` / `ChosenPlayer`: the player the replacing permanent chose as it entered (Booby Trap), else the
+    // one the resolve being planned already has.
+    Server_Player *chosenPlayer = outer.chosenPlayer;
+    if (request.source && request.source->getChosenPlayerId() >= 0) {
+        for (Server_Player *p : outer.players) {
+            if (p->getPlayerId() == request.source->getChosenPlayerId()) {
+                chosenPlayer = p;
+            }
+        }
+    }
+    ctx.chosenPlayer = chosenPlayer;
+    const auto definedOne = [controller, replaced, sourceControllerId, players, game, source, remembered,
+                             chosenPlayer](const QString &defined) {
         QList<Server_Player *> result;
         if (defined == QLatin1String("You") || defined == QLatin1String("CardController")) {
             result.append(controller);
@@ -1433,6 +1455,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         lookup.spell = source;
         lookup.sourcePermanent = source;
         lookup.remembered = remembered.get();
+        lookup.chosenPlayer = chosenPlayer;
         if (!definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), lookup, result).isEmpty()) {
             result.clear();
         }
@@ -1469,6 +1492,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ChainLibraryUse ownChainUse;
     ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
     // A Draw of this body the Draw handler plans reads its draw check the way the chain's own draws do.
+    // What earlier Mill and Draw links of this body (and earlier bodies of the resolve) took off each library: a
+    // RememberDrawn Draw of the handler starts below them. Refilled before each link.
+    QHash<const Server_Player *, int> bodyLibraryTaken;
+    ctx.libraryTaken = &bodyLibraryTaken;
+    ctx.chainUse = &chainUse;
     ctx.bodyDrawCheck = [&request, &chainUse, plannedDrawn = ctx.plannedDrawn](const Server_Player *p,
                                                                                effectsupport::DrawCheckContext &dctx) {
         fillBodyDrawCheck(request, plannedDrawn, chainUse, p, dctx);
@@ -2032,6 +2060,12 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 return refuse(
                     request, link.api,
                     QStringLiteral("%1 can't run inside a replacement body; resolve it by hand").arg(link.api));
+            }
+            bodyLibraryTaken.clear();
+            for (Server_Player *p : outer.players) {
+                const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+                bodyLibraryTaken[p] = (request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned) +
+                                      chainUse.drawn.value(p) + chainUse.milled.value(p);
             }
             if ((link.api == QLatin1String("Dig") || link.api == QLatin1String("DigUntil")) &&
                 (request.libraryChangedBefore || request.libraryTouchedLater)) {

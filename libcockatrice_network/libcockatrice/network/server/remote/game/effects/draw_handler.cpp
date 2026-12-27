@@ -197,6 +197,15 @@ private:
             return reason;
         }
 
+        /// A Draw planned inside a replacement body counts toward what the body's chain took from this library, so
+        /// the body's later links start below it.
+        void noteBodyDrawn(const Server_Player *who, int count) const
+        {
+            if (ctx.bodyDrawCheck && ctx.chainUse && count > 0) {
+                ctx.chainUse->drawn[who] += count;
+            }
+        }
+
         void rememberDrawn(const Server_Player *who, int count)
         {
             const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
@@ -206,7 +215,9 @@ private:
             for (int i = start; i < qMin(size, start + count); ++i) {
                 ctx.remembered->cards.append(deck->getCards().at(i));
             }
-            taken[who] += qMax(0, qMin(count, size - start));
+            const int took = qMax(0, qMin(count, size - start));
+            taken[who] += took;
+            noteBodyDrawn(who, took);
         }
     };
 
@@ -255,6 +266,8 @@ private:
                                                     "can't follow here; draw by hand"));
                 }
                 st.rememberDrawn(drawnFor, outcome.draws);
+            } else if (outcome.draws > 0) {
+                st.noteBodyDrawn(drawnFor, outcome.draws);
             }
         }
         const bool reveal = st.reveal;
@@ -426,6 +439,8 @@ private:
                     st.rememberDrawn(p, drawPlan.draws);
                 } else if (ctx.libraryPlan) {
                     ctx.libraryPlan->noteDrawn(p, drawPlan.draws);
+                } else {
+                    st.noteBodyDrawn(p, drawPlan.draws);
                 }
             } else {
                 anyBody = true;
