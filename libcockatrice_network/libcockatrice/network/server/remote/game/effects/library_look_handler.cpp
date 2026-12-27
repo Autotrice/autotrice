@@ -751,7 +751,10 @@ public:
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
-        const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+        // ImprintRevealed$ is only supported when every looked card is picked (the support check), so it keeps the
+        // same cards Imprint$ does.
+        const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True") ||
+                             link.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
         // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
         // `ImprintRest$ True` keeps the unpicked ones for it.
@@ -1641,6 +1644,15 @@ public:
         // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later), or
         // in this resolve's memory when the source is a spell (no permanent to keep them on).
         if (isDig && imprint) {
+            // ImprintRevealed$ is only read for a Dig that takes every looked card to exile with Reveal$ True.
+            if (link.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True") &&
+                link.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True") &&
+                (changeText != QLatin1String("All") ||
+                 link.param(QStringLiteral("DestinationZone")).trimmed() != QLatin1String("Exile") ||
+                 link.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True"))) {
+                return QStringLiteral("this imprints revealed cards in a form the server does not read; resolve it by "
+                                      "hand");
+            }
             if (!ctx.remembered) {
                 return QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
             }

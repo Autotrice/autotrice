@@ -201,6 +201,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "ForceReveal",
                                           "DefinedExiler",
                                           "Imprint",
+                                          "ImprintRevealed",
                                           "RememberRevealed",
                                           "RememberMovedToZone",
                                           "NoLooking",
@@ -399,6 +400,11 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // CHOSEN-STATE: `Imprint$ True` keeps the picked cards on the source permanent, or in the resolve's memory when
     // the source is a spell (no permanent to keep them on).
     flag(QStringLiteral("Imprint"), true);
+    // `ImprintRevealed$ True` keeps the revealed cards the same way; only read when every looked card is the one picked
+    // (ChangeNum$ All to exile), so the picked cards ARE the revealed ones.
+    flag(QStringLiteral("ImprintRevealed"),
+         digExilesEveryLookedCard(ability) &&
+             ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True"));
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Hans
     // Eriksson) enters attacking the player the trigger's event defended; script_support judges the trigger scope.
