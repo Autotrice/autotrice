@@ -84,7 +84,10 @@ inline void parseValidDefender(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!trigger.has(key)) {
         return;
     }
-    if (!AttackTargets::parse(trigger.param(key).trimmed(), spec.validDefender)) {
+    // A life comparison (`Opponent.lifeGTX`) is answered only for the AttackersDeclared batch events: an
+    // AttackerUnblocked offer fills no AttackTargets::Facts::lifeHolds, so it would never fire. It stays manual.
+    if (!AttackTargets::parse(trigger.param(key).trimmed(), spec.validDefender) ||
+        !spec.validDefender.lifeProps().isEmpty()) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
     }
 }
