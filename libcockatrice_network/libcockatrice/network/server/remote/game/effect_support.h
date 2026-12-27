@@ -529,6 +529,9 @@ struct KeywordDamage
 {
     bool minusCounters = false; ///< a creature victim gets -1/-1 counters instead of marked damage
     bool poison = false;        ///< a player victim gets poison counters instead of losing life
+    bool lifelink = false;      ///< the source's controller gains the damage dealt (CR 702.15)
+    bool deathtouch = false;    ///< any damage it deals to a creature is lethal (CR 702.2)
+    bool protection = false;    ///< any Protection from ...: damage to it from some sources is prevented (CR 702.16)
 };
 KeywordDamage keywordDamageOf(const QStringList &sourceKeywords);
 
