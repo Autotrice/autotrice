@@ -702,17 +702,23 @@ TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
     ASSERT_NE(seat(test), nullptr);
     const auto life = [&](int id) { return seat(id)->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
     const auto zoneOf = [](const Server_Card *card) { return card->getZone()->getName().toStdString(); };
+    // From the library, or from the opening hand when the card was dealt there.
     const auto put = [&](int id, const QString &name, const char *zone) -> Server_Card * {
-        Server_CardZone *deck = seat(id)->getZones().value(ZoneNames::DECK);
-        const QList<Server_Card *> cards = deck->getCards();
-        for (int i = 0; i < cards.size(); ++i) {
-            if (cards[i]->getName() == name) {
+        Server_CardZone *target = seat(id)->getZones().value(zone);
+        for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
+            Server_CardZone *start = seat(id)->getZones().value(from);
+            const QList<Server_Card *> cards = start->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
                 Server_Card *card = cards[i];
-                CardToMove move;
-                move.set_card_id(i); // the library addresses cards by position
-                GameEventStorage ges;
-                EXPECT_EQ(seat(id)->moveCard(ges, deck, {&move}, seat(id)->getZones().value(zone), 0, 0),
-                          Response::RespOk);
+                if (card->getName() != name) {
+                    continue;
+                }
+                if (start != target) {
+                    CardToMove move;
+                    move.set_card_id(start->getName() == ZoneNames::DECK ? i : card->getId()); // a library: by position
+                    GameEventStorage ges;
+                    EXPECT_EQ(seat(id)->moveCard(ges, start, {&move}, target, 0, 0), Response::RespOk);
+                }
                 return card;
             }
         }
