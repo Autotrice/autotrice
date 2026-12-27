@@ -1,6 +1,6 @@
 /** @file t8_913c_escape_etb_counters_immediate_tail_test.cpp
- *  @brief t8-913c: Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs: t8-913c: Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs
- *         Uses made-up scripts only.
+ *  @brief t8-913c: Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs: t8-913c:
+ * Pharika's Spawn escapes with counters and its ImmediateTrigger sacrifice tail runs Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,10 +18,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -270,8 +270,8 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, EscapedEntersWithCountersAndOpp
     CardToMove move;
     move.set_card_id(spawn->getId());
     GameEventStorage cast;
-    ASSERT_EQ(players[0]->moveCard(cast, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK),
-                                   0, 0),
+    ASSERT_EQ(players[0]->moveCard(cast, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::STACK), 0, 0),
               Response::RespOk);
     Server_Card *onStack = zone(players[0], ZoneNames::STACK)->getCards().last();
     GameEventStorage ges;
@@ -314,8 +314,8 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, UnreadableExecuteStillRefuses)
     CardToMove move;
     move.set_card_id(spawn->getId());
     GameEventStorage cast;
-    ASSERT_EQ(players[0]->moveCard(cast, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK),
-                                   0, 0),
+    ASSERT_EQ(players[0]->moveCard(cast, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::STACK), 0, 0),
               Response::RespOk);
     Server_Card *onStack = zone(players[0], ZoneNames::STACK)->getCards().last();
     GameEventStorage ges;

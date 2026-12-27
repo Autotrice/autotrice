@@ -4515,20 +4515,19 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 outer.players = live;
                 outer.ask = [](const PromptSpec &, QStringList &) { return false; };
                 rules::ReplacementSpec tailSpec;
-                tailSpec.runChain = rules::ReplacementSpec::RunChain{QStringLiteral("SubAbility"),
-                                                                     rules::ScriptAbility::parse(lineFace.svars.value(
-                                                                         read.immediateSvar)),
-                                                                     false};
+                tailSpec.runChain = rules::ReplacementSpec::RunChain{
+                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(lineFace.svars.value(read.immediateSvar)),
+                    false};
                 effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, lineFace, tailSpec};
                 request.enforceAllowList = false;
                 const QString reason = effecthandlers::planReplacementBody(request, reflexive);
                 if (!reason.isEmpty() || reflexive.isEmpty()) {
                     plan.manualFallback = true;
-                    emitPreMoveRefusal(game, controller, card,
-                                       {reason.isEmpty() ? QStringLiteral("its reflexive trigger is not readable")
-                                                         : reason,
-                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
-                                       ges);
+                    emitPreMoveRefusal(
+                        game, controller, card,
+                        {reason.isEmpty() ? QStringLiteral("its reflexive trigger is not readable") : reason,
+                         QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                        ges);
                     return;
                 }
             }
