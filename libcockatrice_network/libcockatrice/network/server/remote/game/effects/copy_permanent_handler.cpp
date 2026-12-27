@@ -621,43 +621,18 @@ public:
     }
 
 private:
-    /// IMPRINT-TOKENS: adds the tokens this execute() made to the source's imprinted set. The undo data uses the
-    /// keys the CreateTokens undo reads, so undoing the resolve takes them off again and restores the earlier set.
-    /// A RepeatEach pass adds to the set (every pass's tokens are the source's imprinted cards).
+    /// IMPRINT-TOKENS: the tokens this execute() made join the source's imprinted set
+    /// (effectsupport::imprintMadeTokens, the policy the Token link shares). A RepeatEach pass adds to the set, so
+    /// every pass's tokens are imprinted.
     void imprintMade(ResolveUndoStep &undoStep) const
     {
-        if (!imprintSource || undoStep.createdTokenIds.isEmpty() || !imprintSource->getZone() ||
-            imprintSource->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-            !imprintSource->getZone()->getPlayer()) {
-            return;
-        }
-        const QList<Server_Card *> earlier = imprintSource->getImprintedCards();
-        QList<Server_Card *> imprinted = earlier;
-        QVariantList earlierPlayerIds;
-        QVariantList earlierCardIds;
-        for (Server_Card *each : earlier) {
-            if (each->getZone() && each->getZone()->getPlayer()) {
-                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
-                earlierCardIds.append(each->getId());
-            }
-        }
-        QVariantList imprintedIds;
+        QList<Server_Card *> tokens;
         for (Server_Card *token : made) {
-            if (undoStep.createdTokenIds.contains(token->getId()) && !imprinted.contains(token)) {
-                imprinted.append(token);
-                imprintedIds.append(token->getId());
+            if (undoStep.createdTokenIds.contains(token->getId())) {
+                tokens.append(token);
             }
         }
-        if (imprintedIds.isEmpty()) {
-            return;
-        }
-        imprintSource->setImprintedCards(imprinted);
-        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
-        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
-        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
-                             imprintSource->getZone()->getPlayer()->getPlayerId());
-        undoStep.data.insert(QStringLiteral("imprintSourceId"), imprintSource->getId());
-        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
+        effectsupport::imprintMadeTokens(imprintSource, tokens, undoStep);
     }
 
     Server_Player *caster;
