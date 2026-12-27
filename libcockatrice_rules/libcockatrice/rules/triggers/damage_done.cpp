@@ -224,6 +224,7 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     DamageDoneSpec spec;
     spec.once = trigger.api == QLatin1String("DamageDoneOnce");
     spec.dealtOnce = trigger.api == QLatin1String("DamageDealtOnce");
+    spec.excess = trigger.api == QLatin1String("ExcessDamage");
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
@@ -347,6 +348,10 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
         return false;
     }
+    // The excess events and the hit events are separate: each watcher sees only its own kind.
+    if (d.excess != context.damageExcess) {
+        return false;
+    }
     // DamageDoneOnce's DamageAmount is the batch's total: the server checks it when the offer is complete.
     if (!d.amountJudgedOnTotal() && !d.amountMatches(context.damageAmount, &context.damageTarget)) {
         return false;
@@ -386,7 +391,7 @@ void registerDamageDoneTrigger(TriggerModeRegistry &registry)
     TriggerMode mode;
     mode.name = QStringLiteral("DamageDone");
     mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce"), QStringLiteral("DamageDealtOnce"),
-                 QStringLiteral("DamageAll")};
+                 QStringLiteral("DamageAll"), QStringLiteral("ExcessDamage")};
     mode.parse = parseDamageDone;
     mode.checksChain = true;
 

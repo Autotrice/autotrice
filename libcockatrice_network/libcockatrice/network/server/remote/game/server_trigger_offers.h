@@ -181,6 +181,7 @@ struct TriggerEvent
     QPointer<QObject> damagedCard; ///< the damaged Server_Card
     rules::CardFacts damagedFacts; ///< the damaged card's facts
     bool combatDamage = false;
+    bool excessDamage = false; ///< the excess part (CR 120.4a) of a damage hit: only ExcessDamage watchers see it
     int damageSourceZoneChanges = 0; ///< DamageDone: the source's and damaged card's zone-change counts then
     int damagedZoneChanges = 0;
     int counterPutter = -1;  ///< CounterAddedOnce / CounterAdded: who put the counters (turn history)

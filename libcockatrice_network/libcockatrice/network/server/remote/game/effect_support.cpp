@@ -5985,8 +5985,41 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
                                                      }));
     };
     events.erase(std::remove_if(events.begin(), events.end(), unnamed), events.end());
+    // CR 120.4a: damage beyond what a creature's toughness takes is excess. The marked damage is on the creature by
+    // now, so what this deal added past its toughness is the excess; a second hit on the same creature in the batch
+    // only counts what the first left over. The excess is its own event (`excessDamage`), seen only by ExcessDamage
+    // watchers and never tallied as damage again.
+    QList<TriggerEvent> excessEvents;
+    QHash<const QObject *, int> batchDamage; // per damaged creature: this deal's damage, then what is left to place
+    for (const TriggerEvent &event : events) {
+        if (!event.damageToPlayer && event.damagedCard && event.eventAmount > 0 && event.damagedFacts.powerKnown) {
+            batchDamage[event.damagedCard.data()] += event.eventAmount;
+        }
+    }
+    QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
+    for (const TriggerEvent &event : events) {
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || !event.damagedFacts.powerKnown ||
+            event.excessDamage) {
+            continue;
+        }
+        const int before = qMax(0, victim->getDamage() - batchDamage.value(victim)) + placed.value(victim);
+        const int room = qMax(0, event.damagedFacts.toughness - before);
+        placed[victim] += event.eventAmount;
+        const int excess = event.eventAmount - qMin(event.eventAmount, room);
+        if (excess > 0) {
+            TriggerEvent extra = event;
+            extra.excessDamage = true;
+            extra.eventAmount = excess;
+            excessEvents.append(extra);
+        }
+    }
     for (TriggerEvent &event : events) {
         event.damageBatch = 1; // one simultaneous deal
+    }
+    for (TriggerEvent &event : excessEvents) {
+        event.damageBatch = 1;
+        events.append(event);
     }
     ::offerTriggers(game, events, ges, &created);
     return created;
