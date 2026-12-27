@@ -251,9 +251,12 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
     if (out.causeTriggered && (out.cause == Cause::ForCost || out.causeOpponent)) {
         out.reasons.append(QStringLiteral("cause:Triggered.YouCtrl+cost")); // a trigger never pays a cost
     }
-    // CantExile is read only as the triggered-ability form: the server asks it before an effect exiles, and a
-    // permanent exiled by any other cause is not checked.
-    if (out.exile && (!out.causeTriggered || out.cause != Cause::NotCost)) {
+    // The triggered-ability form is read only with ForCost$ False (the server asks it before an effect moves).
+    if (out.causeTriggered && out.cause != Cause::NotCost) {
+        out.reasons.append(QStringLiteral("cause:Triggered.YouCtrl+ForCost"));
+    }
+    // CantExile is read only as the triggered-ability form: a permanent exiled by any other cause is not checked.
+    if (out.exile && !out.causeTriggered) {
         out.reasons.append(QStringLiteral("cause:CantExile"));
     }
 

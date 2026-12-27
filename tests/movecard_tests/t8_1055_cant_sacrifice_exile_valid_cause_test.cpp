@@ -28,6 +28,8 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -372,6 +374,21 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, UndoRestoresTheTriggeredMoves)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), graveBefore);
     EXPECT_TRUE(onTable(players[0], bear));
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 4) << "token, master, bear, sweeper";
+}
+
+TEST(T81055CantSacrificeParser, TriggeredCauseNeedsForCostFalse)
+{
+    auto reasons = [](const char *line) {
+        rules::CardFace face;
+        return rules::checkStaticLine(face, rules::ScriptAbility::parse(QString::fromLatin1(line)));
+    };
+    EXPECT_TRUE(reasons("Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl | "
+                        "ForCost$ False")
+                    .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("Mode$ CantExile | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl")
+                     .isEmpty());
 }
 
 } // namespace
