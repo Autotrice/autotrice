@@ -3,8 +3,8 @@
 // Regenerate: the support side. The resolve side is game/effects/regenerate_handler.cpp in the network library.
 
 #include "../defined_spec.h"
-#include "../effect_registry.h"
 #include "../replacement_spec.h"
+#include "../effect_registry.h"
 #include "../script_support.h"
 #include "../target_spec.h"
 

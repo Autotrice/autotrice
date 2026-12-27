@@ -54,9 +54,9 @@ bool fightDamagePrevented(const EffectPlanContext &ctx,
                           int power,
                           QString &by)
 {
-    return power > 0 &&
-           effectsupport::effectPreventsDamage(ctx.game, *ctx.library, dealer, dealerController->getPlayerId(), victim,
-                                               victimCard, power, false, &by);
+    return power > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, dealer,
+                                                             dealerController->getPlayerId(), victim, victimCard,
+                                                             power, false, &by);
 }
 
 /// Mode$ Fight / FightOnce: each creature that fought gets an event of its own (a fight is mutual, CR 701.12).

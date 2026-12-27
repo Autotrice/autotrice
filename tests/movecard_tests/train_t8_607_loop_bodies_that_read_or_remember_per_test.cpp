@@ -138,8 +138,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
-                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre",
-                             "Test Brute", "Test Damage Doubler", "Test Fog Static", "Test Opposing Lifelink Anthem",
+                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre", "Test Brute",
+                             "Test Damage Doubler", "Test Fog Static", "Test Opposing Lifelink Anthem",
                              "Test Lifelink Anthem", "Test Source Fog", "Test Dragon Lifelink Anthem", "Test Giant"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");

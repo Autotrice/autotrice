@@ -340,8 +340,7 @@ public:
             if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
                 kind.lifelink || kind.deathtouch) {
                 return QStringLiteral("%1 has %2; do it by hand")
-                    .arg(nameOf(damager.card),
-                         kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
+                    .arg(nameOf(damager.card), kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
             }
             QStringList damageKeywords = facts.keywords;
             if (serverrules::witherDamageActive(ctx.game, *ctx.library)) {
