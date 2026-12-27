@@ -133,11 +133,59 @@ bool readableAtEntryExpr(const CountExpr &expr, const QString &svarExpr)
            !svarExpr.contains(QLatin1String("ValidHand")) && !svarExpr.contains(QLatin1String("ChosenNumber"));
 }
 
+/// The links of a replacement body's follow-up chain from @p first, read from @p svars (already rewritten by
+/// replacementBodySvars). Each link must be a `DB$` of an API in @p apis (the planner plans each one), with no target
+/// of its own and no last-known-information controller, and pass checkAbilityLink. Returns a reason when one cannot
+/// run there, empty when the whole chain can. The Moved follow-ups and the entering follow-ups differ only in @p apis.
+QString bodyFollowUpReason(const QMap<QString, QString> &svars, const QString &first, const QSet<QString> &apis)
+{
+    TriggerScope scope;
+    scope.replacementBody = true;
+    QSet<QString> seen;
+    QString next = first.trimmed();
+    while (!next.isEmpty()) {
+        if (seen.contains(next) || seen.size() >= 8) {
+            return QStringLiteral("followUp.loop");
+        }
+        seen.insert(next);
+        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
+        if (!link.isValid()) {
+            return QStringLiteral("followUp.") + next;
+        }
+        if (link.kind != QLatin1String("DB") || !apis.contains(link.api) || link.has(QStringLiteral("ValidTgts"))) {
+            return QStringLiteral("followUp.") + link.api;
+        }
+        for (const auto &param : link.params) {
+            // The last-known-information controller is not read by a replacement body.
+            if (param.second.contains(QLatin1String("RememberedLKIController")) ||
+                param.second.contains(QLatin1String("ReplacedCardLKIController"))) {
+                return QStringLiteral("followUp.LKIController");
+            }
+        }
+        const QStringList why = checkAbilityLink(link, false, &svars, scope);
+        if (!why.isEmpty()) {
+            return QStringLiteral("followUp.") + link.api + QLatin1Char('(') + why.join(QLatin1Char(';')) +
+                   QLatin1Char(')');
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return {};
+}
+
+/// The follow-up APIs an entering body may chain after the links the enter batch applies itself: their planned
+/// effects run once the card is on the battlefield with its counters. A reflexive trigger only, for now.
+const QSet<QString> &enterFollowUpApis()
+{
+    static const QSet<QString> apis = {"ImmediateTrigger"};
+    return apis;
+}
+
 /// Reads the follow-up links an entering body's `SubAbility$` names, the ones the enter batch can apply itself: a
 /// `DB$ Tap | ETB$ True` (optionally gated by `ConditionCheckSVar$`/`ConditionSVarCompare$`), a `DB$ Animate |
 /// Defined$ Self | Duration$ Permanent` that only grants keywords or `staticAbilities$`, and the self-exile tail of a
-/// once-only Effect. Anything else (a trigger, an imprint, a type or P/T animation) is not read, so the line stays
-/// manual instead of dropping part of what it does.
+/// once-only Effect. On the card's own line, the first other link starts the rest of the chain (`followUpSvar`), which
+/// bodyFollowUpReason checks with enterFollowUpApis. Anything else (an imprint, a type or P/T animation, a link on an
+/// Effect's line) is not read, so the line stays manual instead of dropping part of what it does.
 bool parseEnterFollowUp(const CardFace &face,
                         const QString &svar,
                         ReplacementSpec::RememberedCounters &out,
@@ -214,23 +262,17 @@ bool parseEnterFollowUp(const CardFace &face,
         }
         return false;
     }
-    if (link.api == QLatin1String("ImmediateTrigger")) {
-        // Only the card's own line, a bare reflexive trigger as the last link: the server plans the Execute$ chain
-        // as the card enters and refuses when it cannot read it.
-        static const QSet<QString> keys = {"Execute"};
-        const QString execute = link.param(QStringLiteral("Execute")).trimmed();
-        if (!selfIsCard || !out.immediateSvar.isEmpty() || !onlyKeys(link, keys) || execute.isEmpty() ||
-            !ScriptAbility::parse(face.svars.value(execute)).isValid()) {
-            return false;
-        }
-        out.immediateSvar = svar.trimmed();
-        return true;
-    }
     if (link.api == QLatin1String("Cleanup")) {
         static const QSet<QString> keys = {"ClearRemembered"};
         return onlyKeys(link, keys) && link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
     }
-    return false;
+    // The rest of the chain: the server plans it through planReplacementBody as the card enters, and refuses when it
+    // cannot. An Effect's line would read the links on the Effect's face, so only the card's own line has one.
+    if (!selfIsCard || !bodyFollowUpReason(replacementBodySvars(face.svars), svar, enterFollowUpApis()).isEmpty()) {
+        return false;
+    }
+    out.followUpSvar = svar.trimmed();
+    return true;
 }
 
 /// The `DB$ PutCounter` first link of an entering body: the counter types and amount, plus the follow-up links
@@ -1793,47 +1835,14 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, boo
                                        "Pump",           "Effect",           "AlterAttribute", "AddTurn",
                                        "ChangeZone",     "GainLife",         "Cleanup"};
     // The planner reads the face's SVars with these names rewritten to what a replacement body names.
-    QMap<QString, QString> svars = face.svars;
-    for (QString &value : svars) {
-        value.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-        value.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
-    }
-    TriggerScope scope;
-    scope.replacementBody = true;
-    QSet<QString> seen;
+    const QMap<QString, QString> svars = replacementBodySvars(face.svars);
     QString next = change.param(QStringLiteral("SubAbility")).trimmed();
     // The self-exile tail of a once-only Effect's body only ends the Effect: there is no link to run.
     if (retiresEffect && isSelfExileTailValue(svars.value(next))) {
         next.clear();
     }
     firstSvar = next;
-    while (!next.isEmpty()) {
-        if (seen.contains(next) || seen.size() >= 8) {
-            return QStringLiteral("followUp.loop");
-        }
-        seen.insert(next);
-        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
-        if (!link.isValid()) {
-            return QStringLiteral("followUp.") + next;
-        }
-        if (link.kind != QLatin1String("DB") || !apis.contains(link.api) || link.has(QStringLiteral("ValidTgts"))) {
-            return QStringLiteral("followUp.") + link.api;
-        }
-        for (const auto &param : link.params) {
-            // The last-known-information controller is not read by a replacement body.
-            if (param.second.contains(QLatin1String("RememberedLKIController")) ||
-                param.second.contains(QLatin1String("ReplacedCardLKIController"))) {
-                return QStringLiteral("followUp.LKIController");
-            }
-        }
-        const QStringList why = checkAbilityLink(link, false, &svars, scope);
-        if (!why.isEmpty()) {
-            return QStringLiteral("followUp.") + link.api + QLatin1Char('(') + why.join(QLatin1Char(';')) +
-                   QLatin1Char(')');
-        }
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
-    }
-    return {};
+    return bodyFollowUpReason(svars, next, apis);
 }
 
 /// S2a1: see ReplacementSpec::MoveBody. `Event$ Moved` lines whose body is a single `DB$ ChangeZone` to Exile or
@@ -6285,6 +6294,15 @@ bool ReplacementSpec::matchesMove(const QString &origin, const QString &destinat
                wanted.contains(QStringLiteral("Any"));
     };
     return ok(origins, origin) && ok(destinations, destination);
+}
+
+QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars)
+{
+    for (QString &value : svars) {
+        value.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
+        value.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+    }
+    return svars;
 }
 
 } // namespace rules
