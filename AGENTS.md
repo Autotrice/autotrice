@@ -35,7 +35,11 @@ tools/claude/check.sh                                # builds everything, no tes
 - **Before opening the PR:** run every target you touched, plus `effect_handler_test`, `guarded_effect_test`,
   `resolve_pause_test` and `undo_fidelity_test` if you touched the server game layer. Run `./format.sh` on the
   files you changed (CI checks formatting).
-- **Leave the full suite to CI.** `Server Tests` builds and runs every server test on each PR.
+- **Leave the full suite to CI.** `Server Tests` runs every server test on each PR into `develop` that isn't a draft,
+  and sets the status `Tests passed`. Merges into `develop` aren't tested again, only its newest commit once a night.
+- **Or run it yourself:** `git fetch origin develop pull/<N>/head`, check out the PR's head merged with the newest
+  `develop` (commit the merge), then `tools/claude/full_suite.py run --pr <N> --by <name>`. It announces the run,
+  cancels the one on GitHub, builds, tests and sets `Tests passed`. No result after 90 minutes: GitHub tests again.
 
 ## Regenerating coverage
 A coverage PR refreshes three things, and its body gives old → new figures for each.

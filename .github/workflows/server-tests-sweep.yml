@@ -1,0 +1,41 @@
+name: Server Tests Sweep
+
+# After every push to develop, on one machine and without a build: cancels Server Tests runs whose PR is merged, closed
+# or in conflict with develop now, and starts the tests again where a local run was announced but never reported.
+# A PR is not tested again just because develop moved. "Run workflow" does the same at any time.
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. Of the pushes that come in meanwhile, only the newest gets a sweep; it does the work of all.
+concurrency:
+  group: server-tests-sweep
+
+jobs:
+  sweep:
+    name: Cancel and restart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+      statuses: write
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+
+      - name: "Sweep"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 tools/claude/full_suite.py sweep
