@@ -221,7 +221,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // as Player.NotedFor<name>, and ClearNotedCardsFor$ drops the names. NoteNumber$ stays manual.
         {"Bookkeeping",
          {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility",
-          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor"}},
+          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor",
+          // Set by the resolver when a choice splices the branch: the chooser leaves the other branches' notes.
+          "__DropNotedFor"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
