@@ -537,6 +537,49 @@ bool exploresMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.anyExplored || (context.exploredKnown && spec.validExplored.matches(context.explored) == Match::Yes);
 }
 
+/// Mode$ Championed (CR 702.72): a permanent exiled a card to pay its champion cost. ValidSource$ judges the champion
+/// (the event's subject), ValidCard$ the exiled card (the `explored` slot, as the watcher's controller sees it).
+void parseChampioned(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Championed;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Championed"),
+                             {"ValidCard", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
+    spec.selfOnly = source == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(source.isEmpty() ? QStringLiteral("Card") : source, spec,
+                                               QStringLiteral("ValidSource"));
+    const QString championed = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    if (!championed.isEmpty()) {
+        spec.anyExplored = false;
+        spec.validExplored = ValidSelector::parse(championed);
+        eventparams::appendSelectorReasons(spec.validExplored, spec.unsupported);
+    }
+}
+
+bool championedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.validCard.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    return spec.anyExplored || (context.exploredKnown && spec.validExplored.matches(context.explored) == Match::Yes);
+}
+
+void registerChampionedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Championed");
+    mode.apis = {QStringLiteral("Championed")};
+    mode.parse = parseChampioned;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Championed;
+    rule.matches = championedMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a permanent championed a card.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 /// Mode$ Proliferate: a player proliferated. ValidPlayer$ names who.
 void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -1668,6 +1711,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerKeywordActionTriggers(*this);
     registerExertedTrigger(*this);
     registerExploresTrigger(*this);
+    registerChampionedTrigger(*this);
     registerProliferateTrigger(*this);
     registerSpellCopyTrigger(*this);
     registerBecomeMonarchTrigger(*this);
