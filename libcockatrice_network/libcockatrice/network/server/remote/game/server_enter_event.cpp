@@ -3054,6 +3054,13 @@ rules::CardFace strippedFaceCopy(const rules::CardFace &face)
     return stripped;
 }
 
+/// The plan's key for "this profile's enters-under-chosen-control line (index @p rIdx) was settled"; the pre-move plan
+/// and the after-the-move report must agree on it.
+QString enterControlKey(const QString &profile, int rIdx)
+{
+    return QStringLiteral("enterControl:%1:%2").arg(profile).arg(rIdx);
+}
+
 QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const rules::EtbCopySpec &spec,
@@ -3078,6 +3085,10 @@ QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
                 facts.offBattlefield = true;
             }
             if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
+            if (EnterBatch::entersUnderChosenControl(library, card)) {
+                blocked = true;
                 continue;
             }
             const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
@@ -4680,7 +4691,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
                 continue;
             }
-            const QString controlKey = QStringLiteral("enterControl:%1:%2").arg(prof).arg(rIdx);
+            const QString controlKey = enterControlKey(prof, rIdx);
             if (plan.usedLines.contains(controlKey)) {
                 continue;
             }
@@ -4716,6 +4727,20 @@ static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChoose
         }
     }
     return !spec.branchSvars.isEmpty();
+}
+
+bool EnterBatch::entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card ? serverrules::printedFaceOf(library, card) : nullptr;
+    if (!face) {
+        return false;
+    }
+    for (const rules::ScriptAbility &line : face->replacements) {
+        if (rules::cachedReplacementSpec(*face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
@@ -4839,7 +4864,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
                         continue;
                     }
-                    const QString controlKey = QStringLiteral("enterControl:%1:%2").arg(prof).arg(rIdx);
+                    const QString controlKey = enterControlKey(prof, rIdx);
                     if (plan.usedLines.contains(controlKey)) {
                         continue;
                     }
@@ -4860,11 +4885,16 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         return false;
                     }
                     if (lookahead.abilityLossUncertain()) {
-                        plan.manualFallback = true;
-                        plan.deferredNotices.append({lookahead.uncertaintyReason,
-                                                     QStringLiteral("enters under an opponent's control"),
-                                                     QStringLiteral("enter-copy")});
-                        break;
+                        // The server can't tell whether the line still applies: never enter under the wrong player.
+                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
+                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                          QStringLiteral("enter"));
+                        if (errorOut) {
+                            *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
+                                                       "and the server can't tell whether that still applies (%2)")
+                                            .arg(cardLabel, lookahead.uncertaintyReason);
+                        }
+                        return false;
                     }
                     QList<int> options;
                     for (Server_Player *p : serverrules::livePlayers(game)) {
@@ -4873,11 +4903,15 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         }
                     }
                     if (options.isEmpty()) {
-                        plan.manualFallback = true;
-                        plan.deferredNotices.append({QStringLiteral("there is no opponent to choose"),
-                                                     QStringLiteral("enters under an opponent's control"),
-                                                     QStringLiteral("enter-copy")});
-                        break;
+                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
+                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                          QStringLiteral("enter"));
+                        if (errorOut) {
+                            *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
+                                                       "and there is no opponent to choose")
+                                            .arg(cardLabel);
+                        }
+                        return false;
                     }
                     if (options.size() == 1) {
                         plan.enterControllerId = options.first();

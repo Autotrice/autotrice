@@ -18,9 +18,11 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -114,6 +116,12 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ Gain | TriggerZones$ Battlefield | "
                 "TriggerDescription$ At the beginning of your upkeep, gain 1 life.\n"
                 "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+              "K:ETBReplacement:Copy:DBCopy:Optional\n"
+              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as a "
+              "copy of any creature on the battlefield.\n"},
+    {"revive", "Name:Test Revive\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+               "Battlefield | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -144,6 +152,8 @@ std::string makeDeck()
     deck.addCard("Test Abby", "main");
     deck.addCard("Test Captive", "main");
     deck.addCard("Captive Audience", "main");
+    deck.addCard("Test Clone", "main");
+    deck.addCard("Test Revive", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -167,8 +177,17 @@ protected:
         rng = &testRng;
         server.library.addScript("abby", QString::fromLatin1(kScripts[0][1]) + QString::fromLatin1(kLine));
         server.library.addScript("captive", QString::fromLatin1(kScripts[1][1]) + QString::fromLatin1(kLine));
-        server.library.addScript("realcaptive", QString::fromLatin1(kRealCaptive));
-        server.library.addScript("bear", kScripts[2][1]);
+        // The card's own file when the Forge card folder is at hand; the transcription above otherwise.
+        QString realCaptive = QString::fromLatin1(kRealCaptive);
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile file(folder + QStringLiteral("/c/captive_audience.txt"));
+        if (!folder.isEmpty() && file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            realCaptive = QString::fromUtf8(file.readAll());
+        }
+        server.library.addScript("realcaptive", realCaptive);
+        server.library.addScript("clone", kScripts[2][1]);
+        server.library.addScript("revive", kScripts[3][1]);
+        server.library.addScript("bear", kScripts[4][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -445,11 +464,15 @@ TEST_F(EnterUnderChosenTest, TheRealCaptiveAudienceUpkeepTriggerBelongsToTheChos
     }
     game->setActivePlayer(players[2]->getPlayerId());
     game->setActivePhase(1);
-    bool offered = false;
+    int offered = 0;
     for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
-        offered = offered || card->isOfferedTrigger();
+        offered += card->isOfferedTrigger() ? 1 : 0;
     }
-    EXPECT_TRUE(offered) << "the chosen player's upkeep triggers the real Charm";
+    EXPECT_EQ(offered, 1) << "the chosen player's upkeep triggers the real Charm, once";
+    for (Server_Card *card : players[1]->getZones().value(ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedTrigger()) << "the other opponent's stack has none";
+    }
+    EXPECT_EQ(onTable(players[2], "Captive Audience")->getOwnerPlayerId(), players[0]->getPlayerId());
 }
 
 TEST_F(EnterUnderChosenTest, AnEffectMoveFromTheGraveyardIsRefusedBeforeTheCardMoves)
@@ -484,4 +507,70 @@ TEST_F(EnterUnderChosenTest, ALineWithAnOwnerDefinedChangeZoneIsNotRead)
                       QStringLiteral("DB$ ChangeZone | DefinedPlayer$ CardOwner | Origin$ Hand | Destination$ "
                                      "Battlefield | ChangeType$ Land | ChangeNum$ 1"));
     EXPECT_FALSE(rules::ReplacementSpec::parse(face, line).isApplied());
+}
+
+TEST_F(EnterUnderChosenTest, ACloneNeverEntersAsACopyOfAPermanentThatEntersUnderAChosenControl)
+{
+    startGame();
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(abby, nullptr);
+    ASSERT_EQ(resolve(players[0], abby), Response::RespOk);
+    answer(1);
+    ASSERT_NE(onTable(players[2], "Test Abby"), nullptr);
+    Server_Card *clone = put(players[0], "Test Clone", ZoneNames::STACK);
+    ASSERT_NE(clone, nullptr);
+    uis[0]->notices.clear();
+    ASSERT_EQ(resolve(players[0], clone), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u) << "the copy of Abby is not on offer: "
+                               << (game->getPendingResolve() && !game->getPendingResolve()->spec.options.isEmpty()
+                                       ? game->getPendingResolve()->spec.options.first().label.toStdString()
+                                       : "");
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr) << "no copy of Abby under the caster";
+}
+
+TEST_F(EnterUnderChosenTest, WithNoOpponentLeftTheRouteIsRefusedBeforeTheMove)
+{
+    count = 2;
+    startGame();
+    Server_Card *inHand = put(players[0], "Test Abby", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    players[1]->setConceded(true);
+    PreMoveEnterItem item;
+    item.card = inHand;
+    item.controller = players[0];
+    item.displayName = inHand->getName();
+    item.honoursEnterControl = true;
+    QList<EnterPlan> plans;
+    QString error;
+    const EnterBatch::AskFn ask = [](const PromptSpec &, QStringList &) { return false; };
+    EXPECT_FALSE(EnterBatch::planPreMove(game, server.library, {item}, ask, plans, {}, &error));
+    EXPECT_FALSE(error.isEmpty());
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
+}
+
+TEST_F(EnterUnderChosenTest, AReanimationSpellLeavesTheCardInTheGraveyard)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Abby", ZoneNames::GRAVE);
+    ASSERT_NE(dead, nullptr);
+    Server_Card *spell = put(players[0], "Test Revive", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::GRAVE);
+    arrow.set_target_card_id(dead->getId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    resolve(players[0], spell);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "never entered under the wrong player";
+    }
+    EXPECT_EQ(dead->getZone()->getName(), QString(ZoneNames::GRAVE));
 }

@@ -1255,6 +1255,14 @@ public:
         if (origin.isEmpty() || !from || !to || !from->getCards().contains(card)) {
             return; // the card isn't where the earlier link was to leave it; nothing is moved
         }
+        // "Enters under the control of an opponent of your choice" can't be honoured by this move: planPreMove refuses
+        // it first, and this is the last stop for a plan that reached here without it. The card stays where it is.
+        if (destination == QLatin1String(ZoneNames::TABLE) && game->getRoom() && game->getRoom()->getServer()) {
+            const rules::CardScriptLibrary *guardLibrary = game->getRoom()->getServer()->getCardScriptLibrary();
+            if (guardLibrary && EnterBatch::refuseUnhonourableHandEntry(game, *guardLibrary, owner, card, ges)) {
+                return;
+            }
+        }
         const int slot = int(from->getCards().indexOf(card));
         const QString name = card->getName();
         // A card that lay face down in exile goes back face down on undo, shown to the players who could look at it.
@@ -1734,7 +1742,18 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
                          bool leaveExile = false)
 {
     pending = false;
-    if (enterItems.isEmpty() || !ctx.game || !ctx.library || !ctx.ask) {
+    if (enterItems.isEmpty() || !ctx.game) {
+        return {};
+    }
+    if (!ctx.library || !ctx.ask) {
+        // Nothing here can plan the enter, so a card that must enter under a chosen player's control can't be moved.
+        for (const PreMoveEnterItem &item : enterItems) {
+            if (ctx.library && EnterBatch::entersUnderChosenControl(*ctx.library, item.card)) {
+                return QStringLiteral(
+                           "%1 enters under an opponent's control of its caster's choice; resolve it by hand")
+                    .arg(item.displayName);
+            }
+        }
         return {};
     }
     QSet<const Server_Card *> excludedFromBoard;
