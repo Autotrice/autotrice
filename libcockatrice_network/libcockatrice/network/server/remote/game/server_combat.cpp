@@ -30,6 +30,7 @@
 #include "server_rules_support.h"
 #include "server_sba.h"
 #include "server_trigger_offers.h"
+#include "server_turn_hooks.h"
 #include "undo_entries.h"
 
 #include <QMap>
@@ -1300,7 +1301,23 @@ QString attackRequirementWarning(Server_Game *game,
     if (!passesDeclareAttackers) {
         return {};
     }
+    // A combat that this move skips (Stonehorn Dignitary and kin) asks for no attack.
+    const int targetPhase = leavingTurn ? Server_Game::END_PHASE + 1 : toPhase;
+    if (targetPhase > fromPhase) {
+        QList<phasetrack::Skip> view;
+        for (const PhaseSkipState &skip : game->phaseSkipsSnapshot()) {
+            const bool applies = skip.live && skip.playerId == game->getActivePlayer();
+            view.append({applies ? skip.phaseMask : 0u, skip.span});
+        }
+        const phasetrack::SkipMatch match = phasetrack::matchSkip(view, fromPhase, targetPhase);
+        if (match.index != -1 && match.runStart <= DECLARE_ATTACKERS_PHASE && match.runEnd >= DECLARE_ATTACKERS_PHASE) {
+            return {};
+        }
+    }
     const int activePlayer = game->getActivePlayer();
+    // The command arrives outside a recompute scope; the requirement check reads the same cached board facts as a
+    // recompute, so keep it in one scope instead of walking the board afresh for every fact.
+    const serverrules::BoardEvalScope evalScope(game, library);
     QStringList reasons;
     for (const CombatIssue &issue : attackRequirementIssues(game, library, game->getCombat().getAttacks())) {
         if (issue.playerId == activePlayer && !issue.reason.isEmpty() && !reasons.contains(issue.reason)) {

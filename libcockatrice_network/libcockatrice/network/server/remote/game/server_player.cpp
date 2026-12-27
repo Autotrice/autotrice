@@ -2464,11 +2464,21 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
     if (!isJudge() && !cmd.force() && library) {
         const QString reason = combat::attackRequirementWarning(game, *library, game->getActivePhase(), -1, true);
         if (!reason.isEmpty()) {
-            Event_GameLogNotice event;
-            event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-            event.set_reason(reason.toStdString());
-            ges.enqueueGameEvent(event, playerId);
-            return Response::RespContextError;
+            // Clients that don't know the force flag still get through: warn once, let the same command through
+            // the second time.
+            const QString token =
+                QStringLiteral("%1:%2:turn:%3").arg(game->getTurnNumber()).arg(game->getActivePhase()).arg(reason);
+            const QByteArray prop = QStringLiteral("attackRequirementBlocked_%1").arg(playerId).toUtf8();
+            if (game->property(prop.constData()).toString() == token) {
+                game->setProperty(prop.constData(), QString());
+            } else {
+                game->setProperty(prop.constData(), token);
+                Event_GameLogNotice event;
+                event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+                event.set_reason(reason.toStdString());
+                ges.enqueueGameEvent(event, playerId);
+                return Response::RespContextError;
+            }
         }
     }
 
@@ -2506,11 +2516,23 @@ Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseCont
         const QString reason =
             combat::attackRequirementWarning(game, *library, game->getActivePhase(), int(cmd.phase()), false);
         if (!reason.isEmpty()) {
-            Event_GameLogNotice event;
-            event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
-            event.set_reason(reason.toStdString());
-            ges.enqueueGameEvent(event, playerId);
-            return Response::RespContextError;
+            // Warn once, then let a second identical command through (old clients don't send force).
+            const QString token = QStringLiteral("%1:%2:%3:%4")
+                                      .arg(game->getTurnNumber())
+                                      .arg(game->getActivePhase())
+                                      .arg(int(cmd.phase()))
+                                      .arg(reason);
+            const QByteArray prop = QStringLiteral("attackRequirementBlocked_%1").arg(playerId).toUtf8();
+            if (game->property(prop.constData()).toString() == token) {
+                game->setProperty(prop.constData(), QString());
+            } else {
+                game->setProperty(prop.constData(), token);
+                Event_GameLogNotice event;
+                event.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
+                event.set_reason(reason.toStdString());
+                ges.enqueueGameEvent(event, playerId);
+                return Response::RespContextError;
+            }
         }
     }
 

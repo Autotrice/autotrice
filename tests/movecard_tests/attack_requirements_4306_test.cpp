@@ -120,13 +120,16 @@ const char *kScripts[][2] = {
     {"moat", "Name:Test Moat\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.OppCtrl\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
              "AddKeyword$ Flying | Condition$ TestNeverSupported\n"},
+    {"arbiter", "Name:Test Arbiter\nManaCost:4\nTypes:Artifact Creature Construct\nPT:1/5\n"
+                "S:Mode$ AttackRestrict | MaxAttackers$ 1 | Description$ No more than one creature can attack.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Rage", "Test Moat", "Test Gift"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Bear", "Test Rage", "Test Moat", "Test Gift", "Test Arbiter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -523,6 +526,102 @@ TEST_F(AttackRequirements4306Test, MustAttackStaticAndBuffCarryTheMustAttackMark
         EXPECT_TRUE(info.must_attack());
         EXPECT_EQ(info.goaded_by_size(), 0);
     }
+}
+
+TEST_F(AttackRequirements4306Test, SecondIdenticalCommandGoesThroughWithoutForce)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goad(bear, 0, 1);
+    game->setActivePhase(5);
+    clearNotices();
+    EXPECT_EQ(setPhase(players[0], 10), Response::RespContextError);
+    EXPECT_EQ(game->getActivePhase(), 5);
+    EXPECT_EQ(setPhase(players[0], 10), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 10);
+}
+
+TEST_F(AttackRequirements4306Test, SecondIdenticalNextTurnGoesThroughWithoutForce)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goad(bear, 0, 1);
+    game->setActivePhase(5);
+    clearNotices();
+    EXPECT_EQ(nextTurn(players[0]), Response::RespContextError);
+    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_NE(game->getActivePlayer(), 0);
+}
+
+TEST_F(AttackRequirements4306Test, GoadedByEveryOpponentMayAttackAnyGoader)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goad(bear, 0, 1);
+    goad(bear, 0, 2);
+    CombatAttack attack;
+    attack.attackerPlayerId = 0;
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = 1;
+    EXPECT_TRUE(reasonsFor(issues({attack}), bear->getId()).isEmpty())
+        << "every opponent goaded it, so attacking one of them is allowed";
+    // With only one goader, attacking that goader while the other opponent is available is reported.
+    Server_Card *other = put(players[0], "Test Bear");
+    goad(other, 0, 1);
+    CombatAttack otherAttack;
+    otherAttack.attackerPlayerId = 0;
+    otherAttack.attackerCardId = other->getId();
+    otherAttack.defenderPlayerId = 1;
+    const QStringList reasons = reasonsFor(issues({otherAttack}), other->getId());
+    ASSERT_FALSE(reasons.isEmpty());
+    EXPECT_TRUE(reasons.first().contains("other than its goader"));
+}
+
+TEST_F(AttackRequirements4306Test, AttackLimitLeavesNoUnmetGoadForTheOtherCreature)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Bear");
+    put(players[0], "Test Arbiter"); // no more than one creature can attack
+    goad(first, 0, 1);
+    goad(second, 0, 1);
+    CombatAttack attack;
+    attack.attackerPlayerId = 0;
+    attack.attackerCardId = first->getId();
+    attack.defenderPlayerId = 1;
+    EXPECT_TRUE(reasonsFor(issues({attack}), second->getId()).isEmpty())
+        << "the attack limit already uses the one allowed attacker";
+}
+
+TEST_F(AttackRequirements4306Test, ConfirmedAttackIgnoresACreatureThatBecameAbleLater)
+{
+    startGame();
+    put(players[0], "Test Rage");
+    game->setActivePhase(5);
+    game->getCombat().setAttackersConfirmed(true);
+    Server_Card *later = put(players[0], "Test Bear");
+    clearNotices();
+    EXPECT_EQ(setPhase(players[0], 6), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 6);
+    EXPECT_TRUE(reasonsFor(attackRequirementIssues(game, server.library, {}), later->getId()).isEmpty());
+}
+
+TEST_F(AttackRequirements4306Test, SkippedCombatAsksForNoGoatedAttack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goad(bear, 0, 1);
+    game->addPhaseSkip(0, 4, 8, Server_Game::PhaseSkipSpan::NextOne);
+    game->setActivePhase(3);
+    clearNotices();
+    game->setActivePhase(3);
+    ResponseContainer localRc(0);
+    Command_SetActivePhase cmd;
+    cmd.set_phase(9);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdSetActivePhase(cmd, localRc, ges), Response::RespOk);
+    EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::COMBAT_REFUSED), 0);
 }
 
 } // namespace

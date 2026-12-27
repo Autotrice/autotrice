@@ -400,6 +400,9 @@ TEST_F(T8733Test, SereneSleuthInvestigatesPerGoadedCreatureThenUngoads)
     Server_Card *first = place(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *sleuth = place(players[0], "Serene Sleuth", ZoneNames::TABLE);
+    for (Server_Card *card : {first, second, sleuth}) {
+        card->setSummoningSick(false);
+    }
     // Two of the three creatures are goaded by effects of player 1.
     for (Server_Card *bear : {first, second}) {
         EndOfTurnBuff buff;
