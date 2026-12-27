@@ -51,12 +51,6 @@ const char *kScripts[][2] = {
      "Name:Test Spawner2\nManaCost:1\nTypes:Sorcery\n"
      "A:SP$ Token | TokenScript$ w_1_1_soldier | RememberTokens$ True | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionDefined$ Remembered | ConditionPresent$ Permanent+YouCtrl\n"},
-    {"selfgate",
-     "Name:Test Selfgate\nManaCost:no cost\nTypes:Artifact\n"
-     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
-     "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBRem\n"
-     "SVar:DBRem:DB$ RemoveCounter | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | CounterType$ BLOODLINE | "
-     "CounterNum$ All\n"},
     {"selfgate2", "Name:Test Selfgate Two\nManaCost:no cost\nTypes:Artifact\n"
                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
                   "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBRem\n"
@@ -99,12 +93,6 @@ TEST_F(T81050ConditionAfterTokenTest, ASelfCounterTestIsNotBlamedOnAToken)
     const QStringList reasons = reasonsOf(server, "Test Coffin");
     EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-token"))) << reasons.join(' ').toStdString();
     EXPECT_TRUE(reasons.contains(QStringLiteral("condition:after-putcounter"))) << reasons.join(' ').toStdString();
-}
-
-TEST_F(T81050ConditionAfterTokenTest, ASelfCounterGateRightAfterATokenIsNotRefused)
-{
-    const QStringList reasons = reasonsOf(server, "Test Selfgate");
-    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-token"))) << reasons.join(' ').toStdString();
 }
 
 TEST_F(T81050ConditionAfterTokenTest, ASecondCountATokenCanChangeStaysRefused)

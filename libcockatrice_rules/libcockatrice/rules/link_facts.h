@@ -113,7 +113,7 @@ struct Reads
     Facts facts;
     bool onTargeted = false;
     /// The condition counts only the source itself (`Card.Self+...`): a permanent another link makes (a Token) can't
-    /// change who it counts, so Writes::tokens leave it alone.
+    /// change who it counts. Only the refusal's label reads this: the conflict itself still counts the token.
     bool selfOnly = false;
 
     static Reads everything()
@@ -131,8 +131,7 @@ struct Writes
 {
     Facts general;       ///< disturbs every read
     Facts others;        ///< disturbs reads of anything but the chain's own targets (they only moved those)
-    /// New permanents a Token link puts onto the battlefield. They disturb every read except one that counts only the
-    /// source itself (Reads::selfOnly).
+    /// New permanents a Token link puts onto the battlefield. They disturb every read.
     Facts tokens;
     int targetLinks = 0; ///< links that choose targets: with more than one, "the target" is ambiguous
     bool any = false;    ///< some earlier link did something
@@ -600,9 +599,7 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     }
     Facts all = writes.general;
     all.add(writes.others);
-    if (!reads.selfOnly) {
-        all.add(writes.tokens);
-    }
+    all.add(writes.tokens); // a Token link may copy the source (legend rule) or join a count
     return overlaps(reads.facts, all);
 }
 
