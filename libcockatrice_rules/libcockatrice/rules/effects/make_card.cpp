@@ -47,16 +47,6 @@ ScriptAbility linkAfter(const ScriptAbility &from, const QMap<QString, QString> 
     return name.isEmpty() || !svars.contains(name) ? ScriptAbility() : ScriptAbility::parse(svars.value(name));
 }
 
-bool onlyKeys(const ScriptAbility &link, const QSet<QString> &keys)
-{
-    for (const auto &pair : link.params) {
-        if (!keys.contains(pair.first) && !isIgnoredParam(pair.first)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 QStringList checkMakeCard(const ScriptAbility &ability,
                           bool playerChosen,
                           const QMap<QString, QString> *svars = nullptr,

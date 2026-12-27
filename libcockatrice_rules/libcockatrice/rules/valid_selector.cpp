@@ -64,15 +64,6 @@ bool isTypeWord(const QString &word)
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
 
-/// Three-valued AND.
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
-}
-
 /// COMPAT-DAMAGE: `dealtCombatDamageThisTurn` names the combat damage the card dealt this turn, and Forge glues a
 /// recipient selector on with a space (`dealtCombatDamageThisTurn Creature`). Only the creature recipient is read
 /// here, plus the ` Player` (any player) and ` You` (the resolving player) recipients; the bare
@@ -1962,11 +1953,6 @@ Match matchSharesCMC(const CardFacts &card, const QString &ref)
     return effective.known ? Match::No : Match::Unknown;
 }
 
-Match notType(Match m)
-{
-    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
-}
-
 /// `<colour>Source` ("a red source", `Card.RedSource` of a damage watcher): a source of that colour, read as the
 /// colour itself. Returns the colour word, or empty when the property is not one of these.
 QString colorSourceWord(const QString &prop)
@@ -2099,6 +2085,13 @@ Match manaFromMatch(int fact, int atLeast, const CardFacts &card)
 }
 
 } // namespace
+
+bool namesTerm(const QString &valid, const QString &term)
+{
+    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
+                                QStringLiteral("(?![A-Za-z0-9_])"));
+    return re.match(valid).hasMatch();
+}
 
 ValidSelector keywordQualitySelector(const QString &quality)
 {
@@ -3989,7 +3982,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // OWNED-BY: the owner is one of the players the spec names; parse() accepted only the forms facts carry.
             const bool negated = prop.startsWith(QLatin1Char('!'));
             const Match owned = ownedByMatch(ownerSpec(prop.mid(negated ? 9 : 8)), card);
-            m = negated ? notType(owned) : owned;
+            m = negated ? negateMatch(owned) : owned;
         } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
             // CONTROLLER-REFS: the controller is one of the players the spec names.
             QString damagedSel;
@@ -4016,7 +4009,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             } else {
                 controlled = controllerMatch(controllerSpec(controlledWho), card);
             }
-            m = controlledNegated ? notType(controlled) : controlled;
+            m = controlledNegated ? negateMatch(controlled) : controlled;
         } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
                                                controllerControlsAmount)) {
             // ControllerControls<sel>: how many permanents of that type the card's controller controls, counted by
@@ -4038,7 +4031,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
             // ENTERED-UNDER: the player it entered under is one of the players the spec names.
             const Match enteredUnder = enteredUnderMatch(PlayerSpec::parse(enteredUnderWho), card);
-            m = enteredUnderNegated ? notType(enteredUnder) : enteredUnder;
+            m = enteredUnderNegated ? negateMatch(enteredUnder) : enteredUnder;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Above")) {
@@ -4351,7 +4344,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // COMBAT-REFS: `attacking <player spec>` (the plain form above); parse() accepted only the forms facts
             // name.
             const Match attack = attackingPlayerMatch(attackingWho, card);
-            m = attackingNegated ? notType(attack) : attack;
+            m = attackingNegated ? negateMatch(attack) : attack;
         } else if (prop == QLatin1String("attackingYouOrYourPW")) {
             // The attack on you or on a planeswalker/battle you control: the live fact.
             m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
@@ -4642,11 +4635,11 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("NotDefinedTriggeredCard")) {
         // `NotDefined$ TriggeredCard`: any card but the trigger's card; unanswerable outside a trigger.
-        m = notType(matchTriggerObject(card, TriggerObject::Card));
+        m = negateMatch(matchTriggerObject(card, TriggerObject::Card));
     } else if (prop == QLatin1String("NotDefinedTriggeredTarget")) {
-        m = notType(matchTriggerObject(card, TriggerObject::Target));
+        m = negateMatch(matchTriggerObject(card, TriggerObject::Target));
     } else if (prop == QLatin1String("NotDefinedTriggeredAttacker")) {
-        m = notType(matchTriggerObject(card, TriggerObject::Attacker));
+        m = negateMatch(matchTriggerObject(card, TriggerObject::Attacker));
     } else if (prop == QLatin1String("IsImprinted")) {
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!IsImprinted")) {
@@ -4797,11 +4790,11 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("Outlaw")) {
         m = outlawMatch(card);
     } else if (prop == QLatin1String("nonOutlaw")) {
-        m = notType(outlawMatch(card));
+        m = negateMatch(outlawMatch(card));
     } else if (prop == QLatin1String("Permanent")) {
         m = permanentPropMatch(card);
     } else if (prop == QLatin1String("nonPermanent")) {
-        m = notType(permanentPropMatch(card));
+        m = negateMatch(permanentPropMatch(card));
     } else if (prop == QLatin1String("hasABasicLandType")) {
         // Has at least one basic land type (Plains, Island, Swamp, Mountain or Forest), whatever its card types.
         m = Match::No;
@@ -4932,7 +4925,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                 }
             }
         } else if (parseKeywordProp(prop, keyword, flag)) {
-            m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
+            m = flag ? negateMatch(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
         } else if (QString op, kind, counterVar; parseCounterProp(prop, op, number, kind, true, true, &counterVar)) {
             const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
             const int have = card.counters.value(kind, 0);
@@ -4959,7 +4952,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             m = hasType(card, prop);
         } else if (prop.startsWith(QLatin1String("non")) &&
                    (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)))) {
-            m = notType(hasType(card, prop.mid(3)));
+            m = negateMatch(hasType(card, prop.mid(3)));
         } else if (QString name; parseNamedProp(prop, name)) {
             m = namedMatch(card, name);
         } else if (const TriggerObject object = triggerObjectOf(prop); object != TriggerObject::None) {
@@ -4968,7 +4961,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         } else if (SharesKind sk = SharesKind::None; true) {
             if (QString sref; parseSharesProp(prop, sk, sref)) {
                 m = sk == SharesKind::SharesName            ? matchSharesName(card, sref)
-                    : sk == SharesKind::DoesNotShareName    ? notType(matchSharesName(card, sref))
+                    : sk == SharesKind::DoesNotShareName    ? negateMatch(matchSharesName(card, sref))
                     : sk == SharesKind::SharesCardType      ? matchSharesTypeOf(card, sref, sharedCardTypeWords())
                     : sk == SharesKind::SharesPermanentType ? matchSharesTypeOf(card, sref, permanentTypeWords())
                     : sk == SharesKind::SharesColor         ? matchSharesColor(card, sref)
@@ -4977,7 +4970,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                     : sk == SharesKind::SharesOwner         ? matchSharesOwner(card)
                                                             : matchSharesCreatureType(card, sref);
             } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
-                m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
+                m = negateMatch(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
             } else {
                 m = Match::Unknown; // a property the server does not know can't be answered
             }

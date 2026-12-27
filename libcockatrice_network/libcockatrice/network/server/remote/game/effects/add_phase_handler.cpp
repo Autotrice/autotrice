@@ -72,28 +72,6 @@ void runDelayedExecute(Server_Game *game,
     ges.sendToGame(game);
 }
 
-/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases.
-bool parseConditionPhases(const QString &list, QList<int> *out)
-{
-    QList<int> phases;
-    for (const QString &raw : list.split(QLatin1Char(','))) {
-        const QString name = raw.trimmed();
-        if (name == QLatin1String("Main")) {
-            phases << 3 << 9;
-            continue;
-        }
-        int number = -1;
-        if (!rules::addphase::phaseNumber(name, &number)) {
-            return false;
-        }
-        phases.append(number);
-    }
-    if (out) {
-        *out = phases;
-    }
-    return true;
-}
-
 /// The phase `AfterPhase$` @p name means from @p currentPhase: plain `Main` is the main phase the effect resolves in,
 /// not always the first one.
 int afterPhaseNumber(const QString &name, int currentPhase)
@@ -165,7 +143,7 @@ public:
         }
         if (link.has(QStringLiteral("ConditionPhases"))) {
             QList<int> phases;
-            if (!parseConditionPhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
+            if (!rules::addphase::parseConditionPhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
                 return QStringLiteral("%1 has a ConditionPhases$ the server does not know; resolve it by hand")
                     .arg(link.api);
             }

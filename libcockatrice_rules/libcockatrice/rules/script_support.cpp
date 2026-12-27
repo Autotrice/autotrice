@@ -11220,4 +11220,40 @@ bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString,
     }
 }
 
+bool isTrue(const ScriptAbility &ability, const char *key)
+{
+    return ability.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
+}
+
+bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys)
+{
+    for (const auto &pair : ability.params) {
+        if (!keys.contains(pair.first) && !isIgnoredParam(pair.first)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
+{
+    bool isInteger = false;
+    ability.param(key).trimmed().toInt(&isInteger);
+    if (isInteger || !svars) {
+        return false;
+    }
+    const CountExpr num = CountExpr::parseAmount(ability.param(key), *svars);
+    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
+           !num.usesTriggerAmount() && !num.usesTriggeredCard();
+}
+
+bool isSelfExileTail(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
 } // namespace rules

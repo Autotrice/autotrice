@@ -181,16 +181,6 @@ public:
     {
     }
 
-    static int idByName(const Server_Player *p, const QString &name)
-    {
-        for (const Server_Counter *counter : p->getCounters()) {
-            if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
-                return counter->getId();
-            }
-        }
-        return -1;
-    }
-
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (int i = 0; i < players.size(); ++i) {
@@ -209,7 +199,8 @@ public:
                 }
                 continue;
             }
-            const int id = name == QLatin1String("poison") ? p->getPoisonCounterId() : idByName(p, name);
+            const int id =
+                name == QLatin1String("poison") ? p->getPoisonCounterId() : serverrules::playerCounterIdByName(p, name);
             if (id >= 0) {
                 take(p, id, amounts.value(i), ges, undoSteps);
             }
@@ -329,8 +320,8 @@ public:
                 amounts.append(-1); // every kind, read when the step runs
                 continue;
             }
-            const int id = kind == QLatin1String("poison") ? p->getPoisonCounterId()
-                                                           : PlayerCounterRemoveEffect::idByName(p, kind);
+            const int id =
+                kind == QLatin1String("poison") ? p->getPoisonCounterId() : serverrules::playerCounterIdByName(p, kind);
             const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
             const int held = have ? have->getCount() : 0;
             amounts.append(-(allOfKind ? held : ok ? qMin(held, wanted) : 0));
@@ -362,7 +353,7 @@ public:
         for (const char *kind : {"poison", "energy", "experience", "ticket", "radiation"}) {
             const QString name = QString::fromLatin1(kind);
             const int id = name == QLatin1String("poison") ? target->getPoisonCounterId()
-                                                           : PlayerCounterRemoveEffect::idByName(target, name);
+                                                           : serverrules::playerCounterIdByName(target, name);
             const Server_Counter *have = id >= 0 ? target->getCounters().value(id, nullptr) : nullptr;
             if (have && have->getCount() > 0) {
                 held.insert(name, have->getCount());

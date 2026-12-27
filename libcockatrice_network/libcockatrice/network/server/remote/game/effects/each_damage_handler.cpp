@@ -30,6 +30,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
+using serverrules::hasType;
+using serverrules::loyaltyCounterOf;
 
 namespace
 {
@@ -167,27 +169,6 @@ public:
 private:
     QList<Hit> hits;
 };
-
-bool hasType(const rules::CardFace *face, const QString &type)
-{
-    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
-}
-
-/// The one counter a planeswalker or battle carries, or false when it has none or several kinds: the same reading
-/// DealDamage does before it takes loyalty or defense counters off.
-bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
-{
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
-        return false;
-    }
-    if (card->getCounters().size() != 1) {
-        return false;
-    }
-    counterId = card->getCounters().cbegin().key();
-    return true;
-}
 
 class EachDamageHandler : public EffectHandler
 {

@@ -31,6 +31,7 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::sendAnnotation;
 
 namespace
 {
@@ -79,18 +80,6 @@ Server_Card *findRing(Server_CardZone *command)
         }
     }
     return nullptr;
-}
-
-void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
-{
-    // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
-    card->setAnnotation(text);
-    Event_SetCardAttr event;
-    event.set_zone_name(zone->getName().toStdString());
-    event.set_card_id(card->getId());
-    event.set_attribute(AttrAnnotation);
-    event.set_attr_value(text.toStdString());
-    ges.enqueueGameEvent(event, playerId);
 }
 
 class RingTemptsEffect : public PlannedEffect

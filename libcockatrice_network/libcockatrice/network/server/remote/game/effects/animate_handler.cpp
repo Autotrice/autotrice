@@ -32,6 +32,8 @@ std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 } // namespace effecthandlers
 
 using effecthandlers::nameOf;
+using effectsupport::cardRefs;
+using effectsupport::cardsFromRefs;
 
 namespace
 {
@@ -67,45 +69,6 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     return true;
 }
 
-/// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
-QStringList imprintRefsOf(const QList<Server_Card *> &cards)
-{
-    QStringList refs;
-    for (const Server_Card *card : cards) {
-        Server_CardZone *zone = card->getZone();
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (holder) {
-            refs.append(QStringLiteral("%1/%2/%3").arg(holder->getPlayerId()).arg(zone->getName()).arg(card->getId()));
-        }
-    }
-    return refs;
-}
-
-QList<Server_Card *> imprintCardsOf(Server_Game *game, const QStringList &refs)
-{
-    QList<Server_Card *> cards;
-    for (const QString &ref : refs) {
-        const QStringList parts = ref.split(QLatin1Char('/'));
-        Server_Player *p = effecthandlers::findLivePlayer(game, parts.value(0).toInt());
-        Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
-        Server_Card *card = nullptr;
-        if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
-            for (Server_Card *candidate : zone->getCards()) {
-                if (candidate->getId() == parts.value(2).toInt()) {
-                    card = candidate;
-                    break;
-                }
-            }
-        } else if (zone) {
-            card = zone->getCard(parts.value(2).toInt());
-        }
-        if (card) {
-            cards.append(card);
-        }
-    }
-    return cards;
-}
-
 /// `ImprintCards$ Remembered` on an Animate: each animated permanent adds the cards this resolve remembered to its
 /// imprinted set. Undone as one unit with the animation: each permanent gets its previous set back.
 class AnimateImprintEffect : public PlannedEffect
@@ -128,7 +91,7 @@ public:
             QList<Server_Card *> after = permanent->getImprintedCards();
             undo.append(QVariantMap{{QStringLiteral("player"), holder->getPlayerId()},
                                     {QStringLiteral("card"), permanent->getId()},
-                                    {QStringLiteral("before"), imprintRefsOf(after)}});
+                                    {QStringLiteral("before"), cardRefs(after)}});
             for (Server_Card *card : cards) {
                 if (!after.contains(card)) {
                     after.append(card);
@@ -947,7 +910,7 @@ public:
             Server_Player *p = effecthandlers::findLivePlayer(game, one.value(QStringLiteral("player")).toInt());
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             if (Server_Card *card = table ? table->getCard(one.value(QStringLiteral("card")).toInt()) : nullptr) {
-                card->setImprintedCards(imprintCardsOf(game, one.value(QStringLiteral("before")).toStringList()));
+                card->setImprintedCards(cardsFromRefs(game, one.value(QStringLiteral("before")).toStringList()));
             }
         }
         for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {

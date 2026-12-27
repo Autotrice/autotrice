@@ -85,28 +85,6 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     return reasons;
 }
 
-/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases.
-bool parseConditionPhases(const QString &list, QList<int> *out)
-{
-    QList<int> phases;
-    for (const QString &raw : list.split(QLatin1Char(','))) {
-        const QString name = raw.trimmed();
-        if (name == QLatin1String("Main")) {
-            phases << 3 << 9;
-            continue;
-        }
-        int number = -1;
-        if (!addphase::phaseNumber(name, &number)) {
-            return false;
-        }
-        phases.append(number);
-    }
-    if (out) {
-        *out = phases;
-    }
-    return true;
-}
-
 QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ExtraPhase",
@@ -147,7 +125,7 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
         }
     }
     if (ability.has(QStringLiteral("ConditionPhases")) &&
-        !parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
+        !addphase::parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
         reasons.append(QStringLiteral("param:AddPhase.ConditionPhases"));
     }
     // BeforeFirstPostCombatMainEnd$ True (World at War): the insertion only happens while no postcombat main phase has
@@ -167,6 +145,27 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
 
 namespace addphase
 {
+
+bool parseConditionPhases(const QString &list, QList<int> *out)
+{
+    QList<int> phases;
+    for (const QString &raw : list.split(QLatin1Char(','))) {
+        const QString name = raw.trimmed();
+        if (name == QLatin1String("Main")) {
+            phases << 3 << 9;
+            continue;
+        }
+        int number = -1;
+        if (!phaseNumber(name, &number)) {
+            return false;
+        }
+        phases.append(number);
+    }
+    if (out) {
+        *out = phases;
+    }
+    return true;
+}
 
 bool phaseNumber(const QString &name, int *out)
 {

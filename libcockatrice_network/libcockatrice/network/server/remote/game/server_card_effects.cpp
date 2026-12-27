@@ -251,11 +251,16 @@ using effectsupport::moveVerdict;
 using effectsupport::recreateToken;
 using effectsupport::restoreCardState;
 using effectsupport::snapshotCard;
+using serverrules::cantRegenerate;
 using serverrules::chooseFace;
 using serverrules::FaceChoice;
 using serverrules::faceOf;
 using serverrules::factsOf;
+using serverrules::hasType;
+using serverrules::isCreature;
+using serverrules::isIndestructible;
 using serverrules::livePlayers;
+using serverrules::loyaltyCounterOf;
 
 // RESOLVER-SPLIT: the Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
 // wait in the TokenBatcher when the passes of one RepeatEach only make tokens.
@@ -1363,12 +1368,6 @@ bool unlessPricesOwnMana(const rules::UnlessSpec &unless)
 
 using resolvearms::Target;
 
-bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    // Printed, granted and keyword-counter indestructible alike.
-    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
-}
-
 /// The card's toughness, read from the P/T the players see, else the script's base toughness. Returns
 /// false when it can't be known (a `*` toughness, or a token without P/T).
 bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness)
@@ -1411,12 +1410,6 @@ bool hasSelfRegeneration(const rules::CardScriptLibrary &library, const Server_C
 {
     const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
     return face && rules::ReplacementSpec::hasSelfRegeneration(*face);
-}
-
-/// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
-bool cantRegenerate(const rules::ScriptAbility &link)
-{
-    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
 }
 
 /// `Mode$ CantRegenerate` statics: whether a face-up permanent's static covers @p card, so a shield on it is not used.
@@ -1703,11 +1696,6 @@ void runRegenFollowUps(Server_Game *game,
     }
 }
 
-bool hasType(const rules::CardFace *face, const QString &type)
-{
-    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
-}
-
 /// Whether @p aura is an Aura whose own replacement sacrifices it instead of destroying what it enchants (Crackling
 /// Emergence, Harmonious Emergence: ReplacementSpec::EnchantedDestroySacrificeLine).
 bool sacrificesInsteadOfDestroy(const rules::CardScriptLibrary &library, const Server_Card *aura)
@@ -1813,31 +1801,6 @@ QString umbraSave(Server_Game *game,
                   ResolveRecord &record,
                   GameEventStorage &ges,
                   int noticePlayerId);
-
-/// A creature for damage purposes: face-down, scripted with the Creature type, or a token with P/T.
-bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    if (card->getFaceDown()) {
-        return true;
-    }
-    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
-    return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
-}
-
-/// The one counter a planeswalker or battle carries, or false when it has none or several kinds.
-bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
-{
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
-        return false;
-    }
-    if (card->getCounters().size() != 1) {
-        return false;
-    }
-    counterId = card->getCounters().cbegin().key();
-    return true;
-}
 
 /// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet.
 QString zoneFor(const QString &destination)
@@ -4324,21 +4287,6 @@ CardEffectResolver::CardEffectResolver(Server_Game *_game,
                                        const rules::CardScriptLibrary &_library)
     : game(_game), caster(_caster), library(_library)
 {
-}
-
-/// Whether the face is a permanent card (anything but an instant or sorcery).
-static bool isPermanentFace(const rules::CardFace &face)
-{
-    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
-        return false;
-    }
-    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
-        if (types.contains(QLatin1String(type))) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /// KW-MUTATE (CR 702.140a): why @p host is not a legal target for the mutating @p spell of @p caster (a non-Human
@@ -9881,7 +9829,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // 608.3b: an Aura spell whose target is gone is not put onto the battlefield; it fizzles to the graveyard.
             // A stand-in targeted link sends it down the fizzle path below (no arrow is left, so it reads as lost).
             firstLink = rules::ScriptAbility::parse(QStringLiteral("SP$ Destroy | ValidTgts$ Card"));
-        } else if (spell == -1 && isPermanentFace(face)) {
+        } else if (spell == -1 && serverrules::isPermanentFace(face)) {
             // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
             return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
         }

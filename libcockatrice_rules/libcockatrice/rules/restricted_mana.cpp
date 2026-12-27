@@ -53,14 +53,6 @@ bool isTypeOnly(const QString &prop, bool negated, const QString &word)
     return probe(prop, {word}) == Match::Yes && probe(prop, {}) == Match::No;
 }
 
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
-}
-
 Match extraTypeMatch(const CardFacts &facts, const QString &word)
 {
     if (facts.typesMutable || facts.changeling) {
@@ -89,11 +81,6 @@ Match castFrom(const CardFacts &facts, const char *zone)
         return Match::Unknown;
     }
     return facts.castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
-}
-
-Match flipped(Match m)
-{
-    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
 /// MANA-FACTS: a spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
@@ -140,7 +127,7 @@ Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
                                                                        : Match::No;
             break;
     }
-    return prop.negated ? flipped(m) : m;
+    return prop.negated ? negateMatch(m) : m;
 }
 
 Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
@@ -195,7 +182,7 @@ Match bareMatch(ManaRestriction::Bare bare, const SpendPurpose &purpose)
         case ManaRestriction::CostContainsC:
             return !purpose.costColorlessKnown ? Match::Unknown : purpose.costHasColorless ? Match::Yes : Match::No;
         case ManaRestriction::CantCastSpellFromHand:
-            return isSpell ? flipped(castFrom(facts, "hand")) : Match::Yes;
+            return isSpell ? negateMatch(castFrom(facts, "hand")) : Match::Yes;
         case ManaRestriction::CantCastNonArtifactSpells:
             // Everything but a nonartifact spell: an artifact spell and any ability are fine.
             return isSpell ? ValidSelector::parse(QStringLiteral("Card.Artifact")).matches(facts) : Match::Yes;

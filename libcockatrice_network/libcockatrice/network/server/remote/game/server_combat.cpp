@@ -8,6 +8,7 @@
 #include "effects/damage_planner.h"
 #include "effects/library_ledger.h"
 #include "effects/replacement_body.h"
+#include "effects/resolve_arms.h"
 #include "effects/token_replace.h"
 #include "resolve_pause.h"
 #include "server_card.h"
@@ -57,6 +58,9 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
 
 namespace
 {
@@ -658,17 +662,6 @@ bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library,
         noTap = true;
     });
     return noTap;
-}
-
-QString nameOf(const Server_Card *card)
-{
-    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
-}
-
-Server_Player *findLivePlayer(Server_Game *game, int playerId)
-{
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    return (player && !player->getConceded()) ? player : nullptr;
 }
 
 void setAttr(GameEventStorage &ges, Server_Player *player, int cardId, CardAttribute attribute, const char *value)
@@ -2135,6 +2128,7 @@ bool combatDamageOf(Server_Game *game,
     return ok;
 }
 
+/// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
 {
     Server_Player *player = findLivePlayer(game, playerId);
@@ -5346,29 +5340,6 @@ void putDiedBack(Server_Game *game,
 
 } // namespace combatadvance
 
-namespace
-{
-/// Where a Mill or MillExile step's cards are: the zone a redirect sent them to, the graveyard otherwise.
-QString milledZoneOf(const ResolveUndoStep &step)
-{
-    if (step.kind != ResolveUndoStep::MillExile) {
-        return QString::fromLatin1(ZoneNames::GRAVE);
-    }
-    return step.data.value(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::EXILE)).toString();
-}
-
-/// Where milled card @p id sits in @p holder as a move addresses it: its id, or its position in a library; -1 gone.
-int milledCardRef(const Server_CardZone *holder, int id)
-{
-    for (int i = 0; i < int(holder->getCards().size()); ++i) {
-        if (holder->getCards().at(i)->getId() == id) {
-            return holder->getName() == QLatin1String(ZoneNames::DECK) ? i : id;
-        }
-    }
-    return -1;
-}
-} // namespace
-
 QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     if (!record.undoBlockedBy.isEmpty()) {
@@ -5411,13 +5382,13 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         if (step.kind == ResolveUndoStep::Mill || step.kind == ResolveUndoStep::MillExile) {
             // C3b/t5b: cards a replaced damage milled must still be where the step put them.
             Server_Player *p = findLivePlayer(game, step.playerId);
-            const QString zoneName = milledZoneOf(step);
+            const QString zoneName = resolvearms::milledZone(step);
             Server_CardZone *holder = p ? p->getZones().value(zoneName) : nullptr;
             if (!holder || !p->getZones().value(ZoneNames::DECK)) {
                 return QStringLiteral("an affected player is no longer in the game");
             }
             for (int cardId : step.milledCardIds) {
-                if (milledCardRef(holder, cardId) < 0) {
+                if (resolvearms::milledCardRef(holder, cardId) < 0) {
                     return QStringLiteral("a card milled from %1's library is no longer in their %2")
                         .arg(p->getPlayerName(), zoneName == QLatin1String(ZoneNames::EXILE)  ? QStringLiteral("exile")
                                                  : zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("hand")
@@ -5560,11 +5531,11 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             case ResolveUndoStep::Mill:
             case ResolveUndoStep::MillExile: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *holder = p ? p->getZones().value(milledZoneOf(step)) : nullptr;
+                Server_CardZone *holder = p ? p->getZones().value(resolvearms::milledZone(step)) : nullptr;
                 Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
                 // Last milled goes back first, so the first milled card ends up on top again.
                 for (int k = step.milledCardIds.size() - 1; holder && deck && k >= 0; --k) {
-                    const int ref = milledCardRef(holder, step.milledCardIds.at(k));
+                    const int ref = resolvearms::milledCardRef(holder, step.milledCardIds.at(k));
                     if (ref < 0) {
                         continue;
                     }

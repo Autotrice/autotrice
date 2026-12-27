@@ -90,16 +90,21 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
     return result;
 }
 
-} // namespace
-
-bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+bool coversZoneWord(const QString &zones, const QString &zoneWord)
 {
-    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    for (const QString &word : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (word.trimmed() == zoneWord) {
             return true;
         }
     }
     return false;
+}
+
+} // namespace
+
+bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+{
+    return coversZoneWord(zone, zoneWord);
 }
 
 PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
@@ -434,12 +439,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
 
 bool LookTopStatic::coversZone(const QString &zoneWord) const
 {
-    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        if (word.trimmed() == zoneWord) {
-            return true;
-        }
-    }
-    return false;
+    return coversZoneWord(zone, zoneWord);
 }
 
 LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)

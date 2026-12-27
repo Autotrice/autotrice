@@ -3,17 +3,13 @@
 #include "attach_spec.h"
 
 #include "craft_spec.h"
+#include "script_support.h"
 
 namespace rules
 {
 
 namespace
 {
-bool isTrue(const ScriptAbility &a, const char *key)
-{
-    return a.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
-}
-
 int intParam(const ScriptAbility &a, const char *key, int fallback)
 {
     bool ok = false;

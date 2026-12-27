@@ -65,13 +65,6 @@ private:
     Server_Card *b;
 };
 
-Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
-{
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
-}
-
 class Handler : public EffectHandler
 {
 public:
@@ -183,8 +176,8 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Card *a = tableCard(game, step.playerId, step.cardId);
-        Server_Card *b = tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
+        Server_Card *a = serverrules::tableCard(game, step.playerId, step.cardId);
+        Server_Card *b = serverrules::tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
         if (a && b && (a->getPairedWith() != b || b->getPairedWith() != a)) {
             return QStringLiteral("the pair has changed since");
         }
@@ -193,8 +186,8 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        Server_Card *a = tableCard(game, step.playerId, step.cardId);
-        Server_Card *b = tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
+        Server_Card *a = serverrules::tableCard(game, step.playerId, step.cardId);
+        Server_Card *b = serverrules::tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
         if (a && a->getPairedWith() == b) {
             a->setPairedWith(nullptr);
         }

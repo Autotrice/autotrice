@@ -421,13 +421,6 @@ zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, c
     return out;
 }
 
-const Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
-{
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
-}
-
 /// One notice waiting to go out, and the finding it announces (empty key for a creature the server moved).
 struct PendingNotice
 {
@@ -756,11 +749,6 @@ QList<DamagedCreature> damagedCreatures(Server_Game *game,
 /// lethal-damage check looks at it again once it stops being indestructible.
 constexpr int kProtectedToughness = std::numeric_limits<int>::max();
 
-bool stillIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
-}
-
 /// A print of the newest resolve record: its kind, caster and Damage steps. Empty without a record.
 QString recordPrint(const Server_Game *game)
 {
@@ -903,7 +891,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (afterUndo) {
             for (const SbaFinding &finding : passFindings) {
                 const Server_Card *card = finding.kind == SbaFinding::UnattachedAura && finding.amount == 1
-                                              ? tableCard(game, finding.playerId, finding.cardIds.value(0, -1))
+                                              ? serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0, -1))
                                               : nullptr;
                 if (card) {
                     state.declined.insert(protectedAuraKey(finding.playerId, card)); // the player took the move back
@@ -1025,7 +1013,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 }
                 // Already lethal last pass: the damage step handled it, unless indestructible left it standing
                 // (recorded as kProtectedToughness). It is re-checked once that protection is gone (CR 704.5g).
-                if (seen->second == kProtectedToughness ? stillIndestructible(library, d.card)
+                if (seen->second == kProtectedToughness ? serverrules::isIndestructible(library, d.card)
                                                         : d.damage >= seen->second) {
                     continue;
                 }
@@ -1127,7 +1115,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
             const bool standing =
-                creaturedamage::lethalDamageReached(d.damage, d.toughness) && stillIndestructible(library, d.card);
+                creaturedamage::lethalDamageReached(d.damage, d.toughness) && serverrules::isIndestructible(library, d.card);
             state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);
@@ -1196,7 +1184,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (state.notified.contains(key)) {
             continue;
         }
-        const Server_Card *first = tableCard(game, finding.playerId, finding.cardIds.value(0, -1));
+        const Server_Card *first = serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0, -1));
         PendingNotice pending;
         pending.playerId = finding.playerId;
         pending.key = key;
@@ -1287,7 +1275,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (finding.kind != SbaFinding::ZeroToughness && !isProtectedAura) {
             continue;
         }
-        if (const Server_Card *card = tableCard(game, finding.playerId, finding.cardIds.value(0, -1))) {
+        if (const Server_Card *card = serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0, -1))) {
             const QString key =
                 isProtectedAura ? protectedAuraKey(finding.playerId, card) : cardKey(finding.playerId, card);
             if (state.declined.contains(key)) {

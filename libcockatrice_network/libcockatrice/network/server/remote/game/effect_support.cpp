@@ -38,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -4717,16 +4718,6 @@ void noticeEffectPrevented(GameEventStorage &ges,
 
 namespace
 {
-/// `Op n` of a `DamageAmount$` / `PresentCompare$` bound.
-bool inBound(const QString &op, int value, int n)
-{
-    return op == QLatin1String("LE")   ? value <= n
-           : op == QLatin1String("LT") ? value < n
-           : op == QLatin1String("GE") ? value >= n
-           : op == QLatin1String("GT") ? value > n
-                                       : value == n;
-}
-
 /// One damage line (a Prevention's filters) against this damage. @p holder is the permanent carrying the line (null for
 /// an Effect's line, which is not on the battlefield and so is nobody's `Self`); @p holderId its controller.
 bool damageLineHits(const rules::CardScriptLibrary &library,
@@ -4758,7 +4749,7 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             return false;
         }
     }
-    if (!p.amountOp.isEmpty() && !inBound(p.amountOp, amount, p.amountN)) {
+    if (!p.amountOp.isEmpty() && !valueInBound(p.amountOp, amount, p.amountN)) {
         return false;
     }
     if (p.blockedByHolder || p.blockingHolder) {
@@ -7693,6 +7684,77 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 
 namespace effectsupport
 {
+
+QString stackKindOf(const Server_Card *card)
+{
+    if (card->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
+        return QStringLiteral("Activated");
+    }
+    if (card->isOfferedTrigger()) {
+        return QStringLiteral("Triggered");
+    }
+    return QStringLiteral("Spell");
+}
+
+void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
+{
+    // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
+    card->setAnnotation(text);
+    Event_SetCardAttr event;
+    event.set_zone_name(zone->getName().toStdString());
+    event.set_card_id(card->getId());
+    event.set_attribute(AttrAnnotation);
+    event.set_attr_value(text.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
+
+bool valueInBound(const QString &op, int value, int n)
+{
+    return op == QLatin1String("LE")   ? value <= n
+           : op == QLatin1String("LT") ? value < n
+           : op == QLatin1String("GE") ? value >= n
+           : op == QLatin1String("GT") ? value > n
+                                       : value == n;
+}
+
+QStringList cardRefs(const QList<Server_Card *> &cards)
+{
+    QStringList refs;
+    for (const Server_Card *card : cards) {
+        Server_CardZone *zone = card->getZone();
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (holder) {
+            refs.append(QStringLiteral("%1/%2/%3").arg(holder->getPlayerId()).arg(zone->getName()).arg(card->getId()));
+        }
+    }
+    return refs;
+}
+
+QList<Server_Card *> cardsFromRefs(Server_Game *game, const QStringList &refs)
+{
+    QList<Server_Card *> cards;
+    for (const QString &ref : refs) {
+        const QStringList parts = ref.split(QLatin1Char('/'));
+        Server_Player *p = findLivePlayer(game, parts.value(0).toInt());
+        Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
+        Server_Card *card = nullptr;
+        if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
+            // Q3b1: a library is a hidden zone, where getCard() takes a position, not an id.
+            for (Server_Card *candidate : zone->getCards()) {
+                if (candidate->getId() == parts.value(2).toInt()) {
+                    card = candidate;
+                    break;
+                }
+            }
+        } else if (zone) {
+            card = zone->getCard(parts.value(2).toInt());
+        }
+        if (card) {
+            cards.append(card);
+        }
+    }
+    return cards;
+}
 
 QString liveSubjects(const EffectPlanContext &ctx,
                      const QList<EffectTarget> &in,

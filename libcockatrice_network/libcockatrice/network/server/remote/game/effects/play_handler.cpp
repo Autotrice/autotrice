@@ -32,19 +32,12 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
 using effectsupport::moveCards;
+using rules::namesTerm;
 
 namespace
 {
 
 const QString kFamily = QStringLiteral("Play");
-
-/// Whether @p term appears as a positive property of @p text (`Card.IsRemembered`, but not `Card.!IsRemembered`).
-bool namesTerm(const QString &text, const QString &term)
-{
-    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
-                                QStringLiteral("(?![A-Za-z0-9_])"));
-    return re.match(text).hasMatch();
-}
 
 /// PLAY-POOL-OWNER: whether @p text names whose cards the pool holds (`ControlledBy` / `OwnedBy` / a
 /// `Targeted...` term, the source itself). Mirrors the rule in effects/play.cpp: an unqualified pool is the

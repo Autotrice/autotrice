@@ -956,6 +956,24 @@ enum class Match
     Unknown, ///< the answer depends on types the server does not know
 };
 
+/// Three-valued AND.
+inline Match both(Match a, Match b)
+{
+    if (a == Match::No || b == Match::No) {
+        return Match::No;
+    }
+    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
+}
+
+/// Three-valued NOT.
+inline Match negateMatch(Match m)
+{
+    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
+}
+
+/// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
+bool namesTerm(const QString &valid, const QString &term);
+
 /**
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
  * alternatives of `Base[.prop+prop...]`, e.g. `Creature`, `Artifact,Enchantment`,

@@ -31,6 +31,9 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
+using serverrules::playPermissionFromKey;
+using serverrules::playPermissionKey;
+
 namespace
 {
 
@@ -157,34 +160,6 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
-/// IMPULSE: how a play permission (a stored grant) is carried in an undo step:
-/// "player,cardPlayer,zone,card,srcPlayer,srcCard".
-QString grantKey(const serverrules::PlayPermission &g)
-{
-    return QStringLiteral("%1,%2,%3,%4,%5,%6")
-        .arg(g.playerId)
-        .arg(g.cardPlayerId)
-        .arg(g.zone)
-        .arg(g.cardId)
-        .arg(g.sourcePlayerId)
-        .arg(g.sourceCardId);
-}
-
-serverrules::PlayPermission grantOfKey(const QString &key)
-{
-    const QStringList p = key.split(QLatin1Char(','));
-    serverrules::PlayPermission g;
-    if (p.size() == 6) {
-        g.playerId = p[0].toInt();
-        g.cardPlayerId = p[1].toInt();
-        g.zone = p[2];
-        g.cardId = p[3].toInt();
-        g.sourcePlayerId = p[4].toInt();
-        g.sourceCardId = p[5].toInt();
-    }
-    return g;
-}
-
 /// What a MayPlay static of an Effect grants: the permission's own spec, and how long it lasts.
 struct MayPlayGrant
 {
@@ -300,7 +275,7 @@ public:
         if (library) {
             for (const serverrules::PlayPermission &g : grantsFor()) {
                 game->getPlayBook().add(g);
-                grantKeys.append(grantKey(g));
+                grantKeys.append(playPermissionKey(g));
                 const auto *card = qobject_cast<const Server_Card *>(g.card.data());
                 for (const QString &keyword : castKeywords) {
                     castIds.append(QString::number(game->getPlayBook().addCastKeyword(
@@ -1533,7 +1508,7 @@ public:
         const QStringList grants =
             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
         for (const QString &key : grants) {
-            game->getPlayBook().remove(grantOfKey(key)); // IMPULSE: the permissions this effect gave
+            game->getPlayBook().remove(playPermissionFromKey(key)); // IMPULSE: the permissions this effect gave
         }
         const QStringList castIds =
             step.data.value(QStringLiteral("castKeywords")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -1686,10 +1661,10 @@ public:
             g.altManaCost = altCost;
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
-            const QString key = grantKey(g);
+            const QString key = playPermissionKey(g);
             bool had = false; // the same source gave it the same card earlier this turn: that grant isn't this one's
             for (const serverrules::PlayPermission &existing : game->getPlayBook().all()) {
-                had = had || (grantKey(existing) == key && existing.epoch == g.epoch && existing.exileAfter);
+                had = had || (playPermissionKey(existing) == key && existing.epoch == g.epoch && existing.exileAfter);
             }
             if (!had) {
                 game->getPlayBook().add(g);
@@ -1796,7 +1771,7 @@ public:
     {
         for (const QString &key :
              step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            game->getPlayBook().remove(grantOfKey(key));
+            game->getPlayBook().remove(playPermissionFromKey(key));
         }
         for (const QString &id :
              step.data.value(QStringLiteral("castKeywords")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts)) {

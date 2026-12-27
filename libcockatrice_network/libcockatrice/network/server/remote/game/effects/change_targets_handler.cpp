@@ -47,6 +47,7 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::stackKindOf;
 
 namespace
 {
@@ -150,17 +151,6 @@ void eraseArrow(Server_Player *owner, int arrowId, GameEventStorage &ges)
     event.set_arrow_id(arrowId);
     ges.enqueueGameEvent(event, owner->getPlayerId());
     owner->deleteArrow(arrowId);
-}
-
-QString stackKindOf(const Server_Card *card)
-{
-    if (card->isOfferedAbility()) {
-        return QStringLiteral("Activated");
-    }
-    if (card->isOfferedTrigger()) {
-        return QStringLiteral("Triggered");
-    }
-    return QStringLiteral("Spell");
 }
 
 QString labelOf(Server_Game *game, const TargetRef &ref)

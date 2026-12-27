@@ -82,6 +82,7 @@ using effectsupport::forgeZone;
 using effectsupport::moveCards;
 using effectsupport::snapshotCard;
 using librarymoves::chooseAttackDefender;
+using serverrules::hasType;
 
 Q_DECLARE_METATYPE(serverrules::PlayPermission) // T8-917: an ended imprinted permission rides in its undo step
 
@@ -209,11 +210,6 @@ bool manaValueForLimit(const EffectPlanContext &ctx, const Server_Card *card, in
     return effectsupport::pickManaValue(ctx, card, value);
 }
 
-bool hasTypeWord(const rules::CardFace *face, const QString &type)
-{
-    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
-}
-
 /// Why a card showing @p face can't be put onto the battlefield by the server, or an empty string.
 QString faceEntersReason(const rules::CardFace *face, const QString &name, bool attaching = false)
 {
@@ -224,7 +220,7 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name, bool 
         if (attaching && type == QLatin1String("Aura")) {
             continue;
         }
-        if (hasTypeWord(face, type)) {
+        if (hasType(face, type)) {
             return QStringLiteral("%1 needs a choice or counters to enter; resolve its entry by hand").arg(name);
         }
     }
@@ -4196,7 +4192,7 @@ public:
         for (Server_Card *card : cards) {
             const rules::CardFace *face =
                 creaturesOnly && ctx.library ? serverrules::faceOf(*ctx.library, card) : nullptr;
-            if (!creaturesOnly || hasTypeWord(face, QStringLiteral("Creature"))) {
+            if (!creaturesOnly || hasType(face, QStringLiteral("Creature"))) {
                 affected.append(card);
             }
         }
@@ -6415,7 +6411,7 @@ private:
                             !reason.isEmpty()) {
                             return reason;
                         }
-                    } else if (!hasTypeWord(enterFaceScript, QStringLiteral("Aura"))) {
+                    } else if (!hasType(enterFaceScript, QStringLiteral("Aura"))) {
                         return QStringLiteral("%1 is not an Aura, so it can't enter attached to a player; resolve it "
                                               "by hand")
                             .arg(nameOf(card));
@@ -6436,7 +6432,7 @@ private:
                 const auto lookup = ctx.library->find(card->getName());
                 const rules::CardFace *face =
                     lookup && !lookup.script->faces.isEmpty() ? &lookup.script->faces[0] : nullptr;
-                if (!face || !hasTypeWord(face, QStringLiteral("Aura"))) {
+                if (!face || !hasType(face, QStringLiteral("Aura"))) {
                     return QStringLiteral("%1 is not an Aura, so it can't enter attached to a player; resolve it by "
                                           "hand")
                         .arg(nameOf(card));
