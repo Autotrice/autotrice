@@ -64,6 +64,14 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
         targetCard = allTargets.first().card;
     }
     const QString valid = link.param(QStringLiteral("ValidCards"));
+    // "Destroy target nonland permanent and all other permanents with the same name" (Maelstrom Pulse, Echoing Ruin):
+    // a TargetOnly link ahead of this one holds the target. With several targets there is no single name to compare
+    // with, so the sweep still refuses.
+    if (!targeted && handlerContext.targets.size() == 1 && valid.contains(QLatin1String("sharesNameWith Targeted"))) {
+        targetCard = handlerContext.targetCard;
+    }
+    const rules::CardFacts::NameRef targetedNames =
+        targetCard ? effectsupport::nameRefOf(library, {targetCard}, true) : rules::CardFacts::NameRef();
     rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, true, true);
     if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
         return why;
@@ -106,6 +114,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 // `AttachedTo Targeted` answers Yes for the target's attachments and No for the rest.
                 facts.targetedCardKnown = true;
                 facts.isTargetedCard = permanent == targetCard;
+                facts.targetedNames = targetedNames;
                 if (facts.attachedToFacts) {
                     auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
                     host->targetedCardKnown = true;

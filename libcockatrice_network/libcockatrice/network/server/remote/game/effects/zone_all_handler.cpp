@@ -399,24 +399,6 @@ Server_Card *cardIn(const Server_CardZone *zone, int id)
     return nullptr;
 }
 
-/// The names of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative to the base word the
-/// script writes, such as `TargetedCard.sameName`). Known only when every card's name is.
-rules::CardFacts::NameRef nameRefOf(const QList<Server_Card *> &cards, bool known)
-{
-    rules::CardFacts::NameRef ref;
-    ref.known = known;
-    for (const Server_Card *card : cards) {
-        if (!card) {
-            continue;
-        }
-        const QString name = card->getName();
-        if (!name.isEmpty() && !ref.names.contains(name)) {
-            ref.names.append(name);
-        }
-    }
-    return ref;
-}
-
 /// "Shuffle your ... into your library" shuffles even when nothing was there to move: true when every
 /// alternative of @p valid names only the caster's cards.
 bool onlyCastersCards(const QString &valid, bool fromBattlefield)
@@ -984,6 +966,9 @@ public:
                 }
             }
         }
+        // `sharesNameWith Targeted`: the name of the card an earlier link targeted, the same for every candidate.
+        const rules::CardFacts::NameRef targetedNames = effectsupport::nameRefOf(
+            *ctx.library, ctx.targetCard ? QList<Server_Card *>{ctx.targetCard} : QList<Server_Card *>(), true);
         auto fillCardFacts = [&](Server_Player *holder, Server_Card *card, Server_Player *&cardOwner) {
             rules::CardFacts facts = serverrules::factsOf(
                 *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
@@ -1056,13 +1041,13 @@ public:
             // Q2a: the card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
             facts.targetedCardKnown = true;
             facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
-            facts.targetedNames =
-                nameRefOf(ctx.targetCard ? QList<Server_Card *>{ctx.targetCard} : QList<Server_Card *>(), true);
+            facts.targetedNames = targetedNames;
             // Forge's `sameName` compares with the base word the script writes, not with the source:
             // `Remembered.sameName` was rewritten to `Card.sameName`, which reads this reference.
             if (valid.contains(QLatin1String("Remembered.sameName"))) {
-                facts.sourceNameRef = nameRefOf(ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>(),
-                                                ctx.remembered && ctx.remembered->produced);
+                facts.sourceNameRef = effectsupport::nameRefOf(
+                    *ctx.library, ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>(),
+                    ctx.remembered && ctx.remembered->produced);
             }
             return facts;
         };

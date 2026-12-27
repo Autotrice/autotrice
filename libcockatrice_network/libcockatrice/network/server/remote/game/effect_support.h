@@ -71,6 +71,12 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
 
+/// The names of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative to the base word the
+/// script writes, such as `TargetedCard.sameName`). A face-down card has no name and adds none (CR 708.2), a name an
+/// effect gives a permanent replaces its own, and a copy has the copied card's name (CR 707.2).
+rules::CardFacts::NameRef
+nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known);
+
 /// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
 /// on a card @p controller controls. Left Unknown when nothing remembered a player.
 void applyRememberedPlayers(rules::CardFacts &facts,

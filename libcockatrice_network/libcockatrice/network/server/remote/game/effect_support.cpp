@@ -87,6 +87,26 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+rules::CardFacts::NameRef
+nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known)
+{
+    rules::CardFacts::NameRef ref;
+    ref.known = known;
+    for (const Server_Card *card : cards) {
+        if (!card || card->getFaceDown()) {
+            continue; // CR 708.2: a face-down card has no name, so nothing shares one with it
+        }
+        QString name = serverrules::nameInEffect(library, card);
+        if (name.isEmpty()) {
+            name = card->getCopyOf().isEmpty() ? card->getName() : card->getCopyOf();
+        }
+        if (!name.isEmpty() && !ref.names.contains(name)) {
+            ref.names.append(name);
+        }
+    }
+    return ref;
+}
+
 void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
 {
     // `ControlledBy RememberedController`: the one player controlling the remembered cards. A card that left the
