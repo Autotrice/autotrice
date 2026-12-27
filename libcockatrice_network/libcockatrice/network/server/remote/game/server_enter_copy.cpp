@@ -12,6 +12,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_cost_parts.h"
 #include "server_enter_event.h"
 #include "server_etb_counters.h"
 #include "server_eval_cache.h"
@@ -557,26 +558,13 @@ QList<Server_Card *> sacrificeCandidates(const Server_Game *game,
                                          Server_Player *controller,
                                          Server_Card *entering)
 {
-    QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
     const QSet<const Server_Card *> batch = enteringWith(game, entering);
-    const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-        // PHASING: phased-out permanents can't be devoured.
-        if (batch.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
-            continue;
-        }
-        // CR 701.17 / CantSacrifice (Assault Suit, Sigarda): a creature that can't be sacrificed isn't a candidate.
-        if (!serverrules::canSacrifice(card, false, controller)) {
-            continue;
-        }
-        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        const rules::Match m = selector.matches(facts);
-        if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
-            candidates.append(card);
-        }
-    }
-    return candidates;
+    costparts::SacrificeFilter filter;
+    filter.forCost = false;
+    filter.unknownCountsWhenTypesKnown = true;
+    filter.skip = &batch;
+    filter.skipOfferedTriggers = true; // PHASING: phased-out permanents can't be devoured.
+    return costparts::sacrificeCandidates(library, rules::ValidSelector::parse(selectorText), controller, filter);
 }
 
 /// The cards in @p controller's hand that match @p selectorText: what an enter discard may take (Mox Diamond).

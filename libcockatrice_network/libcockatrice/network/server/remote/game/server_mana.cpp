@@ -9,6 +9,7 @@
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
+#include "server_cost_parts.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -3257,25 +3258,10 @@ ManaTapResult ManaTapper::checkConvoke(Server_Card *card, QChar letter, const QS
 
 QList<Server_Card *> ManaTapper::sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const
 {
-    QList<Server_Card *> result;
-    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    if (!table) {
-        return result;
-    }
-    for (Server_Card *candidate : table->getCards()) {
-        // The source itself may go when it matches (Skirk Prospector, a Goblin, sacrificing itself); `.Other` excludes
-        // it.
-        if (!serverrules::exists(candidate)) {
-            continue;
-        }
-        rules::CardFacts facts = serverrules::factsOf(library, candidate, true, false);
-        facts.isSource = candidate == source;
-        if (ability.sacSelector.matches(facts) == rules::Match::Yes &&
-            serverrules::canSacrifice(candidate, true, player)) {
-            result.append(candidate);
-        }
-    }
-    return result;
+    // The source itself may go when it matches (Skirk Prospector, a Goblin, sacrificing itself); `.Other` excludes it.
+    costparts::SacrificeFilter filter;
+    filter.source = source;
+    return costparts::sacrificeCandidates(library, ability.sacSelector, player, filter);
 }
 
 QList<Server_Card *> ManaTapper::tapCandidates(const rules::ManaAbility &ability, const Server_Card *source) const
