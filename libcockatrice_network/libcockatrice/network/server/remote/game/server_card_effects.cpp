@@ -7901,6 +7901,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // SetStateHandler::plan, after the reveal and the face check (a declined "may" still reveals).
         const bool askedByHandler =
             link.api == QLatin1String("ChangeCombatants") || // each creature's "may reselect" is its pick
+            // Clone asks "become a copy of ...?" itself once both cards are known. The exception is a card named by
+            // CloneTarget$ Remembered or Imprinted: planFramedBecomer leaves the question to this prompt.
+            (link.api == QLatin1String("Clone") &&
+             link.param(QStringLiteral("CloneTarget")).trimmed() != QLatin1String("Remembered") &&
+             link.param(QStringLiteral("CloneTarget")).trimmed() != QLatin1String("Imprinted")) ||
             // Each other stack object's arrow gets its own optional new-target pick (CR 115.7a: any number).
             (link.api == QLatin1String("ChangeTargets") &&
              link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ValidStack SpellAbility")) ||
