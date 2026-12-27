@@ -11191,7 +11191,7 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
             return true;
         }
     }
-    return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).present;
+    return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).isReadable();
 }
 
 const QSet<QString> &playerDefinedApis()

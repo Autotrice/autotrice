@@ -56,6 +56,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/keyword_automation.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -161,6 +162,12 @@ const char *kScripts[][2] = {
               "K:ETBReplacement:Other:ChooseL\nSVar:ChooseL:DB$ ChooseType | Type$ Letter\n"},
     {"player", "Name:Test Player\nManaCost:2\nTypes:Artifact\n"
                "K:ETBReplacement:Other:ChooseP\nSVar:ChooseP:DB$ ChoosePlayer | Defined$ You\n"},
+    {"badnumber", "Name:Test Bad Number\nManaCost:2\nTypes:Artifact\n"
+                  "K:ETBReplacement:Other:ChooseNum\n"
+                  "SVar:ChooseNum:DB$ ChooseNumber | Min$ 1 | Max$ 5 | Bogus$ 1\n"},
+    {"etbpick", "Name:Test Ent Pick\nManaCost:2\nTypes:Artifact\n"
+                "K:ETBReplacement:Other:Pick\n"
+                "SVar:Pick:DB$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl | Mandatory$ True\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // CHOSEN-STATE: modelled on an imprint mox, a choose-a-permanent removal spell and a choose-a-colour anthem.
@@ -277,7 +284,8 @@ std::string makeDeck()
                              "Test Graveback",  "Test Sweep",       "Test Purge",        "Test Tgtpurge",
                              "Test Tgthand",    "Test Barepicker",  "Test Digpicker",    "Test Landchooser",
                              "Test Randomizer", "Test Repeater",    "Test Random Charm", "Test Random Target Charm",
-                             "Test Min Charm",  "Test Freechooser", "Test Handshower"}) {
+                             "Test Min Charm",  "Test Freechooser", "Test Handshower",   "Test Bad Number",
+                             "Test Ent Pick"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -956,8 +964,87 @@ TEST_F(ChooseTest, EntersNamedModeSpecReadsOnlyTheSupportedShape)
         EXPECT_TRUE(spec.present) << odd;
         EXPECT_FALSE(spec.isReadable()) << odd;
     }
-    // Without SetChosenMode$ nothing is kept as a mode: not this form.
-    EXPECT_FALSE(read("DB$ GenericChoice | Choices$ North,South").present);
+    // Without SetChosenMode$ nothing is kept as a mode: the choice is still an enter choice, so it is refused.
+    const EtbChooseSpec noMode = read("DB$ GenericChoice | Choices$ North,South");
+    EXPECT_TRUE(noMode.present);
+    EXPECT_FALSE(noMode.isReadable());
+    EXPECT_TRUE(noMode.unsupported.contains(QStringLiteral("etbchoose:mode-param")));
+}
+
+// #4359: every Choose*/GenericChoice ETBReplacement:Other line is present, readable or refused (never skipped);
+// non-choice enter replacements stay outside this spec.
+TEST_F(ChooseTest, UnreadEnterChoicesStayPresentWithAReason)
+{
+    using rules::EtbChooseSpec;
+    rules::CardFace face;
+    face.svars.insert("North", "DB$ Nothing");
+    face.svars.insert("South", "DB$ Nothing");
+    const QList<QPair<QString, QString>> unreads = {
+        {"DB$ ChooseNumber | Min$ 1 | Max$ 5 | Bogus$ 1", "etbchoose:number-param"},
+        {"DB$ ChooseNumber | Min$ 1 | Max$ 5 | Secretly$ True", "etbchoose:number-secret"},
+        {"DB$ ChooseNumber | Min$ 1 | Max$ 5 | Defined$ Player.Opponent", "etbchoose:chooser"},
+        {"DB$ ChooseNumber | Min$ 5 | Max$ 1 | Defined$ You", "etbchoose:choosenumber:range"},
+        {"DB$ ChooseNumber | Random$ True | Defined$ You", "etbchoose:number-random"},
+        {"DB$ ChooseEvenOdd | Defined$ You | Bogus$ 1", "etbchoose:evenodd-param"},
+        {"DB$ ChooseEvenOdd | Defined$ Opponent", "etbchoose:chooser"},
+        {"DB$ ChooseDirection | Bogus$ 1", "etbchoose:direction-param"},
+        {"DB$ ChooseDirection | Defined$ Opponent", "etbchoose:chooser"},
+        {"DB$ GenericChoice | Choices$ North,South", "etbchoose:mode-param"},
+        {"DB$ GenericChoice | Choices$ North,South | Defined$ Opponent | SetChosenMode$ True",
+         "etbchoose:chooser"},
+        {"DB$ GenericChoice | Choices$ North | SetChosenMode$ True", "etbchoose:mode-choices"},
+        {"DB$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl", "etbchoose:unsupported"},
+        {"DB$ ChooseColor | Defined$ You | Random$ True", "etbchoose:color-random"}};
+    face.svars.insert("Pick", QString());
+    for (const auto &[link, reason] : unreads) {
+        face.svars.insert("Pick", link);
+        const EtbChooseSpec spec = EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:Pick"), face);
+        EXPECT_TRUE(spec.present) << link.toStdString();
+        EXPECT_FALSE(spec.isReadable()) << link.toStdString();
+        EXPECT_TRUE(spec.unsupported.contains(reason)) << link.toStdString();
+    }
+    face.svars.insert("Pick", "DB$ ChooseColor | Defined$ You");
+    const EtbChooseSpec variant =
+        EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:Pick:Optional"), face);
+    EXPECT_TRUE(variant.present);
+    EXPECT_FALSE(variant.isReadable());
+    EXPECT_TRUE(variant.unsupported.contains(QStringLiteral("etbchoose:variant")));
+    face.svars.insert("Put", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | ETB$ True");
+    face.svars.insert("Die", "DB$ RollDice | Sides$ 6 | ResultSVar$ R");
+    face.svars.insert("Tap", "DB$ Tap | Defined$ Self | ETB$ True");
+    for (const char *svar : {"Put", "Die", "Tap"}) {
+        EXPECT_FALSE(EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:%1").arg(svar), face).present)
+            << svar;
+    }
+}
+
+TEST_F(ChooseTest, UnreadEnterChoicesAreRefusedWithANoticeAndNotShownAsAutomated)
+{
+    startGame();
+    const auto found = server.library.find(QStringLiteral("Test Bad Number"));
+    ASSERT_TRUE(found);
+    const rules::CardFace &face = found.script->faces.first();
+    const rules::FaceSupport support = rules::checkSupport(face);
+    ASSERT_EQ(support.keywordLines.size(), 1);
+    EXPECT_TRUE(support.keywordLines.first().recognised);
+    EXPECT_FALSE(support.keywordLines.first().parsed);
+    EXPECT_FALSE(support.keywordLines.first().reasons.isEmpty());
+    EXPECT_FALSE(rules::keywordGaps(face, support).isEmpty());
+
+    Response_CardSupport out;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Bad Number"), QString(), out));
+    EXPECT_NE(out.status(), Response_CardSupport::AUTOMATED);
+
+    Server_Card *bad = enter(players[0], QStringLiteral("Test Bad Number"));
+    ASSERT_NE(bad, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_FALSE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bad));
+
+    Server_Card *pick = enter(players[0], QStringLiteral("Test Ent Pick"));
+    ASSERT_NE(pick, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_FALSE(reasonOf(*lastMove, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
 }
 
 TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
