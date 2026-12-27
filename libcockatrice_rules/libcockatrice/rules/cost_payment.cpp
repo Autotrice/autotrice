@@ -193,6 +193,14 @@ int lifeOf(const Cost &cost)
     return life;
 }
 
+/// The part of @p spend that can pay a fixed @p type pip when no conversion is in play: a convoked colourless creature
+/// is in the pool as a unit of {C} but is not colourless mana, so it can pay generic only (CR 702.51a).
+int fixedSupply(int type, const ManaPool &spend, const ManaConversion &conversion)
+{
+    const int own = spend.at(type);
+    return type == ManaPool::indexOf(QLatin1Char('C')) ? own - qBound(0, conversion.literal.at(type), own) : own;
+}
+
 /// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour (never a
 /// {C} pip: a colourless creature pays generic only, CR 702.51a) first and generic mana after; @p spend is left with
 /// the mana. A literal unit with nothing to pay stays out of both.
@@ -201,7 +209,7 @@ Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &use
     ManaPool here;
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
         here.at(i) = qBound(0, literal.at(i), spend.at(i));
-        // A creature is colourless, not colourless mana: it can't pay a {C} shard, only generic (CR 107.4c, 702.51a).
+        // A creature is colourless, not colourless mana: it can't pay a {C} shard, only generic (CR 702.51a).
         const int own = i == ManaPool::indexOf(QLatin1Char('C')) ? 0 : qMin(here.at(i), alt.fixed.at(i));
         alt.fixed.at(i) -= own;
         spend.at(i) -= here.at(i);
@@ -394,8 +402,7 @@ void ManaConversion::merge(const ManaConversion &other)
 bool ManaConversion::isIdentity() const
 {
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
-        // A convoked creature (`literal`) is not mana of its type, so it needs the conversion path to be priced.
-        if ((also[i] & ~(1 << i)) != 0 || only[i] != 0 || literal.at(i) != 0) {
+        if ((also[i] & ~(1 << i)) != 0 || only[i] != 0) {
             return false;
         }
     }
@@ -580,7 +587,7 @@ PaymentPlan planPayment(const Cost &cost,
         int shortfall = 0;
         QStringList missing;
         for (int i = 0; i < ManaPool::TypeCount; ++i) {
-            const int deficit = fixed.at(i) - available.at(i);
+            const int deficit = fixed.at(i) - fixedSupply(i, available, conversion);
             if (deficit > 0) {
                 shortfall += deficit;
                 missing.append(QStringLiteral("short:") + ManaPool::letter(i));
@@ -706,7 +713,7 @@ QString checkPayment(const Cost &effectiveCost,
             }
         }
         for (int i = 0; i < ManaPool::TypeCount && conversion.isIdentity(); ++i) {
-            const int deficit = alt.fixed.at(i) - chosen.spend.at(i);
+            const int deficit = alt.fixed.at(i) - fixedSupply(i, chosen.spend, conversion);
             if (deficit > 0) {
                 missing += deficit;
                 types.append(QString::number(deficit) + ManaPool::letter(i));

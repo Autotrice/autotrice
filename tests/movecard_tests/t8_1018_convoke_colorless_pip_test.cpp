@@ -277,7 +277,8 @@ protected:
     {
         Server_Counter *c = counter(player, name);
         ASSERT_NE(c, nullptr);
-        ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
+        c->setCount(value);
+        ASSERT_EQ(c->getCount(), value);
     }
 
     static Paid pay(Server_Player *player, const Server_Card *spell, GameEventStorage &ges, const Pay &p = {})

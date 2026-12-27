@@ -243,6 +243,19 @@ TEST(ManaConvertPayment, ConvokedColourlessCreatureCannotPayColourlessPip)
     EXPECT_EQ(plan("1", pool(0, 0, 0, 0, 0, 1), any).status, PaymentPlan::Forced);
 }
 
+TEST(ManaConvertPayment, PlainConvokeKeepsTheChoiceOfWhatPaysGeneric)
+{
+    ManaConversion plainConvoke; // convoke alone converts nothing: an identity conversion
+    plainConvoke.literal.at(0) = 1; // a white creature
+    plainConvoke.literal.at(5) = 1; // a colourless creature
+    ASSERT_TRUE(plainConvoke.isIdentity());
+    // {1} with a white and a colourless unit in the pool: the caster picks which one pays, so it is not forced.
+    EXPECT_EQ(plan("1", pool(1, 0, 0, 0, 0, 1), plainConvoke).status, PaymentPlan::NeedsChoice);
+    // The colourless creature still can't pay a {C} pip.
+    EXPECT_EQ(plan("C", pool(0, 0, 0, 0, 0, 1), plainConvoke).status, PaymentPlan::Insufficient);
+    EXPECT_EQ(plan("C", pool(0, 0, 0, 0, 0, 2), plainConvoke).status, PaymentPlan::Forced);
+}
+
 TEST(ManaConvertPayment, NoConversionChangesNothing)
 {
     EXPECT_TRUE(ManaConversion().isIdentity());
