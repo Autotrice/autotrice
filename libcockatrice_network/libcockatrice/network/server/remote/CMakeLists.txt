@@ -25,6 +25,7 @@ set(HEADERS
     game/server_cant_actions.h
     game/server_cant_target.h
     game/server_cardzone.h
+    game/server_cost_parts.h
     game/server_counter.h
     game/game_config.h
     game/server_deck_validation_strategy.h
