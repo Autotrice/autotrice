@@ -19,6 +19,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -98,6 +99,11 @@ const char *kScripts[][2] = {
               "SVar:DBLose:DB$ LoseLife | Defined$ Remembered | LifeAmount$ X\n"
               "SVar:X:Count$ValidAll Card.IsImprinted+OwnedBy Remembered$CardManaCost\n"
               "SVar:DBCleanup:DB$ Cleanup | ClearImprinted$ True\n"},
+    // The same owner loop over what a permanent already holds imprinted (a cast card Kefka imprinted earlier).
+    {"keep", "Name:Test Keep\nManaCost:B\nTypes:Enchantment\n"
+             "A:AB$ RepeatEach | Cost$ 0 | RepeatPlayers$ ImprintedOwner | RepeatSubAbility$ DBLose\n"
+             "SVar:DBLose:DB$ LoseLife | Defined$ Remembered | LifeAmount$ X\n"
+             "SVar:X:Count$ValidAll Card.IsImprinted+OwnedBy Remembered$CardManaCost\n"},
 };
 
 std::string makeDeck()
@@ -109,6 +115,7 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Ogre", "main");
         deck.addCard("Test Dance", "main");
+        deck.addCard("Test Keep", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -257,6 +264,35 @@ TEST_F(T81054RepeatImprintedOwnerLifeamountTest, EachOwnerLosesTheManaValueOfThe
     ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
+}
+
+// The source itself holds the imprinted card, and that card is a cast spell still on the stack (no owner zone): its
+// owner is read from the card, so the owner's loss is automated rather than refused.
+TEST_F(T81054RepeatImprintedOwnerLifeamountTest, ASourceHeldImprintedCardOnTheStackStillHasItsOwner)
+{
+    startGame();
+    Server_Card *cast = put(players[1], "Test Ogre", ZoneNames::STACK);
+    ASSERT_NE(cast, nullptr);
+    Server_Card *keep = put(players[0], "Test Keep");
+    ASSERT_NE(keep, nullptr);
+    keep->setImprintedCards({cast});
+    Command_ActivateAbility activate;
+    activate.set_card_id(keep->getId());
+    activate.set_ability_index(0);
+    activate.set_pay_cost(false);
+    ResponseContainer rc(0);
+    GameEventStorage activateEvents;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activateEvents), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *candidate : zone(players[0], ZoneNames::STACK)->getCards()) {
+        token = candidate;
+    }
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), 36);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
 }
 
