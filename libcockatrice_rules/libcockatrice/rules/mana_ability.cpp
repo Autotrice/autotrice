@@ -865,9 +865,7 @@ QStringList stackManaReasons(const CardFace &face, const ScriptAbility &ability)
     if (!shape.blocker.isEmpty()) {
         return {QStringLiteral("mana-cost:") + shape.blocker};
     }
-    if (shape.mill) {
-        return {QStringLiteral("mana-cost:Mill")}; // only the mana path mills for a cost
-    }
+    // t8-1042: a Mill<N> cost is paid by CostPayer when the line is activated on the stack.
     if (shape.sacAmountIsX || shape.sacToExile) {
         return {QStringLiteral("mana-cost:") + shape.sacRaw}; // the stack path does not pay Sac<X>
     }
