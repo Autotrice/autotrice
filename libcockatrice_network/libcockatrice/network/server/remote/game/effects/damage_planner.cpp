@@ -686,12 +686,23 @@ QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlef
         bodyContext.spell = card;
         bodyContext.sourcePermanent = sourcePermanent;
         bodyContext.svars = &face.svars;
+        // t8-1051: a body that makes the controller pick (choose an opponent). An unanswered question stops the plan
+        // ("asking"): the resolve is redone with the answer.
+        bool bodyAsking = false;
+        bodyContext.ask = [this, &bodyAsking](const PromptSpec &spec, QStringList &keys) {
+            const bool answered = ask(spec, keys);
+            bodyAsking = bodyAsking || !answered;
+            return answered;
+        };
         bodyContext.markDamaged = [this](Server_Card *c, int n) { markPlannedDamage(c, n); };
         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
             game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
             permanent, amount, false, effectDamageSource, linkRetired());
         if (!body.refusal.isEmpty()) {
             return body.refusal;
+        }
+        if (bodyAsking) {
+            return QStringLiteral("asking"); // the question is reported; the resolve is redone with the answer
         }
         if (body.applied && rememberAmountLink) {
             return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be remembered; "

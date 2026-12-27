@@ -4026,9 +4026,10 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
 /// DamageDone refusal by its body API (`DamageDone.body:<api>`) so coverage groups by mechanism, not by SVar name.
 static const QSet<QString> &damageChainApis()
 {
-    static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
-                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig",
-                                       "HealDamage", "Cleanup",       "Destroy",    "Sacrifice",  "LosesGame"};
+    static const QSet<QString> apis = {"PutCounter",   "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
+                                       "GainLife",     "Mill",          "Draw",       "Token",      "Dig",
+                                       "HealDamage",   "Cleanup",       "Destroy",    "Sacrifice",  "LosesGame",
+                                       "ChoosePlayer", "GainControl"};
     return apis;
 }
 
@@ -4245,9 +4246,26 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                compare.startsWith(QLatin1String("LT")) &&
                face.svars.value(compare.mid(2)).trimmed() == QLatin1String("ReplaceCount$DamageAmount");
     }
+    if (link.api == QLatin1String("ChoosePlayer")) {
+        // t8-1051: "choose an opponent" (Khârn the Betrayer); the pick is read by a GainControl link after it.
+        static const QSet<QString> keys = {"Choices", "SubAbility", "SpellDescription", "StackDescription"};
+        const QString choices = link.param(QStringLiteral("Choices")).trimmed();
+        return onlyKeys(link, keys) && !link.has(QStringLiteral("Defined")) &&
+               (choices == QLatin1String("Opponent") || choices == QLatin1String("Player.Opponent"));
+    }
+    if (link.api == QLatin1String("GainControl")) {
+        // t8-1051: the damaged card (the line's holder) goes to the player an earlier ChoosePlayer link picked, with
+        // no duration. damageChainOk checks the pick comes first.
+        static const QSet<QString> keys = {"NewController", "Defined", "SubAbility", "SpellDescription",
+                                           "StackDescription"};
+        return onlyKeys(link, keys) &&
+               link.param(QStringLiteral("NewController")).trimmed() == QLatin1String("ChosenPlayer") &&
+               (who.isEmpty() || who == QLatin1String("Self"));
+    }
     if (link.api == QLatin1String("Cleanup")) {
         // Forge's bookkeeping tail: it only clears plan-local memory, which the server does itself.
-        static const QSet<QString> keys = {"ClearRemembered", "SubAbility", "SpellDescription", "StackDescription"};
+        static const QSet<QString> keys = {"ClearRemembered", "ClearChosenPlayer", "SubAbility", "SpellDescription",
+                                           "StackDescription"};
         return onlyKeys(link, keys);
     }
     if (link.api == QLatin1String("GainLife")) {
@@ -4311,6 +4329,7 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
     QSet<QString> seen;
     ScriptAbility link = first;
     bool removedRemembered = false;
+    bool playerChosen = false;
     bool gatedExile = false;
     bool gatedExileLost = false; // the loss that must follow a gated exile was seen
     QString gatedExileCount;
@@ -4320,6 +4339,13 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
         }
         // t8-597: the removed count is only read by a Sacrifice gate; any other link reading it is not planned.
         if (removedRemembered && link.api != QLatin1String("Sacrifice") && link.api != QLatin1String("Cleanup")) {
+            return false;
+        }
+        // t8-1051: a GainControl naming the chosen player needs the pick before it.
+        if (link.api == QLatin1String("ChoosePlayer")) {
+            playerChosen = true;
+        }
+        if (link.api == QLatin1String("GainControl") && !playerChosen) {
             return false;
         }
         if (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("RememberRemoved"))) {

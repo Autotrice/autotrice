@@ -1509,6 +1509,49 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 remembered->cleared = true;
                 remembered->amount.reset();
             }
+        } else if (link.api == QLatin1String("ChoosePlayer")) {
+            // t8-1051: "choose an opponent" inside a body: the body's controller picks one of the live opponents (no
+            // prompt when only one is left); a later GainControl reads it as `NewController$ ChosenPlayer`.
+            QList<Server_Player *> choosable;
+            for (Server_Player *p : players) {
+                if (p != controller && !p->getConceded()) {
+                    choosable.append(p);
+                }
+            }
+            if (choosable.isEmpty()) {
+                return refuse(request, link.api, QStringLiteral("there is no opponent to choose"));
+            }
+            Server_Player *picked = choosable.size() == 1 ? choosable.first() : nullptr;
+            if (!picked) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickPlayer;
+                prompt.responderId = controller->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Choose an opponent");
+                for (Server_Player *p : choosable) {
+                    prompt.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                           QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+                }
+                QStringList keys;
+                if (!ctx.ask) {
+                    return refuse(request, link.api,
+                                  QStringLiteral("this choice can't be asked here; resolve it by hand"));
+                }
+                if (!ctx.ask(prompt, keys)) {
+                    pending = true;
+                    break; // the resolver reports the question; this plan is redone with the answer
+                }
+                for (Server_Player *p : choosable) {
+                    if (keys.size() == 1 && keys.first() == QStringLiteral("p%1").arg(p->getPlayerId())) {
+                        picked = p;
+                    }
+                }
+                if (!picked) {
+                    return refuse(request, link.api, QStringLiteral("no opponent was chosen; resolve it by hand"));
+                }
+            }
+            ctx.chosenPlayer = picked;
         } else if (link.api == QLatin1String("Token")) {
             // S2a1: a plain Token link; the token planner reads its script and who owns the tokens.
             const rules::TokenEffect effect = rules::TokenEffect::parse(link, &boundSvars);
