@@ -15988,9 +15988,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
             const creaturedamage::LethalVerdict verdict =
-                toughnessKnown ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
-                                                               plannedMaxSingle.value(creature), false)
-                               : creaturedamage::LethalVerdict::Survives;
+                toughnessKnown && total > 0
+                    ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
+                                                    plannedMaxSingle.value(creature), false)
+                    : creaturedamage::LethalVerdict::Survives;
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::SingleSourceShort) {
@@ -19605,7 +19606,7 @@ creaturedamage::LethalVerdict creaturedamage::lethalVerdict(const rules::CardScr
     if (deathtouch) {
         return LethalVerdict::Lethal;
     }
-    if (!lethalDamageReached(damage, toughness)) {
+    if (damage < toughness) {
         return LethalVerdict::Survives;
     }
     if (combatKeywordsOf(library, creature)
