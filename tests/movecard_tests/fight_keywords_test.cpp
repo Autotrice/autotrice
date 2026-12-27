@@ -127,6 +127,31 @@ const char *kScripts[][2] = {
                  "| ExcessSVar$ X | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | "
                  "TrueSubAbility$ DBTrue | FalseSubAbility$ DBFalse\nSVar:DBTrue:DB$ GainLife | Defined$ You | "
                  "LifeAmount$ 5\nSVar:DBFalse:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // Brazen Boarding's shape: 4 or more excess conjures a named card, less is read as an amount by the other arm.
+    {"boarding",
+     "Name:Test Boarding\nManaCost:2 U R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5 "
+     "| ExcessSVar$ X | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ X | "
+     "TrueSubAbility$ Captain | FalseSubAbility$ Crew | BranchConditionSVarCompare$ GE4\n"
+     "SVar:Captain:DB$ MakeCard | Name$ Test Leech | Zone$ Battlefield | Conjure$ True\n"
+     "SVar:Crew:DB$ GainLife | Defined$ You | LifeAmount$ X\n"},
+    // The Branch counts the board the damage changes, not the stored excess. The arm has a gate of its own, so it can't
+    // be guarded, and the plan can't pause after damage.
+    {"headcount",
+     "Name:Test Headcount\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
+     "| ExcessSVar$ X | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | BranchConditionSVar$ N | "
+     "TrueSubAbility$ DBTrue | BranchConditionSVarCompare$ GE2\nSVar:DBTrue:DB$ GainLife | Defined$ You | "
+     "LifeAmount$ 5 | ConditionCheckSVar$ N | ConditionSVarCompare$ GE1\nSVar:N:Count$Valid Creature\n"},
+    {"lifecount",
+     "Name:Test Lifecount\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 | "
+     "SubAbility$ DBBranch\n"
+     "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ N | TrueSubAbility$ DBTrue | BranchConditionSVarCompare$ "
+     "GE2\nSVar:DBTrue:DB$ GainLife | "
+     "Defined$ You | LifeAmount$ 5 | ConditionCheckSVar$ N | ConditionSVarCompare$ GE1\nSVar:N:Count$YourLifeTotal\n"},
+    {"killcount",
+     "Name:Test Killcount\nManaCost:1 R\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBranch\n"
+     "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ N | TrueSubAbility$ DBTrue | BranchConditionSVarCompare$ "
+     "GE2\nSVar:DBTrue:DB$ GainLife | "
+     "Defined$ You | LifeAmount$ 5 | ConditionCheckSVar$ N | ConditionSVarCompare$ GE1\nSVar:N:Count$Valid Creature\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -134,9 +159,10 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel", "Test Bear", "Test Golem", "Test Leech", "Test Snake", "Test Blight", "Test Phyrex",
-          "Test Banner", "Test Spark", "Test Spill", "Test Clash", "Test Phantom", "Test Barrage", "Test Trample",
-          "Test Stomp", "Test Rampage", "Test Magnet", "Test Brancher", "Test Torture"}) {
+         {"Test Duel",    "Test Bear",     "Test Golem",     "Test Leech",     "Test Snake",    "Test Blight",
+          "Test Phyrex",  "Test Banner",   "Test Spark",     "Test Spill",     "Test Clash",    "Test Phantom",
+          "Test Barrage", "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",   "Test Brancher",
+          "Test Torture", "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -571,6 +597,103 @@ TEST_F(FightKeywordsTest, BranchReadsTheExcessStoredByTheDamageLink)
     GameEventStorage ges;
     ASSERT_EQ(cast("Test Brancher", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[0]), before + 5); // 7 damage to a 4/4: 3 excess, so the true arm
+}
+
+TEST_F(FightKeywordsTest, EnoughStoredExcessConjuresAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *snake = put(players[2], "Test Snake");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Boarding", {snake}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    // 5 damage to a 1/1: 4 excess, exactly the count the true arm needs.
+    const QList<Server_Card *> made = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(made.first()->getName(), QStringLiteral("Test Leech"));
+    EXPECT_EQ(life(players[0]), before);
+    EXPECT_TRUE(zone(players[2], ZoneNames::TABLE)->getCards().isEmpty());
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(FightKeywordsTest, LessStoredExcessTakesTheOtherArmWithTheTrueAmount)
+{
+    startGame();
+    Server_Card *bear = put(players[2], "Test Bear");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Boarding", {bear}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3); // 5 damage to a 2/2: 3 excess, one short of the true arm
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+}
+
+TEST_F(FightKeywordsTest, NoStoredExcessTakesTheOtherArmWithZero)
+{
+    startGame();
+    Server_Card *beast = put(players[2], "Test Trample");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Boarding", {beast}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before); // 5 damage to a 5/5: lethal, nothing past it
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_FALSE(onTable(players[2], beast));
+}
+
+TEST_F(FightKeywordsTest, StoredExcessCountsTheDamageAlreadyMarked)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage first;
+    ASSERT_EQ(duel(put(players[1], "Test Bear"), golem, first), Response::RespOk) << refusalOf(first).toStdString();
+    ASSERT_EQ(golem->getDamage(), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Boarding", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3); // 2 toughness left, 5 damage: 3 excess
+}
+
+// CR 704.3, 704.4: state-based actions wait until the spell has resolved, so a creature with lethal damage is still on
+// the battlefield when the Branch counts.
+TEST_F(FightKeywordsTest, BranchOnTheBoardStillCountsTheCreatureWithLethalDamage)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    put(players[1], "Test Bear");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Headcount", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 5); // two creatures: the arm runs
+    EXPECT_FALSE(onTable(players[2], golem));
+}
+
+// The Destroy leaves one creature of two, so the arm must not run on the count from before it.
+TEST_F(FightKeywordsTest, BranchOnTheBoardAfterADestroyIsRefused)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    put(players[1], "Test Bear");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    cast("Test Killcount", {golem}, ges);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("branch:after-destroy")), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before);
+    EXPECT_TRUE(onTable(players[2], golem));
+}
+
+// Damage can change a life total (lifelink), and this arm has a condition of its own, so it can't be read late.
+TEST_F(FightKeywordsTest, BranchOnALifeTotalAfterTheDamageIsRefused)
+{
+    startGame();
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    cast("Test Lifecount", {golem}, ges);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("branch:after-dealdamage")), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before);
+    EXPECT_TRUE(onTable(players[2], golem));
+    EXPECT_EQ(golem->getDamage(), 0);
 }
 
 TEST_F(FightKeywordsTest, UnpreventableFightDamageIsStillDealtToThePhantom)
