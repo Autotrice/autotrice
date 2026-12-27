@@ -247,7 +247,14 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
         undo->playerId = player->getPlayerId();
         undo->lifeDelta = delta;
     }
-    player->changeLife(delta, ges);
+    // A forward gain (after replacements; damage is never one) offers LifeGained triggers once, however large (CR 603.2,
+    // 119.9). Noted before the change so FirstTime$ sees the turn's earlier gains; the event also records the history.
+    // Undo calls Server_Player::changeLife directly and offers nothing.
+    const bool offersGain = delta > 0 && !isDamage && game;
+    if (offersGain) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), delta);
+    }
+    player->changeLife(delta, ges, !offersGain);
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);
     }

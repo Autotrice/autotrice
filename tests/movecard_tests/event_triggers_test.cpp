@@ -254,6 +254,11 @@ const char *kScripts[][2] = {
      "SVar:EffectTrig:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Command | ActivationLimit$ 1 | "
      "Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"heal", "Name:Test Heal\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"heal_zero", "Name:Test Heal Zero\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 0\n"},
+    {"life_first", "Name:Test Life First\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ LifeGained | ValidPlayer$ You | FirstTime$ True | TriggerZones$ Battlefield | "
+                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -316,6 +321,10 @@ std::string makeDeck()
                              "Test Grave Effect",
                              "Test Cantrip",
                              "Test Limited Effect",
+                             "Test Heal",
+                             "Test Heal",
+                             "Test Heal Zero",
+                             "Test Life First",
                              "Test Hurt",
                              "Test Mill Spell",
                              "Test Sting",
@@ -734,6 +743,44 @@ TEST_F(EventTriggersTest, LifeGainedOffersOnlyForGains)
     EXPECT_EQ(offers(players[0]).size(), 1) << "my watcher wants my own gain";
     EXPECT_EQ(offers(players[1]).size(), 1)
         << "the opponent watcher wants an opponent's gain; player 1 is not their own opponent";
+}
+
+TEST_F(EventTriggersTest, ResolvedGainLifeOffersLifeGainedToYouAndOpponentWatchersAndUndoWithdraws)
+{
+    startGame();
+    place(players[0], "Test Life You", ZoneNames::TABLE);
+    place(players[1], "Test Life Opp", ZoneNames::TABLE);
+    Server_Card *heal = place(players[0], "Test Heal", ZoneNames::STACK);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], heal), Response::RespOk);
+    ASSERT_EQ(players[0]->getLifeTotal(), life + 3);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "my own gain offers my You watcher once";
+    EXPECT_EQ(offers(players[1]).size(), 1) << "the opponent's watcher sees my gain";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, ResolvedGainOfZeroLifeOffersNothing)
+{
+    startGame();
+    place(players[0], "Test Life You", ZoneNames::TABLE);
+    place(players[1], "Test Life Opp", ZoneNames::TABLE);
+    Server_Card *heal = place(players[0], "Test Heal Zero", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], heal), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, LifeGainedFirstTimeFiresOnceAcrossTwoResolvedGains)
+{
+    startGame();
+    place(players[0], "Test Life First", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the second gain this turn is not the first time";
 }
 
 TEST_F(EventTriggersTest, BecomesTargetNeedsAnArrowFromAStackCard)
