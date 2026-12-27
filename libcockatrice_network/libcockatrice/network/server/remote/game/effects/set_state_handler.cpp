@@ -874,7 +874,7 @@ public:
             }
             const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
             const bool flip = spec.mode == rules::SetStateSpec::Flip;
-            if (!flip) {
+            if (spec.mode == rules::SetStateSpec::Transform && layout.doubleFaced) {
                 // CR 701.27d: a double-faced permanent does not transform if the face it would turn to is an instant
                 // or sorcery card (a modal double-faced card whose other side is a spell).
                 int current = layout.faceNames.indexOf(card->getActiveFace());

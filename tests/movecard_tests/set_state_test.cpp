@@ -102,6 +102,10 @@ const char *kScripts[][2] = {
      "Name:Test Flip Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ Flip\n"},
     {"faceup",
      "Name:Test Face Up Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp\n"},
+    {"facedown", "Name:Test Face Down Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ "
+                 "TurnFaceDown\n"},
+    {"adventurer", "Name:Test Adventurer\nManaCost:1 R\nTypes:Creature Human\nPT:2/2\n"
+                   "AlternateMode:Adventure\n\nALTERNATE\n\nName:Test Stomp\nManaCost:R\nTypes:Instant Adventure\n"},
     {"cond", "Name:Test Cond Spell\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ SetState | ValidTgts$ Creature | Mode$ Transform | ConditionPresent$ Card.YouCtrl\n"},
     {"gated", "Name:Test Gated Turn\nManaCost:1 G\nTypes:Instant\n"
@@ -172,12 +176,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Turner",          "Test Turn Spell",    "Test Chain Zap",     "Test Flip Spell",
-                             "Test Face Up Spell",   "Test Cond Spell",    "Test Gated Turn",    "Test Mass Turn",
-                             "Test Incubator Turn",  "Test Incubator Zap", "Test Masked Hero",   "Test Masked Sorcerer",
-                             "Test Villager",        "Test Budoka",        "Test Bear",          "Test Meld Left",
-                             "Test Meld Right",      "Test Odd Half",      "Test Faceless Half", "Test Creature Alpha",
-                             "Test Creature Charlie"}) {
+    for (const char *name : {"Test Turner",        "Test Turn Spell",      "Test Chain Zap",       "Test Flip Spell",
+                             "Test Face Up Spell", "Test Face Down Spell", "Test Adventurer",      "Test Cond Spell",
+                             "Test Gated Turn",    "Test Mass Turn",       "Test Incubator Turn",  "Test Incubator Zap",
+                             "Test Masked Hero",   "Test Masked Sorcerer", "Test Villager",        "Test Budoka",
+                             "Test Bear",          "Test Meld Left",       "Test Meld Right",      "Test Odd Half",
+                             "Test Faceless Half", "Test Creature Alpha",  "Test Creature Charlie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -436,6 +440,15 @@ TEST_F(SetStateTest, ATransformDoesNothingWhenTheOtherFaceIsAnInstantOrSorcery)
     ASSERT_NE(sorcerer, nullptr);
     ASSERT_EQ(castAt(players[0], "Test Turn Spell", sorcerer), Response::RespOk);
     EXPECT_EQ(sorcerer->getActiveFace(), QString());
+}
+
+TEST_F(SetStateTest, ATurnFaceDownOnAnAdventureCreatureIsStillRefused)
+{
+    startGame();
+    Server_Card *adventurer = put(players[1], "Test Adventurer", ZoneNames::TABLE);
+    ASSERT_NE(adventurer, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Face Down Spell", adventurer), Response::RespContextError);
+    EXPECT_FALSE(adventurer->getFaceDown());
 }
 
 TEST_F(SetStateTest, AMassTransformSkipsAModalCardWithASorceryBackFace)
