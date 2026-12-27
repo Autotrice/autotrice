@@ -27,6 +27,9 @@ public:
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
     /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
     QHash<const Server_Player *, int> milledSoFar;
+    /// The draws asked for by Draw links that run as effects, not as the resolver's own Draw steps, however many
+    /// cards the library holds. plannedDrawn has their cards too.
+    QHash<const Server_Player *, int> drawnByEffect;
     /// C1-6: players whose draw an earlier body replaced.
     QSet<const Server_Player *> libraryBodyRan;
     /// Libraries a replacement body may have changed, so their tops can't be remembered.

@@ -14808,7 +14808,6 @@ QString runResolveSegment(SegmentContext &seg,
             EffectPlan plan;
             bool askedAnyway = false;
             QString planReason;
-            const int rememberedBefore = int(remembered.cards.size());
             const QSet<const Server_Card *> movedBeforeArm = remembered.movedFromLibrary;
             if (expectedToFail && guardCheckSvar) {
                 // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
@@ -14891,24 +14890,6 @@ QString runResolveSegment(SegmentContext &seg,
             if (api == QLatin1String("Effect") && !guardCheckSvar && !guardGate && handlerContext.svars &&
                 rules::effectStopsAllPrevention(link, *handlerContext.svars)) {
                 planPreventionStopped = true;
-            }
-            if (api == QLatin1String("Draw") && link.has(QStringLiteral("RememberDrawn"))) {
-                // S4c2: a handler's remembered draw puts those cards into the hand like a built-in Draw does, so a
-                // later hand pick (the discard of the drawn cards) is asked against the hand as the draw leaves it.
-                QHash<const Server_Player *, int> drawnFrom;
-                for (int i = rememberedBefore; i < remembered.cards.size(); ++i) {
-                    Server_Card *drawnCard = remembered.cards.at(i);
-                    const Server_CardZone *from = drawnCard ? drawnCard->getZone() : nullptr;
-                    const Server_Player *owner =
-                        from ? qobject_cast<const Server_Player *>(from->getPlayer()) : nullptr;
-                    if (owner && from->getName() == ZoneNames::DECK) {
-                        plannedDrawn[owner].append(drawnCard);
-                        ++drawnFrom[owner];
-                    }
-                }
-                for (auto it = drawnFrom.constBegin(); it != drawnFrom.constEnd(); ++it) {
-                    milledSoFar[it.key()] += it.value();
-                }
             }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
@@ -15525,7 +15506,7 @@ QString runResolveSegment(SegmentContext &seg,
                         refilled = refilled || linkTouchesLibrary(supportedLinks.at(earlier));
                     }
                     if (refilled) {
-                        int requested = chainUse.drawn.value(drawer);
+                        int requested = chainUse.drawn.value(drawer) + libraryLedger.drawnByEffect.value(drawer);
                         for (const Step &each : steps) {
                             if (each.kind == Step::Draw && each.players.contains(drawer)) {
                                 requested += each.amount;
