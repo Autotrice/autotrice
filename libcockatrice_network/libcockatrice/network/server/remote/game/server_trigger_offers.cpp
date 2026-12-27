@@ -792,10 +792,11 @@ void offerTriggers(Server_Game *game,
     }
     // DAMAGED-BY: damage to a permanent is remembered before state-based actions see it die.
     for (const TriggerEvent &event : events) {
-        if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.combatDamage && event.eventAmount > 0) {
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.excessDamage && !event.combatDamage &&
+            event.eventAmount > 0) {
             game->noteNonCombatDamage({event.controllerId, event.eventAmount, event.facts});
         }
-        if (event.kind == rules::TriggerSpec::Event::DamageDone && event.eventAmount > 0) {
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.excessDamage && event.eventAmount > 0) {
             game->noteDamageTally(event);
         }
         if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce && event.eventAmount > 0) {
@@ -812,7 +813,8 @@ void offerTriggers(Server_Game *game,
         }
         const auto *source = qobject_cast<const Server_Card *>(event.subject.data());
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
-        if (event.kind == rules::TriggerSpec::Event::DamageDone && source && victim && event.eventAmount > 0) {
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.excessDamage && source && victim &&
+            event.eventAmount > 0) {
             game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()},
                                 {quintptr(source), source->getZoneChanges()});
         }
@@ -1760,6 +1762,7 @@ void offerTriggers(Server_Game *game,
             // The source's facts were captured when it dealt the damage.
             context.damageToPlayer = event.damageToPlayer;
             context.damageCombat = event.combatDamage;
+            context.damageExcess = event.excessDamage;
             context.damageAmount = event.eventAmount;
         }
         // M1-4: the permanents whose permission the spell was cast through (noted before it moved).

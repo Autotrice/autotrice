@@ -376,7 +376,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             for (const QString &part : value.split(QLatin1Char('&'))) {
                 spec.faceDownSetType.append(part.trimmed());
             }
-            if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
+            // A face-down permanent is a creature unless the list makes it a land instead (Yedora: `Land & Forest`).
+            if (!spec.faceDownSetType.contains(QStringLiteral("Creature")) &&
+                !spec.faceDownSetType.contains(QStringLiteral("Land"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
         } else if (key == QLatin1String("ExileFaceDown")) {

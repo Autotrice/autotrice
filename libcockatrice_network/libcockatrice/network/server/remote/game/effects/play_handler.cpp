@@ -919,12 +919,12 @@ public:
         int amount = int(candidates.size());
         bool computedAmount = false;
         if (!castAll) {
-            bool ok = false;
-            amount = amountParam.toInt(&ok);
-            if (!ok) {
-                // `Amount$ X`: the count an SVar works out (a roll's result, ...).
-                ok = effectsupport::evalAmount(amountParam, ctx, &amount);
-                computedAmount = ok;
+            // `Amount$ X`: the count an SVar works out (a roll's result, ...).
+            const auto read = effectsupport::readAmount(link, QStringLiteral("Amount"), ctx, QStringLiteral("1"));
+            const bool ok = read.has_value();
+            if (ok) {
+                amount = read->value;
+                computedAmount = read->computed;
             }
             if (!ok || amount < 0 || (amount == 0 && !repeats && !computedAmount)) {
                 return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);

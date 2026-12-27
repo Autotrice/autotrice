@@ -18,6 +18,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
@@ -4104,6 +4105,8 @@ public:
             EndOfTurnBuff faceDownTypes;
             faceDownTypes.sourceName = buff.sourceName;
             faceDownTypes.addTypes = spec.faceDownSetType;
+            // A list without Creature makes the face-down permanent that type instead (CR 708.2, a face-down land).
+            faceDownTypes.removeCardTypes = !spec.faceDownSetType.contains(QStringLiteral("Creature"));
             faceDownTypes.whileFaceDown = true;
             faceDownTypes.duration = serverrules::Duration::permanent();
             out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, faceDownTypes, moved));
@@ -4552,6 +4555,11 @@ private:
         if (effectsupport::exiledIfLeaves(card, controller)) {
             destination = QString(ZoneNames::EXILE);
             x = 0;
+        }
+        // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability's effect can't exile such a permanent.
+        if (destination == QLatin1String(ZoneNames::EXILE) && ctx.game && ctx.game->isResolvingTriggered() &&
+            !serverrules::canExile(card, ctx.caster, true)) {
+            return QStringLiteral("%1 can't be exiled by a triggered ability; resolve it by hand").arg(nameOf(card));
         }
         Server_Player *owner = nullptr;
         if (const QString reason = findOwner(ctx.game, card, controller, owner); !reason.isEmpty()) {

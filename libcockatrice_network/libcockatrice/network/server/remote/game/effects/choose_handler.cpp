@@ -448,12 +448,8 @@ public:
                                   link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            std::optional<int> rank = ctx.spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, 1000000));
-                ctx.spell->setRolledResult(key, *rank);
-            }
-            value = pool.at(*rank % int(pool.size()));
+            const int rank = effectsupport::keptRandomRank(ctx.spell, key, 1000000);
+            value = pool.at(rank % int(pool.size()));
         } else if (spec.random) {
             // The game picks, nobody is asked: one of the options, with the game's own RNG. The draw is kept on the
             // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
@@ -469,13 +465,8 @@ public:
             const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(',')) + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            std::optional<int> rank = ctx.spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, 1000000));
-                ctx.spell->setRolledResult(key, *rank);
-                // Kept on the spell: the getRolledResult(key) read above returns this same draw on a replan or undo.
-            }
-            value = spec.options.value(*rank % int(spec.options.size()));
+            const int rank = effectsupport::keptRandomRank(ctx.spell, key, 1000000);
+            value = spec.options.value(rank % int(spec.options.size()));
         } else if (spec.open) {
             // N1: the player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
@@ -1817,22 +1808,13 @@ public:
                 // answer elsewhere picks the same cards (the keys are negative: dice rolls count from 0). The chosen
                 // cards are what the state step records, so undo restores the previous choice.
                 const int most = qMin(spec.amount, int(candidates.size()));
-                QList<QPair<int, Server_Card *>> ranked;
-                for (Server_Card *card : candidates) {
-                    auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-                    const int key = -(6000000 + holder->getPlayerId() * 100000 + card->getId() + 1);
-                    std::optional<int> rank = ctx.spell->getRolledResult(key);
-                    if (!rank) {
-                        rank = static_cast<int>(rng->rand(0, 1000000));
-                        ctx.spell->setRolledResult(key, *rank);
-                    }
-                    ranked.append({*rank, card});
-                }
-                std::stable_sort(ranked.begin(), ranked.end(),
-                                 [](const auto &a, const auto &b) { return a.first < b.first; });
-                for (const auto &entry : ranked.mid(0, most)) {
-                    if (!chosen.contains(entry.second)) {
-                        chosen.append(entry.second);
+                for (Server_Card *card :
+                     effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [](const Server_Card *c) {
+                         auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                         return -(6000000 + holder->getPlayerId() * 100000 + c->getId() + 1);
+                     })) {
+                    if (!chosen.contains(card)) {
+                        chosen.append(card);
                     }
                 }
             } else {
