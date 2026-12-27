@@ -350,16 +350,20 @@ public:
                          Server_Player *_controller,
                          Server_Card *_card,
                          QString _counterType,
-                         int _amount)
+                         int _amount,
+                         bool _movedCard = false)
         : game(_game), library(_library), controller(_controller), card(_card), counterType(std::move(_counterType)),
-          amount(_amount)
+          amount(_amount), movedCard(_movedCard)
     {
     }
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         auto *battlefield = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!battlefield || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        // A Moved body's follow-up names the card that moved ("exile it instead and put a counter on it"): the card
+        // is already where the move sent it, and a counter on a card in exile stays while the card does.
+        const bool inMovedZone = movedCard && zone && zone->getName() == QLatin1String(ZoneNames::EXILE);
+        if (!battlefield || (zone->getName() != QLatin1String(ZoneNames::TABLE) && !inMovedZone)) {
             return;
         }
         const QString kind = Server_Card::normalizeCounterType(counterType);
@@ -388,6 +392,9 @@ public:
         step.playerId = battlefield->getPlayerId();
         if (mutators::setCardCounterByType(ges, battlefield->getPlayerId(), zone, card, kind, before + landing,
                                            &step)) {
+            if (inMovedZone) {
+                step.counterZone = zone->getName();
+            }
             undoSteps.append(step);
         }
     }
@@ -399,6 +406,7 @@ private:
     Server_Card *card;
     QString counterType;
     int amount;
+    bool movedCard;
 };
 
 /// t5b: a RemoveCounter link of a DamageDone replacement body. It takes counters off @p card through the ordinary
@@ -990,6 +998,9 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             return QStringLiteral("this counter has no type; put it on by hand");
         }
         Server_Card *const placed = cards.first().card;
+        // The follow-up of a Moved body (no allow list, no line of its own) puts counters on the card it moved.
+        const bool movedBody = !request.enforceAllowList && request.lineIndex < 0 &&
+                               request.seededRemembered.contains(placed) && who == QLatin1String("Remembered");
         if (ctx.library) {
             // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
             // counter line the server can't apply refuses the resolve; the caller records the gap.
@@ -1000,9 +1011,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 return gate.reason;
             }
         }
-        out.append(std::make_shared<BodyEffect>(
-            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
-                                                                       request.controller, placed, type, amount)));
+        out.append(std::make_shared<BodyEffect>(request.outer.game,
+                                                std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                                       request.controller, placed, type,
+                                                                                       amount, movedBody)));
         return {};
     }
     if (link.api == QLatin1String("DealDamage")) {
