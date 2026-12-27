@@ -5207,7 +5207,7 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                     Server_Card *start = arrow->getStartCard();
                     if (start && start != targetCard && arrow->countsWhenTargetLeaves() && start->getZone() &&
                         start->getZone()->getName() == ZoneNames::STACK) {
-                        start->setVanishedTargets(start->getVanishedTargets() + 1);
+                        serverrules::noteTargetVanished(this, start, arrow->getTargetItem());
                     }
                 }
             } else if (arrow->getTargetItem() == player) {
@@ -5216,7 +5216,7 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                 Server_Card *start = arrow->getStartCard();
                 if (start && arrow->countsWhenTargetLeaves() && start->getZone() &&
                     start->getZone()->getName() == ZoneNames::STACK) {
-                    start->setVanishedTargets(start->getVanishedTargets() + 1);
+                    serverrules::noteTargetVanished(this, start, arrow->getTargetItem());
                 }
             }
 
@@ -9436,7 +9436,7 @@ void removeCardFromGameZone(Server_Game *game,
                 if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
                     arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                     arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                    arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                    serverrules::noteTargetVanished(game, arrow->getStartCard(), arrow->getTargetItem(), zone);
                 }
             }
         }

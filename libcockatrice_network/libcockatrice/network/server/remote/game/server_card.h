@@ -60,6 +60,18 @@ struct DepartedEventCard
     int controllerId = -1;
 };
 
+/// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
+/// waited, as it last was. A multi-link spell judges each link's shortfall against the vanished targets that link could
+/// have taken, so what a link accepts is read from these facts, not from a count.
+struct VanishedTarget
+{
+    bool player = false; ///< a player who left the game, not a card
+    bool known = false;  ///< the facts below were read; unread targets excuse no link's shortfall
+    QString zone;        ///< the zone the card was in, empty for a player
+    rules::CardFacts facts;
+    bool operator==(const VanishedTarget &) const = default;
+};
+
 struct TriggerEventRecord
 {
     std::optional<DepartedEventCard> departedCard; ///< set for a Dies event
@@ -606,6 +618,9 @@ struct CardRulesState
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
+    /// What each vanished target was, one per count in vanishedTargets (a target the server could not read has
+    /// `known` false). Z: any zone change; R: no; U: yes (the resolve record keeps it beside the count).
+    QList<VanishedTarget> vanishedFacts;
     bool buybackPaid = false;
     /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
@@ -1953,6 +1968,14 @@ public:
     void setVanishedTargets(int count)
     {
         rules.vanishedTargets = count;
+    }
+    const QList<VanishedTarget> &getVanishedFacts() const
+    {
+        return rules.vanishedFacts;
+    }
+    void setVanishedFacts(const QList<VanishedTarget> &facts)
+    {
+        rules.vanishedFacts = facts;
     }
     int getGiftPromisedTo() const
     {

@@ -111,6 +111,12 @@ const char *kScripts[][2] = {
     {"rev_tapper", "Name:Rev Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
                    "A:AB$ Tap | Cost$ T | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 2 | SubAbility$ DBTapTwo\n"
                    "SVar:DBTapTwo:DB$ Tap | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    // Welder shape: exactly one creature, then one or two artifacts. A vanished artifact can excuse only the artifact
+    // link; the creature link's minimum is its own.
+    {"link_pair_tapper",
+     "Name:Link Pair Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+     "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBTapRelics\n"
+     "SVar:DBTapRelics:DB$ Tap | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 2\n"},
 };
 
 std::string makeDeck()
@@ -121,6 +127,7 @@ std::string makeDeck()
         deck.addCard("Trio Tapper", "main");
         deck.addCard("Opt First Tapper", "main");
         deck.addCard("Rev Tapper", "main");
+        deck.addCard("Link Pair Tapper", "main");
         deck.addCard("Test Relic", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bear", "main");
@@ -287,6 +294,19 @@ protected:
                   Response::RespOk);
     }
 
+    /// The reason of the RESOLVE_REFUSED notice the command raised, empty when it raised none.
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
     static bool contains(Server_Player *player, const char *zoneName, const Server_Card *card)
     {
         return zone(player, zoneName)->getCards().contains(const_cast<Server_Card *>(card));
@@ -449,9 +469,54 @@ TEST_F(VanishedShortfallTest, LastLinkLeftShortOfItsMinimumBeyondTheVanishedCoun
     toGraveyard(c);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QStringLiteral("this spell needs 3 targets across its effects, but has 2 usable arrows; "
+                                             "draw or remove arrows"));
     EXPECT_FALSE(r1->getTapped());
     EXPECT_FALSE(r2->getTapped());
     EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token));
+}
+
+// A target that vanished excuses only the link it fit. The creature link (exactly one) has no arrow; the only
+// target that left was an artifact, which the creature link could never have taken, so its minimum is a missing
+// arrow and the spell is refused rather than resolving with no creature targeted (CR 601.2c, 608.2b).
+TEST_F(VanishedShortfallTest, AVanishedTargetOfOneLinkNeverExcusesAnotherLinksMinimum)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Link Pair Tapper");
+    Server_Card *r1 = put(players[0], "Test Relic");
+    Server_Card *r2 = put(players[0], "Test Relic");
+    ASSERT_TRUE(source && r1 && r2);
+    Server_Card *token = activate(source, {r1, r2});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(r2);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("usable arrows")), -1);
+    EXPECT_FALSE(r1->getTapped());
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token));
+}
+
+// Guard for the same rule: a link's own vanished target still excuses its own shortfall. Rev Tapper takes one or two
+// artifacts, then exactly two creatures; one creature left, so the creature link is one short with a creature gone.
+TEST_F(VanishedShortfallTest, AVanishedTargetExcusesItsOwnLinksShortfallInAMultiLinkSpell)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Rev Tapper");
+    Server_Card *relic = put(players[0], "Test Relic");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && relic && a && b);
+    Server_Card *token = activate(source, {relic, a, b});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(b);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_TRUE(relic->getTapped());
+    EXPECT_TRUE(a->getTapped());
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(relic->getTapped());
+    EXPECT_FALSE(a->getTapped());
 }
 
 } // namespace
