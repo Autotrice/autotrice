@@ -28,6 +28,14 @@
 
 namespace
 {
+/// One static @p receiver has from another permanent (BoardEvalCache::grantedStatics keeps the board's list of them).
+struct GrantedOnBoard
+{
+    const Server_Player *player;
+    const Server_Card *receiver;
+    GrantedStatic line;
+};
+
 /// J2d: the grant sits on a `RemoveAllAbilities$` line, which removes first and grants after ("loses all abilities and
 /// has ..."), so the grant outlives that line's own removal.
 bool lineRemovesAbilities(const ContinuousStatic &line)
@@ -454,21 +462,37 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
     if (const Server_CardZone *own = card->getZone();
         own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor)) {
-        const StaticGrants grants(game, library);
-        if (!grants.empty()) {
-            for (const Server_Player *player : players) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                if (!table) {
-                    continue;
-                }
-                for (const Server_Card *receiver : table->getCards()) {
-                    const QList<GrantedStatic> granted = grants.of(receiver);
-                    for (const GrantedStatic &entry : granted) {
-                        visit(
-                            {player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain, entry.timestamp});
+        // The list is the same whichever card is walked, and working it out reads the facts of every receiver, so a
+        // BoardEvalScope keeps one per walk state (the state decides what those facts answer).
+        const int walkFlags = cache ? serverrules::factsWalkFlags() : -1;
+        auto granted =
+            walkFlags >= 0
+                ? std::static_pointer_cast<const QList<GrantedOnBoard>>(cache->grantedStatics.value(walkFlags))
+                : std::shared_ptr<const QList<GrantedOnBoard>>();
+        if (!granted) {
+            auto built = std::make_shared<QList<GrantedOnBoard>>();
+            const StaticGrants grants(game, library);
+            if (!grants.empty()) {
+                for (const Server_Player *player : players) {
+                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                    if (!table) {
+                        continue;
+                    }
+                    for (const Server_Card *receiver : table->getCards()) {
+                        for (const GrantedStatic &entry : grants.of(receiver)) {
+                            built->append({player, receiver, entry});
+                        }
                     }
                 }
             }
+            granted = built;
+            if (walkFlags >= 0) {
+                cache->grantedStatics.insert(walkFlags, granted);
+            }
+        }
+        for (const GrantedOnBoard &entry : *granted) {
+            visit({entry.player, entry.receiver, entry.line.face, &entry.line.ability, nullptr, entry.line.uncertain,
+                   entry.line.timestamp});
         }
     }
     // EffectZone$ Graveyard / Exile / Command / Stack: a card hosted there whose static says it works from that

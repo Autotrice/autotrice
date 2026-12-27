@@ -38,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -236,6 +237,19 @@ const char *kScripts[][2] = {
     {"test_draw_skipper", "Name:Test Draw Skipper\nManaCost:2 B\nTypes:Creature Zombie\nPT:3/3\n"
                           "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | "
                           "Skip$ True\n"},
+    // #4319: the lines of Frostcliff Siege, a goader, and statics that grant a goad or name nothing.
+    {"test_siege", "Name:Test Siege\nManaCost:1 U R\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
+                   "AddStaticAbility$ TemurStatic\n"
+                   "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+                   "AddKeyword$ Trample & Haste\n"},
+    {"test_goader", "Name:Test Goader\nManaCost:2 R\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
+    {"test_goad_lender", "Name:Test Goad Lender\nManaCost:2 R\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Urge\n"
+                         "SVar:Urge:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
+    {"test_lost_lender", "Name:Test Lost Lender\nManaCost:2 R\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Nowhere\n"},
 };
 
 std::string makeDeck()
@@ -482,6 +496,56 @@ protected:
         // Prime initial statics once.
         GameEventStorage ges;
         game->recomputeStatics(ges);
+    }
+
+    /// #4319: what the statics on the board make of @p card: P/T, keywords and whether it is goaded.
+    QStringList stateOf(const Server_Card *card, bool cacheEnabled)
+    {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        {
+            GameEventStorage ges;
+            game->recomputeStatics(ges);
+        }
+        bool unknown = false;
+        QStringList state = combatKeywordsOf(server.library, card, &unknown);
+        state.sort();
+        const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        state.prepend(card->getPT());
+        state.append(!facts.combat.goadedKnown ? QStringLiteral("goaded?")
+                     : facts.combat.goaded     ? QStringLiteral("goaded")
+                                               : QStringLiteral("not goaded"));
+        if (unknown) {
+            state.append(QStringLiteral("unknown keywords"));
+        }
+        serverrules::setEvalCacheEnabledForTest(true);
+        return state;
+    }
+
+    /// #4319: a Test Siege on Temur and 49 other permanents.
+    void populateSiegeBoard(Server_Card *&attackerOut)
+    {
+        for (int p = 0; p < 4; ++p) {
+            for (int i = 0; i < 6; ++i) {
+                ASSERT_NE(putQuiet(players[p], QStringLiteral("Test Forest")), nullptr);
+                Server_Card *bear = putQuiet(players[p], QStringLiteral("Test Bear"));
+                ASSERT_NE(bear, nullptr);
+                if (p == 0) {
+                    attackerOut = bear;
+                }
+            }
+        }
+        ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Keyword Lord")), nullptr);
+        Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
+        ASSERT_NE(siege, nullptr);
+        siege->setChosenMode(QStringLiteral("Temur"));
+    }
+
+    quint64 factsBuiltByRecompute()
+    {
+        const quint64 before = serverrules::factsBuiltCount();
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        return serverrules::factsBuiltCount() - before;
     }
 
     /// #3911: cycles a card and passes the turn on a large board with a Humility.
@@ -2117,6 +2181,93 @@ TEST_F(RulesRecomputePerfTest, CrescendoPumpAllRecastAndCapMessages)
         }
         EXPECT_TRUE(sawCapWarning);
     }
+}
+
+// #4319: Frostcliff Siege's granted static, alone and beside a real goader and a real keyword remover.
+TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
+{
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Flyer"));
+    Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
+    ASSERT_TRUE(flyer && theirs && siege);
+    const auto expectState = [&](const Server_Card *card, const QStringList &expected) {
+        EXPECT_EQ(stateOf(card, true), expected) << stateOf(card, true).join(QLatin1Char('|')).toStdString();
+        EXPECT_EQ(stateOf(card, false), expected) << stateOf(card, false).join(QLatin1Char('|')).toStdString();
+    };
+    expectState(flyer, {"2/1", "Flying", "not goaded"}); // no mode chosen
+
+    siege->setChosenMode(QStringLiteral("Temur"));
+    expectState(flyer, {"3/1", "Flying", "Haste", "Trample", "not goaded"});
+    expectState(theirs, {"2/1", "Flying", "not goaded"});
+    EXPECT_FALSE(serverrules::boardStaticMayCarry(game, server.library, QStringLiteral("Goad")));
+    EXPECT_FALSE(serverrules::boardStaticMayCarry(game, server.library, QStringLiteral("RemoveKeyword")));
+
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goader")), nullptr);
+    expectState(flyer, {"3/1", "Flying", "Haste", "Trample", "goaded"});
+    expectState(theirs, {"2/1", "Flying", "not goaded"});
+
+    ASSERT_NE(putQuiet(players[2], QStringLiteral("Test Remove Flying")), nullptr);
+    expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
+    expectState(theirs, {"2/1", "not goaded"});
+}
+
+// #4319: a static that may grant a goad, or whose granted line can't be read, keeps the full read.
+TEST_F(RulesRecomputePerfTest, GrantedGoadKeepsTheFullRead)
+{
+    const auto may = [&](const char *key) {
+        const bool plain = serverrules::boardStaticMayCarry(game, server.library, QString::fromLatin1(key));
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const bool scoped = serverrules::boardStaticMayCarry(game, server.library, QString::fromLatin1(key));
+        EXPECT_EQ(plain, scoped) << key;
+        return scoped;
+    };
+    EXPECT_FALSE(may("Goad"));
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goad Lender")), nullptr);
+    EXPECT_TRUE(may("Goad"));
+    EXPECT_FALSE(may("RemoveKeyword"));
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Lost Lender")), nullptr);
+    EXPECT_TRUE(may("RemoveKeyword"));
+
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    ASSERT_NE(flyer, nullptr);
+    EXPECT_EQ(stateOf(flyer, true), stateOf(flyer, false));
+}
+
+// #4319: the live server hung on a board like this one. The limits count facts worked out from scratch, not time: the
+// unfixed walk needed about 2 * 50^3 = 250000 for one recompute.
+TEST_F(RulesRecomputePerfTest, GrantedStaticStaysCheapOnABigBoard)
+{
+    constexpr quint64 kRecomputeLimit = 5000;
+    constexpr quint64 kCommandLimit = 20000;
+    Server_Card *attacker = nullptr;
+    populateSiegeBoard(attacker);
+    ASSERT_NE(attacker, nullptr);
+    const quint64 recompute = factsBuiltByRecompute();
+    EXPECT_GT(recompute, 0U);
+    EXPECT_LT(recompute, kRecomputeLimit);
+    EXPECT_EQ(attacker->getPT(), QStringLiteral("3/2"));
+
+    game->setActivePlayer(players[0]->getPlayerId());
+    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
+    GameCommand command;
+    auto *declare = command.MutableExtension(Command_DeclareAttacker::ext);
+    declare->set_card_id(attacker->getId());
+    declare->set_defender_player_id(players[1]->getPlayerId());
+    declare->set_defender_card_id(-1);
+    const quint64 before = serverrules::factsBuiltCount();
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    const quint64 declared = serverrules::factsBuiltCount() - before;
+    EXPECT_TRUE(attacker->getAttacking());
+    EXPECT_LT(declared, kCommandLimit);
+
+    // With a real goader and a real keyword remover the full reads run, but not once per card and receiver.
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goader")), nullptr);
+    ASSERT_NE(putQuiet(players[2], QStringLiteral("Test Remove Flying")), nullptr);
+    const quint64 full = factsBuiltByRecompute();
+    EXPECT_LT(full, kCommandLimit);
+    std::cerr << "[PERF] GrantedStaticStaysCheapOnABigBoard: facts built: recompute=" << recompute
+              << ", declare attacker=" << declared << ", recompute with goad and removal=" << full << "\n";
 }
 
 } // namespace
