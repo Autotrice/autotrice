@@ -371,11 +371,11 @@ void emptyHand(Server_Player *player)
 }
 } // namespace
 
-TEST(BecomeMonarchHandlerRegistryTest, VentureFamilyOwnsBecomeMonarchAndTakeInitiative)
+TEST(BecomeMonarchHandlerRegistryTest, DesignationFamilyOwnsBecomeMonarchAndTakeInitiative)
 {
     const EffectHandler *monarch = EffectHandlerRegistry::instance().find(QStringLiteral("BecomeMonarch"));
     ASSERT_NE(monarch, nullptr);
-    EXPECT_EQ(monarch->family(), QStringLiteral("Venture"));
+    EXPECT_EQ(monarch->family(), QStringLiteral("Designation"));
     EXPECT_EQ(EffectHandlerRegistry::instance().find(QStringLiteral("TakeInitiative")), monarch);
 }
 
