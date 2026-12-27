@@ -3285,8 +3285,9 @@ bool pausableChain(const rules::CardFace &face,
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
-                      // t8-995b: the link before a vote that waits for it (`__VoteLate`) asks as it runs.
-                      (i + 1 < links.size() && links.at(i + 1).has(QStringLiteral("__VoteLate"))) ||
+                      // t8-995b: the spacer a vote that waits (`__VoteLate`) follows asks nothing and has no effect.
+                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() &&
+                       links.at(i + 1).has(QStringLiteral("__VoteLate"))) ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice"))) &&
                     std::any_of(links.cbegin() + i + 1, links.cend(), [](const rules::ScriptAbility &after) {
@@ -4652,8 +4653,8 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
 }
 
 /// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain asks its question when the
-/// chain runs (a library search), so the vote has to be asked after it, not while the chain is planned. Card and player
-/// votes and EachVote$ passes keep asking at plan time.
+/// chain runs (a library search, or a pick from the hand or graveyard), so the vote has to be asked after it, not while
+/// the chain is planned. Card and player votes and EachVote$ passes keep asking at plan time.
 bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
@@ -4663,7 +4664,9 @@ bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<r
     }
     return std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
         return earlier.api == QLatin1String("ChangeZone") &&
-               earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) &&
+               (earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) ||
+                earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Hand")) ||
+                earlier.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard"))) &&
                earlier.has(QStringLiteral("ChangeType")) && !earlier.has(QStringLiteral("Defined")) &&
                !earlier.has(QStringLiteral("ValidTgts"));
     });
@@ -12287,8 +12290,14 @@ QString runResolveSegment(SegmentContext &seg,
         if (supportedLinks.at(linkIndex).has(QStringLiteral("__VoteLate"))) {
             // t8-995b: a vote that follows a link asking at resolve time. The links before it run first (their
             // questions come first, CR 608.2c) and the vote is expanded, and asked, when the resolve carries on here.
-            // Where the plan can't stop, it is asked now, as a vote with nothing before it is.
-            if (!steps.isEmpty() && allowPause) {
+            // Where the plan can't stop, asking it now would put it ahead of the earlier question: refused.
+            if (!steps.isEmpty()) {
+                if (!allowPause) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                      QStringLiteral("Vote"), QStringLiteral("vote:late:no-pause"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("this vote can't be asked after the question before it; resolve it by hand");
+                }
                 pausedAtLink = linkIndex;
                 pauseApiName = QStringLiteral("Vote");
                 break;

@@ -94,6 +94,24 @@ const char *kScripts[][2] = {
              "ChangeType$ Creature | ChangeNum$ 1 | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | "
              "Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ "
              "Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"pathseek",
+     "Name:Test Path Seek\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+     "ChangeType$ Creature | ChangeNum$ 1 | SubAbility$ DBSpace\nSVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote\n"
+     "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | "
+     "LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | "
+     "SpellDescription$ Lose\n"},
+    {"pathgrave",
+     "Name:Test Path Grave\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+     "Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ True | SubAbility$ DBSpace\nSVar:DBSpace:DB$ "
+     "BlankLine | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ "
+     "GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | "
+     "LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"twoblank",
+     "Name:Test Two Blank\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+     "ChangeType$ Creature | ChangeNum$ 1 | SubAbility$ DBSpace\nSVar:DBSpace:DB$ BlankLine | SubAbility$ DBSpace2\n"
+     "SVar:DBSpace2:DB$ BlankLine | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ "
+     "DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
+     "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
     {"poll", "Name:Test Poll\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
              "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
@@ -104,7 +122,10 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Seek", "main");
     deck.addCard("Test Poll", "main");
-    for (int i = 0; i < 28; ++i) {
+    deck.addCard("Test Path Seek", "main");
+    deck.addCard("Test Path Grave", "main");
+    deck.addCard("Test Two Blank", "main");
+    for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -299,6 +320,70 @@ TEST_F(T8995bVoteChainOrderTest, UndoAfterThePauseRestoresTheSearchAndTheVote)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
+}
+
+TEST_F(T8995bVoteChainOrderTest, PathChainWithABlankLineAsksTheSearchThenTheVote)
+{
+    startGame();
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    CAST(spell, "Test Path Seek", players[0]);
+    GameEventStorage ges, searched;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the search is asked first";
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, searched), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(isVote(game->getPendingResolve()));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+}
+
+TEST_F(T8995bVoteChainOrderTest, AGraveyardPickIsAskedBeforeTheVoteAndTheVoteSeesTheBoard)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    const int tableBefore = zone(players[0], ZoneNames::TABLE)->getCards().size();
+    CAST(spell, "Test Path Grave", players[0]);
+    GameEventStorage ges, picked;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the graveyard pick comes first, in text order (CR 608.2c)";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore);
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, picked), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(isVote(game->getPendingResolve()));
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore + 1)
+        << "the picked card is on the battlefield when the vote is asked";
+}
+
+TEST_F(T8995bVoteChainOrderTest, UndoAtThePauseRestoresTheSearch)
+{
+    startGame();
+    CAST(spell, "Test Seek", players[0]);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges, searched;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, searched), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(isVote(game->getPendingResolve())) << "stopped at the vote";
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
+}
+
+TEST_F(T8995bVoteChainOrderTest, AVoteThatCannotWaitForTheSearchIsRefusedNotAskedFirst)
+{
+    startGame();
+    CAST(spell, "Test Two Blank", players[0]);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the vote is never asked ahead of the search";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 TEST_F(T8995bVoteChainOrderTest, AVoteWithNoEarlierQuestionIsStillAskedWhilePlanning)
