@@ -14,6 +14,7 @@
 #include <utility>
 
 class GameEventStorage;
+class Server_AbstractPlayer;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -198,7 +199,7 @@ public:
     /// your choice" line: a hand move cannot put it on the chosen player's battlefield, so it must not move at all.
     static bool refuseUnhonourableHandEntry(Server_Game *game,
                                             const rules::CardScriptLibrary &library,
-                                            Server_Player *mover,
+                                            Server_AbstractPlayer *mover,
                                             const Server_Card *card,
                                             GameEventStorage &ges);
 

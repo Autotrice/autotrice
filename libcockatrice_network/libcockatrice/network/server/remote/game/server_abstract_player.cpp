@@ -995,8 +995,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 startzone->getName() != ZoneNames::TABLE) {
                 const rules::CardScriptLibrary *library =
                     game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-                if (library && EnterBatch::refuseUnhonourableHandEntry(
-                                   game, *library, qobject_cast<Server_Player *>(this), card, ges)) {
+                if (library && EnterBatch::refuseUnhonourableHandEntry(game, *library, this, card, ges)) {
                     refusedEnter = true;
                     continue;
                 }

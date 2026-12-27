@@ -73,7 +73,7 @@ void recordUntappedGap(Server_Game *game, const Server_Card *card, EnterPlan &pl
 }
 
 void emitPreMoveRefusal(Server_Game *game,
-                        Server_Player *controller,
+                        Server_AbstractPlayer *controller,
                         const Server_Card *card,
                         const EnterPlan::DeferredNotice &notice,
                         GameEventStorage &ges)
@@ -3558,7 +3558,8 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
 
 /// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
 /// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
-/// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card must stay manual (a refusal is shown).
+/// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card
+/// must stay manual (a refusal is shown).
 static bool applyEffectEnterCopy(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  Server_Player *controller,
@@ -4833,12 +4834,12 @@ bool EnterBatch::entersUnderChosenControl(const rules::CardScriptLibrary &librar
 
 bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
                                              const rules::CardScriptLibrary &library,
-                                             Server_Player *mover,
+                                             Server_AbstractPlayer *mover,
                                              const Server_Card *card,
                                              GameEventStorage &ges)
 {
     // A face-down card has no abilities (CR 708.2), so it has no such line to honour; an offered trigger is no card.
-    if (!game || !mover || !card || card->getFaceDown() || card->isOfferedTrigger()) {
+    if (!game || !card || card->getFaceDown() || card->isOfferedTrigger()) {
         return false;
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
@@ -4847,11 +4848,14 @@ bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
     }
     for (const rules::ScriptAbility &line : face->replacements) {
         if (rules::cachedReplacementSpec(*face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
-            emitPreMoveRefusal(game, mover, card,
-                               {QStringLiteral("it stays where it is: this move can't put it under the chosen "
-                                               "opponent's control, so resolve it as a spell"),
-                                QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
-                               ges);
+            // No mover is never a way past the check: the card's owner is told, and if there is none it just stays.
+            if (Server_AbstractPlayer *actor = mover ? mover : game->getPlayer(card->getOwnerPlayerId())) {
+                emitPreMoveRefusal(game, actor, card,
+                                   {QStringLiteral("it stays where it is: this move can't put it under the chosen "
+                                                   "opponent's control, so resolve it as a spell"),
+                                    QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
+                                   ges);
+            }
             return true;
         }
     }

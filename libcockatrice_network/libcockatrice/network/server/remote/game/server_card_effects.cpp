@@ -4358,7 +4358,6 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         }
     }
     // The enter was planned above (refused earlier when it could not be), so moveCard() lets this card through.
-    const Server_AbstractPlayer::EnterControlHonoured honoured(taker);
     if (taker != caster) {
         Server_CardZone *takerTable = taker->getZones().value(ZoneNames::TABLE);
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
@@ -4369,6 +4368,8 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             // The chosen player makes the move: a card enters the battlefield of the player who moves it, and that is
             // what notes its entry for the enters triggers.
             const Server_AbstractPlayer::CrossOwnerMoves cross(taker);
+            // Only this one move is let through the shared check, and only because the enter was planned above.
+            const Server_AbstractPlayer::EnterControlHonoured honoured(taker);
             if (!takerTable ||
                 mutators::moveCard(taker, ges, stack, {&move}, takerTable, 0, kAutoTableRow) != Response::RespOk) {
                 return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");

@@ -19,6 +19,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_enter_event.h"
 #include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -318,6 +319,13 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
+    }
+    // CR 614.12: a token copy would be on the caster's battlefield before the opponent could be chosen, so every copy
+    // route that asks copyBlock refuses before any token exists.
+    if (EnterBatch::entersUnderChosenControl(library, card)) {
+        return QStringLiteral("%1 enters under an opponent's control of your choice, which a copy can't honour; copy "
+                              "it by hand")
+            .arg(nameOf(card));
     }
     return {};
 }
@@ -646,9 +654,9 @@ private:
     QString tokenScript; ///< set when a script token is copied (POPULATE)
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
-    CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
+    CardRulesState::CopyMods mods;        ///< copy exceptions (CR 707.9) of the new tokens
     Server_Card *imprintSource = nullptr; ///< armImprint: the permanent the new tokens are imprinted on
-    QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
+    QList<Server_Card *> made; ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
@@ -957,6 +965,13 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeCopyTokensOfPermanent(const r
         if (const QString why = copyBlock(library, copied); !why.isEmpty()) {
             return refuse(why);
         }
+    }
+    // CR 614.12: a token copy of it would be on the caster's battlefield before the opponent could be chosen, so it is
+    // refused before any token exists, whatever the copied permanent is (a copy token reads the printed card's line).
+    if (EnterBatch::entersUnderChosenControl(library, copied)) {
+        return refuse(QStringLiteral("%1 enters under an opponent's control of your choice, which a copy token "
+                                     "can't honour; create the tokens by hand")
+                          .arg(nameOf(copied)));
     }
     const rules::CardFacts copyFacts = serverrules::factsOf(library, copied, true);
     if (!copied->getTokenScript().isEmpty()) {

@@ -124,6 +124,10 @@ const char *kScripts[][2] = {
     {"revive", "Name:Test Revive\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
                "Battlefield | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"cloner", "Name:Test Cloner\nManaCost:2 U\nTypes:Creature Wizard\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
+               "SVar:TrigCopy:DB$ CopyPermanent | ValidTgts$ Permanent.Other\n"},
     {"humantutor", "Name:Test Human Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                    "Destination$ Battlefield | ChangeType$ Creature.Human | ChangeNum$ 1\n"},
 };
@@ -169,6 +173,7 @@ std::string makeDeck()
     deck.addCard("Test Clone", "main");
     deck.addCard("Test Revive", "main");
     deck.addCard("Test Human Tutor", "main");
+    deck.addCard("Test Cloner", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -204,7 +209,8 @@ protected:
         server.library.addScript("clone", kScripts[2][1]);
         server.library.addScript("revive", kScripts[3][1]);
         server.library.addScript("bear", kScripts[4][1]);
-        server.library.addScript("humantutor", kScripts[5][1]);
+        server.library.addScript("humantutor", kScripts[6][1]);
+        server.library.addScript("cloner", kScripts[5][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -275,7 +281,12 @@ protected:
                 move.set_card_id(i);
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *card : to->getCards()) {
+                    if (card->getName() == name) {
+                        return card;
+                    }
+                }
+                return nullptr;
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -685,4 +696,145 @@ TEST_F(EnterUnderChosenTest, ASearchedCardIsRefusedBeforeItEntersUnderTheSearche
     for (Server_Player *p : players) {
         EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "a tutored card must not enter under the wrong player";
     }
+}
+
+namespace
+{
+int namedOnAnyTable(Server_Player *const *players, int count, const char *name)
+{
+    int n = 0;
+    for (int i = 0; i < count; ++i) {
+        for (const Server_Card *card : players[i]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            n += card->getName() == QLatin1String(name) ? 1 : 0;
+        }
+    }
+    return n;
+}
+} // namespace
+
+TEST_F(EnterUnderChosenTest, ACopyTokenOfAChosenControlPermanentIsRefusedBeforeAnyTokenExists)
+{
+    startGame();
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(abby, nullptr);
+    ASSERT_EQ(resolve(players[0], abby), Response::RespOk);
+    answer(1);
+    Server_Card *original = onTable(players[2], "Test Abby");
+    ASSERT_NE(original, nullptr);
+    ASSERT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 1);
+
+    {
+        // Not put(): the copy trigger is offered from the move's events.
+        Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        int index = -1;
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == QLatin1String("Test Cloner")) {
+                index = i;
+            }
+        }
+        ASSERT_GE(index, 0);
+        CardToMove move;
+        move.set_card_id(index);
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[0]->moveCard(moveGes, deck, {&move}, players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+        game->offerTriggers(moveGes);
+    }
+    const auto stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *trigger = stack.last();
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(trigger->getId());
+    arrow.set_target_player_id(players[2]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(original->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+
+    uis[0]->notices.clear();
+    resolve(players[0], trigger);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 1) << "no copy of Abby exists under any player";
+    EXPECT_EQ(onTable(players[0], "Test Abby"), nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+
+    // Undo after the refusal changes nothing it did not change: the original is where it was.
+    Command_UndoResolve undo;
+    ResponseContainer urc(0);
+    GameEventStorage undoGes;
+    (void)players[0]->cmdUndoResolve(undo, urc, undoGes);
+    EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 1);
+    EXPECT_EQ(onTable(players[2], "Test Abby"), original);
+}
+
+TEST_F(EnterUnderChosenTest, ANullMoverIsRefusedNotLetThrough)
+{
+    startGame();
+    Server_Card *inHand = put(players[0], "Test Abby", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    GameEventStorage ges;
+    EXPECT_TRUE(EnterBatch::refuseUnhonourableHandEntry(game, server.library, nullptr, inHand, ges));
+}
+
+static Response::ResponseCode moveFromHand(Server_Game *game, Server_Player *player, const QList<Server_Card *> &cards)
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(player->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->set_target_player_id(player->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    for (const Server_Card *card : cards) {
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+    }
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    const auto code = player->processGameCommand(command, rc, ges);
+    ges.sendToGame(game);
+    return code;
+}
+
+TEST_F(EnterUnderChosenTest, OneRefusedCardInAMultiCardMoveLeavesTheOthersMoving)
+{
+    startGame();
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::HAND);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(abby, nullptr);
+    ASSERT_NE(bear, nullptr);
+    CardToMove moveAbby;
+    moveAbby.set_card_id(abby->getId());
+    CardToMove moveBear;
+    moveBear.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(mutators::moveCard(players[0], ges, players[0]->getZones().value(ZoneNames::HAND), {&moveAbby, &moveBear},
+                                 players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(abby->getZone()->getName(), QString(ZoneNames::HAND)) << "the refused card stays in hand";
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr);
+    }
+    EXPECT_NE(onTable(players[0], "Test Bear"), nullptr)
+        << "the legal card still moves; it is in " << bear->getZone()->getName().toStdString();
+}
+
+TEST_F(EnterUnderChosenTest, EveryCardRefusedReturnsOkAndMovesNothing)
+{
+    startGame();
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::HAND);
+    Server_Card *captive = put(players[0], "Test Captive", ZoneNames::HAND);
+    ASSERT_NE(abby, nullptr);
+    ASSERT_NE(captive, nullptr);
+    // Pinned: a fully refused move answers RespOk (the refusal notices are the report), not an error code.
+    EXPECT_EQ(moveFromHand(game, players[0], {abby, captive}), Response::RespOk);
+    EXPECT_GE(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    EXPECT_EQ(abby->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_EQ(captive->getZone()->getName(), QString(ZoneNames::HAND));
 }
