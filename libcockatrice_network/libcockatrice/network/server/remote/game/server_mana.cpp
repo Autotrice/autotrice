@@ -4118,11 +4118,13 @@ QString ManaTapper::undo(Server_Game *game,
         // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being
         // foretold).
         Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
-        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
+        Server_CardZone *hand = player->getZones().value(record.plotFromLibrary ? ZoneNames::DECK : ZoneNames::HAND,
+                                                         nullptr);
         if (exiled && hand && exiled->getCard(record.cardId)) {
             CardToMove back;
             back.set_card_id(record.cardId);
-            mutators::moveCard(player, ges, exiled, {&back}, hand, int(hand->getCards().size()), 0);
+            mutators::moveCard(player, ges, exiled, {&back}, hand,
+                               record.plotFromLibrary ? 0 : int(hand->getCards().size()), 0);
         }
     }
     if (record.companionRecorded && record.kind == ManaRecord::PayCost) {

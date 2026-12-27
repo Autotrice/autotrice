@@ -210,6 +210,8 @@ struct ManaRecord
     /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
     /// returns the card to hand, while it is still there plotted.
     bool plotRecorded = false;
+    /// PLOT-ZONE: the plotted card came off the top of the library; undoing puts it back there instead of to hand.
+    bool plotFromLibrary = false;
     /// PayCost (COMPANION): the payment was the {3} for putting companion `cardId` into the payer's hand from the
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
     bool companionRecorded = false;
