@@ -4614,6 +4614,7 @@ struct ChainFlow
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool lostLifePlanned = false;   ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
     bool insideSpellCast = false;   ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool insideDies = false;        ///< the chain is the Execute$ of a Mode$ ChangesZone dies trigger
     bool triggerLifeAmount = false; ///< the host trigger carries TriggerCount$LifeAmount (LifeGained/LifeLost/PayLife)
     bool sacRecorded = false;       ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;    ///< ... and the card it returns to hand (Returned)
@@ -5778,11 +5779,16 @@ void checkChain(const CardFace &face,
         const QString &api = ability.api;
         const QString name = api.toLower();
         const EffectCheck *registered = EffectRegistry::instance().find(api);
-        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about; any other
-        // chain has no such spell for the server to remember.
+        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about, or the card
+        // a dies trigger is about (as the object it became, once an earlier link moved it); any other chain has no
+        // such card for the server to remember.
         if (api == QLatin1String("Effect") &&
             ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCard") &&
-            !flow.insideSpellCast) {
+            !flow.insideSpellCast &&
+            // The dying card is judged in the zone it ends in when the effect applies, by the zone `ForgetOnMoved$`
+            // watches: a dies trigger whose effect does not watch exile has nothing to keep it to.
+            !(flow.insideDies &&
+              ability.param(QStringLiteral("ForgetOnMoved")).trimmed() == QLatin1String("Exile"))) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
         // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.
@@ -7516,6 +7522,7 @@ bool staticLineRuns(const CardFace &face,
     flow.remembers = remembers;
     flow.remembersCards = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.insideDies = spec.event == TriggerSpec::Event::Dies;
     flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
@@ -7798,6 +7805,7 @@ void checkTrigger(const CardFace &face,
     // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
     flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.insideDies = spec.event == TriggerSpec::Event::Dies;
     flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
     CardFace chainFace = face;
