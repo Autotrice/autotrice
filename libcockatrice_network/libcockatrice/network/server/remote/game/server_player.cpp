@@ -104,6 +104,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/choose_spec.h>
@@ -1145,6 +1146,43 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
     return out;
 }
 
+/// PLOT-ZONE (CR 702.170): whether a permanent @p player controls says the top card of their library may be plotted
+/// (`Mode$ PlotZone`, Fblthp) and gives it Plot (`AffectedZone$ Library | AddKeyword$ Plot:CardManaCost`). @p face is
+/// the card's own face: a `nonLand` selector excludes a land.
+bool libraryPlotAllowed(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Player *player,
+                        const rules::CardFace &face)
+{
+    const bool isLand = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Land"));
+    for (const Server_Player *participant : serverrules::livePlayers(game)) {
+        if (participant != player) {
+            continue;
+        }
+        const Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
+                continue;
+            }
+            const rules::CardFace *host = serverrules::faceOf(library, permanent);
+            if (!host) {
+                continue;
+            }
+            bool zoneStatic = false;
+            bool grant = false;
+            for (const rules::ScriptAbility &st : host->statics) {
+                const rules::PlotZoneStatic plotZone = rules::PlotZoneStatic::parse(st);
+                zoneStatic = zoneStatic || (plotZone.isSupported() && (!plotZone.nonLand || !isLand));
+                grant = grant || rules::LibraryPlotGrant::parse(st).isSupported();
+            }
+            if (zoneStatic && grant) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
 {
     return specialActionStaticsFor(game, library, player, rules::SpellAbilityFacts::SpecialAction::Plot,
@@ -1522,15 +1560,25 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
     // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
     // the cost and returns the card to hand. Any other move of the card ends it.
-    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
-        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
-        targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
-        !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
+    // PLOT-ZONE: the top card of the library is plotted the same way when a PlotZone static allows it.
+    const bool fromLibraryTop = startzone->getName() == ZoneNames::DECK && cardStruct.position == 0;
+    if (game->getAutomateCardEffects() &&
+        (startzone->getName() == ZoneNames::HAND || fromLibraryTop) && targetzone->getName() == ZoneNames::EXILE &&
+        startzone->getPlayer() == this && targetzone->getPlayer() == this && !card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             if (choice) {
-                const rules::AltCastSpec plot =
+                rules::AltCastSpec plot =
                     rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
+                if (fromLibraryTop) {
+                    const rules::CardFace &face = choice.script->faces[choice.face];
+                    plot = rules::AltCastSpec();
+                    if (!face.manaCost.isEmpty() && libraryPlotAllowed(game, *library, this, face)) {
+                        plot.kind = rules::AltCastSpec::Plot;
+                        plot.cost = rules::Cost::parse(face.manaCost);
+                    }
+                }
                 const int phase = game->getActivePhase(); // the two main phases are 3 and 9
                 if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
                     (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
@@ -1553,6 +1601,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         record.cardId = card->getId();
                         record.cardName.clear();
                         record.plotRecorded = true;
+                        record.plotFromLibrary = fromLibraryTop;
                         recordManaAction(record);
                         notice.set_notice_type(Event_GameLogNotice::COST_PAID);
                         notice.set_value(paid.spend.spend.total());

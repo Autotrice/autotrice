@@ -3,6 +3,7 @@
 #include "script_support.h"
 
 #include "alt_cast_spec.h"
+#include "play_permission_static.h"
 #include "animate_spec.h"
 #include "attach_spec.h"
 #include "begin_phase_skip.h"
@@ -7034,6 +7035,13 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
                 !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
                 reasons.append(QStringLiteral("static:ManaBurn:") + key);
             }
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("PlotZone")) {
+        // PLOT-ZONE: the top card of the controller's library may be plotted (read by Server_Player::onCardBeingMoved).
+        for (const QString &reason : PlotZoneStatic::parse(ability).reasons) {
+            reasons.append(QStringLiteral("static:PlotZone:") + reason);
         }
         return;
     }

@@ -519,7 +519,9 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
               int(ReplacementSpec::LifeGainEvent));
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DrawCards")).events,
               int(ReplacementSpec::DrawEvent));
-    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events, 0);
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events,
+              int(ReplacementSpec::TransformEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ AssembleContraption")).events, 0);
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility()).reason(), QStringLiteral("replacement:?"));
 }
 

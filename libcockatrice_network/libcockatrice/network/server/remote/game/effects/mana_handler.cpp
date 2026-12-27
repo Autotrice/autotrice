@@ -450,11 +450,68 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Mana"), QStringLiteral("DrainMana"), QStringLiteral("ActivateAbility")};
+        return {QStringLiteral("Mana"), QStringLiteral("ManaReflected"), QStringLiteral("DrainMana"),
+                QStringLiteral("ActivateAbility")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ManaReflected")) {
+            // t8-1060: `Valid$ Defined.Imprinted` (Omnath, Locus of All): the colours of the cards this resolve (or the
+            // source permanent) imprinted, offered as `Produced$ Combo <colours>`. No coloured card: no mana.
+            if (!ctx.library) {
+                return QStringLiteral("the imprinted colours can't be read here; add the mana by hand");
+            }
+            QList<Server_Card *> cards = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>();
+            if (ctx.sourcePermanent) {
+                for (Server_Card *card : ctx.sourcePermanent->getImprintedCards()) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
+            QString colours;
+            for (const Server_Card *card : cards) {
+                if (!card || card->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+                if (!facts.colorsKnown) {
+                    return QStringLiteral("the colours of the imprinted card can't be read; add the mana by hand");
+                }
+                for (const auto &c : {std::pair<const char *, QChar>{"White", 'W'},
+                                      {"Blue", 'U'},
+                                      {"Black", 'B'},
+                                      {"Red", 'R'},
+                                      {"Green", 'G'}}) {
+                    if (facts.colors.contains(QString::fromLatin1(c.first)) && !colours.contains(c.second)) {
+                        colours.append(c.second);
+                    }
+                }
+            }
+            if (colours.isEmpty()) {
+                return {};
+            }
+            QString ordered;
+            for (const QChar c : QStringLiteral("WUBRG")) {
+                if (colours.contains(c)) {
+                    ordered.append(c);
+                }
+            }
+            rules::ScriptAbility mana;
+            mana.kind = link.kind;
+            mana.api = QStringLiteral("Mana");
+            mana.params = {
+                {QStringLiteral("Produced"),
+                 QStringLiteral("Combo ") + ordered.split(QString(), Qt::SkipEmptyParts).join(QLatin1Char(' '))},
+                {QStringLiteral("Amount"), link.param(QStringLiteral("Amount"), QStringLiteral("1"))}};
+            for (const char *key : {"Defined", "RestrictValid"}) {
+                if (link.has(QString::fromLatin1(key))) {
+                    mana.params.append({QString::fromLatin1(key), link.param(QString::fromLatin1(key))});
+                }
+            }
+            return plan(mana, ctx, out);
+        }
         if (link.api == QLatin1String("ActivateAbility")) {
             if (link.param(QStringLiteral("Type")).trimmed() != QLatin1String("Land") ||
                 link.param(QStringLiteral("ManaAbility")).trimmed() != QLatin1String("True")) {

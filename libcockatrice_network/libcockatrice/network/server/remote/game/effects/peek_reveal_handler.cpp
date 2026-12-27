@@ -252,6 +252,9 @@ public:
             ctx.remembered->produced = true;
         }
         out.effects.append(effects);
+        if (imprintRevealed) {
+            ctx.remembered->imprintedProduced = true; // a gate on the imprinted cards reads "none" rather than refusing
+        }
         if (imprintRevealed && !toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
             if (sourceOnTable) {
