@@ -172,8 +172,8 @@ QStringList unsupportedOf(const Cost &cost, bool allowRollDice)
         return {QStringLiteral("cost:no-cost")};
     }
     // One die at most: CostPayer rolls a single `RollDice<1/SIDES/NAME>` part, and only for an activated ability.
-    const qsizetype dice = std::count_if(cost.parts.begin(), cost.parts.end(),
-                                         [](const CostPart &p) { return p.isRollDice(); });
+    const qsizetype dice =
+        std::count_if(cost.parts.begin(), cost.parts.end(), [](const CostPart &p) { return p.isRollDice(); });
     QStringList reasons = cost.unsupportedReasons(allowRollDice && dice <= 1);
     // needsOf() is only trusted once the shard kinds are all v1 ones (X already has a reason).
     if (reasons.isEmpty() && (!cost.mana.valid || !needsOf(cost.mana).valid)) {
@@ -193,24 +193,32 @@ int lifeOf(const Cost &cost)
     return life;
 }
 
-/// The part of @p spend that can pay a fixed @p type pip when no conversion is in play: a convoked colourless creature
-/// is in the pool as a unit of {C} but is not colourless mana, so it can pay generic only (CR 702.51a).
+/// How many of @p units literal (convoked) units of @p type may pay a fixed pip of that type. The one place for the
+/// {C} rule: a {C} pip is paid only with colourless mana (CR 107.4c), and a convoked creature is tapped instead of
+/// paying mana (CR 702.51a), so a colourless creature's {C} unit pays generic only. Any other unit pays its own colour.
+int literalPaysFixed(int type, int units)
+{
+    return type == ManaPool::indexOf(QLatin1Char('C')) ? 0 : units;
+}
+
+/// The part of @p spend that can pay a fixed @p type pip when no conversion is in play: the mana itself, plus the
+/// literal units that literalPaysFixed lets pay it.
 int fixedSupply(int type, const ManaPool &spend, const ManaConversion &conversion)
 {
     const int own = spend.at(type);
-    return type == ManaPool::indexOf(QLatin1Char('C')) ? own - qBound(0, conversion.literal.at(type), own) : own;
+    const int literal = qBound(0, conversion.literal.at(type), own);
+    return own - literal + literalPaysFixed(type, literal);
 }
 
-/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour (never a
-/// {C} pip: a colourless creature pays generic only, CR 702.51a) first and generic mana after; @p spend is left with
-/// the mana. A literal unit with nothing to pay stays out of both.
+/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour (as far as
+/// literalPaysFixed allows) first and generic mana after; @p spend is left with the mana. A literal unit with nothing
+/// to pay stays out of both.
 Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &used)
 {
     ManaPool here;
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
         here.at(i) = qBound(0, literal.at(i), spend.at(i));
-        // A creature is colourless, not colourless mana: it can't pay a {C} shard, only generic (CR 702.51a).
-        const int own = i == ManaPool::indexOf(QLatin1Char('C')) ? 0 : qMin(here.at(i), alt.fixed.at(i));
+        const int own = qMin(literalPaysFixed(i, here.at(i)), alt.fixed.at(i));
         alt.fixed.at(i) -= own;
         spend.at(i) -= here.at(i);
         used.at(i) = own;

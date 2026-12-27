@@ -1,5 +1,7 @@
 /** @file t8_1018_convoke_colorless_pip_test.cpp
- *  @brief A convoked creature pays generic mana or a pip of its colour, never a {C} pip (CR 702.51a, 107.4c).
+ *  @brief A convoked creature pays generic mana or a pip of its colour, never a {C} pip: {C} is paid only with
+ *         colourless mana (CR 107.4c), and convoke taps a creature for a coloured pip of its colour or for generic
+ *         mana (CR 702.51a), which a colourless creature has none of.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -23,6 +25,7 @@
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -339,9 +342,22 @@ TEST_F(ConvokeColorlessPipTest, ACreatureCannotPayAColourlessPip)
     ASSERT_TRUE(spell && golem1 && golem2 && bear);
     GameEventStorage ges;
     // {2}{C}: three creatures can pay only the {2}; the {C} stays unpaid and nothing is tapped.
+    const QStringList pools = {"w", "u", "b", "r", "g", "x"};
+    QList<int> before;
+    for (const QString &name : pools) {
+        before.append(pool(p, name));
+    }
     Paid paid = pay(p, spell, ges, Pay{.convoke = {golem1->getId(), golem2->getId(), bear->getId()}});
+    ASSERT_TRUE(paid.hasResponse);
+    EXPECT_EQ(paid.code, Response::RespOk);
     EXPECT_FALSE(paid.response.paid());
-    EXPECT_EQ(paid.response.issues_size() > 0, true);
+    // The only issue is the one {C} the creatures can't pay.
+    ASSERT_EQ(paid.response.issues_size(), 1);
+    EXPECT_EQ(paid.response.issues(0), "the pool is 1 mana short");
+    for (int i = 0; i < pools.size(); ++i) {
+        EXPECT_EQ(pool(p, pools[i]), before[i]) << "mana spent from " << pools[i].toStdString();
+    }
+    EXPECT_EQ(spell->getZone(), zone(p, ZoneNames::STACK));
     EXPECT_FALSE(golem1->getTapped());
     EXPECT_FALSE(golem2->getTapped());
     EXPECT_FALSE(bear->getTapped());
