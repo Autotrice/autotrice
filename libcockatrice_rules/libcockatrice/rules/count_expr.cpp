@@ -703,6 +703,17 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 seen.controlledByTriggeredAttacker =
                     board.battlefieldControllers[i] == *board.triggeredAttackerControllerId;
             }
+            if (!offField && board.triggeredAttackers && seen.identity != 0 && !seen.combat.triggeredAttackersKnown) {
+                // `TriggeredAttackers`: the declaration's attackers the trigger offer recorded, matched by card.
+                seen.combat.triggeredAttackersKnown = true;
+                seen.combat.isTriggeredAttacker = false;
+                for (const CardFacts &attacker : *board.triggeredAttackers) {
+                    seen.combat.isTriggeredAttacker = seen.combat.isTriggeredAttacker || attacker.identity == seen.identity;
+                }
+            }
+            if (node.selector.usesX() && node.selector.xVar == QLatin1String("ChosenNumber") && board.chosenNumber) {
+                seen.xValue.reset(); // a battlefield card's own X is not the chosen number the selector is bound to
+            }
             const Match m = node.selector.matches(seen);
             if (m == Match::Unknown) {
                 return false;
@@ -2207,7 +2218,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = node.number;
             break;
         case Node::Cards:
-            value = countCards(node, board);
+            if (node.selector.usesX() && node.selector.xVar == QLatin1String("ChosenNumber") && board.chosenNumber) {
+                // `powerEQChosen` in a Count$Valid selector: the number the source kept as it entered.
+                Node bound = node;
+                bound.selector.bindX(*board.chosenNumber);
+                value = countCards(bound, board);
+            } else {
+                value = countCards(node, board);
+            }
             break;
         case Node::Devotion:
             value = countDevotion(node, board);

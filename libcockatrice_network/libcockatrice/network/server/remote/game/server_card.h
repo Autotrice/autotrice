@@ -852,6 +852,8 @@ struct OfferedMember
     int originId = -1;
     /// Last known information (CR 113.7a): the player the source had chosen when the member was put on the stack.
     int chosenPlayerId = -1;
+    /// Last known information: the number the source had chosen when the member was put on the stack (`powerEQChosen`).
+    std::optional<int> chosenNumber;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -2674,7 +2676,8 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId};
+        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId,
+                rules.offeredChosenNumber};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2686,7 +2689,7 @@ public:
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
         rules.offeredSourceZoneChanges = -1;
-        rules.offeredChosenNumber.reset();
+        rules.offeredChosenNumber = next.chosenNumber;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
         offeredChosenPlayerId = next.chosenPlayerId;
@@ -2699,7 +2702,7 @@ public:
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
         rules.offeredSourceZoneChanges = -1;
-        rules.offeredChosenNumber.reset();
+        rules.offeredChosenNumber = member.chosenNumber;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
         offeredChosenPlayerId = member.chosenPlayerId;

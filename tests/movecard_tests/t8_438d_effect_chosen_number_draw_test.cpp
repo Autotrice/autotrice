@@ -25,7 +25,9 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -108,6 +110,49 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"squall", "Name:Test Squall\nManaCost:2 R W\nTypes:Legendary Creature Human Knight\nPT:3/3\n"
+               "K:ETBReplacement:Other:ChooseNumber\n"
+               "SVar:ChooseNumber:DB$ ChooseNumber | Defined$ You\n"
+               "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent | "
+               "ValidAttackers$ Creature.powerEQChosen,Creature.toughnessEQChosen | "
+               "TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
+               "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredAttackedTarget | NumDmg$ X | "
+               "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"
+               "SVar:X:Count$CardPower\n"
+               "SVar:Y:Count$Valid Creature.TriggeredAttackers+powerEQChosen,"
+               "Creature.TriggeredAttackers+toughnessEQChosen\n"},
+    {"squall2", "Name:Test Squall Two\nManaCost:2 R W\nTypes:Legendary Creature Human Knight\nPT:3/3\n"
+                "K:ETBReplacement:Other:ChooseNumber\n"
+                "SVar:ChooseNumber:DB$ ChooseNumber | Defined$ You\n"
+                "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent | "
+                "ValidAttackers$ Creature.powerEQChosen,Creature.toughnessEQChosen | "
+                "TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
+                "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredAttackedTarget | NumDmg$ X\n"
+                "SVar:X:Count$CardPower\n"},
+    {"squall3", "Name:Test Squall Three\nManaCost:2 R W\nTypes:Legendary Creature Human Knight\nPT:3/3\n"
+                "K:ETBReplacement:Other:ChooseNumber\n"
+                "SVar:ChooseNumber:DB$ ChooseNumber | Defined$ You\n"
+                "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent | "
+                "ValidAttackers$ Creature.powerEQChosen,Creature.toughnessEQChosen | "
+                "TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
+                "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredAttackedTarget | NumDmg$ X | "
+                "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"
+                "SVar:X:Count$CardPower\n"
+                "SVar:Y:Count$Valid Creature.TriggeredAttackers\n"},
+    {"squall4", "Name:Test Squall Four\nManaCost:2 R W\nTypes:Legendary Creature Human Knight\nPT:3/3\n"
+                "K:ETBReplacement:Other:ChooseNumber\n"
+                "SVar:ChooseNumber:DB$ ChooseNumber | Defined$ You\n"
+                "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent | "
+                "ValidAttackers$ Creature.powerEQChosen,Creature.toughnessEQChosen | "
+                "TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
+                "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredAttackedTarget | NumDmg$ X | "
+                "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"
+                "SVar:X:Count$CardPower\n"
+                "SVar:Y:Count$Valid Creature.powerEQChosen,Creature.toughnessEQChosen\n"},
+    {"a23", "Name:Test Two Three\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
+    {"a32", "Name:Test Three Two\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
+    {"a44", "Name:Test Four Four\nManaCost:3 G\nTypes:Creature Bear\nPT:4/4\n"},
+    {"a22", "Name:Test Two Two\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
     {"divination", "Name:Test Divination\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 2\n"},
     // Aladdin's Lamp, made up under another name and with a fixed number.
@@ -127,7 +172,8 @@ const char *kTokenScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lamp", "Test Cantrip", "Test Divination"}) {
+    for (const char *name : {"Test Lamp", "Test Cantrip", "Test Divination", "Test Squall", "Test Squall Two", "Test Squall Three", "Test Squall Four", "Test Two Three",
+                             "Test Four Four", "Test Two Two", "Test Three Two"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -377,3 +423,162 @@ TEST(T8438dEffectChosenNumberDraw, AladdinsLampIsRead)
     }
     EXPECT_TRUE(problems.isEmpty()) << problems.join(QStringLiteral(" ; ")).toStdString();
 }
+
+namespace
+{
+const char *kSquall = "Name:Test Squall\nManaCost:2 R W\nTypes:Legendary Creature Human Knight\nPT:3/3\n"
+                      "K:ETBReplacement:Other:ChooseNumber\n"
+                      "SVar:ChooseNumber:DB$ ChooseNumber | Defined$ You\n"
+                      "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent | "
+                      "ValidAttackers$ Creature.powerEQChosen,Creature.toughnessEQChosen | "
+                      "TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
+                      "SVar:TrigDealDamage:DB$ DealDamage | Defined$ TriggeredAttackedTarget | NumDmg$ X | "
+                      "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE1\n"
+                      "SVar:X:Count$CardPower\n"
+                      "SVar:Y:Count$Valid Creature.TriggeredAttackers+powerEQChosen,"
+                      "Creature.TriggeredAttackers+toughnessEQChosen\n";
+} // namespace
+
+TEST(T8972SquallChosenAttackers, ScriptIsFullySupported)
+{
+    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kSquall)).faces[0]);
+    QStringList problems = support.vetoReasons;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        if (!ability.supported) {
+            problems.append(ability.source + QLatin1Char(' ') + ability.api + QLatin1Char(':') +
+                            ability.reasons.join(QLatin1Char('|')));
+        }
+    }
+    EXPECT_TRUE(problems.isEmpty()) << problems.join(QStringLiteral(" ; ")).toStdString();
+}
+
+namespace
+{
+class SquallTest : public LampDrawTest
+{
+protected:
+    Response::ResponseCode send(Server_Player *player, GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    /// Squall enters under player 0's control and its controller chooses @p number.
+    Server_Card *enterSquall(int number, const char *name = "Test Squall")
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        EXPECT_EQ(send(players[0], command), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        EXPECT_NE(pending, nullptr);
+        if (!pending) {
+            return nullptr;
+        }
+        Command_PromptResponse response;
+        response.set_prompt_id(pending->promptId);
+        response.add_amount(number);
+        GameCommand answerCommand;
+        answerCommand.MutableExtension(Command_PromptResponse::ext)->CopyFrom(response);
+        auto *responder = qobject_cast<Server_Player *>(game->getPlayers().value(pending->responderId));
+        EXPECT_EQ(send(responder, answerCommand), Response::RespOk);
+        return zone(players[0], ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    Response::ResponseCode declare(Server_Card *card, int defender)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode confirm()
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    QList<Server_Card *> offers() const
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    /// Attackers by name: each goes to the player index given; returns the offered Squall triggers.
+    QList<Server_Card *> attack(const QList<QPair<QString, int>> &attackers)
+    {
+        game->setActivePhase(5); // declare attackers
+        for (const auto &[name, defender] : attackers) {
+            Server_Card *creature = put(players[0], name);
+            EXPECT_EQ(declare(creature, players[defender]->getPlayerId()), Response::RespOk);
+        }
+        EXPECT_EQ(confirm(), Response::RespOk);
+        return offers();
+    }
+};
+
+TEST_F(SquallTest, MatchingAttackerDealsSquallsPowerOnce)
+{
+    startGame();
+    ASSERT_NE(enterSquall(3), nullptr);
+    const int before = life(players[1]);
+    const QList<Server_Card *> offered = attack({{"Test Two Three", 1}, {"Test Four Four", 1}});
+    ASSERT_EQ(offered.size(), 1) << gaps().join(QLatin1Char('\n')).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offered.first(), ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before - 3) << gaps().join(QLatin1Char('\n')).toStdString()
+                                            << " pending=" << (game->getPendingResolve() != nullptr)
+                                            << " offers=" << offers().size();
+}
+
+TEST_F(SquallTest, NoMatchingAttackerOffersNothing)
+{
+    startGame();
+    ASSERT_NE(enterSquall(3), nullptr);
+    EXPECT_EQ(attack({{"Test Two Two", 1}, {"Test Four Four", 1}}).size(), 0);
+}
+
+TEST_F(SquallTest, EachAttackedOpponentWithAMatchingAttackerGetsItsOwnTrigger)
+{
+    startGame();
+    ASSERT_NE(enterSquall(3), nullptr);
+    const int before1 = life(players[1]);
+    const int before2 = life(players[2]);
+    const QList<Server_Card *> offered = attack({{"Test Two Three", 1}, {"Test Three Two", 2}, {"Test Four Four", 2}});
+    // One token stands for both attacked opponents' triggers (G1a grouping); each resolve takes the next one.
+    ASSERT_EQ(offered.size(), 1) << gaps().join(QLatin1Char('\n')).toStdString();
+    for (int i = 0; i < 2 && !offers().isEmpty(); ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offers().first(), ges), Response::RespOk);
+    }
+    EXPECT_TRUE(offers().isEmpty());
+    EXPECT_EQ(life(players[1]), before1 - 3);
+    EXPECT_EQ(life(players[2]), before2 - 3);
+}
+} // namespace
