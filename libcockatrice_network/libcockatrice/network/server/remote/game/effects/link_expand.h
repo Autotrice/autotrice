@@ -123,6 +123,8 @@ struct ExpansionState
     bool lateUnlessAllowed = true;
     /// t8-796a: the late link's SubAbility$ links already sit in the chain, so they are not expanded again.
     bool noFollowSubs = false;
+    /// t8-995b: the stored answers this expansion has taken, for a segment that expands a link late and counts them.
+    int answersTaken = 0;
     /// t8-796b: the caster's energy the plan so far holds (what earlier planned links gave or took), for the late link:
     /// its chain starts empty, so the earlier links are not summed from it.
     int plannedEnergyBase = 0;
