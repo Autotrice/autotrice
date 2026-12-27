@@ -1171,11 +1171,11 @@ TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAManaAbilityOffersNothing)
     Server_Card *filter = place(players[0], "Test Filter", ZoneNames::TABLE);
     ASSERT_NE(palace, nullptr);
     ASSERT_NE(filter, nullptr);
-    activateCmd(players[0], filter, 0); // a mana ability is tapped for mana, not put on a stack (CR 605.3b)
+    // A mana ability is tapped for mana, never put on a stack (CR 605.3b): activating it as a stack object is refused,
+    // so there is no ability whose cost the Palace's mana could be spent on.
+    EXPECT_NE(activateCmd(players[0], filter, 0), Response::RespOk);
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
-        if (card->isOfferedAbility()) {
-            payWith(players[0], card, {palace});
-        }
+        EXPECT_FALSE(card->isOfferedAbility()) << "a mana ability left a stack object: " << card->getName().toStdString();
     }
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
