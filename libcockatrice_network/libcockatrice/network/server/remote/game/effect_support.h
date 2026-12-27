@@ -199,6 +199,36 @@ bool evalAmount(const QString &text,
                 int *out,
                 const Server_Player *readableHand = nullptr);
 
+/// An amount read from an ability parameter. @c computed is true when it came from an SVar or `Count$...` rather
+/// than a plain integer, so a caller can treat 0 differently ("worked out to nothing" versus "written as 0").
+struct Amount
+{
+    int value = 0;
+    bool computed = false;
+};
+
+/// Reads @p key of @p link (@p fallback when absent): a plain integer, or an X / SVar / `Count$...` amount worked out
+/// through @p ctx. Empty when it can't be worked out; unknown is never a silent 0. The one reader a handler uses
+/// instead of `link.param(...).toInt()`.
+inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
+                                        const QString &key,
+                                        const EffectPlanContext &ctx,
+                                        const QString &fallback = {})
+{
+    bool plain = false;
+    Amount amount;
+    amount.value = link.param(key, fallback).trimmed().toInt(&plain);
+    if (plain) {
+        return amount;
+    }
+    amount.value = 0;
+    if (!amountOf(link, key, ctx, &amount.value, fallback)) {
+        return std::nullopt;
+    }
+    amount.computed = true;
+    return amount;
+}
+
 /// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
 /// is there but can't be worked out (the caller refuses and the effect stays manual).
 inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
