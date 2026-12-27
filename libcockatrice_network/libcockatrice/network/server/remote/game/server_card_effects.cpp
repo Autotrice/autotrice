@@ -15358,9 +15358,47 @@ QString runResolveSegment(SegmentContext &seg,
             dealExcessToPlayer = nullptr;
             damageLinkRetired = retiredEffects;
             int amount = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), handlerContext, &amount)) {
+            // T8-991: a pass's `CardsDrawn` count is read for the pass player with the draws planned so far (this
+            // pass's own included) added to the turn history.
+            EffectPlanContext damageAmountContext = handlerContext;
+            int drawnThisPass = 0;
+            if (link.param(QStringLiteral("NumDmg")).trimmed() == QLatin1String("TargetedPlayer$CardsDrawn")) {
+                const auto here = repeatPass.constFind(linkIndex);
+                if (here != repeatPass.constEnd()) {
+                    Server_Player *drawer = seg.repeatPassPlayers.value(here->first).value(here->second, nullptr);
+                    if (!drawer) {
+                        return QStringLiteral("this spell has no damage amount the server can read");
+                    }
+                    damageAmountContext.targetPlayer = drawer;
+                    drawnThisPass = int(plannedDrawn.value(drawer).size()) + chainUse.drawn.value(drawer);
+                    // An earlier link of the pass that moved cards into the library (a hand shuffled in) leaves more
+                    // to draw than the library held when the pass was planned: the draws step asks for them all.
+                    bool refilled = false;
+                    for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
+                        refilled = refilled || linkTouchesLibrary(supportedLinks.at(earlier));
+                    }
+                    if (refilled) {
+                        int requested = chainUse.drawn.value(drawer);
+                        for (const Step &each : steps) {
+                            if (each.kind == Step::Draw && each.players.contains(drawer)) {
+                                requested += each.amount;
+                            }
+                        }
+                        // A library still short after the refill yields only the cards it holds: the library and the
+                        // hand that was shuffled into it.
+                        const auto sizeOf = [&](const QString &zone) {
+                            const Server_CardZone *z = drawer->getZones().value(zone);
+                            return z ? int(z->getCards().size()) : 0;
+                        };
+                        const int available = sizeOf(ZoneNames::DECK) + sizeOf(ZoneNames::HAND);
+                        drawnThisPass = qMax(drawnThisPass, qMin(requested, available));
+                    }
+                }
+            }
+            if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), damageAmountContext, &amount)) {
                 return QStringLiteral("this spell has no damage amount the server can read");
             }
+            amount += drawnThisPass;
             auto damagePlayers = [&](const QList<Server_Player *> &affected, int hurtAmount) {
                 for (const Server_Player *p : affected) {
                     if (!p->hasLifeCounter()) {
