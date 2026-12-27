@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -111,6 +112,13 @@ const char *kScripts[][2] = {
                "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
                "ConditionPresent$ Card.ControlledBy ParentTarget | Execute$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
+    // The IsPresent spelling of the same control read is judged at plan time, so it stays refused too.
+    {"robot4", "Name:Test Robot Four\nManaCost:2 W\nTypes:Legendary Artifact Creature Robot\nPT:2/2\n"
+               "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent | SubAbility$ DBImmediateTrigger | "
+               "SpellDescription$ Target opponent gains control of CARDNAME.\n"
+               "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | IsPresent$ Card.ControlledBy ParentTarget | "
+               "PresentDefined$ Self | Execute$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
 };
 
 std::string makeDeck()
@@ -118,6 +126,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Robot Two", "main");
     deck.addCard("Test Robot Three", "main");
+    deck.addCard("Test Robot Four", "main");
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -341,6 +350,24 @@ TEST_F(T81043ImmediateTriggerControlledByParentTargetTest, OtherControlReadingGa
     GameEventStorage ges;
     EXPECT_NE(activate(players[0], robot, players[1], ges), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(robot));
+}
+
+TEST_F(T81043ImmediateTriggerControlledByParentTargetTest, IsPresentControlReadStaysRefused)
+{
+    startGame();
+    Server_Card *robot = put(players[0], "Test Robot Four");
+    ASSERT_NE(robot, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(activate(players[0], robot, players[1], ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(robot));
+    bool recorded = false;
+    QStringList seen;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        seen << gap.code + QStringLiteral(": ") + gap.detail;
+        recorded = recorded || (gap.card == robot->getName() &&
+                                (gap.code + gap.detail).contains(QStringLiteral("ImmediateTrigger.IsPresent")));
+    }
+    EXPECT_TRUE(recorded) << seen.join(QStringLiteral(" | ")).toStdString();
 }
 
 TEST_F(T81043ImmediateTriggerControlledByParentTargetTest, CardTargetedParentLinkStaysRefused)

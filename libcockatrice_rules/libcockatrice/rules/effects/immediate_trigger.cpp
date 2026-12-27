@@ -284,7 +284,10 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         } else {
             const QString present = ability.param(QStringLiteral("IsPresent")).trimmed();
             const ValidSelector sel = ValidSelector::parse(present);
-            if (present.isEmpty() || !sel.isSupported()) {
+            // Who controls the source is read at plan time, before an earlier GainControl link has run; only the
+            // ConditionPresent$ shape above is deferred to the offer, so this spelling of the read stays refused.
+            if (present.isEmpty() || !sel.isSupported() ||
+                present.contains(QLatin1String("ControlledBy ParentTarget"))) {
                 reasons.append(QStringLiteral("param:ImmediateTrigger.IsPresent"));
             }
             if (ability.has(QStringLiteral("PresentCompare"))) {
