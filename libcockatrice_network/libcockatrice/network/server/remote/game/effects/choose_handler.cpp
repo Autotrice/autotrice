@@ -207,8 +207,8 @@ private:
 
 /// A closing ChooseDirection of a trigger (Mystic Barrier): the latest choice is kept on the source permanent,
 /// replacing the one before, for its `DefenderNotNearestToYouInChosenDirection` CantAttack static. Undone by the one
-/// undo step that restores the direction held before. Which Barrier's direction applies (NonStackingEffect) is worked out
-/// where the static is read (server_combat_restrictions.cpp), so no other permanent is written here.
+/// undo step that restores the direction held before. Which Barrier's direction applies (NonStackingEffect) is worked
+/// out where the static is read (server_combat_restrictions.cpp), so no other permanent is written here.
 class KeepChosenDirectionEffect : public PlannedEffect
 {
 public:

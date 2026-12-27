@@ -656,9 +656,8 @@ public:
                 (ctx.isLeaving && ctx.isLeaving(whileSourceCard))) {
                 return {};
             }
-            if (spec.loseControlCondition &&
-                (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
-                 whileSourceCard->getZone()->getPlayer() != ctx.caster)) {
+            if (spec.loseControlCondition && (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
+                                              whileSourceCard->getZone()->getPlayer() != ctx.caster)) {
                 return {};
             }
             if (spec.untapCondition && !whileSourceCard->getTapped()) {
@@ -684,9 +683,10 @@ public:
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = massTake || spec.randomPlayer                   ? 0
-                                : !spec.toOwner && *ctx.remembered->chosenRight ? 1
-                                                                                : int(seats.size()) - 1;
+        const int towardTaker =
+            massTake || spec.randomPlayer ? 0
+            : !spec.toOwner ? int(seats.size()) - serverrules::chosenDirectionSeatStep(*ctx.remembered->chosenRight)
+                            : int(seats.size()) - 1;
         // `ChangeController$ Random`: the draw is among the players still in the game.
         QList<Server_Player *> randomSeats;
         for (Server_Player *seat : seats) {

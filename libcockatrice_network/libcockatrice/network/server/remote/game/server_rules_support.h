@@ -50,6 +50,13 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
+/// Seat offset (in player-id order) of the next player in a chosen direction, as Forge reads it: Left is the seat
+/// after (+1, the default turn order), Right the seat before (-1). Every ChooseDirection reader goes through this.
+inline int chosenDirectionSeatStep(bool right)
+{
+    return right ? -1 : 1;
+}
+
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
 /// enumerates the battlefield through permanentsOf.
@@ -155,7 +162,9 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
 /// (or the card itself) and, for a swap with no source, the partner still there.
 /// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
 /// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
-const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
+                                                    quintptr cardKey,
+                                                    int zoneChangesThen,
                                                     const QList<std::pair<quintptr, int>> &sameEvent);
 
 /// printedFaceOf with a live text-box exchange applied (no ability-loss stripping, so the loss walk itself may read
