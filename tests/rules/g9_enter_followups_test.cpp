@@ -312,3 +312,269 @@ TEST(G9EnterFollowUps, AppliedLinkRefusalsNameTheLink)
     svars.insert("DBTap", "SP$ Draw");
     EXPECT_EQ(reasonOf(parse(face(kSelfMoved, svars))), QStringLiteral("enterFollowUp.DBTap"));
 }
+
+// ---- The refusal reason reaches the card's veto notice: a refused enter says why. ----
+
+// The follow-up reason is the line's label, so checkSupport's veto (the notice a refused enter shows) names it.
+TEST(G9EnterFollowUps, RefusalReasonIsTheVetoReason)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | SubAbility$ DBToken");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    ASSERT_EQ(reasonOf(s), QStringLiteral("followUp.Token"));
+    EXPECT_EQ(s.reason(), QStringLiteral("replacement:Moved.followUp.Token"));
+    const FaceSupport support = checkSupport(f);
+    EXPECT_TRUE(support.vetoed);
+    EXPECT_TRUE(support.vetoReasons.contains(QStringLiteral("replacement:Moved.followUp.Token")))
+        << support.vetoReasons.join(", ").toStdString();
+    // A permanent's line about other entering cards names its own refusal the same way.
+    svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac");
+    svars.insert("Body", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ 1 | "
+                         "SubAbility$ DBTrigger");
+    EXPECT_EQ(parse(face(kOthersMoved, svars)).reason(), QStringLiteral("replacement:Moved.enterFollowUp.notOwnLine"));
+}
+
+// ---- The reflexive trigger's Execute$ chain on the enter path: every link of it, over SubAbility$ too, is judged by
+// the same chain check a reflexive trigger's resolve gets anywhere else, so a link it refuses refuses the enter at
+// the parse gate, before anything enters. ----
+
+// A link the chain check refuses, two links deep in the Execute$ chain.
+TEST(G9EnterFollowUps, RefusedLinkDeepInExecuteChainRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBDeep");
+    svars.insert("DBDeep", "DB$ Draw | Defined$ You | NumCards$ 1 | NotARealKey$ True");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(reasonOf(s).startsWith(QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Draw(")))
+        << reasonOf(s).toStdString();
+    EXPECT_TRUE(reasonOf(s).contains(QStringLiteral("NotARealKey"))) << reasonOf(s).toStdString();
+    EXPECT_TRUE(checkSupport(f).vetoed);
+}
+
+// The first Execute$ link itself refused.
+TEST(G9EnterFollowUps, RefusedFirstExecuteLinkRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBBad");
+    svars.insert("DBBad", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | NotARealKey$ True");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_TRUE(reasonOf(s).startsWith(QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Sacrifice(")))
+        << reasonOf(s).toStdString();
+}
+
+// An Execute$ chain whose every link the chain check reads is read, however deep.
+TEST(G9EnterFollowUps, AcceptedDeepExecuteChainIsRead)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBDrain");
+    svars.insert("DBDrain", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_TRUE(readAsEnteringCounters(s)) << reasonOf(s).toStdString();
+    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
+}
+
+// ---- review of #4416: the Execute$ chain is judged in the reflexive trigger's own scope. A trigger that carries the
+// entering card (`RememberObjects$ Remembered`) hands its chain the carried card and its controller, the forms real
+// Forge reflexive chains read (`TriggerRemembered$CardPower`, Viviens Invocation; `Defined$ RememberedController`).
+// ----
+
+// The chain reads the carried card's power through `TriggerRemembered$CardPower`.
+TEST(G9EnterFollowUps, CarriedCardPowerInExecuteChainIsRead)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDrain | RememberObjects$ Remembered");
+    svars.insert("DBDrain", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X");
+    svars.insert("X", "TriggerRemembered$CardPower");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_TRUE(readAsEnteringCounters(s));
+    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
+}
+
+// The chain reads the carried card's controller as a player (`Defined$ RememberedController`), one link deep too.
+TEST(G9EnterFollowUps, CarriedCardControllerInExecuteChainIsRead)
+{
+    QMap<QString, QString> svars =
+        reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen | RememberObjects$ Remembered");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBDraw");
+    svars.insert("DBDraw", "DB$ Draw | Defined$ RememberedController | NumCards$ 1");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_TRUE(readAsEnteringCounters(s));
+    EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
+}
+
+// Without RememberObjects$ the trigger carries nothing, so the same read stays refused.
+TEST(G9EnterFollowUps, CarriedReadWithoutRememberObjectsStaysRefused)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDrain");
+    svars.insert("DBDrain", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X");
+    svars.insert("X", "TriggerRemembered$CardPower");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
+}
+
+// A SubAbility$ inside the Execute$ chain that names a missing SVar refuses the enter, as a missing body link does.
+TEST(G9EnterFollowUps, DanglingSubAbilityInExecuteChainRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSacThen");
+    svars.insert("DBSacThen", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | "
+                              "SubAbility$ DBMissing");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("followUp.DBMissing"));
+    EXPECT_TRUE(checkSupport(f).vetoed);
+}
+
+// The exact reason shape of a refused Execute$ link: `enterFollowUp.ImmediateTrigger.Execute.<api>(<reasons>)`.
+TEST(G9EnterFollowUps, RefusedExecuteLinkReasonShape)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBBad");
+    svars.insert("DBBad", "DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | NotARealKey$ True");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_EQ(reasonOf(s),
+              QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Sacrifice(param:Sacrifice.NotARealKey)"));
+    EXPECT_EQ(s.reason(), QStringLiteral("replacement:Moved.enterFollowUp.ImmediateTrigger.Execute.Sacrifice("
+                                         "param:Sacrifice.NotARealKey)"));
+}
+
+// followUpReason is written only by the follow-up gate of the one candidate that read the line's body, and only when
+// that gate refuses it, so no reason is carried over from another candidate. A `Card.Self+props` line that also taps is
+// refused after its chain was read, so it carries no reason and is not labelled for a follow-up.
+TEST(G9EnterFollowUps, PropsAndTapRefusalCarriesNoFollowUpReason)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac");
+    svars.insert("Body", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | CounterNum$ 2 | "
+                         "SubAbility$ DBTap");
+    svars.insert("DBTap", "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ DBTrigger");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_FALSE(s.reason().contains(QStringLiteral("followUp"))) << s.reason().toStdString();
+}
+
+// The card's own line refused for its chain is labelled with that chain's reason: the Remembered parser, tried next on
+// the same struct, leaves a `Card.Self` line alone; an `Other` line, which the self parser leaves alone, gets its own.
+TEST(G9EnterFollowUps, RefusedChainLabelIsTheLinesOwnReason)
+{
+    const QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBSac | SubAbility$ DBToken");
+    const ReplacementSpec self = parse(face(kSelfMoved, svars));
+    EXPECT_EQ(self.reason(), QStringLiteral("replacement:Moved.followUp.Token"));
+    QMap<QString, QString> otherSvars = svars;
+    otherSvars.insert("Body", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+                              "CounterNum$ 1 | SubAbility$ DBToken");
+    const ReplacementSpec others = parse(face(kOthersMoved, otherSvars));
+    EXPECT_EQ(reasonOf(others), QStringLiteral("enterFollowUp.notOwnLine"));
+    EXPECT_EQ(others.reason(), QStringLiteral("replacement:Moved.enterFollowUp.notOwnLine"));
+}
+
+// An entering reflexive trigger's offer carries no event card. The enter batch plans the trigger with the entering
+// card as its spell, which is no trigger offer, and the offer keeps only the player fields of that empty record
+// (immediate_trigger_handler.cpp playersOf), so `TriggeredCard` and its LKI copy name nothing when the Execute$ chain
+// resolves. Both reads refuse the enter.
+TEST(G9EnterFollowUps, ExecuteReadingTheTriggeredCardRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBPump");
+    svars.insert("DBPump", "DB$ Pump | Defined$ TriggeredCard | NumAtt$ +1 | NumDef$ +1");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Pump(defined:Pump.TriggeredCard)"));
+    EXPECT_TRUE(checkSupport(f).vetoed);
+}
+
+TEST(G9EnterFollowUps, ExecuteDamageFromTheTriggeredCardLkiRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDamage");
+    svars.insert("DBDamage", "DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 2 | "
+                             "DamageSource$ TriggeredCardLKICopy");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s),
+              QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.DealDamage(param:DealDamage.DamageSource)"));
+    EXPECT_TRUE(checkSupport(f).vetoed);
+}
+
+// The carried card's facts a real reflexive chain reads under `RememberObjects$ Remembered`, in Forge's own shape
+// (Caldera Breaker, Cemetery Desecrator, Flamethrower Sonata: `ConditionDefined$ Remembered | ConditionPresent$ Card`).
+TEST(G9EnterFollowUps, CarriedAmountInExecuteChainIsRead)
+{
+    QMap<QString, QString> svars =
+        reflexBody("DB$ ImmediateTrigger | ConditionDefined$ Remembered | "
+                   "ConditionPresent$ Card | Execute$ DBDamage | RememberObjects$ Remembered");
+    svars.insert("DBDamage", "DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X");
+    svars.insert("X", "TriggerRemembered$Amount");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_TRUE(readAsEnteringCounters(s));
+    EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
+}
+
+TEST(G9EnterFollowUps, CarriedManaValueInExecuteChainIsRead)
+{
+    QMap<QString, QString> svars =
+        reflexBody("DB$ ImmediateTrigger | ConditionDefined$ Remembered | "
+                   "ConditionPresent$ Card | Execute$ DBDamage | RememberObjects$ Remembered");
+    svars.insert("DBDamage", "DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X");
+    svars.insert("X", "TriggerRemembered$CardManaCost");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_TRUE(readAsEnteringCounters(s));
+    EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
+}
+
+// Without the condition the carried set is not known to hold cards, so the general reflexive-trigger check
+// (checkImmediateTrigger) does not read their mana value: the enter refuses and the card stays manual. Every Forge
+// card that reads it gates on `ConditionDefined$ Remembered`.
+TEST(G9EnterFollowUps, CarriedManaValueWithoutConditionRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDamage | RememberObjects$ Remembered");
+    svars.insert("DBDamage", "DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X");
+    svars.insert("X", "TriggerRemembered$CardManaCost");
+    const CardFace f = face(kSelfMoved, svars);
+    const ReplacementSpec s = parse(f);
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s), QStringLiteral("followUp.ImmediateTrigger(param:ImmediateTrigger.RememberObjects)"));
+    EXPECT_EQ(s.reason(),
+              QStringLiteral("replacement:Moved.followUp.ImmediateTrigger(param:ImmediateTrigger.RememberObjects)"));
+}
+
+// The count of carried objects needs no condition: an empty set counts zero.
+TEST(G9EnterFollowUps, CarriedAmountWithoutConditionIsRead)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDamage | RememberObjects$ Remembered");
+    svars.insert("DBDamage", "DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X");
+    svars.insert("X", "TriggerRemembered$Amount");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_EQ(reasonOf(s), QString());
+    EXPECT_TRUE(readAsEnteringCounters(s));
+}
+
+// An Execute$ link resolves after the card has entered, so the body links' last-known-information controller check
+// does not apply to it; `Defined$ RememberedLKIController` there is refused by the link check itself, since no
+// resolver reads it.
+TEST(G9EnterFollowUps, LkiControllerInExecuteChainRefusesTheEnter)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDraw | RememberObjects$ Remembered");
+    svars.insert("DBDraw", "DB$ Draw | Defined$ RememberedLKIController | NumCards$ 1");
+    const ReplacementSpec s = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(s));
+    EXPECT_EQ(reasonOf(s),
+              QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Draw(defined:Draw.RememberedLKIController)"));
+}

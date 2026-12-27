@@ -145,7 +145,18 @@ QString enterImmediateTriggerReason(const ScriptAbility &link, const QMap<QStrin
 /// @p entering: an entering body's reflexive triggers are judged by enterImmediateTriggerReason too, and their
 /// `Execute$` chains are walked for a second reflexive trigger (the planner's order for two offers on enter is not
 /// pinned, so the chain stays manual). An `Execute$` link is the reflexive trigger's own resolve, not a body link: it
-/// is not held to @p apis.
+/// is not held to @p apis, but every link of that chain (over SubAbility$ too) passes checkAbilityLink, so a link
+/// the trigger's resolve could not run refuses the enter here, before the card enters with its counters
+/// (`enterFollowUp.ImmediateTrigger.Execute.<api>(<link reasons>)`, the shape of a body link's `followUp.<api>(...)`),
+/// and a link SVar missing anywhere in that chain refuses it as a missing body link does (`followUp.<SVar>`).
+/// The last-known-information controller check (`RememberedLKIController`, `ReplacedCardLKIController`) is for body
+/// links only. A body link runs while the replacement is applying, before the card is on the battlefield, so the
+/// controller it would read is the replaced event's; an `Execute$` link runs when the reflexive trigger resolves,
+/// after the card has entered, so there is no last-known state of the replacement to read. An `Execute$` link naming
+/// either form is still refused, by checkAbilityLink, because no resolver reads it
+/// (`enterFollowUp.ImmediateTrigger.Execute.<api>(defined:<api>.RememberedLKIController)`).
+/// The `Execute$` links are judged with no trigger objects in scope, as the reflexive trigger's resolve has none: the
+/// offer the enter makes carries only its players (no event card), so `TriggeredCard` and its LKI copy refuse.
 QString bodyFollowUpReason(const QMap<QString, QString> &svars,
                            const QString &first,
                            const QSet<QString> &apis,
@@ -176,16 +187,22 @@ QString bodyFollowUpReason(const QMap<QString, QString> &svars,
         }
         const ScriptAbility link = ScriptAbility::parse(svars.value(next));
         if (!link.isValid()) {
-            if (inExecute) {
-                continue; // checkAbilityLink judged the Execute$ SVar on the trigger's own link
-            }
+            // A missing or unparsable SVar, in the body or anywhere in an Execute$ chain (a SubAbility$ there too).
             return QStringLiteral("followUp.") + next;
         }
         const bool reflexive = entering && link.api == QLatin1String("ImmediateTrigger");
         if (reflexive && ++triggers > 1) {
             return QStringLiteral("enterFollowUp.ImmediateTrigger.twice");
         }
-        if (!inExecute) {
+        if (inExecute) {
+            // The reflexive trigger's resolve runs this link. It is judged with no trigger objects in scope: the
+            // objects the trigger carries (RememberObjects$) are judged by checkImmediateTrigger.
+            const QStringList why = checkAbilityLink(link, false, &svars);
+            if (!why.isEmpty()) {
+                return QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.") + link.api + QLatin1Char('(') +
+                       why.join(QLatin1Char(';')) + QLatin1Char(')');
+            }
+        } else {
             if (link.kind != QLatin1String("DB") || !apis.contains(link.api) || link.has(QStringLiteral("ValidTgts"))) {
                 return QStringLiteral("followUp.") + link.api;
             }
@@ -5972,6 +5989,13 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
     if (spec.kind == Unsupported) {
         spec.enterRedirect = parseEnterRedirect(face, line);
+    }
+
+    // An enter-with-counters line refused only for its follow-up chain is labelled by that refusal
+    // (`<Event>.<followUpReason>`): checkSupport vetoes the card with it, so a refused enter says why.
+    if (spec.kind == Unsupported && !spec.rememberedCounters.followUpReason.isEmpty()) {
+        spec.label = line.api + QLatin1Char('.') + spec.rememberedCounters.followUpReason;
+        return spec;
     }
 
     // Anything else is Unsupported; the label says what would be needed. A body is labelled by the first API the
