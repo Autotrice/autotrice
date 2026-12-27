@@ -2285,6 +2285,19 @@ namespace
 thread_local int serverMoveDepth = 0; // moveCards calls running on this thread
 }
 
+Server_Card *cardInZone(const Server_CardZone *zone, int id)
+{
+    if (!zone || id < 0) {
+        return nullptr;
+    }
+    for (Server_Card *card : zone->getCards()) {
+        if (card && card->getId() == id) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 QString cardOptionKey(const Server_Card *card)
 {
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
