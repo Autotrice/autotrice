@@ -210,6 +210,7 @@ add_library(
   game/server_top_card_statics.cpp
   game/server_player.cpp
   game/server_life_statics.cpp
+  game/server_mill_cost.cpp
   game/server_pt_statics.cpp
   game/server_eval_cache.cpp
   game/server_rules_support.cpp
