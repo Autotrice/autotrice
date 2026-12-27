@@ -124,6 +124,10 @@ const char *kScripts[][2] = {
                 "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
                 "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"oddity", "Name:Test Oddity\nManaCost:G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+               "ReplaceWith$ Mystery | Description$ something odd\n"
+               "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
     {"poisoner", "Name:Test Poisoner\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
                  "ReplaceWith$ OnlyOne | Description$ one\n"
@@ -177,7 +181,7 @@ std::string makeDeck(const QStringList &extra = {})
     for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
+    for (const char *name : {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Oddity", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -837,12 +841,24 @@ TEST_F(CounterDefinedTest, ALineTheServerCannotReadKeepsTheEffectByHand)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    put(players[1], "Test Poisoner", ZoneNames::TABLE);
+    put(players[1], "Test Oddity", ZoneNames::TABLE);
     Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], put2, ges), Response::RespOk);
     EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+TEST_F(CounterDefinedTest, AnUnreadLineAboutPoisonLeavesCreaturesAlone)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Poisoner", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put2, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
 }
 
 static int playerCounter(const Server_Player *p, const QString &name)

@@ -163,8 +163,10 @@ public:
         int counters = amount;
         if (!onTable) {
             counterWhy = QStringLiteral("the creature is gone");
-        } else if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                       *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+        } else if (const Server_Card *replacer =
+                       effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                     effectsupport::CounterPlacement::onCard(
+                                                         subject, controller, kPlusCounter, controller, ctx.spell))) {
             counterWhy = QStringLiteral("%1 changes how counters are put").arg(nameOf(replacer));
         } else {
             counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller, kPlusCounter,

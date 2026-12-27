@@ -2346,8 +2346,10 @@ public:
         if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0 && ctx.library) {
             // WithCountersType$: the token copies are not on the board yet, so any counter line the server can't
             // read could apply to them (replacedCounterCount only applies the lines it reads).
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer =
+                    effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                  effectsupport::CounterPlacement::onNewPermanent(
+                                                      nullptr, spec.withCountersType, nullptr, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; copy by hand")
                     .arg(nameOf(replacer));
             }

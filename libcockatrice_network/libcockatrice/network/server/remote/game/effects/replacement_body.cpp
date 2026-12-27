@@ -376,9 +376,10 @@ public:
         }
         // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
         // hand: nothing is placed and the gap is recorded.
-        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                game, *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
-                nameOf(card), QStringLiteral("PutCounter"), QStringLiteral("resolve"));
+        if (const effectsupport::EventGateResult gate =
+                effectsupport::counterGate(game, *library, livePlayers,
+                                           effectsupport::CounterPlacement::onCard(card, battlefield, kind, controller),
+                                           nameOf(card), QStringLiteral("PutCounter"));
             !gate.allowed()) {
             return;
         }
@@ -712,11 +713,13 @@ QString refuse(const ReplacementBodyRequest &request, const QString &api, const 
 }
 
 /// #2992: why Infect or Wither damage (@p kind) to @p player, or to @p card when it is given, can't be put as counters:
-/// a counter line the server can't apply. Empty when it can, or when the damage puts no counters.
+/// a counter line the server can't apply. @p sourceControllerId controls the damage's source. Empty when they can be
+/// put, or when the damage puts no counters.
 QString counterRefusal(const EffectPlanContext &ctx,
                        const effectsupport::KeywordDamage &kind,
                        const Server_Player *player,
-                       const Server_Card *card)
+                       const Server_Card *card,
+                       int sourceControllerId)
 {
     if (!ctx.library || !(card ? kind.minusCounters : kind.poison && player)) {
         return {};
@@ -727,8 +730,17 @@ QString counterRefusal(const EffectPlanContext &ctx,
             return {};
         }
     }
-    const Server_Card *replacer =
-        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, card);
+    const Server_Player *putter = nullptr;
+    for (const Server_Player *p : ctx.players) {
+        putter = p->getPlayerId() == sourceControllerId ? p : putter;
+    }
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const Server_Card *replacer = effectsupport::counterBlocker(
+        *ctx.library, ctx.players,
+        card ? effectsupport::CounterPlacement::onCard(
+                   card, zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr,
+                   QStringLiteral("M1M1"), putter)
+             : effectsupport::CounterPlacement::onPlayer(player, QStringLiteral("poison"), putter));
     return replacer ? QStringLiteral("%1 changes how counters are put; deal the damage by hand").arg(nameOf(replacer))
                     : QString();
 }
@@ -766,7 +778,9 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                 request, {},
                 QStringLiteral("%1 has no poison counter; deal the damage by hand").arg(player->getPlayerName()));
         }
-        if (const QString reason = counterRefusal(request.outer, keywordDamage, player, nullptr); !reason.isEmpty()) {
+        if (const QString reason =
+                counterRefusal(request.outer, keywordDamage, player, nullptr, request.replacedSourceControllerId);
+            !reason.isEmpty()) {
             return refuse(request, {}, reason);
         }
         out.append(std::make_shared<BodyEffect>(
@@ -776,7 +790,9 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
         return {};
     };
     const auto planForCard = [&](Server_Card *card) -> QString {
-        if (const QString reason = counterRefusal(request.outer, keywordDamage, nullptr, card); !reason.isEmpty()) {
+        if (const QString reason =
+                counterRefusal(request.outer, keywordDamage, nullptr, card, request.replacedSourceControllerId);
+            !reason.isEmpty()) {
             return refuse(request, {}, reason);
         }
         out.append(std::make_shared<BodyEffect>(
@@ -1044,9 +1060,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (ctx.library) {
             // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
             // counter line the server can't apply refuses the resolve; the caller records the gap.
-            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                    nullptr, *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, placed, {}, {}, false,
-                    false, nameOf(request.source), link.api, QStringLiteral("resolve"));
+            if (const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                    nullptr, *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onCard(placed, cards.first().controller, type, request.controller),
+                    nameOf(request.source), link.api);
                 !gate.allowed()) {
                 return gate.reason;
             }
@@ -1159,7 +1176,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 if (!victimFacts.types.contains(QStringLiteral("Creature"))) {
                     return {}; // no longer a creature: the damage is dealt to nothing
                 }
-                if (const QString reason = counterRefusal(request.outer, sourceKeywords, nullptr, victimCard);
+                if (const QString reason =
+                        counterRefusal(request.outer, sourceKeywords, nullptr, victimCard, sourceController);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -1179,7 +1197,7 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             if (sourceKeywords.poison && victim->getPoisonCounterId() < 0) {
                 return QStringLiteral("%1 has no poison counter; deal the damage by hand").arg(victim->getPlayerName());
             }
-            if (const QString reason = counterRefusal(request.outer, sourceKeywords, victim, nullptr);
+            if (const QString reason = counterRefusal(request.outer, sourceKeywords, victim, nullptr, sourceController);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -1210,7 +1228,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 }
                 sourceKeywords = effectsupport::keywordDamageOf(keywords);
             }
-            if (const QString reason = counterRefusal(request.outer, sourceKeywords, nullptr, victimCard);
+            if (const QString reason = counterRefusal(request.outer, sourceKeywords, nullptr, victimCard,
+                                                      request.controller->getPlayerId());
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -1258,7 +1277,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             return QStringLiteral("%1 has no poison counter; deal the damage by hand")
                 .arg(named.first()->getPlayerName());
         }
-        if (const QString reason = counterRefusal(request.outer, keywordDamage, named.first(), nullptr);
+        if (const QString reason =
+                counterRefusal(request.outer, keywordDamage, named.first(), nullptr, damageSourceController);
             !reason.isEmpty()) {
             return reason;
         }

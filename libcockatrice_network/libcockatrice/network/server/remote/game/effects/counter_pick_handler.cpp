@@ -900,8 +900,11 @@ public:
                 }
                 const EffectTarget &t = receivers[i];
                 if (ctx.library) {
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, t.card)) {
+                    if (const Server_Card *replacer =
+                            effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                          effectsupport::CounterPlacement::onCard(
+                                                              t.card, qobject_cast<const Server_Player *>(t.controller),
+                                                              kind, ctx.caster, ctx.spell))) {
                         return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
                             .arg(nameOf(replacer), nameOf(t.card));
                     }
@@ -966,8 +969,11 @@ public:
             if (total > 0) {
                 int lands = total;
                 if (ctx.library) {
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, self.card)) {
+                    if (const Server_Card *replacer = effectsupport::counterBlocker(
+                            *ctx.library, ctx.players,
+                            effectsupport::CounterPlacement::onCard(
+                                self.card, qobject_cast<const Server_Player *>(self.controller), kind, ctx.caster,
+                                ctx.spell))) {
                         return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
                             .arg(nameOf(replacer), nameOf(self.card));
                     }
@@ -1151,8 +1157,11 @@ public:
                         continue;
                     }
                     if (ctx.library) {
-                        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                                *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, from.card)) {
+                        if (const Server_Card *replacer = effectsupport::counterBlocker(
+                                *ctx.library, ctx.players,
+                                effectsupport::CounterPlacement::onCard(
+                                    from.card, qobject_cast<const Server_Player *>(from.controller), eachKind,
+                                    ctx.caster, ctx.spell))) {
                             return QStringLiteral("%1 changes how this happens; resolve it by hand")
                                 .arg(nameOf(replacer));
                         }
@@ -1235,8 +1244,11 @@ public:
             }
             int delta = remove ? count : -count;
             if (!remove && ctx.library) {
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, from.card)) {
+                if (const Server_Card *replacer = effectsupport::counterBlocker(
+                        *ctx.library, ctx.players,
+                        effectsupport::CounterPlacement::onCard(from.card,
+                                                                qobject_cast<const Server_Player *>(from.controller),
+                                                                kind, ctx.caster, ctx.spell))) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
                 const int landing = effectsupport::replacedCounterCount(
@@ -1421,10 +1433,15 @@ public:
             // Putting a counter on the receiver is putting counters on (CR 122.5): a replacement the server can't
             // read refuses; one it can read changes the number, and a kind that can't land isn't taken off either.
             if (ctx.library) {
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, to.card)) {
-                    return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
-                        .arg(nameOf(replacer), nameOf(to.card));
+                for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+                    if (const Server_Card *replacer = effectsupport::counterBlocker(
+                            *ctx.library, ctx.players,
+                            effectsupport::CounterPlacement::onCard(to.card,
+                                                                    qobject_cast<const Server_Player *>(to.controller),
+                                                                    it.key(), ctx.caster, ctx.spell))) {
+                        return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
+                            .arg(nameOf(replacer), nameOf(to.card));
+                    }
                 }
                 QMap<QString, int> taken;
                 for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {

@@ -229,6 +229,16 @@ const char *kScripts[][2] = {
                          "A:SP$ Effect | ReplacementEffects$ Odd | Duration$ EOT\n"
                          "SVar:Odd:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Away\n"
                          "SVar:Away:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    // #4372: a counter line the server applies and one it can't, about your creatures and +1/+1 counters.
+    {"test_counter_scales", "Name:Test Counter Scales\nManaCost:G\nTypes:Enchantment\n"
+                            "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
+                            "Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1 | ReplaceWith$ More\n"
+                            "SVar:More:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+                            "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"test_counter_oddity", "Name:Test Counter Oddity\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                            "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
+                            "Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1 | ReplaceWith$ Odd\n"
+                            "SVar:Odd:DB$ Draw | NumCards$ 1\n"},
     // #3911: Humility, a card to cycle, and creatures whose own lines the turn change reads.
     {"test_humility", "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
                       "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | "
@@ -1860,6 +1870,58 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
     // The battlefield cards (draw and move) and the Effect (both rounds) really do refuse, so the parity above is not
     // two empty answers.
     EXPECT_EQ(refusing.size(), 4) << refusing.join(QLatin1Char(';')).toStdString();
+}
+
+// #4372: counters are answered the same with the replacement index and without it: the line that blocks them, or how
+// many land.
+TEST_F(RulesRecomputePerfTest, CounterLinesParity)
+{
+    const auto run = [&](bool cacheEnabled, const QStringList &board) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        Server_Card *mine = putQuiet(players[0], QStringLiteral("Test Bear"));
+        Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Bear"));
+        for (const QString &name : board) {
+            EXPECT_NE(makeCard(players[0], name), nullptr);
+        }
+        QStringList out;
+        const QList<QPair<Server_Card *, Server_Player *>> bears = {{mine, players[0]}, {theirs, players[1]}};
+        for (const auto &[bear, controller] : bears) {
+            for (const char *type : {"P1P1", "CHARGE"}) {
+                const QString kind = QString::fromLatin1(type);
+                const Server_Card *blocker = effectsupport::counterBlocker(
+                    server.library, serverrules::livePlayers(game),
+                    effectsupport::CounterPlacement::onCard(bear, controller, kind, players[0]));
+                out.append(blocker ? blocker->getName()
+                                   : QString::number(effectsupport::replacedCounterCount(
+                                         server.library, serverrules::livePlayers(game), bear, controller, kind, 1,
+                                         players[0])));
+            }
+        }
+        return out.join(QLatin1Char('|'));
+    };
+    const QString scales = QStringLiteral("Test Counter Scales");
+    const QString oddity = QStringLiteral("Test Counter Oddity");
+    const QString humility = QStringLiteral("Test Humility");
+    const QList<QPair<QStringList, QString>> boards = {
+        {{}, QStringLiteral("1|1|1|1")},
+        {{scales}, QStringLiteral("2|1|1|1")},
+        {{oddity}, QStringLiteral("Test Counter Oddity|1|1|1")},
+        {{scales, oddity}, QStringLiteral("Test Counter Oddity|1|1|1")},
+        {{scales, oddity, humility}, QStringLiteral("2|1|1|1")}, // the creature has lost its line
+    };
+    for (const auto &[board, expected] : boards) {
+        EXPECT_EQ(run(true, board), expected) << board.join(QLatin1Char(',')).toStdString();
+        EXPECT_EQ(run(false, board), expected) << board.join(QLatin1Char(',')).toStdString();
+    }
 }
 
 // AG2: combat statics granted by a Continuous `AddStaticAbility$` and by an Animate's `staticAbilities$` are read the

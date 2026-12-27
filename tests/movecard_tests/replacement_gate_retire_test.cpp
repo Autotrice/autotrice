@@ -708,36 +708,36 @@ TEST_F(ReplacementGateRetireTest, BattlefieldCounterAmountEffectAppliesAndUndoes
 
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
 {
-    // S1-I source guard: any handler under effects/ that applies replacedCounterCount or
-    // replacedPlayerCounterCount must also consult the replacement gate (blockingReplacer / eventGate)
-    // for AddCounterEvent, and mana_handler.cpp must consult producingReplacer.
-    const QDir effectsDir(
-        QDir(repoRoot())
-            .filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects")));
-    QDirIterator it(effectsDir.absolutePath(), QStringList() << QStringLiteral("*.cpp"), QDir::Files);
-    QStringList scanned;
+    // S1-I source guard, #4372: one function answers which counter lines touch a placement. A file that works out how
+    // many counters land asks counterBlocker / counterGate first (or puts them with addCounters, which does), and none
+    // but effect_support.cpp asks the general gate about counters or reads a counter line itself.
+    // mana_handler.cpp must consult producingReplacer.
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    int scanned = 0;
     QStringList missing;
     while (it.hasNext()) {
-        const QString path = it.next();
-        scanned << path;
-        QFile f(path);
-        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << path.toStdString();
+        QFile f(it.next());
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << f.fileName().toStdString();
         const QString text = QString::fromUtf8(f.readAll());
-        const QString name = QFileInfo(path).fileName();
-        if (text.contains(QLatin1String("replacedCounterCount(")) ||
-            text.contains(QLatin1String("replacedPlayerCounterCount("))) {
-            const bool hasGate =
-                (text.contains(QLatin1String("blockingReplacer(")) || text.contains(QLatin1String("eventGate("))) &&
-                text.contains(QLatin1String("AddCounterEvent"));
-            if (!hasGate) {
-                missing << name + QStringLiteral(" (AddCounterEvent gate missing)");
+        const QString name = QFileInfo(f.fileName()).fileName();
+        ++scanned;
+        const auto uses = [&text](const char *what) { return text.contains(QLatin1String(what)); };
+        if (name != QLatin1String("effect_support.cpp")) {
+            if ((uses("replacedCounterCount(") || uses("replacedPlayerCounterCount(")) && !uses("counterBlocker(") &&
+                !uses("counterGate(") && !uses("addCounters(")) {
+                missing << name + QStringLiteral(": counters without counterBlocker / counterGate");
+            }
+            if (uses("AddCounterEvent") || uses("CounterAmountLine")) {
+                missing << name + QStringLiteral(": reads counter lines itself instead of counterBlocker");
             }
         }
-        if (name == QLatin1String("mana_handler.cpp") && !text.contains(QLatin1String("producingReplacer"))) {
+        if (name == QLatin1String("mana_handler.cpp") && !uses("producingReplacer")) {
             missing << name + QStringLiteral(" (manareplace::producingReplacer gate missing)");
         }
     }
-    EXPECT_FALSE(scanned.isEmpty());
+    EXPECT_GT(scanned, 100);
     EXPECT_TRUE(missing.isEmpty()) << missing.join(QLatin1Char('\n')).toStdString();
 }
 

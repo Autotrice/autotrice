@@ -127,8 +127,10 @@ public:
             return QStringLiteral("Empower with a computed amount is not resolved by the server yet");
         }
         if (amount > 0) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer =
+                    effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                  effectsupport::CounterPlacement::onNewPermanent(
+                                                      ctx.caster, QStringLiteral("loyalty"), ctx.caster, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; empower by hand")
                     .arg(nameOf(replacer));
             }

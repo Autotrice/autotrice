@@ -474,7 +474,7 @@ rules::Match counterShieldMatch(Server_Game *game,
                                 const Server_Card *cause);
 
 /// S1-I: outcome of checking whether an automated event can proceed against face-up permanents
-/// and active Effects carrying replacement lines.
+/// and active Effects carrying replacement lines. Counters have their own: counterGate().
 struct EventGateResult
 {
     const Server_Card *blockedBy = nullptr;
@@ -542,6 +542,59 @@ inline QString replacementRefusal(const rules::CardScriptLibrary &library,
     return replacer ? QStringLiteral("%1 changes %2; %3").arg(effecthandlers::nameOf(replacer), what, closing)
                     : QString();
 }
+
+/// The name of the kind of counter @p id on @p card.
+QString counterKindOf(const Server_Card *card, int id);
+
+/// #4372: counters about to be put on one card or player, as the lines that change how many land (`Event$ AddCounter`)
+/// see it.
+struct CounterPlacement
+{
+    /// On @p card, on the battlefield under @p controller or in another zone. @p ability is the spell or ability on the
+    /// stack that puts them; null when none does (combat damage, a permanent entering with them).
+    static CounterPlacement onCard(const Server_Card *card,
+                                   const Server_Player *controller,
+                                   const QString &counterType,
+                                   const Server_Player *source,
+                                   const Server_Card *ability = nullptr);
+    /// On a permanent that isn't there yet or isn't picked yet (@p controller null when that isn't known either).
+    static CounterPlacement onNewPermanent(const Server_Player *controller,
+                                           const QString &counterType,
+                                           const Server_Player *source,
+                                           const Server_Card *ability = nullptr);
+    static CounterPlacement onPlayer(const Server_Player *player,
+                                     const QString &counterType,
+                                     const Server_Player *source,
+                                     const Server_Card *ability = nullptr);
+
+    const Server_Card *card = nullptr;
+    const Server_Player *controller = nullptr;
+    const Server_Player *player = nullptr;
+    QString counterType; ///< any spelling; empty or a comma list when the kind isn't one known kind
+    const Server_Player *source = nullptr;
+    const Server_Card *ability = nullptr;
+    /// Permanents entering together: their lines do not apply yet (CR 614.12), except the card's own.
+    QSet<const Server_Card *> entering;
+    /// The caller puts a number fixed now, so a line the server could apply later blocks as well.
+    bool amountFixed = false;
+};
+
+/// #4372: the card whose line keeps @p placement by hand: a counter line the server can't apply that is, or may be,
+/// about it, or one it can apply whose filters can't be answered for it. Null when the counters may be put; how many
+/// land is then replacedCounterCount() / replacedPlayerCounterCount(). The only check for a counter placement: a line
+/// about other cards, players or counters never blocks.
+const Server_Card *counterBlocker(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const CounterPlacement &placement);
+
+/// eventGate() for counters: counterBlocker() with the reason for the player, recorded as a gap when @p game is given.
+EventGateResult counterGate(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const QList<Server_Player *> &players,
+                            const CounterPlacement &placement,
+                            const QString &gapSource = {},
+                            const QString &gapApi = {},
+                            const QString &gapSite = QStringLiteral("resolve"));
 
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer

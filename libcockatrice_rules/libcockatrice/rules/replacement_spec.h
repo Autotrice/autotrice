@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "copy_spec.h"
+#include "line_filters.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -466,7 +467,8 @@ struct ReplacementSpec
      * counters placed on permanents or players. ValidCard$ (and an optional ValidCounterType$) is read, plus
      * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You`/`Opponent` (counters you or an opponent
      * put) and `ValidObject$` (cards, a bare `You` for yourself, and `Player` for any player). Other players, other
-     * sources, effect-zone Command lines and other amounts stay Unsupported.
+     * sources, effect-zone Command lines and other amounts stay Unsupported. Which placements the line is about is in
+     * @ref filters.
      */
     struct CounterAmount
     {
@@ -479,16 +481,6 @@ struct ReplacementSpec
             HalfUp,   ///< `ReplaceCount$CounterNum/HalfUp`: half, rounded up
         };
         Mode mode = PlusOne;
-        ValidSelector
-            validCard;     ///< ValidCard$ with `inZoneBattlefield` dropped (the server only asks about permanents)
-        bool cards = true; ///< the line applies to permanents (false for a `ValidPlayer$`-only line)
-        bool playerYou =
-            false; ///< the line applies to its controller as a player (`ValidPlayer$ You`, `ValidObject$ ...,You`)
-        bool playerAny = false; ///< the line applies to any player (`ValidObject$ ...,Player`)
-        bool sourceYou = false; ///< `ValidSource$ You`: only counters the line's controller puts
-        bool sourceOpponent =
-            false;               ///< `ValidSource$ Opponent`: only counters an opponent of the line's controller puts
-        QString counterType;     ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
         bool effectOnly = false; ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
 
         /// The new count for @p count counters. PlusOne adds one, Twice doubles, HalfDown/HalfUp halve it and MinusOne
@@ -510,6 +502,10 @@ struct ReplacementSpec
             return count;
         }
     } counterAmount;
+
+    /// #4372: what an `Event$ AddCounter` line is about, supported or not: the zone it works in, the cards or players,
+    /// the counter type, who puts them and what makes them. Ask it with LineFilters::matches(), not field by field.
+    LineFilters filters;
 
     /**
      * DOUBLE-TOKEN: a "creates twice (or three times) that many of those tokens instead" line. Only ValidToken$ is read

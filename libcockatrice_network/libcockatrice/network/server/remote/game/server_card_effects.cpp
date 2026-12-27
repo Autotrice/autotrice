@@ -311,7 +311,9 @@ inline QString planTokenArm(PlanArmContext &arm,
         // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
         // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
         if (const Server_Card *replacer =
-                effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                effectsupport::counterBlocker(library, players,
+                                              effectsupport::CounterPlacement::onNewPermanent(
+                                                  nullptr, tokenPlan.counterType, nullptr, handlerContext.spell))) {
             outcome = ArmOutcome::Return;
             return QStringLiteral("%1 changes how counters are put on permanents; create the tokens by hand")
                 .arg(effecthandlers::nameOf(replacer));
@@ -8624,9 +8626,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 prompts.refusal = reason;
                                 return;
                             }
-                            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                                    game, library, players, rules::ReplacementSpec::AddCounterEvent, nullptr, {}, {},
-                                    false, false, nameOf(card), earlier.api, QStringLiteral("resolve"));
+                            if (const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                                    game, library, players,
+                                    effectsupport::CounterPlacement::onCard(
+                                        sourcePermanent, sourceController,
+                                        earlier.param(QStringLiteral("CounterType")).trimmed(), caster, card),
+                                    nameOf(card), earlier.api);
                                 !gate.allowed()) {
                                 halted = true;
                                 prompts.refusal = gate.reason;
@@ -13655,9 +13660,9 @@ QString runResolveSegment(SegmentContext &seg,
                 rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
                 probe.params.append({QStringLiteral("BranchConditionSVar"),
                                      link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
-                // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out when
-                // that link is planned, so it already holds the result (the excess of the planned damage) and no step
-                // changes it. The card's own SVars don't name it, so it would read as unknown.
+                // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
+                // when that link is planned, so it already holds the result (the excess of the planned damage) and no
+                // step changes it. The card's own SVars don't name it, so it would read as unknown.
                 if (rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, liveSvars), written)) {
                     branchArmWrittenBy = firstWriter.isEmpty() ? QStringLiteral("effect") : firstWriter;
                 }

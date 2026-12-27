@@ -28,6 +28,22 @@ namespace
 
 const QString kFamily = QStringLiteral("MultiplyCounter");
 
+/// The kinds of counter @p card holds that a link with `CounterType$` @p type (empty: every kind) multiplies.
+QStringList kindsOn(const Server_Card *card, const QString &type)
+{
+    if (!type.isEmpty()) {
+        return {type};
+    }
+    QStringList kinds;
+    const QMap<int, int> counters = card->getCounters();
+    for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+        if (it.value() > 0) {
+            kinds.append(effectsupport::counterKindOf(card, it.key()));
+        }
+    }
+    return kinds;
+}
+
 struct Subject
 {
     Server_Card *card = nullptr;
@@ -73,10 +89,7 @@ public:
                 if (before <= 0) {
                     continue;
                 }
-                QString kind = subject.card->getCounterType(id);
-                if (kind.isEmpty()) {
-                    kind = Server_Card::canonicalCounterType(id);
-                }
+                const QString kind = effectsupport::counterKindOf(subject.card, id);
                 int added = (multiplier - 1) * before;
                 if (library && !kind.isEmpty()) {
                     added = effectsupport::replacedCounterCount(*library, players, subject.card, subject.controller,
@@ -182,9 +195,16 @@ public:
         }
         if (!subjects.isEmpty() && multiplier > 1) {
             if (ctx.library) {
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                for (const Subject &subject : std::as_const(subjects)) {
+                    for (const QString &kind : kindsOn(subject.card, type)) {
+                        if (const Server_Card *replacer = effectsupport::counterBlocker(
+                                *ctx.library, ctx.players,
+                                effectsupport::CounterPlacement::onCard(subject.card, subject.controller, kind,
+                                                                        ctx.caster, ctx.spell))) {
+                            return QStringLiteral("%1 changes how this happens; resolve it by hand")
+                                .arg(nameOf(replacer));
+                        }
+                    }
                 }
             }
             out.effects.append(std::make_shared<MultiplyCounterEffect>(subjects, type, multiplier, ctx.library,

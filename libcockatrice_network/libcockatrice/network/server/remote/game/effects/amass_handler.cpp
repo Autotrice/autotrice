@@ -227,8 +227,10 @@ public:
         }
         if (amount > 0) {
             // A line the server can't read could apply to any creature: refuse before anyone is asked.
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer =
+                    effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                  effectsupport::CounterPlacement::onNewPermanent(
+                                                      nullptr, QStringLiteral("M1M1"), nullptr, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; blight by hand")
                     .arg(nameOf(replacer));
             }
@@ -324,8 +326,9 @@ public:
         }
         if (amount > 0) {
             // The Army may be a token that isn't on the board yet: a line the server can't read could apply to it.
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::counterBlocker(
+                    *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onNewPermanent(actor, QStringLiteral("P1P1"), actor, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; amass by hand")
                     .arg(nameOf(replacer));
             }

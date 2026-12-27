@@ -285,6 +285,9 @@ TEST(GapGuardTest, MatchUnknownProducersReport)
         // entry uncertain and records the tapped-unknown gap when the line stays manual.
         {QStringLiteral("replacement_spec.cpp|return Match::Unknown;"),
          QStringLiteral("matchEnterCause: the server records the tapped-unknown gap")},
+        // LineFilters judges one event for a line; counterBlocker turns an Unknown into a refusal, which is recorded.
+        {QStringLiteral("line_filters.cpp|return Match::Unknown;"),
+         QStringLiteral("LineFilters: the gate that asked records the refusal")},
     };
     QStringList bad;
     for (const QString &dir : {guard::kRulesDir, guard::kGameDir}) {

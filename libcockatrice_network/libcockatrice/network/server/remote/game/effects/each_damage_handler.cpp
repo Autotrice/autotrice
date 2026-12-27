@@ -528,18 +528,23 @@ public:
             if (hit.damage <= 0) {
                 continue;
             }
-            if ((hit.asMinusCounters && hit.card) || (hit.poison && hit.player)) {
-                // #2992: a counter line the server can't apply keeps all of the damage by hand.
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, hit.card)) {
-                    return refuse(
-                        QStringLiteral("%1 changes how counters are put; do it by hand").arg(nameOf(replacer)));
-                }
-            }
             const Server_Player *sourceController = nullptr;
             for (const Server_Player *p : ctx.players) {
                 if (p->getPlayerId() == hit.sourceControllerId) {
                     sourceController = p;
+                }
+            }
+            if ((hit.asMinusCounters && hit.card) || (hit.poison && hit.player)) {
+                // #2992: a counter line the server can't apply keeps all of the damage by hand.
+                if (const Server_Card *replacer = effectsupport::counterBlocker(
+                        *ctx.library, ctx.players,
+                        hit.asMinusCounters && hit.card
+                            ? effectsupport::CounterPlacement::onCard(hit.card, hit.controller, QStringLiteral("M1M1"),
+                                                                      sourceController, ctx.spell)
+                            : effectsupport::CounterPlacement::onPlayer(hit.player, QStringLiteral("poison"),
+                                                                        sourceController, ctx.spell))) {
+                    return refuse(
+                        QStringLiteral("%1 changes how counters are put; do it by hand").arg(nameOf(replacer)));
                 }
             }
             if (hit.asMinusCounters && hit.card && hit.controller) {

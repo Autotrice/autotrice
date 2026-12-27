@@ -608,9 +608,10 @@ public:
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
         if (!recruit && ctx.library) {
-            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                    ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, nullptr, {}, {},
-                    false, false, nameOf(ctx.spell), link.api, QStringLiteral("resolve"));
+            if (const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                    ctx.game, *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onCard(subject, controller, kPlusCounter, controller, ctx.spell),
+                    nameOf(ctx.spell), link.api);
                 !gate.allowed()) {
                 return gate.reason;
             }

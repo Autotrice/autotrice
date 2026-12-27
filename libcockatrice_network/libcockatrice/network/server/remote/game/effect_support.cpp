@@ -15,6 +15,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_etb_counters.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -3251,6 +3252,29 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                         appliesDamageAmount, cause);
 }
 
+namespace
+{
+/// What a gate answers when @p replacer (null: nothing) keeps the event by hand; records the gap when @p game is given.
+EventGateResult gateResult(Server_Game *game,
+                           const Server_Card *replacer,
+                           const QString &gapSource,
+                           const QString &gapApi,
+                           const QString &gapSite)
+{
+    EventGateResult out;
+    if (!replacer) {
+        return out;
+    }
+    out.blockedBy = replacer;
+    out.reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+    if (game && !gaplog::QuietProbe::active()) {
+        const QString cardName = gapSource.isEmpty() ? nameOf(replacer) : gapSource;
+        gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
+    }
+    return out;
+}
+} // namespace
+
 EventGateResult eventGate(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const QList<Server_Player *> &players,
@@ -3265,19 +3289,10 @@ EventGateResult eventGate(Server_Game *game,
                           const QString &gapSite,
                           const Server_Card *cause)
 {
-    EventGateResult out;
-    const Server_Card *replacer = blockingReplacer(library, players, events, affected, origin, destination,
-                                                   appliesPrevention, appliesDamageAmount, cause);
-    if (!replacer) {
-        return out;
-    }
-    out.blockedBy = replacer;
-    out.reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
-    if (game && !gaplog::QuietProbe::active()) {
-        const QString cardName = gapSource.isEmpty() ? nameOf(replacer) : gapSource;
-        gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
-    }
-    return out;
+    return gateResult(game,
+                      blockingReplacer(library, players, events, affected, origin, destination, appliesPrevention,
+                                       appliesDamageAmount, cause),
+                      gapSource, gapApi, gapSite);
 }
 
 QString stunRemovalRefusal(Server_Game *game,
@@ -3380,11 +3395,22 @@ int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines,
     return count;
 }
 
-/// Every face-up battlefield CounterAmount line, with the player who controls it, and every one an Effect holds
-/// (the Effect's controller controls it; its source card stands in for the holder).
+/// Every `Event$ AddCounter` line that isn't inert, on a face-up permanent or held by an Effect, until @p fn returns
+/// true. @p fn gets the player who controls the line, the card holding it (the Effect's source card stands in), the
+/// zone it works from (empty for an Effect: its lines work wherever it is) and the line.
 template <typename Fn>
 void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Server_Player *> &players, Fn &&fn)
 {
+    Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
+    if (serverrules::BoardEvalCache *cache = game ? serverrules::activeEvalCache(game, library) : nullptr) {
+        serverrules::ensureReplacementIndex(*cache);
+        if (!(cache->replacementEventsMask & rules::ReplacementSpec::AddCounterEvent)) {
+            return;
+        }
+    }
+    const auto isCounterLine = [](const rules::ReplacementSpec &spec) {
+        return (spec.events & rules::ReplacementSpec::AddCounterEvent) && !spec.isInert();
+    };
     for (Server_Player *p : players) {
         for (const Server_Card *holder : serverrules::permanentsOf(p)) {
             if (holder->getFaceDown()) {
@@ -3397,13 +3423,12 @@ void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Ser
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::CounterAmountLine) {
-                    fn(p, holder, spec.counterAmount);
+                if (isCounterLine(spec) && fn(p, holder, QStringLiteral("Battlefield"), spec)) {
+                    return;
                 }
             }
         }
     }
-    Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
     if (!game) {
         return;
     }
@@ -3413,13 +3438,171 @@ void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Ser
         }
         for (const rules::ScriptAbility &r : source.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-            if (spec.kind == rules::ReplacementSpec::CounterAmountLine) {
-                fn(source.controller, source.card, spec.counterAmount);
+            if (isCounterLine(spec) && fn(source.controller, source.card, QString(), spec)) {
+                return;
             }
         }
     }
 }
+
+rules::Match yesOrNo(bool value)
+{
+    return value ? rules::Match::Yes : rules::Match::No;
+}
+
+/// Fills what makes @p event happen: @p ability is the spell or ability on the stack, null when none does it.
+void fillCause(const rules::CardScriptLibrary &library, const Server_Card *ability, rules::LineEvent &event)
+{
+    if (!ability || !ability->isOfferedTrigger() || ability->isOfferedAbility()) {
+        event.cause = rules::LineEvent::Cause::NoTrigger;
+        return;
+    }
+    // The trigger as printed: the ability on the stack stays what it is when its source has lost its abilities.
+    const Server_Card *source = ability->getOfferedTriggerSource();
+    const rules::CardFace *face = source ? serverrules::printedFaceOf(library, source) : nullptr;
+    const int index = ability->getOfferedTrigger();
+    if (face && index >= 0 && index < face->triggers.size()) {
+        event.cause = rules::LineEvent::Cause::Trigger;
+        event.triggerKeyword = rules::LineFilters::keywordOfTrigger(face->triggers.at(index));
+    }
+}
+
+/// Asks @p spec's filters, held by @p holder and controlled by @p p, about @p placement.
+rules::Match placementMatch(const rules::CardScriptLibrary &library,
+                            const CounterPlacement &placement,
+                            const Server_Player *p,
+                            const Server_Card *holder,
+                            const QString &holderZone,
+                            const rules::ReplacementSpec &spec)
+{
+    if (holder != placement.card && placement.entering.contains(holder)) {
+        return rules::Match::No; // CR 614.12: it is not on the battlefield yet
+    }
+    rules::LineEvent event;
+    if (!placement.counterType.contains(QLatin1Char(','))) { // a list of kinds: any of them, so not known
+        event.counterType = placement.counterType;
+    }
+    if (placement.source) {
+        event.sourceIsYou = yesOrNo(placement.source == p);
+    }
+    fillCause(library, placement.ability, event);
+    if (placement.player) {
+        event.subject = rules::LineEvent::Subject::Player;
+        event.subjectIsYours = yesOrNo(placement.player == p);
+        return spec.filters.matches(holderZone, event);
+    }
+    if (!placement.card) {
+        event.subject = rules::LineEvent::Subject::NewPermanent;
+        if (placement.controller) {
+            event.subjectIsYours = yesOrNo(placement.controller == p);
+        }
+        return spec.filters.matches(holderZone, event);
+    }
+    const Server_CardZone *zone = placement.card->getZone();
+    event.onBattlefield = !zone || zone->getName() == QLatin1String(ZoneNames::TABLE);
+    return spec.filters.matches(holderZone, event, [&]() {
+        return serverrules::factsOf(library, placement.card, placement.controller == p, placement.card == holder);
+    });
+}
+
+/// The lines the server applies to @p placement.
+QList<rules::ReplacementSpec::CounterAmount> linesApplied(const rules::CardScriptLibrary &library,
+                                                          const QList<Server_Player *> &players,
+                                                          const CounterPlacement &placement)
+{
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
+    QList<rules::ReplacementSpec::CounterAmount> lines;
+    forEachCounterLine(library, players,
+                       [&](const Server_Player *p, const Server_Card *holder, const QString &zone,
+                           const rules::ReplacementSpec &spec) {
+                           if (spec.kind == rules::ReplacementSpec::CounterAmountLine &&
+                               placementMatch(library, placement, p, holder, zone, spec) == rules::Match::Yes) {
+                               lines.append(spec.counterAmount);
+                           }
+                           return false;
+                       });
+    return lines;
+}
 } // namespace
+
+QString counterKindOf(const Server_Card *card, int id)
+{
+    const QString kind = card->getCounterType(id);
+    return kind.isEmpty() ? Server_Card::canonicalCounterType(id) : kind;
+}
+
+CounterPlacement CounterPlacement::onCard(const Server_Card *card,
+                                          const Server_Player *controller,
+                                          const QString &counterType,
+                                          const Server_Player *source,
+                                          const Server_Card *ability)
+{
+    CounterPlacement out;
+    out.card = card;
+    out.controller = controller;
+    out.counterType = counterType;
+    out.source = source;
+    out.ability = ability;
+    return out;
+}
+
+CounterPlacement CounterPlacement::onNewPermanent(const Server_Player *controller,
+                                                  const QString &counterType,
+                                                  const Server_Player *source,
+                                                  const Server_Card *ability)
+{
+    return onCard(nullptr, controller, counterType, source, ability);
+}
+
+CounterPlacement CounterPlacement::onPlayer(const Server_Player *player,
+                                            const QString &counterType,
+                                            const Server_Player *source,
+                                            const Server_Card *ability)
+{
+    CounterPlacement out = onCard(nullptr, nullptr, counterType, source, ability);
+    out.player = player;
+    return out;
+}
+
+const Server_Card *counterBlocker(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const CounterPlacement &placement)
+{
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
+    const Server_Card *blocker = nullptr;
+    forEachCounterLine(library, players,
+                       [&](const Server_Player *p, const Server_Card *holder, const QString &zone,
+                           const rules::ReplacementSpec &spec) {
+                           const bool applied =
+                               spec.kind == rules::ReplacementSpec::CounterAmountLine && !placement.amountFixed;
+                           if (applied && !placement.card && !placement.player) {
+                               return false; // judged when the permanent is there and the counters are put
+                           }
+                           const rules::Match m = placementMatch(library, placement, p, holder, zone, spec);
+                           if (m == rules::Match::Unknown || (m == rules::Match::Yes && !applied)) {
+                               blocker = holder;
+                           }
+                           return blocker != nullptr;
+                       });
+    return blocker;
+}
+
+EventGateResult counterGate(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const QList<Server_Player *> &players,
+                            const CounterPlacement &placement,
+                            const QString &gapSource,
+                            const QString &gapApi,
+                            const QString &gapSite)
+{
+    return gateResult(game, counterBlocker(library, players, placement), gapSource, gapApi, gapSite);
+}
 
 int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const QList<Server_Player *> &players,
@@ -3436,32 +3619,10 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
     if (!serverrules::canPutCounter(target, counterType)) {
         return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
     }
-    std::optional<serverrules::BoardEvalScope> evalScope;
-    if (!players.isEmpty() && players.first()->getGame()) {
-        evalScope.emplace(players.first()->getGame(), library);
-    }
-    const QString wanted = Server_Card::normalizeCounterType(counterType);
-    QList<rules::ReplacementSpec::CounterAmount> lines;
-    forEachCounterLine(
-        library, players,
-        [&](const Server_Player *p, const Server_Card *holder, const rules::ReplacementSpec::CounterAmount &line) {
-            if (!line.cards || (line.sourceYou && sourceController != p) ||
-                (line.sourceOpponent && (!sourceController || sourceController == p))) {
-                return;
-            }
-            if (holder != target && entering.contains(holder)) {
-                return; // CR 614.12: it is not on the battlefield yet
-            }
-            if (!line.counterType.isEmpty() && Server_Card::normalizeCounterType(line.counterType) != wanted) {
-                return;
-            }
-            const rules::CardFacts facts =
-                serverrules::factsOf(library, target, targetController == p, target == holder);
-            if (line.validCard.matches(facts) == rules::Match::Yes) {
-                lines.append(line);
-            }
-        });
-    return applyCounterLines(lines, count, wanted);
+    CounterPlacement placement = CounterPlacement::onCard(target, targetController, counterType, sourceController);
+    placement.entering = entering;
+    return applyCounterLines(linesApplied(library, players, placement), count,
+                             Server_Card::normalizeCounterType(counterType));
 }
 
 int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
@@ -3477,24 +3638,9 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     if (!serverrules::canPutPlayerCounter(target, counterName)) {
         return 0; // CANT-ACTION: a CantPutCounter static (ValidPlayer$) stops these counters entirely
     }
-    std::optional<serverrules::BoardEvalScope> evalScope;
-    if (!players.isEmpty() && players.first()->getGame()) {
-        evalScope.emplace(players.first()->getGame(), library);
-    }
-    QList<rules::ReplacementSpec::CounterAmount> lines;
-    forEachCounterLine(
-        library, players,
-        [&](const Server_Player *p, const Server_Card *, const rules::ReplacementSpec::CounterAmount &line) {
-            if ((!line.playerAny && (!line.playerYou || p != target)) || (line.sourceYou && sourceController != p) ||
-                (line.sourceOpponent && (!sourceController || sourceController == p))) {
-                return;
-            }
-            if (!line.counterType.isEmpty() && rules::playerCounterName(line.counterType) != counterName) {
-                return;
-            }
-            lines.append(line);
-        });
-    return applyCounterLines(lines, count, counterName);
+    return applyCounterLines(
+        linesApplied(library, players, CounterPlacement::onPlayer(target, counterName, sourceController)), count,
+        counterName);
 }
 
 KeywordDamage keywordDamageOf(const QStringList &sourceKeywords)
@@ -7609,21 +7755,32 @@ void addCounters(GameEventStorage &ges,
                  Server_Card *card,
                  const QString &counterType,
                  int delta,
-                 QList<ResolveUndoStep> *undoSteps)
+                 QList<ResolveUndoStep> *undoSteps,
+                 const Server_Player *source)
 {
     if (delta <= 0) {
         return;
     }
-    // A face-up counter replacement line the server can't read could change how many land: refuse to automate (the
-    // counters are then put by hand) instead of silently applying them. Readable lines were applied by the caller.
+    // A counter line about these counters that the server can't apply leaves them to the players, with a notice. The
+    // lines it can apply were applied by the caller.
     if (Server_Game *game = controller->getGame()) {
         Server_Room *room = game->getRoom();
-        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-        if (library && !effectsupport::eventGate(game, *library, serverrules::livePlayers(game),
-                                                 rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
-                                                 card->getName(), {}, QStringLiteral("enter"))
-                            .allowed()) {
-            return;
+        if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            effectsupport::CounterPlacement placement =
+                effectsupport::CounterPlacement::onCard(card, controller, counterType, source ? source : controller);
+            placement.entering = enteringWith(game, card);
+            const effectsupport::EventGateResult gate =
+                effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
+                                           {}, QStringLiteral("enter"));
+            if (!gate.allowed()) {
+                notice(ges, controller->getPlayerId(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
+                       QStringLiteral("%1 changes how counters are put; put the %2 %3 counter(s) on %4 by hand")
+                           .arg(nameOf(gate.blockedBy))
+                           .arg(delta)
+                           .arg(Server_Card::normalizeCounterType(counterType), nameOf(card)),
+                       0, card->getId(), ZoneNames::TABLE);
+                return;
+            }
         }
     }
     const int before = card->getCounter(card->counterIdForType(counterType));

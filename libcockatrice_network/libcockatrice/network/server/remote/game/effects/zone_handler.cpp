@@ -652,15 +652,17 @@ private:
     std::shared_ptr<QSet<const Server_Card *>> moved;
 };
 
-/// ENTER-COUNTERS: why a permanent entering the battlefield with counters is left to the player: a counter
-/// replacement the server can't apply is on the board. Empty when the counters may be put.
-QString enterCountersRefusal(const EffectPlanContext &ctx, const QString &destination, int amount)
+/// ENTER-COUNTERS: why a permanent entering the battlefield with @p type counters is left to the player: a counter
+/// replacement that may be about them and that the server can't apply is on the board. Empty when the counters may be
+/// put.
+QString enterCountersRefusal(const EffectPlanContext &ctx, const QString &destination, const QString &type, int amount)
 {
     if (amount <= 0 || destination != QLatin1String(ZoneNames::TABLE) || !ctx.library) {
         return {};
     }
-    if (const Server_Card *replacer =
-            effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+    if (const Server_Card *replacer = effectsupport::counterBlocker(
+            *ctx.library, ctx.players,
+            effectsupport::CounterPlacement::onNewPermanent(nullptr, type, nullptr, ctx.spell))) {
         return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
     }
     return {};
@@ -3924,7 +3926,8 @@ public:
                     return QStringLiteral(
                         "only the card's owner can move it out of their hand here; resolve it by hand");
                 }
-                if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
+                if (const QString reason = enterCountersRefusal(ctx, destination, spec.withCountersType, counterAmount);
+                    !reason.isEmpty()) {
                     return reason;
                 }
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, each.card, each.controller, destination,
@@ -5721,7 +5724,8 @@ private:
             if (moved) {
                 moved->append(card);
             }
-            if (const QString reason = enterCountersRefusal(ctx, destination, pickCounterAmount); !reason.isEmpty()) {
+            if (const QString reason = enterCountersRefusal(ctx, destination, pickCounterType, pickCounterAmount);
+                !reason.isEmpty()) {
                 return reason;
             }
             const bool leavesHand = originOf(card) == QLatin1String(ZoneNames::HAND);
@@ -6461,7 +6465,8 @@ private:
             if (!counterAmountOf(spec, ctx, rememberedCounterAmount)) {
                 return QStringLiteral("the number of counters can't be worked out; do it by hand");
             }
-            if (const QString reason = enterCountersRefusal(ctx, destination, rememberedCounterAmount);
+            if (const QString reason =
+                    enterCountersRefusal(ctx, destination, spec.withCountersType, rememberedCounterAmount);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -6603,7 +6608,8 @@ private:
             return QStringLiteral("%1 can't take control of %2; resolve it by hand")
                 .arg(taker->getPlayerName(), nameOf(card));
         }
-        if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
+        if (const QString reason = enterCountersRefusal(ctx, destination, counterType, counterAmount);
+            !reason.isEmpty()) {
             return reason;
         }
         out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, holder, QString(ZoneNames::EXILE),
@@ -6690,7 +6696,8 @@ private:
                 return reason;
             }
         }
-        if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
+        if (const QString reason = enterCountersRefusal(ctx, destination, counterType, counterAmount);
+            !reason.isEmpty()) {
             return reason;
         }
         // CR 701.59a / 118.12: a card this link exiles from a graveyard is gone for a later link of the same cost

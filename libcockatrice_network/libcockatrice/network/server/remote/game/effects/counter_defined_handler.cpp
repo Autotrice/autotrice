@@ -494,12 +494,6 @@ public:
         if (who.isEmpty()) {
             return {}; // nobody to put them on
         }
-        if (ctx.library) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
-            }
-        }
         const QString kind = rules::playerCounterName(link.param(QStringLiteral("CounterType")));
         for (const Server_Player *p : who) {
             if (kind == QLatin1String("poison") && PlayerCounterEffect::poisonId(p) < 0) {
@@ -548,6 +542,13 @@ public:
         }
         // REPLACE-QW-2: "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
         for (const Server_Player *p : who) {
+            if (const Server_Card *replacer =
+                    ctx.library ? effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                                effectsupport::CounterPlacement::onPlayer(
+                                                                    p, kind, placer ? placer : ctx.caster, ctx.spell))
+                                : nullptr) {
+                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            }
             amounts.append(ctx.library ? effectsupport::replacedPlayerCounterCount(*ctx.library, ctx.players, p, kind,
                                                                                    count, placer ? placer : ctx.caster)
                                        : count);
@@ -626,12 +627,6 @@ public:
             }
             return {}; // no kind of counter to copy: nothing happens
         }
-        if (ctx.library) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
-            }
-        }
         Server_Player *placer = nullptr;
         if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
             return why;
@@ -645,6 +640,14 @@ public:
         }
         int total = 0;
         for (const QString &kind : kinds) {
+            if (const Server_Card *replacer =
+                    ctx.library
+                        ? effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                        effectsupport::CounterPlacement::onPlayer(
+                                                            target, kind, placer ? placer : ctx.caster, ctx.spell))
+                        : nullptr) {
+                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            }
             const int amount = ctx.library
                                    ? effectsupport::replacedPlayerCounterCount(*ctx.library, ctx.players, target, kind,
                                                                                count, placer ? placer : ctx.caster)
@@ -1381,12 +1384,6 @@ public:
                 }
             }
         }
-        if (ctx.library) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
-            }
-        }
         Server_Player *placer = nullptr;
         if (const QString why = definedresolver::resolvePlacer(link, ctx, placer); !why.isEmpty()) {
             return why;
@@ -1397,6 +1394,15 @@ public:
                 Subject &subject = subjects[i];
                 // CHOICES-PICK: a divided pick gives each chosen permanent its own share of the total.
                 const int base = perDefined ? perAmounts.value(i, 0) : splitChosen ? shares.value(i, 0) : it.value();
+                if (const Server_Card *replacer =
+                        ctx.library && base > 0
+                            ? effectsupport::counterBlocker(
+                                  *ctx.library, ctx.players,
+                                  effectsupport::CounterPlacement::onCard(subject.card, subject.controller, it.key(),
+                                                                          placer ? placer : ctx.caster, ctx.spell))
+                            : nullptr) {
+                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                }
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
                 subject.count = ctx.library
                                     ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
@@ -1478,7 +1484,6 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
     const QList<Target> &allTargets = service.allTargets;
     PromptCursor &prompts = service.prompts;
     const auto &ask = service.ask;
-    const auto &blocked = service.blocked;
     const auto &divideAmong = service.divideAmong;
     const auto &leaving = service.leaving;
     Q_UNUSED(game)
@@ -1520,13 +1525,6 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
     const bool auxiliaryPlayerTarget = targeted && rules::definedBesidePlayerTarget(link) && !allTargets.isEmpty() &&
                                        std::all_of(allTargets.cbegin(), allTargets.cend(),
                                                    [](const Target &each) { return each.player && !each.card; });
-    if (api != QLatin1String("RemoveCounter")) {
-        // COUNTER-REPLACE: a line the server can't read (a player's counters, another amount) keeps this by
-        // hand.
-        if (const QString reason = blocked(rules::ReplacementSpec::AddCounterEvent); !reason.isEmpty()) {
-            return reason;
-        }
-    }
     // PLACER: `Placer$` names the player the counters are put by; the counters still land where the link
     // says, but the placement is attributed to that one player.
     Server_Player *placer = nullptr;
@@ -1548,7 +1546,17 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             return QStringLiteral("%1 can't hold another kind of counter (%2); resolve it by hand")
                 .arg(nameOf(permanent), type);
         }
-        // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
+        // COUNTER-REPLACE: a line about these counters that the server can't apply keeps this by hand; "that many plus
+        // one", doubling and the like apply per permanent that gets the counters.
+        if (shareSigned > 0) {
+            const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                game, library, players,
+                effectsupport::CounterPlacement::onCard(permanent, battlefield, type, placer ? placer : caster, card),
+                nameOf(card), api);
+            if (!gate.allowed()) {
+                return gate.reason;
+            }
+        }
         const int landing = shareSigned > 0
                                 ? effectsupport::replacedCounterCount(library, players, permanent, battlefield, type,
                                                                       shareSigned, placer ? placer : caster)
@@ -1909,17 +1917,12 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             if (api != QLatin1String("PutCounter")) {
                 return QStringLiteral("this effect acts on tokens made earlier in this resolve; resolve it by hand");
             }
-            for (Server_Player *p : players) {
-                for (const Server_Card *holder : serverrules::permanentsOf(p)) {
-                    const rules::CardFace *holderFace = holder->getFaceDown() ? nullptr : faceOf(library, holder);
-                    for (const rules::ScriptAbility &r :
-                         holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
-                        if (rules::cachedReplacementSpec(*holderFace, r).kind ==
-                            rules::ReplacementSpec::CounterAmountLine) {
-                            return QStringLiteral(
-                                "a replacement effect changes counters; put them on the new tokens by hand");
-                        }
-                    }
+            for (const QString &kind : perDefinedKind ? type.split(QLatin1Char(',')) : QStringList{type}) {
+                auto placement =
+                    effectsupport::CounterPlacement::onNewPermanent(nullptr, kind, placer ? placer : caster, card);
+                placement.amountFixed = true;
+                if (effectsupport::counterBlocker(library, players, placement)) {
+                    return QStringLiteral("a replacement effect changes counters; put them on the new tokens by hand");
                 }
             }
             if (Server_Card::normalizeCounterType(type).isEmpty()) {

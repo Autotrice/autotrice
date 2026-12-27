@@ -568,15 +568,17 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             // through the counter replacement lines as a fight's damage is.
             const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
             if (keywordDamage.minusCounters) {
-                if (const Server_Card *replacer =
-                        blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent, permanent)) {
+                Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
+                if (const Server_Card *replacer = effectsupport::counterBlocker(
+                        library, players,
+                        effectsupport::CounterPlacement::onCard(permanent, battlefield, QStringLiteral("M1M1"),
+                                                                sourceController ? sourceController : caster, card))) {
                     const QString reason =
                         QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                       QStringLiteral("resolve"));
                     return reason;
                 }
-                Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
                 const int landing = effectsupport::replacedCounterCount(library, players, permanent, battlefield,
                                                                         QStringLiteral("M1M1"), amount,
                                                                         sourceController ? sourceController : caster);
@@ -647,13 +649,16 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
     const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (keywordDamage.poison) {
         // #2992: a counter line the server can't apply (Melira, the Living Cure) keeps the damage by hand.
-        if (const Server_Card *replacer =
-                hurt > 0 ? blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent) : nullptr) {
-            const QString reason =
-                QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
-                              QStringLiteral("resolve"));
-            return reason;
+        for (const Server_Player *p : hurt > 0 ? to : QList<Server_Player *>()) {
+            if (const Server_Card *replacer = effectsupport::counterBlocker(
+                    library, players,
+                    effectsupport::CounterPlacement::onPlayer(p, QStringLiteral("poison"), caster, card))) {
+                const QString reason =
+                    QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
         }
         for (Server_Player *p : to) {
             if (p->getPoisonCounterId() < 0) {
@@ -843,16 +848,18 @@ planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &lib
 {
     for (const CombatHit &hit : hits) {
         int counters = 0;
+        QString kind;
         QString reason;
         effectsupport::replacedDamageAmount(game, library, hit.source, hit.controller->getPlayerId(), hit.victim,
-                                            hit.victimCard, hit.amount, true, nullptr, nullptr, &counters, nullptr, 0,
+                                            hit.victimCard, hit.amount, true, nullptr, nullptr, &counters, &kind, 0,
                                             nullptr, false, &reason);
         if (!reason.isEmpty()) {
             return reason;
         }
         if (const Server_Card *replacer =
-                counters > 0 ? effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
-                                                               rules::ReplacementSpec::AddCounterEvent, hit.victimCard)
+                counters > 0 ? effectsupport::counterBlocker(
+                                   library, serverrules::livePlayers(game),
+                                   effectsupport::CounterPlacement::onCard(hit.victimCard, hit.victim, kind, hit.controller))
                              : nullptr) {
             return QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer));
         }
