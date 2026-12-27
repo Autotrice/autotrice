@@ -5,6 +5,7 @@
 #include "defined_spec.h"
 #include "effects/add_phase.h"
 
+#include <QRegularExpression>
 #include <algorithm>
 
 namespace rules
@@ -46,6 +47,12 @@ QStringList wordsOf(const QString &text)
 bool isPlayerWord(const QString &word)
 {
     return word == QLatin1String("You") || word == QLatin1String("Opponent") || word == QLatin1String("Player");
+}
+
+/// A ValidTarget$ alternative that is a player: `You`, `Player.EnchantedBy`, `Opponent`.
+bool isPlayerTarget(const QString &word)
+{
+    return isPlayerWord(word.section(QLatin1Char('.'), 0, 0));
 }
 
 /// Whether one of the player words @p names covers a player who is (or isn't) you.
@@ -106,7 +113,16 @@ LineFilters LineFilters::parse(const ScriptAbility &line)
 {
     LineFilters out;
     out.zones = wordsOf(line.param(QStringLiteral("ActiveZones")));
-    out.sources = wordsOf(line.param(QStringLiteral("ValidSource")));
+    out.damage = line.api == QLatin1String("DamageDone");
+    if (out.damage) {
+        out.damageSources = line.param(QStringLiteral("ValidSource")).trimmed();
+        out.combat = line.param(QStringLiteral("IsCombat")).trimmed();
+        // The card an Effect came from: only the Effect knows it, the selector would read it as the line's holder.
+        out.unreadSource = out.damageSources.contains(QLatin1String("EffectSource"));
+        out.damageSource = ValidSelector::parse(readColorSources(out.damageSources));
+    } else {
+        out.sources = wordsOf(line.param(QStringLiteral("ValidSource")));
+    }
     out.causes = wordsOf(line.param(QStringLiteral("ValidCause")));
     out.counterType = line.param(QStringLiteral("ValidCounterType")).trimmed();
 
@@ -118,6 +134,10 @@ LineFilters LineFilters::parse(const ScriptAbility &line)
     out.players = wordsOf(line.param(QStringLiteral("ValidPlayer")));
     for (const QString &word : wordsOf(line.param(QStringLiteral("ValidObject")))) {
         (isPlayerWord(word) ? out.players : cardWords).append(word);
+    }
+    for (const QString &word : out.damage ? wordsOf(line.param(QStringLiteral("ValidTarget"))) : QStringList()) {
+        (isPlayerTarget(word) ? out.players : cardWords).append(word);
+        out.unreadTarget = out.unreadTarget || word.contains(QLatin1String("EffectSource"));
     }
     if (cardWords.isEmpty() && out.players.isEmpty()) {
         out.anyCard = true; // no subject named: every card and every player
@@ -138,7 +158,8 @@ LineFilters LineFilters::parse(const ScriptAbility &line)
 
 Match LineFilters::matches(const QString &holderZone,
                            const LineEvent &event,
-                           const std::function<CardFacts()> &card) const
+                           const std::function<CardFacts()> &card,
+                           const std::function<CardFacts()> &damageSourceFacts) const
 {
     Match m = zones.isEmpty() || holderZone.isEmpty() || zones.contains(holderZone) ? Match::Yes : Match::No;
     if (!counterType.isEmpty()) {
@@ -156,7 +177,21 @@ Match LineFilters::matches(const QString &holderZone,
     if (!phases.isEmpty()) {
         m = allOf(m, namesPhase(phases, event.phases));
     }
-    return m == Match::No ? m : allOf(m, matchesSubject(event, card));
+    if (!combat.isEmpty()) {
+        m = allOf(m, combat == QLatin1String("True")    ? (event.combat ? Match::Yes : Match::No)
+                     : combat == QLatin1String("False") ? (event.combat ? Match::No : Match::Yes)
+                                                        : Match::Unknown);
+    }
+    if (m != Match::No && !damageSources.isEmpty()) {
+        const Match source =
+            unreadSource || !damageSourceFacts ? Match::Unknown : damageSource.matches(damageSourceFacts());
+        m = allOf(m, source == Match::Yes && !damageSource.isSupported() ? Match::Unknown : source);
+    }
+    if (m == Match::No) {
+        return m;
+    }
+    const Match subject = matchesSubject(event, card);
+    return allOf(m, unreadTarget && subject == Match::No ? Match::Unknown : subject);
 }
 
 Match LineFilters::matchesSubject(const LineEvent &event, const std::function<CardFacts()> &card) const
@@ -241,6 +276,13 @@ QString LineFilters::keywordOfTrigger(const ScriptAbility &trigger)
     // The body the Modular keyword expands to (see CardScript's keyword triggers).
     return trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String("ModularPut") ? QStringLiteral("Modular")
                                                                                              : QString();
+}
+
+QString LineFilters::readColorSources(QString words)
+{
+    static const QRegularExpression colorSource(
+        QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green|Colorless)Source(?=[+,]|$)"));
+    return words.replace(colorSource, QStringLiteral("\\1"));
 }
 
 QString LineFilters::counterKey(const QString &type)

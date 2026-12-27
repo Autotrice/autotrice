@@ -111,9 +111,18 @@ const char *kScripts[][2] = {
                 "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
                 "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    // Lines the server can't apply (the die roll).
+    {"ward", "Name:Test Ward\nManaCost:2\nTypes:Artifact\nR:Event$ DamageDone | ActiveZones$ Battlefield "
+             "| ValidTarget$ You,Creature.YouCtrl | ReplaceWith$ Odd | Description$ x\n"
+             "SVar:Odd:DB$ RollDice | Sides$ 6\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Creature Hydra\nPT:3/3\nR:Event$ DamageDone "
+             "| ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Odd | Description$ x\n"
+             "SVar:Odd:DB$ RollDice | Sides$ 6\n"},
+    {"duneward", "Name:Test Duneward\nManaCost:2\nTypes:Artifact\nR:Event$ DamageDone | ActiveZones$ Battlefield "
+                 "| ValidSource$ Desert | ValidTarget$ Creature.YouCtrl | ReplaceWith$ Odd | Description$ x\n"
+                 "SVar:Odd:DB$ RollDice | Sides$ 6\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
-
 
 std::string makeDeck()
 {
@@ -124,6 +133,9 @@ std::string makeDeck()
         deck.addCard("Test Doubler", "main");
         deck.addCard("Test Grow Hydra", "main");
         deck.addCard("Test Shrink Hydra", "main");
+        deck.addCard("Test Ward", "main");
+        deck.addCard("Test Rock", "main");
+        deck.addCard("Test Duneward", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -339,6 +351,7 @@ TEST_F(DamageToCounters, OrdinaryCreatureStillTakesDamage)
 TEST_F(DamageToCounters, CombatDamageBecomesCountersAndUndoRemovesThem)
 {
     startGame();
+    put(players[1], "Test Duneward", ZoneNames::TABLE); // only about Deserts, and none is in this combat
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *hydra = put(players[1], "Test Grow Hydra", ZoneNames::TABLE);
     bear->setPT("2/2");
@@ -403,4 +416,38 @@ TEST_F(DamageToCounters, CounterReplacementAppliesToDamageCounters)
     EXPECT_EQ(counters(victim, "+1/+1"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(counters(victim, "+1/+1"), 0);
+}
+
+/// #4372: a line the server can't apply stops the damage it may be about, to a player or a creature, and no other.
+TEST_F(DamageToCounters, ALineTheServerCantApplyOnlyStopsItsOwnDamage)
+{
+    const struct
+    {
+        int player;
+        const char *creature; ///< null: the player is hit
+        const char *stoppedBy;
+    } cases[] = {
+        {2, "Test Bear", nullptr}, {2, nullptr, nullptr},         {1, "Test Bear", "Test Ward"},
+        {1, nullptr, "Test Ward"}, {2, "Test Rock", "Test Rock"},
+    };
+    for (const auto &each : cases) {
+        SCOPED_TRACE(std::to_string(each.player) + " " + (each.creature ? each.creature : "player"));
+        delete game;
+        startGame();
+        put(players[1], "Test Ward", ZoneNames::TABLE);
+        Server_Card *creature = each.creature ? put(players[each.player], each.creature, ZoneNames::TABLE) : nullptr;
+        Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+        ASSERT_EQ(
+            arrow(players[0], bolt, creature ? static_cast<Server_ArrowTarget *>(creature) : players[each.player]),
+            Response::RespOk);
+        GameEventStorage ges;
+        resolve(players[0], bolt, ges);
+        if (each.stoppedBy) {
+            EXPECT_TRUE(refusalOf(ges).contains(QLatin1String(each.stoppedBy))) << refusalOf(ges).toStdString();
+        } else {
+            EXPECT_EQ(refusalOf(ges), QString());
+        }
+        const int dealt = creature ? creature->getDamage() : 40 - life(players[each.player]);
+        EXPECT_EQ(dealt, each.stoppedBy ? 0 : 1);
+    }
 }
