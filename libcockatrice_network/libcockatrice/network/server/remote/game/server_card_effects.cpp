@@ -13644,9 +13644,9 @@ QString runResolveSegment(SegmentContext &seg,
                 .arg(api)
                 .arg(allTargets.size());
         }
+        handlerContext.targeted = targeted;
         if (handler) {
             handlerContext.plannedLinkIndex = linkIndex;
-            handlerContext.targeted = targeted;
             // C1-10: a handler that plans a replaced draw (learn, life/end Draw) can't see the other links itself.
             bool libraryMovedAlready = !plannedDrawn.isEmpty() || !libraryBodyRan.isEmpty();
             for (auto it = milledSoFar.constBegin(); it != milledSoFar.constEnd(); ++it) {
@@ -13826,16 +13826,15 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (api == QLatin1String("Draw")) {
-            QList<Server_Player *> targetedDrawers;
-            if (targeted && !targetedPlayers(targetedDrawers)) {
-                return QStringLiteral("this spell targets a card, not a player");
+            QList<Server_Player *> drawers;
+            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, drawers); !why.isEmpty()) {
+                return why;
             }
             int drawn = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            QList<Server_Player *> drawers = targeted ? targetedDrawers : definedPlayers(defined);
             if (targeted && defined == QLatin1String("TargetedAndYou") && caster && caster != target.player) {
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
@@ -14098,15 +14097,14 @@ QString runResolveSegment(SegmentContext &seg,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
-            QList<Server_Player *> targetedMillers;
-            if (targeted && !targetedPlayers(targetedMillers)) {
-                return QStringLiteral("this spell targets a player, not a card");
+            QList<Server_Player *> milling;
+            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, milling); !why.isEmpty()) {
+                return why;
             }
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
                 return QStringLiteral("this spell has no mill amount the server can read");
             }
-            const QList<Server_Player *> milling = targeted ? targetedMillers : definedPlayers(defined);
             const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
             // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
             // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
@@ -14200,14 +14198,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
+            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
             QList<Server_Player *> holders;
-            if (targeted) {
-                // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
-                if (!targetedPlayers(holders)) {
-                    return QStringLiteral("this spell targets a player, not a card");
-                }
-            } else {
-                holders = definedPlayers(defined);
+            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, holders); !why.isEmpty()) {
+                return why;
             }
             if (holders.size() != 1) {
                 return QStringLiteral("%1 must name exactly one player; resolve it by hand").arg(api);
@@ -14219,8 +14213,11 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             QList<Server_Player *> affected;
-            if (targeted && !targetedPlayers(affected)) {
-                return QStringLiteral("this spell targets a player, not a card");
+            if (targeted) {
+                if (const QString why = definedresolver::affectedPlayers(link, handlerContext, affected);
+                    !why.isEmpty()) {
+                    return why;
+                }
             }
             if (!targeted && api == QLatin1String("GainLife") && defined == QLatin1String("RememberedController")) {
                 // S4c2: each player who owns a card the earlier Draw remembered gains the life, once. The drawn
@@ -14240,7 +14237,10 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             } else if (!targeted && !earliertargets::names(defined)) {
-                affected = definedPlayers(defined);
+                if (const QString why = definedresolver::affectedPlayers(link, handlerContext, affected);
+                    !why.isEmpty()) {
+                    return why;
+                }
             } else if (!targeted) {
                 if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {
                     return why;
@@ -14268,9 +14268,11 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.playersProduced = true;
                 remembered.produced = remembered.produced || !affected.isEmpty();
             }
-            if (const QString reason =
-                    blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
-                                                             : rules::ReplacementSpec::LifeLossEvent);
+            if (const QString reason = effectsupport::replacementRefusal(
+                    handlerContext,
+                    api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
+                                                     : rules::ReplacementSpec::LifeLossEvent,
+                    api);
                 !reason.isEmpty()) {
                 return reason;
             }

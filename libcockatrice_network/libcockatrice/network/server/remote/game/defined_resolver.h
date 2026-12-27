@@ -5,6 +5,8 @@
 
 #include <QList>
 #include <QString>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
 #include <optional>
 
 namespace rules
@@ -50,6 +52,35 @@ QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
 /// empty return is not a refusal (the named player left). Returns a refusal reason, with @p out empty, for a form
 /// the parser does not know: an unknown form never means "every opponent".
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
+
+/// B3: the players @p link acts on: the targeted players when the link has `ValidTgts$` (a card among the targets is
+/// a refusal), else the `Defined$` players (`ParentTarget` read as `Targeted` for a player-valued API), else the caster
+/// (`Defined$` absent reads as `You`). Returns a refusal reason, with @p out as far as it got, or an empty string.
+inline QString
+affectedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    out.clear();
+    if (ctx.targeted) {
+        for (const EffectTarget &each : ctx.targets) {
+            if (!each.player) {
+                out.clear();
+                return QStringLiteral("this spell targets a card, not a player");
+            }
+            out.append(each.player);
+        }
+        return {};
+    }
+    QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(link.api)) {
+        defined = QStringLiteral("Targeted");
+    }
+    if (ctx.definedPlayers) {
+        out = ctx.definedPlayers(defined);
+    } else if (ctx.caster) {
+        out.append(ctx.caster);
+    }
+    return {};
+}
 
 /// PLACER: the one player the counters of @p link are put by. @p placer is null when `Placer$` is absent or names the
 /// controller: the caster puts them. Returns a refusal reason when the word doesn't name exactly one player.
