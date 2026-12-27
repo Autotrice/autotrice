@@ -10,7 +10,7 @@ namespace rules
 namespace
 {
 
-Match both(Match a, Match b)
+Match allOf(Match a, Match b)
 {
     if (a == Match::No || b == Match::No) {
         return Match::No;
@@ -113,18 +113,18 @@ Match LineFilters::matches(const QString &holderZone,
 {
     Match m = zones.isEmpty() || holderZone.isEmpty() || zones.contains(holderZone) ? Match::Yes : Match::No;
     if (!counterType.isEmpty()) {
-        m = both(m, event.unnamedCounter                                       ? Match::No
-                    : event.counterType.isEmpty()                              ? Match::Unknown
-                    : counterKey(event.counterType) == counterKey(counterType) ? Match::Yes
-                                                                               : Match::No);
+        m = allOf(m, event.unnamedCounter                                       ? Match::No
+                     : event.counterType.isEmpty()                              ? Match::Unknown
+                     : counterKey(event.counterType) == counterKey(counterType) ? Match::Yes
+                                                                                : Match::No);
     }
     if (!sources.isEmpty()) {
-        m = both(m, namesPlayer(sources, event.sourceIsYou));
+        m = allOf(m, namesPlayer(sources, event.sourceIsYou));
     }
     if (!causes.isEmpty()) {
-        m = both(m, namesCause(causes, event));
+        m = allOf(m, namesCause(causes, event));
     }
-    return m == Match::No ? m : both(m, matchesSubject(event, card));
+    return m == Match::No ? m : allOf(m, matchesSubject(event, card));
 }
 
 Match LineFilters::matchesSubject(const LineEvent &event, const std::function<CardFacts()> &card) const
