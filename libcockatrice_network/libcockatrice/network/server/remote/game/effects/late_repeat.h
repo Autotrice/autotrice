@@ -106,7 +106,27 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
     if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
         verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
     } else if (passes > 0) {
-        verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why);
+        // t8-988: a resumed segment that opens on the marker plans on the live board: the pass has run, so
+        // the stop is measured on the board it left. Anywhere else the pass is only planned.
+        const bool liveMarker = seg.isResume && steps.isEmpty();
+        verdict = effectsupport::repeatVerdict(markerLink, handlerContext, passes, &why, liveMarker);
+        // The pass pauses before an imprinted card's optional move (Tainted Pact's shape), so it is run pass
+        // by pass. Primal Surge's remembered move keeps its own planned stop.
+        bool pausedPass = false;
+        for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed();
+             !key.isEmpty() && !pausedPass;) {
+            const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+            pausedPass = rules::asksImprintedExileMove(inPass);
+            key = inPass.isValid() ? inPass.param(QStringLiteral("SubAbility")).trimmed() : QString();
+        }
+        if (verdict == effectsupport::RepeatVerdict::Refuse && pausedPass && allowPause && !steps.isEmpty()) {
+            // t8-988: where the planned pass leaves its set can't be read yet (the caster's answer decides
+            // it): the pass runs first, and the marker is measured when the resolve carries on here.
+            pausedAtLink = linkIndex;
+            pauseApiName = QStringLiteral("Repeat");
+            *paused = true;
+            return std::nullopt;
+        }
     } else {
         why = QStringLiteral("repeat:Repeat.unspliced");
     }

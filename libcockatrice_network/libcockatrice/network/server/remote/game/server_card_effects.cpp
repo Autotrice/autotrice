@@ -3168,7 +3168,7 @@ int playerPassLinks(const rules::CardFace &face,
         const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
         static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
         if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
-            rules::asksRememberedExileMove(inPass) || body.size() >= links.size()) {
+            rules::asksExiledCardMove(inPass) || body.size() >= links.size()) {
             return 0;
         }
         body.append(inPass.api);
@@ -3232,7 +3232,7 @@ bool pausableChain(const rules::CardFace &face,
         if (step.api == QLatin1String("Repeat")) {
             for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-                asksInPass = asksInPass || rules::asksRememberedExileMove(inPass);
+                asksInPass = asksInPass || rules::asksExiledCardMove(inPass);
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
             }
             asksInPass = asksInPass || rules::passAsks(step, face.svars);
@@ -3266,7 +3266,7 @@ bool pausableChain(const rules::CardFace &face,
                  !key.isEmpty(); ++i) {
                 const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
                 if (!inPass.isValid() || i >= links.size() || inPass.api != links.at(i).api ||
-                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksRememberedExileMove(inPass))) {
+                    (!rules::plainInOptionalPass(inPass.api) && !rules::asksExiledCardMove(inPass))) {
                     return false;
                 }
                 key = inPass.param(QStringLiteral("SubAbility")).trimmed();
@@ -7258,7 +7258,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
               // PLAY-CONTROLLER: the player who casts it is the one asked, in PlayHandler::plan.
               (link.has(QStringLiteral("Controller")) &&
                link.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")))) ||
-            rules::movesRememberedFromLibraryIf(link) || rules::asksRememberedExileMove(link) ||
+            rules::movesRememberedFromLibraryIf(link) || rules::asksExiledCardMove(link) ||
             // T8-816: the chosen card's "may" is asked by the move itself, where it is reached and the card is chosen.
             rules::isRecordedChosenMove(link) ||
             // M374: each scrying player's own "may" is asked by the Scry handler.
@@ -7737,6 +7737,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
+                int waterbendTaps = 0; // t8-1037: permanents the payer taps toward a Waterbend cost
                 bool amountsKnown = true;
                 // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
                 // PayEnergy is judged, though the counters are only put on once the chain has been planned.
@@ -7812,6 +7813,70 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     } else {
                         unless.part.amount = qMax(0, unless.part.amount) * perCounterTimes;
                     }
+                }
+                // t8-1037: `Waterbend<N>`: each untapped artifact or creature the payer controls pays {1} of the cost,
+                // the rest is paid from the pool. The payer says pay, then how many to tap (when that is a choice);
+                // a Tap link picks them and the owed mana is lowered by that many.
+                if (amountsKnown && unless.waterbend > 0) {
+                    if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+                        unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+                    }
+                    const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                    const rules::ValidSelector tappable =
+                        rules::ValidSelector::parse(QStringLiteral("Artifact,Creature"));
+                    int available = 0;
+                    for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+                        if (!each->getTapped() &&
+                            tappable.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                            ++available;
+                        }
+                    }
+                    const int most = qMin(unless.waterbend, available);
+                    int least = -1;
+                    for (int taps = 0; taps <= most && least < 0; ++taps) {
+                        if (taps == unless.waterbend ||
+                            !unlessManaShort(rules::Cost::parse(QString::number(unless.waterbend - taps)), pool,
+                                             unlessConv(payer, library))) {
+                            least = taps;
+                        }
+                    }
+                    if (least < 0) {
+                        keys = QStringList{QStringLiteral("decline")}; // too few payers and too little mana: not asked
+                    } else {
+                        PromptSpec whole;
+                        whole.kind = PromptSpec::UnlessPay;
+                        whole.responderId = payer->getPlayerId();
+                        const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
+                        whole.text = QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
+                        whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
+                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        if (!ask(whole, keys)) {
+                            return;
+                        }
+                        waterbendTaps = least;
+                        if (keys.first() == QLatin1String("pay") && least < most) {
+                            PromptSpec number;
+                            number.kind = PromptSpec::PickAmounts;
+                            number.responderId = payer->getPlayerId();
+                            number.min = least;
+                            number.max = most;
+                            number.text = QStringLiteral("Choose how many artifacts and creatures to tap to pay %1 "
+                                                         "(the rest is paid with mana) for %2")
+                                              .arg(raw, nameOf(card));
+                            PromptOption option;
+                            option.key = QStringLiteral("x");
+                            option.label = QStringLiteral("Permanents");
+                            option.max = most;
+                            option.suggested = least;
+                            number.options.append(option);
+                            QStringList amounts;
+                            if (!ask(number, amounts)) {
+                                return;
+                            }
+                            waterbendTaps = qBound(least, amounts.isEmpty() ? least : amounts.first().toInt(), most);
+                        }
+                    }
+                    askedBefore = true;
                 }
                 if (amountsKnown && !unless.xText.isEmpty()) {
                     if (!unlessPoolLeft.contains(payer->getPlayerId())) {
@@ -7922,6 +7987,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 costText, owedFree, perCounterTimes, &owedUnpayable)) {
                     amountsKnown = false;
                 }
+                if (unless.waterbend > 0 && askedBefore && amountsKnown) {
+                    const int rest = unless.waterbend - waterbendTaps;
+                    owedCost = rest > 0 ? rules::Cost::parse(QString::number(rest)) : rules::Cost();
+                    owedFree = rest <= 0;
+                    costText = QStringLiteral("Waterbend<%1>").arg(unless.waterbend);
+                }
                 if (!amountsKnown) {
                     halted = true;
                     const QString reason = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
@@ -7970,6 +8041,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                 }
                 if (paid) {
+                    if (paid && waterbendTaps > 0) {
+                        // t8-1037: the permanents tapped to waterbend are picked and tapped through the Tap link, so
+                        // undo untaps them with the rest of the resolve.
+                        chain.append(rules::ScriptAbility::parse(
+                            QStringLiteral("DB$ Tap | Defined$ You | CardChoices$ Artifact.YouCtrl,Creature.YouCtrl | "
+                                           "AnyNumber$ True | ChoiceAmount$ %1 | ChoiceExactly$ True | "
+                                           "ChoicePrompt$ Tap %1 permanent(s) to waterbend")
+                                .arg(waterbendTaps)));
+                    }
                     paidBy = payer->getPlayerId();
                     break;
                 }
@@ -12142,6 +12222,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 framedGroup = groupNow;
                 framedPass = passNowIndex;
+                // t8-980: a count left to the pass (the greatest commander mana value of the remembered player's own
+                // cards) reads who owns each permanent, which the plan only fills in when asked.
+                handlerContext.resolveCardOwners = groupNow >= 0 && !seg.repeatPassPlayers.value(groupNow).isEmpty();
                 if (groupNow >= 0) {
                     passFrame.clearSaved = seg.repeatPassClear.contains(groupNow);
                     passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
@@ -12262,23 +12345,49 @@ QString runResolveSegment(SegmentContext &seg,
                 named =
                     effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
             }
-            if (!plan.amounts.isEmpty()) {
+            QList<rules::ScriptAbility> spliced;
+            QList<int> passOf;
+            QList<Server_Player *> passPlayers;
+            bool countRefused = false;
+            for (Server_Player *p : named) {
+                // t8-980: a per-pass count (Imposing Grandeur's commander mana value) is read for the pass player
+                // now; the rules side only lets through counts the pass's own links can't change.
+                const auto stat = [&](const QString &name) {
+                    int value = 0;
+                    if (!name.contains(QLatin1Char('$'))) {
+                        countRefused = true; // a hand/life stat is read where the pass is planned, not here
+                        return 0;
+                    }
+                    EffectPlanContext countContext;
+                    countContext.game = game;
+                    countContext.caster = caster;
+                    countContext.library = &library;
+                    countContext.spell = card;
+                    countContext.svars = !plan.countSvars.isEmpty() ? &plan.countSvars : &face.svars;
+                    countContext.resolveCardOwners = true;
+                    countContext.sourcePermanent = sourcePermanent;
+                    countContext.players = players;
+                    countContext.plannedAscend = spellAscends;
+                    countContext.targetPlayer = p;
+                    rules::ScriptAbility counted;
+                    counted.params.append({QStringLiteral("Amount"), name});
+                    if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {
+                        countRefused = true;
+                    }
+                    return qMax(0, value);
+                };
+                for (const rules::ScriptAbility &eachLink : plan.instantiate(p->getPlayerId(), stat)) {
+                    spliced.append(eachLink);
+                    passOf.append(int(passPlayers.size()));
+                }
+                passPlayers.append(p);
+            }
+            if (countRefused) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                   QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.noted-amount"),
                                   QStringLiteral("resolve"));
                 return QStringLiteral("this repeats an effect with a per-player count, which the server can't plan "
                                       "yet; resolve it by hand");
-            }
-            QList<rules::ScriptAbility> spliced;
-            QList<int> passOf;
-            QList<Server_Player *> passPlayers;
-            for (Server_Player *p : named) {
-                for (const rules::ScriptAbility &eachLink :
-                     plan.instantiate(p->getPlayerId(), std::function<int(const QString &)>())) {
-                    spliced.append(eachLink);
-                    passOf.append(int(passPlayers.size()));
-                }
-                passPlayers.append(p);
             }
             if (spliced.size() > 64) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
@@ -12890,7 +12999,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
         // Asked at plan time, the question would name a card no step has shown yet.
-        if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksRememberedExileMove(link)) {
+        if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksExiledCardMove(link)) {
             gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                               QStringLiteral("repeat:ask-no-pause"), QStringLiteral("resolve"));
             return QStringLiteral("you may only choose this once the card is shown, and the server can't stop here to "
@@ -12947,7 +13056,7 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
-            shouldPause = shouldPause || rules::asksRememberedExileMove(link); // ask once the card is shown
+            shouldPause = shouldPause || rules::asksExiledCardMove(link); // ask once the card is shown
             if (api == QLatin1String("WinsGame") && hasGate) {
                 // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
                 // earlier steps ran, so the concede question is only planned (and asked) when the game really ends.

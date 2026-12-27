@@ -4,7 +4,8 @@
 // LosesGame and WinsGame never end the game and never concede anyone by themselves. They post a GAME_END_EFFECT notice
 // and offer a concede: each player who loses (LosesGame: the named players; WinsGame: everyone else still in the game)
 // answers one yes/no question, and only a "yes" concedes them, once the resolve is over. Declining leaves the game as
-// it is. Nothing here can be undone, since a concede is the player's own act (they can unconcede).
+// it is, except for a loss the card makes mandatory (EffectPlanContext::mandatoryGameLoss: the player is conceded
+// without being asked). Nothing here can be undone, since a concede is the player's own act (they can unconcede).
 // SetLife and Poison change the player's life or poison counter and undo exactly that change.
 //
 // A Draw with RememberDrawn$ is taken here too (other draws stay with the resolver): it remembers the library's top
@@ -1332,6 +1333,10 @@ private:
         const QString source = sourceCard ? nameOf(sourceCard) : link.api;
         QList<int> concede;
         for (Server_Player *p : losers) {
+            if (!wins && ctx.mandatoryGameLoss) {
+                concede.append(p->getPlayerId()); // the card allows no declining
+                continue;
+            }
             PromptSpec prompt;
             prompt.kind = PromptSpec::Confirm;
             prompt.responderId = p->getPlayerId();

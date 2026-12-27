@@ -206,6 +206,15 @@ bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
 bool isRandomLibraryBottom(const ScriptAbility &ability);
 /// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
 bool asksRememberedExileMove(const ScriptAbility &ability);
+/// t8-1039: a "you may" move of the card an earlier link of the resolve imprinted out of exile (`Defined$ Imprinted |
+/// Origin$ Exile | Optional$ True`, Tainted Pact's "you may put that card into your hand"). Its handler asks once the
+/// earlier steps have shown the card, and its gate is read on the board they left.
+bool asksImprintedExileMove(const ScriptAbility &ability);
+/// Either of the moves above: the resolver pauses before it, so its question names a card that is shown.
+inline bool asksExiledCardMove(const ScriptAbility &ability)
+{
+    return asksRememberedExileMove(ability) || asksImprintedExileMove(ability);
+}
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
