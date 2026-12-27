@@ -5264,6 +5264,10 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
     if (!offer->isOfferedTrigger() || offer->isOfferedAbility() || offer->getFaceDown()) {
         return -1;
     }
+    const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
+    if (order.isEmpty() || !(order.last() == StackRef{controller->getPlayerId(), offer->getId()})) {
+        return -1; // what is above it resolves first (CR 608.1)
+    }
     const rules::CardFace *face = nullptr;
     rules::ScriptAbility trigger = offeredRoot(game, library, offer, {}, face);
     const int index = offer->getOfferedTrigger();

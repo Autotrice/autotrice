@@ -549,9 +549,9 @@ struct ResolveRecord
     int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
     int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
-    int id = -1;    ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
-    int turn = 0;   ///< turn number when it resolved
-    int phase = -1; ///< phase when it resolved
+    int id = -1;           ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
+    int turn = 0;          ///< turn number when it resolved
+    int phase = -1;        ///< phase when it resolved
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.
     bool noSpell = false;
@@ -739,6 +739,8 @@ QList<QPointer<Server_Card>> memoryKeepersOf(Server_Game *game,
 /// OPPONENT-RESOLVES: the one opponent of @p controller that the trigger offer @p offer on their stack is about, who
 /// may resolve it as well as they can; -1 when there is none or the server can't tell. This is the only place that
 /// decides it, for the resolve command and for what clients are told (StackEntry.resolver_player_id).
+///
+/// Only the top object of the whole stack has one: nobody but the controller resolves a trigger from under a response.
 ///
 /// The player is read from the trigger's event (a `Triggered*` player word), never from the board or the card's name:
 /// whoever decides something first (`OptionalDecider$`, or the first link's `UnlessPayer$` or `Chooser$`), else the

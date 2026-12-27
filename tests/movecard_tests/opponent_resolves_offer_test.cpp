@@ -567,10 +567,11 @@ TEST_F(OpponentResolvesTest, AMergedGroupAboutTwoPlayersIsItsControllersAndOppon
     GameCommand draw;
     draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
     ASSERT_EQ(run(players[1], draw), Response::RespOk);
-    ASSERT_EQ(run(players[2], draw), Response::RespOk);
     Server_Card *made = offer(players[0]);
     ASSERT_NE(made, nullptr);
     EXPECT_EQ(toldResolver(1, made), players[1]->getPlayerId());
+    ASSERT_EQ(run(players[2], draw), Response::RespOk);
+    EXPECT_EQ(toldResolver(1, made), -1) << "the other player's trigger is on top of it";
     GameCommand merge = resolveCommand(players[0], made);
     merge.MutableExtension(Command_ResolveCard::ext)->set_merge(true);
     EXPECT_EQ(run(players[1], merge), Response::RespFunctionNotAllowed);
@@ -667,6 +668,79 @@ TEST_F(OpponentResolvesTest, AResolveThatPausedHalfwayStillNamesWhoPressedResolv
     const QPair<int, int> expected(players[0]->getPlayerId(), players[1]->getPlayerId());
     EXPECT_EQ(logged(2, Event_GameLogNotice::CARD_RESOLVED), expected);
     EXPECT_EQ(newestHistoryEntry(2), expected);
+}
+
+// A spell cast in response has to resolve first, so the opponent can't resolve the trigger from under it (#4449).
+TEST_F(OpponentResolvesTest, NobodyButTheControllerResolvesATriggerThatHasAResponseOnTop)
+{
+    for (const int responder : {0, 1}) {
+        SCOPED_TRACE(responder);
+        delete game;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+        startGame();
+        put(players[1], "Test Bear", ZoneNames::TABLE);
+        Server_Card *made = upkeepOffer("Test Minion", 1);
+        ASSERT_NE(made, nullptr);
+        const int opponent = players[1]->getPlayerId();
+        ASSERT_EQ(toldResolver(1, made), opponent);
+        const GameCommand command = resolveCommand(players[0], made);
+
+        Server_Card *response = put(players[responder], "Test Bear", ZoneNames::STACK);
+        ASSERT_NE(response, nullptr);
+        game->flushRulesState();
+        const auto expectNotTheirs = [&](const char *when) {
+            SCOPED_TRACE(when);
+            for (int viewer = 0; viewer < 3; ++viewer) {
+                EXPECT_EQ(toldResolver(viewer, made), -1) << viewer;
+            }
+            EXPECT_EQ(snapshotResolver(made), -1);
+            const int before = game->getResolvesRecorded();
+            EXPECT_EQ(run(players[1], command), Response::RespFunctionNotAllowed);
+            EXPECT_EQ(game->getResolvesRecorded(), before);
+            EXPECT_EQ(offer(players[0]), made);
+        };
+        expectNotTheirs("a response on top");
+
+        ASSERT_EQ(run(players[responder], resolveCommand(players[responder], response)), Response::RespOk);
+        for (int viewer = 0; viewer < 3; ++viewer) {
+            EXPECT_EQ(toldResolver(viewer, made), opponent) << "the response is gone, " << viewer;
+        }
+        EXPECT_EQ(snapshotResolver(made), opponent);
+
+        ASSERT_EQ(undo(players[responder]), Response::RespOk);
+        expectNotTheirs("an undo put the response back");
+
+        ASSERT_EQ(run(players[0], command), Response::RespOk) << "the controller may, as before";
+        EXPECT_EQ(offer(players[0]), nullptr);
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+        made = offer(players[0]);
+        ASSERT_NE(made, nullptr);
+        EXPECT_EQ(toldResolver(1, made), -1) << "it came back under the response";
+    }
+}
+
+TEST_F(OpponentResolvesTest, OfTwoTriggersOnlyTheTopOneIsTheirsUntilItResolved)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(upkeepOffer("Test Minion", 1, "Test Sip"), nullptr);
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(run(players[1], draw), Response::RespOk);
+    ASSERT_EQ(game->getStackOrder().size(), 2);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
+    Server_Card *top = stack->getCard(game->getStackOrder().at(1).cardId);
+    ASSERT_TRUE(below && top);
+    EXPECT_EQ(toldResolver(1, top), players[1]->getPlayerId());
+    EXPECT_EQ(toldResolver(1, below), -1);
+    EXPECT_EQ(run(players[1], resolveCommand(players[0], below)), Response::RespFunctionNotAllowed);
+    ASSERT_EQ(run(players[0], resolveCommand(players[0], top)), Response::RespOk);
+    ASSERT_EQ(game->getStackOrder().size(), 1);
+    EXPECT_EQ(toldResolver(1, below), players[1]->getPlayerId());
 }
 
 } // namespace

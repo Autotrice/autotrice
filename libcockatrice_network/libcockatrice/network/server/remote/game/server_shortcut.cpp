@@ -15,6 +15,7 @@
 #include <QMap>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/command_propose_shortcut.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_stop_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -203,6 +204,10 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
         }
         const QList<QPair<int, int>> offersBefore = ServerJournal::offerKeys(game);
         GameCommand again = entry.command;
+        if (again.HasExtension(Command_ResolveCard::ext)) {
+            // The count the client saw was for its own click; every repeat meets a smaller group.
+            again.MutableExtension(Command_ResolveCard::ext)->clear_expected_offer_count();
+        }
         const Response::ResponseCode response = who->processGameCommand(again, rc, ges);
         if (response != Response::RespOk) {
             why = QStringLiteral("repeat %1 was refused").arg(done + 1);
