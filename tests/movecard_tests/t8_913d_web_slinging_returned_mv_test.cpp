@@ -113,6 +113,15 @@ const char *kScripts[][2] = {
      "ReplaceWith$ AddExtraCounter\n"
      "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
      "SVar:X:CastSA>Returned$CardManaCost\n"},
+    {"zero", "Name:Test Zero\nTypes:Creature Construct\nPT:0/1\n"},
+    {"hastyspider",
+     "Name:Test Hasty Spider\nManaCost:1 R G\nTypes:Creature Spider\nPT:4/3\nK:Flash\nK:Web-slinging:R G\n"
+     "R:Event$ Moved | ValidCard$ Card.Self+webSlinged+wasCast | Destination$ Battlefield | "
+     "ReplacementResult$ Updated | ReplaceWith$ AddExtraCounter\n"
+     "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ X | "
+     "SubAbility$ DBPump\n"
+     "SVar:DBPump:DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent\n"
+     "SVar:X:CastSA>Returned$CardManaCost\n"},
 };
 
 std::string makeDeck()
@@ -121,6 +130,8 @@ std::string makeDeck()
     deck.addCard("Test Spider", "main");
     deck.addCard("Test Loose Spider", "main");
     deck.addCard("Test Triple", "main");
+    deck.addCard("Test Zero", "main");
+    deck.addCard("Test Hasty Spider", "main");
     for (int i = 0; i < 28; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -384,6 +395,10 @@ TEST_F(T8913dWebSlingingReturnedMvTest, UnrecordedReturnedManaValueRefusesTheCou
     Server_Card *spider = onTable(p, "Test Loose Spider");
     ASSERT_NE(spider, nullptr);
     EXPECT_EQ(plusCounters(spider), 0);
+    // The refusal changes nothing on the card: no counter of any kind, untapped, no buff.
+    EXPECT_TRUE(spider->getCounters().isEmpty());
+    EXPECT_FALSE(spider->getTapped());
+    EXPECT_TRUE(game->eotKeywordsOf(p->getPlayerId(), spider->getId()).isEmpty());
     bool refused = false;
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
@@ -394,6 +409,41 @@ TEST_F(T8913dWebSlingingReturnedMvTest, UnrecordedReturnedManaValueRefusesTheCou
         }
     }
     EXPECT_TRUE(refused);
+}
+
+/// A returned creature with mana value 0 puts no counters (CR 122.1: putting zero counters puts none), but the rest of
+/// the line still applies: the permanent Animate it chains is not dropped with the counters.
+TEST_F(T8913dWebSlingingReturnedMvTest, ZeroReturnedManaValueStillAppliesTheLinesAnimate)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *zero = put(p, "Test Zero");
+    ASSERT_NE(zero, nullptr);
+    zero->setTapped(true);
+    ASSERT_NE(put(p, "Test Hasty Spider", ZoneNames::HAND), nullptr);
+    Server_Card *spell = put(p, "Test Hasty Spider", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(p, "r", 1);
+    setPool(p, "g", 1);
+    bool ok = false;
+    payAltCost(p, spell, &ok);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+    ASSERT_TRUE(spell->getPaidReturned().has_value());
+    ASSERT_EQ(spell->getPaidReturned()->size(), 1);
+    ASSERT_TRUE(spell->getPaidReturned()->first().cmcKnown);
+    ASSERT_EQ(spell->getPaidReturned()->first().cmc, 0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
+    Server_Card *spider = onTable(p, "Test Hasty Spider");
+    ASSERT_NE(spider, nullptr);
+    EXPECT_EQ(plusCounters(spider), 0);
+    EXPECT_TRUE(game->eotKeywordsOf(p->getPlayerId(), spider->getId()).contains(QStringLiteral("Haste")));
 }
 
 TEST_F(T8913dWebSlingingReturnedMvTest, OtherCastSAReadsStillRefuse)
