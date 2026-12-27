@@ -1259,6 +1259,7 @@ void Server_Game::sendGameStateToPlayers()
         if (const rules::CardScriptLibrary *library =
                 room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
             evalScope.emplace(this, *library);
+            syncCardEffects(this, *library, nullptr); // the states below carry these values
         }
     }
     // game state information for replay and omniscient spectators
@@ -4218,6 +4219,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         serverrules::BoardEvalScope evalScope(this, *library);
         serverrules::checkPermanentAscend(this, *library, ges);
         recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain, true);
+        syncCardEffects(this, *library, &ges);
         syncHasteStatics(this, *library, ges);
         // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =
@@ -6255,16 +6257,17 @@ void Server_Game::holdUntapRestricted()
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> marked;
         for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
-            if (card->getReturnAtUntap()) {
+            // One that is still phased out doesn't exist for this step (CR 702.26): it stays and keeps its mark.
+            if (card->getReturnAtUntap() && serverrules::exists(card)) {
                 marked.append(card);
             }
         }
         for (Server_Card *card : marked) {
             card->setReturnAtUntap(false);
             Server_Player *owner = effectsupport::cardOwner(this, card, active);
-            Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
-            if (hand) {
-                effectsupport::moveCards(ges, active, activeTable, {card}, hand, 0);
+            if (owner) {
+                // The owner may be another player: this move is allowed to reach their hand.
+                effectsupport::leaveBattlefield(ges, active, owner, {card}, QString(ZoneNames::HAND), 0);
             }
         }
     }

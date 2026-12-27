@@ -1746,17 +1746,19 @@ struct DestructionSave
 };
 
 /// Reads every replacement that would save @p card from destruction. @p allowRegenerate is false for a destruction
-/// that says "can't be regenerated": that stops regeneration only, never Umbra armor.
+/// that says "can't be regenerated": that stops regeneration only, never Umbra armor. @p byEffect is false for lethal
+/// damage and deathtouch: a shield counter only replaces destruction by an effect (CR 122.1c).
 DestructionSave destructionSave(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Player *controller,
                                 const Server_Card *card,
-                                bool allowRegenerate)
+                                bool allowRegenerate,
+                                bool byEffect = true)
 {
     DestructionSave save;
     const QList<Server_Card *> umbras = umbraArmorAuras(library, card);
     const bool regenerate = allowRegenerate && wouldRegenerate(game, library, controller, card);
-    const bool shielded = card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    const bool shielded = byEffect && card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
     if (umbras.size() + (regenerate ? 1 : 0) + (shielded ? 1 : 0) > 1) {
         save.kind = DestructionSave::Ambiguous;
         save.reason =
@@ -2318,15 +2320,16 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
         // An ability token on the stack (CR 701.6a): countered when TargetType$ names its kind. Only real triggered
         // abilities are told apart: a printed trigger (index below kReadAheadOffer), a Saga chapter (CR 715.2b, a
         // triggered ability; its token holds the Saga on the battlefield, so the final-chapter
-        // sacrifice follows from the SBA check) and Ward (CR 702.21a). Everything else the server offers is no stack
-        // object the rules know and stays manual: the read-ahead choice (kReadAheadOffer) and the lore counter
-        // (kLoreOffer) are replacement/turn-based steps, not triggers (CR 715.3a-c, 702.155b), and the immediate,
-        // granted, attack-cost, cycling and effect offers (90000 and up) are server conveniences.
+        // sacrifice follows from the SBA check), Ward (CR 702.21a) and a trigger that another card, or the effect that
+        // copied the permanent, gave it (kGrantedTriggerOffer). Everything else the server offers is no stack object
+        // the rules know and stays manual: the read-ahead choice (kReadAheadOffer) and the lore counter (kLoreOffer)
+        // are replacement/turn-based steps, not triggers (CR 715.3a-c, 702.155b), and the immediate, attack-cost,
+        // cycling and effect offers (90000 and up) are server conveniences.
         const bool activated = card->isOfferedAbility();
         const int trigger = card->getOfferedTrigger();
         const bool plainTrigger = (trigger >= 0 && trigger < rules::kReadAheadOffer) ||
                                   (trigger >= rules::kChapterOfferBase && trigger < rules::kTypeCyclingOfferBase) ||
-                                  rules::isWardOffer(trigger);
+                                  rules::isWardOffer(trigger) || trigger == rules::kGrantedTriggerOffer;
         if (!activated && !plainTrigger) {
             reason = QStringLiteral("can't tell what kind of ability %1 is; resolve it by hand").arg(nameOf(card));
             return Legality::Unknown;
@@ -3168,6 +3171,15 @@ QString equalToughnessReason(const rules::CardScriptLibrary &library,
         have = true;
     }
     return {};
+}
+
+/// Whether @p link needs a target the player must draw, by a number the card states (@p min as targetRange read it). A
+/// computed `TargetMin$` may be worked out wrongly, so a refusal over one stays an automation gap.
+bool needsDrawnTarget(const rules::ScriptAbility &link, int min)
+{
+    bool plain = false;
+    link.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed().toInt(&plain);
+    return plain && min > 0;
 }
 
 /// CR 608.2b: every target the spell had has left (its arrows went with it), so nothing is left to act on.
@@ -8101,6 +8113,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // SetStateHandler::plan, after the reveal and the face check (a declined "may" still reveals).
         const bool askedByHandler =
             link.api == QLatin1String("ChangeCombatants") || // each creature's "may reselect" is its pick
+            // Clone asks "become a copy of ...?" itself once both cards are known. The exception is a card named by
+            // CloneTarget$ Remembered or Imprinted: planFramedBecomer leaves the question to this prompt.
+            (link.api == QLatin1String("Clone") &&
+             link.param(QStringLiteral("CloneTarget")).trimmed() != QLatin1String("Remembered") &&
+             link.param(QStringLiteral("CloneTarget")).trimmed() != QLatin1String("Imprinted")) ||
             // Each other stack object's arrow gets its own optional new-target pick (CR 115.7a: any number).
             (link.api == QLatin1String("ChangeTargets") &&
              link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ValidStack SpellAbility")) ||
@@ -8282,6 +8299,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (!why.isEmpty()) {
                         halted = true;
                         prompts.refusal = why;
+                        prompts.missingTargets = earlyArrows.isEmpty() && card->getVanishedTargets() == 0 &&
+                                                 needsDrawnTarget(prev, earlyMin);
                         return;
                     }
                     if (earlyTargets.size() == 1) {
@@ -9179,7 +9198,8 @@ QString CardEffectResolver::resolve(Server_Card *card,
     if (!refusal.isEmpty()) {
         noteRefusedRemember(game, library, card, faceName);
     }
-    if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
+    const bool missingTargets = cursor && cursor->missingTargets; // the player draws them and resolves again: no gap
+    if (!refusal.isEmpty() && !missingTargets && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
                           QStringLiteral("resolve"));
     }
@@ -9312,6 +9332,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool &wardOffer = expansion.wardOffer;
     bool auraSpell = false; // an Aura with only `K:Enchant:`: with no arrow its target is picked
     QString wardCost;
+    QString wardName;               // the permanent with Ward, as the prompt names it
+    bool wardedGone = false;        // the spell or ability Ward triggered on has left the stack: Ward does nothing
     int resolvedLimitPlayerId = -1; // ResolvedLimit$: identity of the watcher whose count this resolution adds to
     QString resolvedLimitZone;
     int resolvedLimitCardId = -1;
@@ -9359,36 +9381,48 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         wardOffer = true;
         sourcePermanent = card->getOfferedTriggerSource();
         const Server_Card *warded = card->getOfferedEventCard();
-        if (!sourcePermanent || !sourcePermanent->getZone() ||
-            sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-            return QStringLiteral("the permanent with Ward has left the battlefield; move this away");
-        }
-        if (!warded || !warded->getZone() || warded->getZone()->getName() != QLatin1String(ZoneNames::STACK) ||
-            warded->isOfferedTrigger()) {
-            return QStringLiteral("the spell that targeted %1 is no longer on the stack; move this away")
-                .arg(nameOf(sourcePermanent));
-        }
-        int ordinal = card->getOfferedTrigger() - rules::kWardOfferBase;
-        bool found = false;
-        for (const QString &keyword : combatKeywordsOf(library, sourcePermanent)) {
-            QString cost;
-            if (rules::wardCostOf(keyword, cost) && ordinal-- == 0) {
-                wardCost = cost;
-                found = true;
-                break;
+        // The trigger exists apart from its source (CR 113.7a), so it resolves the same when the permanent has left the
+        // battlefield, came back as a new object (CR 400.7) or lost Ward. The offer's own name stands for it then.
+        const bool sourceThere = sourcePermanent && sourcePermanent->getZone() &&
+                                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        const bool sameSource =
+            sourceThere && (card->getOfferedSourceZoneChanges() < 0 ||
+                            card->getOfferedSourceZoneChanges() == sourcePermanent->getZoneChanges());
+        wardName = sameSource ? nameOf(sourcePermanent) : nameOf(card);
+        wardedGone = !warded || !warded->getZone() || warded->getZone()->getName() != QLatin1String(ZoneNames::STACK);
+        if (!wardedGone) {
+            if (warded->isOfferedTrigger()) {
+                return QStringLiteral("an ability targeted %1; its controller pays for Ward or it is countered by hand")
+                    .arg(wardName);
             }
-        }
-        if (!found) {
-            return QStringLiteral("this Ward is no longer on the permanent; move it away");
+            // The cost the permanent had when the trigger was put on the stack; an offer without one reads it now.
+            wardCost = card->getOfferedTriggerSvar().trimmed();
+            if (wardCost.isEmpty()) {
+                if (!sameSource) {
+                    return QStringLiteral("the permanent with Ward has left the battlefield; move this away");
+                }
+                int ordinal = card->getOfferedTrigger() - rules::kWardOfferBase;
+                for (const QString &keyword : combatKeywordsOf(library, sourcePermanent)) {
+                    QString cost;
+                    if (rules::wardCostOf(keyword, cost) && ordinal-- == 0) {
+                        wardCost = cost;
+                        break;
+                    }
+                }
+                if (wardCost.isEmpty()) {
+                    return QStringLiteral("this Ward is no longer on the permanent; move it away");
+                }
+            }
         }
         const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
             rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
         // Ward {N} is paid from the mana pool; PayLife, Discard, Sac and Blight go through the ordinary Unless payment
         // links (UnlessSpec::paymentLinks). Anything else, or a cost mixing mana with those, stays by hand.
-        if (!wardSpec.isSupported() || (!wardSpec.manaOnly() && (wardSpec.hasMana || wardSpec.variable))) {
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(sourcePermanent),
-                              QStringLiteral("K:Ward"), QStringLiteral("Ward"),
-                              QStringLiteral("Ward cost %1").arg(wardCost), QStringLiteral("resolve"));
+        if (!wardedGone &&
+            (!wardSpec.isSupported() || (!wardSpec.manaOnly() && (wardSpec.hasMana || wardSpec.variable)))) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), wardName, QStringLiteral("K:Ward"),
+                              QStringLiteral("Ward"), QStringLiteral("Ward cost %1").arg(wardCost),
+                              QStringLiteral("resolve"));
             return QStringLiteral("Ward %1 is not a cost the server pays; the controller of %2 pays it or %2 is "
                                   "countered by hand")
                 .arg(wardCost, nameOf(warded));
@@ -9912,11 +9946,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !grantedLine.face && !wardOffer) {
         firstLink = rules::UnlessSpec::fromTriggerCost(firstLink);
     }
-    Server_Card *wardedSpell = wardOffer ? card->getOfferedEventCard() : nullptr;
+    Server_Card *wardedSpell = wardOffer && !wardedGone ? card->getOfferedEventCard() : nullptr;
     if (wardOffer) {
         Server_Player *payer = findLivePlayer(game, card->getOfferedEventPlayer());
-        if (!payer || cantBeCountered(library, wardedSpell)) {
-            // The payer has left the game, or the spell can't be countered: Ward has nothing to do.
+        if (!payer || !wardedSpell || cantBeCountered(library, wardedSpell)) {
+            // The payer or the spell is gone, or the spell can't be countered: Ward has nothing to do.
             choiceResolvedToNoOp = true;
         } else {
             const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
@@ -9927,7 +9961,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.responderId = payer->getPlayerId();
             const QString costWords = wardSpec.manaOnly() ? wardCost : wardSpec.partText();
             spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
-                            .arg(costWords, nameOf(wardedSpell), nameOf(sourcePermanent));
+                            .arg(costWords, nameOf(wardedSpell), wardName);
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costWords)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             // The payer is the spell's controller: "you" in the cost is them, so their own cards are counted.
@@ -10472,11 +10506,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 std::sort(arrows.begin(), arrows.end(),
                           [](const Server_Arrow *a, const Server_Arrow *b) { return a->getId() < b->getId(); });
                 QList<QList<Server_Arrow *>> assigned(ranges.size());
+                // The resolve only waits for the player to draw a required target. Not when every target is optional
+                // (drawing none was legal), nor when the server should have offered the pick itself (an offered
+                // trigger's or a chosen mode's Counter link): those refusals are gaps.
+                const bool waitsForArrow =
+                    arrows.isEmpty() && !pickContext &&
+                    std::any_of(ranges.cbegin(), ranges.cend(), [&supportedLinks](const LinkRange &range) {
+                        return needsDrawnTarget(supportedLinks.at(range.index), range.min);
+                    });
                 if (ranges.size() == 1) {
                     const LinkRange &range = ranges.first();
                     if (const QString reason =
                             arrowCountReason(card, supportedLinks.at(range.index), range.min, range.max, arrows.size());
                         !reason.isEmpty()) {
+                        prompts.missingTargets = waitsForArrow;
                         return reason;
                     }
                     assigned[0] = arrows;
@@ -10490,6 +10533,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         allFixed = allFixed && range.min == range.max;
                     }
                     if (arrows.isEmpty() && sumMax > 0) {
+                        prompts.missingTargets = waitsForArrow;
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
@@ -13736,6 +13780,17 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (!link.has(QStringLiteral("ValidTgts"))) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
+            // "Choose up to one target ... create a token that's a copy of it" with no target chosen: nothing to copy.
+            // A chain that never targets anything still reaches the handler, which refuses it.
+            const bool copiesEarlierTarget =
+                (api == QLatin1String("CopyPermanent") || api == QLatin1String("Clone")) &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted");
+            if (copiesEarlierTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
+                std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
+                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                choiceResolvedToNoOp = true;
+                continue;
+            }
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
@@ -16200,7 +16255,7 @@ QString runResolveSegment(SegmentContext &seg,
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
-                               destructionSave(game, library, damageController.value(creature), creature, true);
+                               destructionSave(game, library, damageController.value(creature), creature, true, false);
                            save.kind == DestructionSave::Ambiguous) {
                     return save.reason;
                 } else if (save.kind == DestructionSave::Umbra) {
@@ -16209,11 +16264,6 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     regenerateSteps.append(
                         umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
-                } else if (save.kind == DestructionSave::Shield) {
-                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
-                        return twice;
-                    }
-                    regenerateSteps.append(shieldStep(creature, damageController.value(creature)));
                 } else if (save.kind == DestructionSave::Regenerate) {
                     if (const QString twice = leavePlanner.claimSave(creature, false, true); !twice.isEmpty()) {
                         return twice;
@@ -19875,17 +19925,13 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({m.card, QStringLiteral("it is indestructible")});
             continue;
         }
-        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true);
+        const DestructionSave save = destructionSave(game, library, m.controller, m.card, true, false);
         if (save.kind == DestructionSave::Ambiguous) {
             flags.append({m.card, save.reason});
             continue;
         }
         if (save.kind == DestructionSave::Regenerate) {
             regenerated.append(m);
-            continue;
-        }
-        if (save.kind == DestructionSave::Shield) {
-            flags.append({m.card, QStringLiteral("it has a shield counter; adjust by hand")});
             continue;
         }
         if (save.kind == DestructionSave::Umbra) {

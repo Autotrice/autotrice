@@ -82,11 +82,13 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
-    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability.
+    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability;
+    // `From:` only names the card the granted triggers come from.
     bool grantsLine = false;
     for (const QString &item : mods.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         grantsLine =
-            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")));
+            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")) &&
+                           !item.startsWith(QLatin1String("From:")));
     }
     if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
@@ -1768,6 +1770,29 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     return {};
 }
 
+/// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
+/// choice the copy doesn't happen and the rest of the chain goes on. @p blocked: a permanent matches (or may), but the
+/// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused.
+QString
+planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, const Server_Card *becomer, bool blocked)
+{
+    if (spec.optional) {
+        if (!blocked) {
+            return {};
+        }
+        PromptSpec may;
+        may.kind = PromptSpec::Confirm;
+        may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+        may.text = QStringLiteral("Do you want %1 to become a copy of another permanent?").arg(nameOf(becomer));
+        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        QStringList keys;
+        if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+            return {}; // asked (the resolver plans again with the answer) or declined
+        }
+    }
+    return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(becomer));
+}
+
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
 /// CloneEffect already applies. Every permanent is checked before any changes, so a refusal changes nothing.
 QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -1802,17 +1827,20 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     }
     // The copied permanent is picked from `Choices$` (never the permanent that becomes the copy).
     QList<Server_Card *> candidates;
+    bool blocked = false;
     for (Server_Player *player : ctx.players) {
         for (Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, ctx.sourcePermanent);
-            if (card != becomer && spec.choicesSelector.matches(facts) == rules::Match::Yes &&
-                copyBlock(*ctx.library, card).isEmpty()) {
+            const rules::Match match = card == becomer ? rules::Match::No : spec.choicesSelector.matches(facts);
+            if (match == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
                 candidates.append(card);
+            } else if (match != rules::Match::No) {
+                blocked = true;
             }
         }
     }
     if (candidates.isEmpty()) {
-        return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(becomer));
+        return planNothingToCopy(spec, ctx, becomer, blocked);
     }
     PromptSpec prompt;
     prompt.kind = PromptSpec::PickCards;
@@ -2375,6 +2403,13 @@ public:
             }
             spec.grantedAbility = edits.join(QLatin1Char('\n'));
         }
+        // COPY-ADDED-TRIGGER: the copied card's script has neither an added trigger nor what it runs, so the copy
+        // remembers the card that gave it (grantedTriggersOf offers it in that card's name).
+        if (spellFace && !spellFace->name.isEmpty() &&
+            (spec.grantedAbility.startsWith(QLatin1String("T:")) ||
+             spec.grantedAbility.contains(QLatin1String("\nT:")))) {
+            spec.grantedAbility += QStringLiteral("\nFrom:") + spellFace->name;
+        }
         if (inheritsTarget(spec) && !ctx.targeted) {
             // The earlier link's targets, each copied in turn as if it were this link's only target.
             if (ctx.parentTargets.isEmpty()) {
@@ -2707,19 +2742,23 @@ public:
         if (!controller) {
             return QStringLiteral("the permanent that becomes a copy has no controller; copy by hand");
         }
-        if (!copied) {
+        const bool picked = !copied; // from Choices$: that pick can take none, so it is the "may" as well
+        if (picked) {
             QList<Server_Card *> candidates;
+            bool blocked = false;
             for (Server_Player *player : ctx.players) {
                 for (Server_Card *card : serverrules::permanentsOf(player)) {
                     const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
-                    if (spec.choicesSelector.matches(facts) == rules::Match::Yes &&
-                        copyBlock(*ctx.library, card).isEmpty()) {
+                    const rules::Match match = spec.choicesSelector.matches(facts);
+                    if (match == rules::Match::Yes && copyBlock(*ctx.library, card).isEmpty()) {
                         candidates.append(card);
+                    } else if (match != rules::Match::No) {
+                        blocked = true;
                     }
                 }
             }
             if (candidates.isEmpty()) {
-                return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(source));
+                return planNothingToCopy(spec, ctx, source, blocked);
             }
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
@@ -2758,8 +2797,9 @@ public:
                 return reason;
             }
         }
-        if (spec.optional && !spec.clonesDefinedCard()) {
-            // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already.
+        if (spec.optional && !picked && !spec.clonesDefinedCard()) {
+            // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already,
+            // and so did the Choices$ pick.
             PromptSpec may;
             may.kind = PromptSpec::Confirm;
             may.responderId = controller->getPlayerId();

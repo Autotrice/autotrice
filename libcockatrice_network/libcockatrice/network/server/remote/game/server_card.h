@@ -277,6 +277,12 @@ struct CardRulesState
     /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
+    /// What clients were last told is applied to the permanent (eot_buffs / granted_keywords,
+    /// Event_CardEffectsChanged), so a change is sent once. Z: any reset; R: both (recomputed from the board); U: a
+    /// resolve undo keeps them live and the recompute after it sends the difference; a snapshot undo or rewind may put
+    /// them back, and the full state that follows notes the values it carries.
+    QString eotBuffsReported;
+    QStringList grantedKeywordsReported;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -408,7 +414,8 @@ struct CardRulesState
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
     /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
     std::optional<int> pendingEnterDraw;
-    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
+    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
+    /// (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
     /// E3: Soulbond pair state: the creature this one is paired with (identity record, so a partner that left is
@@ -2892,6 +2899,16 @@ public:
     void setHasteReported(bool haste)
     {
         rules.hasteReported = haste;
+    }
+    /// Notes what clients are told is applied to the permanent; false when they were told the same before.
+    bool noteEffectsReported(const QString &eotBuffs, const QStringList &grantedKeywords)
+    {
+        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords) {
+            return false;
+        }
+        rules.eotBuffsReported = eotBuffs;
+        rules.grantedKeywordsReported = grantedKeywords;
+        return true;
     }
     quint64 getControlStamp() const
     {

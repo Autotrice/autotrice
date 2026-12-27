@@ -240,6 +240,9 @@ public:
     /// Set while planning once an amount counted cards inside a library: later questions hide their amounts.
     bool readLibraryCards = false;
     QString refusal;
+    /// Out: the resolve was refused only because the player has not drawn a required target yet. They draw them and
+    /// resolve again, so it is not an automation gap.
+    bool missingTargets = false;
     /// In: stop before the question that reveals cards an earlier Draw link will draw, keeping the links before it.
     bool truncateAtReveal = false;
     /// Out: @ref needed is such a question (its options include cards about to be drawn).

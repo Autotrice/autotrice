@@ -924,8 +924,8 @@ void offerTriggers(Server_Game *game,
     };
 
     // AU1: a permanent that became a copy is watched as the card it copies, the face serverrules::faceOf reads, and
-    // its offers carry that name (the resolver finds the trigger line by the offer's name). Copy modifications change
-    // types, colours, keywords and P/T only, never trigger lines. A script token is still looked up by its own
+    // its offers carry that name (the resolver finds the trigger line by the offer's name). Triggers the copy effect
+    // added are not on that card; grantedTriggersOf gives them. A script token is still looked up by its own
     // name: the resolver finds an offer's line by name, so a token offer would not resolve (still manual).
     auto watcherOf = [](Server_Card *card, Server_Player *player) -> Watcher {
         if (card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {
@@ -3451,6 +3451,7 @@ void offerTriggers(Server_Game *game,
     }
     // Ward (TARGET-KW): a permanent with a Ward keyword, printed or granted, that an opponent's spell now targets. It
     // is a keyword, not a T: line, so it is read from the permanent's effective keywords.
+    QHash<int, QString> wardCosts; // watcher index -> the cost its offer carries
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
@@ -3497,6 +3498,7 @@ void offerTriggers(Server_Game *game,
                              hidden ? QString() : subject->getActiveFace(), owner});
             const int wardOrdinal = ordinal++;
             const int watcherIdx = int(watchers.size()) - 1;
+            wardCosts.insert(watcherIdx, cost);
             candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
             if (!doublers.isEmpty()) {
                 if (wardSubjectFacts.typesKnown) {
@@ -3746,6 +3748,8 @@ void offerTriggers(Server_Game *game,
                 controller, stack, {watcher.name, watcher.providerId}, text,
                 AbilityTokenMark{watcher.card.data(), -1, rules::kWardOfferBase + c.ward}, ges);
             offer->setOfferedEvent(wardEventRecordFor(event));
+            // Kept on the offer: the permanent may have left, or lost Ward, by the time this resolves.
+            offer->setOfferedTriggerSvar(wardCosts.value(c.watcher));
             ++created;
             if (createdOut) {
                 createdOut->append({controller->getPlayerId(), offer->getId()});

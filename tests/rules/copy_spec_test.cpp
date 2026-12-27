@@ -227,6 +227,48 @@ TEST(CloneSpec, TriggeredGainThisAbilityReadsAddSVarsThatNameThemselves)
     EXPECT_TRUE(parseLine(temp.value("T"), temp).isSupported());
 }
 
+TEST(CloneSpec, AConditionIsLeftToTheResolversGate)
+{
+    const QMap<QString, QString> svars{
+        {"TrigCopy", "DB$ Clone | Optional$ True | ValidTgts$ Artifact.Other,Enchantment.Other | TargetMin$ 0 | "
+                     "TargetMax$ 1 | GainThisAbility$ True | AddSVars$ TrigCopy | ConditionCheckSVar$ X | "
+                     "ConditionSVarCompare$ LT1"},
+        {"X", "Count$Monarch.1.0"}};
+    const CopySpec s = parseLine(svars.value("TrigCopy"), svars);
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+    EXPECT_TRUE(s.gainThisAbility);
+    // A copied spell has no such gate.
+    EXPECT_FALSE(parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | ConditionCheckSVar$ X", svars)
+                     .isSupported());
+}
+
+TEST(CloneSpec, TheEntersAsACopyFormWithAConditionStaysManual)
+{
+    // The as-enters question has no condition gate.
+    const CardFace plain = CardScript::parse("Name:Test Ooze\nManaCost:2\nTypes:Creature Ooze\nPT:0/0\n"
+                                             "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                                             "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n")
+                               .faces[0];
+    EXPECT_TRUE(EtbCopySpec::parse(plain).unsupported.isEmpty());
+    const CardFace gated =
+        CardScript::parse("Name:Test Ooze\nManaCost:2\nTypes:Creature Ooze\nPT:0/0\n"
+                          "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                          "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | ConditionCheckSVar$ N | "
+                          "ConditionSVarCompare$ EQ1\nSVar:N:Remembered$Amount\n")
+            .faces[0];
+    EXPECT_FALSE(EtbCopySpec::parse(gated).unsupported.isEmpty());
+    // The Mimeoplasm's shape: the keyword starts another chain, whose last link is a Clone with a condition.
+    const CardFace chained =
+        CardScript::parse("Name:Test Ooze\nManaCost:2\nTypes:Creature Ooze\nPT:0/0\n"
+                          "K:ETBReplacement:Copy:ChooseTwo:Optional\n"
+                          "SVar:ChooseTwo:DB$ ChooseCard | Defined$ You | Amount$ 2 | Choices$ Creature | "
+                          "ChoiceZone$ Graveyard | RememberChosen$ True | SubAbility$ CopyChosen\n"
+                          "SVar:CopyChosen:DB$ Clone | Defined$ ChosenCard | ConditionCheckSVar$ N | "
+                          "ConditionSVarCompare$ EQ1\nSVar:N:Remembered$Amount\n")
+            .faces[0];
+    EXPECT_FALSE(EtbCopySpec::parse(chained).unsupported.isEmpty());
+}
+
 TEST(CloneSpec, GainThisAbilityOnAnSvarLineWithoutAddSVars)
 {
     // Q5a: a line held by an SVar is run by a trigger (`Execute$`) or an ability (`SubAbility$`) of the host, even

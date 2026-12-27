@@ -305,6 +305,19 @@ struct CopySpec
     static bool isSubjectForm(const QString &value);
 };
 
+/// The trigger `AtEOTTrig$ Sacrifice|Exile` gives a token copy: "At the beginning of the end step, sacrifice (exile)
+/// this". The names are ours, so no script defines them. CardScript::parse puts both SVars on a face that has such a
+/// line: the server names the offered trigger after that card and reads its chain there.
+struct CopyEndStepTrigger
+{
+    QString svar;    ///< the SVar that holds the trigger line; empty for another value
+    QString line;    ///< `Mode$ Phase | ...`
+    QString execute; ///< the SVar it runs
+    QString chain;   ///< what that SVar holds
+
+    static CopyEndStepTrigger of(const QString &value);
+};
+
 /**
  * A card's own "enters as a copy" replacement (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` where the SVar is a
  * plain `DB$ Clone | Choices$ <selector>` plus the exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$

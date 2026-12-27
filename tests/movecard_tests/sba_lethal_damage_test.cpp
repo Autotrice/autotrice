@@ -435,6 +435,21 @@ TEST_F(LethalTest, ToughnessDroppingBelowMarkedDamageDestroysTheCreature)
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
+TEST_F(LethalTest, AShieldCounterDoesNotStopLethalDamageAlreadyMarked)
+{
+    startGame();
+    Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    setDamage(players[1], bear, 2);
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("shield"), 1));
+    removeBanner(players[0], banner);
+    // CR 122.1c: it only replaces destruction by an effect, not by the lethal-damage check.
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
 TEST_F(LethalTest, SeveralDieTogetherAsOneUndoUnitAndUndoRestoresDamage)
 {
     startGame();
