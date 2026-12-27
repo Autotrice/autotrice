@@ -268,7 +268,16 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
                                            QStringLiteral("red"), QStringLiteral("green")};
         const QString chosen = line.source->getChosenColor().trimmed().toLower();
-        return {colors.contains(chosen) ? QStringLiteral("Protection from ") + chosen : unknownProtection};
+        if (!colors.contains(chosen)) {
+            return {unknownProtection};
+        }
+        // "This effect doesn't remove ..." (Pentarch Ward) stays on the resolved keyword.
+        const QString exceptions = keyword.section(QLatin1Char(':'), 3);
+        if (exceptions.isEmpty()) {
+            return {QStringLiteral("Protection from ") + chosen};
+        }
+        return {
+            QStringLiteral("Protection:Card.%1:%2:%3").arg(chosen.at(0).toUpper() + chosen.mid(1), chosen, exceptions)};
     }
     if (line.ability && line.face && rules::isOwnChosenValueProtection(*line.ability, keyword, line.face->svars)) {
         if (!ownPermanentLine) {
@@ -389,6 +398,37 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         return {QStringLiteral("Ward:") + QString::number(qMax(0, *amount))};
     }
     return {keyword};
+}
+
+/// The qualities of the protections @p attached grants with an exception for itself ("Enchanted creature has protection
+/// from white. This effect doesn't remove White Ward."), as ProtectionSpec::quality spells them.
+QStringList selfExemptQualities(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *attached)
+{
+    QStringList out;
+    const rules::CardFace *face = attached->getFaceDown() ? nullptr : serverrules::faceOf(library, attached);
+    const Server_CardZone *zone = attached->getZone();
+    const auto *controller = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
+    if (!face || !controller || !serverrules::exists(attached)) {
+        return out;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    for (const rules::ScriptAbility &ability : liveStaticsOf(attached, *face)) {
+        if (!ability.has(QStringLiteral("AddKeyword"))) {
+            continue;
+        }
+        const ContinuousStatic line{controller, attached, face, &ability, nullptr, false, attached->getTimestamp()};
+        for (const QString &keyword : rules::cachedKeywordGrant(*face, ability, true).keywords) {
+            if (!rules::ProtectionSpec::parse(keyword).hostException) {
+                continue;
+            }
+            bool unknown = false;
+            for (const QString &given : grantedKeywordsFor(library, players, line, keyword, unknown, typesMutable)) {
+                out.append(rules::ProtectionSpec::parse(given).quality);
+            }
+        }
+    }
+    return out;
 }
 
 QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1519,8 +1559,10 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     return unknown ? TargetKeywordVerdict::Unknown : TargetKeywordVerdict::Allowed;
 }
 
-rules::Match
-protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source)
+rules::Match protectedFrom(const rules::CardScriptLibrary &library,
+                           const Server_Card *protectedCard,
+                           const Server_Card *source,
+                           bool attached)
 {
     const Server_CardZone *zone = protectedCard ? protectedCard->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
@@ -1529,7 +1571,7 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
     }
     const QStringList keywords = combatKeywordsOf(library, protectedCard);
     const bool mayBeLost = keywords.contains(QString::fromLatin1(kProtectionMayBeLostKeyword));
-    const QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(keywords);
+    QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(keywords);
     if (specs.isEmpty()) {
         return rules::Match::No;
     }
@@ -1603,9 +1645,33 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
             }
         }
     }
+    // "This effect doesn't remove White Ward" only spares the card that grants the protection. Two cards granting the
+    // same one share a keyword, and each one's effect removes the other.
+    QStringList spared;
+    if (attached && std::any_of(specs.cbegin(), specs.cend(),
+                                [](const rules::ProtectionSpec &spec) { return spec.hostException; })) {
+        spared = selfExemptQualities(game, library, source);
+        for (const Server_Card *other : protectedCard->getAttachedCards()) {
+            if (spared.isEmpty()) {
+                break;
+            }
+            if (other != source) {
+                for (const QString &quality : selfExemptQualities(game, library, other)) {
+                    spared.removeAll(quality);
+                }
+            }
+        }
+    }
+    rules::CardFacts grantorFacts = facts;
+    grantorFacts.isSource = true;
     rules::Match result = rules::Match::No;
-    for (const rules::ProtectionSpec &spec : specs) {
-        const rules::Match m = spec.matches(facts, &holder);
+    for (rules::ProtectionSpec &spec : specs) {
+        if (!attached && spec.exceptionsAttachedOnly) {
+            spec.exceptions.clear();
+            spec.exceptionUnreadable = false;
+        }
+        const bool grantedBySource = spec.hostException && spared.contains(spec.quality);
+        const rules::Match m = spec.matches(grantedBySource ? grantorFacts : facts, &holder);
         if (m == rules::Match::Yes) {
             // A lose-all-abilities effect may have removed this protection (timestamps aren't kept): not a confident
             // Yes.

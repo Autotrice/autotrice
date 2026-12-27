@@ -310,6 +310,11 @@ TEST_F(T8950bTest, APrintedGraveyardEnchantOnABattlefieldHostIsIllegal)
     ASSERT_NE(aura, nullptr);
     ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
     EXPECT_EQ(unattachedAuras(), 1);
+    // #4185: attached by hand (Animate Dead's trigger was left to the players), so it is reported and stays.
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    EXPECT_EQ(aura->getParentCard(), bear);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), aura);
 }
 
 TEST_F(T8950bTest, TheAnimateSwapKeepsTheAuraAndItsBuffDropsWhenItLeaves)
@@ -327,6 +332,11 @@ TEST_F(T8950bTest, TheAnimateSwapKeepsTheAuraAndItsBuffDropsWhenItLeaves)
     EXPECT_EQ(serverrules::effectiveEnchantKeywords(game, aura, serverrules::faceOf(server.library, aura)),
               QStringList{QStringLiteral("Enchant:Creature")});
     EXPECT_EQ(unattachedAuras(), 0);
+    {
+        GameEventStorage ges;
+        runAdvisorySbas(game, server.library, ges, false);
+    }
+    EXPECT_EQ(aura->getParentCard(), bear);
 
     // The Aura leaves and comes back: the buff is gone and the printed Enchant applies again.
     Server_Card *back = nullptr;
