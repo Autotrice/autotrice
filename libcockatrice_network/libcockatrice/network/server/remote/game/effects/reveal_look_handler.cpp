@@ -367,7 +367,7 @@ public:
         QList<int> final = after;
         if (random) {
             final = before;
-            std::shuffle(final.begin(), final.end(), *QRandomGenerator::global());
+            effectsupport::shuffleInPlace(final, *QRandomGenerator::global());
         }
         if (final == before) {
             return;
@@ -596,22 +596,9 @@ private:
     static QList<Server_Card *>
     pickAtRandom(Server_Card *spell, int playerId, const QList<Server_Card *> &candidates, int count)
     {
-        QList<QPair<int, Server_Card *>> ranked;
-        for (Server_Card *c : candidates) {
-            const int key = -(playerId * kRankKeyStride + c->getId() + 1);
-            std::optional<int> rank = spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, kMaxRank));
-                spell->setRolledResult(key, *rank);
-            }
-            ranked.append({*rank, c});
-        }
-        std::stable_sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-        QList<Server_Card *> picked;
-        for (const auto &entry : ranked.mid(0, count)) {
-            picked.append(entry.second);
-        }
-        return picked;
+        return effectsupport::randomSubset(spell, candidates, count, kMaxRank, [playerId](const Server_Card *c) {
+            return -(playerId * kRankKeyStride + c->getId() + 1);
+        });
     }
 
     static QString planReveal(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
