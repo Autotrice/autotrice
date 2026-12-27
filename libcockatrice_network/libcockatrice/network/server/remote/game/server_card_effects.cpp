@@ -14806,145 +14806,12 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(step);
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
-            QList<Server_Player *> affected;
-            if (targeted) {
-                if (const QString why = definedresolver::affectedPlayers(link, handlerContext, affected);
-                    !why.isEmpty()) {
-                    return why;
-                }
+            resolvearms::ArmOutcome outcome;
+            const QString armReason =
+                resolvearms::planLifeArm(armContext, link, api, defined, targeted, supportedLinks, linkIndex, outcome);
+            if (outcome == resolvearms::ArmOutcome::Return) {
+                return armReason;
             }
-            if (!targeted && api == QLatin1String("GainLife") && defined == QLatin1String("RememberedController")) {
-                // S4c2: each player who owns a card the earlier Draw remembered gains the life, once. The drawn
-                // cards are still in their owner's library while the chain is planned, so the zone names the owner.
-                if (!remembered.produced) {
-                    const QString why = QStringLiteral("this gains life by what was remembered, which the server "
-                                                       "doesn't have; resolve it by hand");
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
-                                      QStringLiteral("resolve"));
-                    return why;
-                }
-                for (const Server_Card *rc : remembered.cards) {
-                    Server_Player *owner =
-                        (rc && rc->getZone()) ? qobject_cast<Server_Player *>(rc->getZone()->getPlayer()) : nullptr;
-                    if (owner && !affected.contains(owner)) {
-                        affected.append(owner);
-                    }
-                }
-            } else if (!targeted && !earliertargets::names(defined)) {
-                if (const QString why = definedresolver::affectedPlayers(link, handlerContext, affected);
-                    !why.isEmpty()) {
-                    return why;
-                }
-            } else if (!targeted) {
-                if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {
-                    return why;
-                }
-            }
-            // RememberTargets$ / ForgetOtherTargets$ (the pair Destroy reads): the targeted players stay on the
-            // source, where a later resolve (a leaves trigger) reads them as `Defined$ Remembered`.
-            const bool rememberTargets =
-                link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
-            if (link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
-                remembered.cards.clear();
-                remembered.lkiFacts.clear();
-                remembered.amount.reset();
-                remembered.pendingTokenGroups.clear();
-                remembered.players.clear();
-                remembered.produced = true;
-                remembered.playersProduced = true;
-            }
-            if (rememberTargets) {
-                for (Server_Player *each : affected) {
-                    if (!remembered.players.contains(each)) {
-                        remembered.players.append(each);
-                    }
-                }
-                remembered.playersProduced = true;
-                remembered.produced = remembered.produced || !affected.isEmpty();
-            }
-            if (const QString reason = effectsupport::replacementRefusal(handlerContext,
-                                                                         api == QLatin1String("GainLife")
-                                                                             ? rules::ReplacementSpec::LifeGainEvent
-                                                                             : rules::ReplacementSpec::LifeLossEvent,
-                                                                         api);
-                !reason.isEmpty()) {
-                return reason;
-            }
-            const int sign = api == QLatin1String("GainLife") ? 1 : -1;
-            // "You gain life equal to the damage dealt this way": a spell's own `Count$TotalDamageDoneByThisTurn`
-            // after a damage link is the damage that link has dealt by the time this step runs (zero while planning).
-            bool readsOwnDamage = false;
-            if (!card->isOfferedTrigger() && handlerContext.svars &&
-                handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
-                    QLatin1String("Count$TotalDamageDoneByThisTurn")) {
-                for (int earlier = 0; earlier < linkIndex; ++earlier) {
-                    const QString &earlierApi = supportedLinks.at(earlier).api;
-                    readsOwnDamage = readsOwnDamage || earlierApi == QLatin1String("DealDamage") ||
-                                     earlierApi == QLatin1String("DamageAll");
-                }
-            }
-            int amount = 0;
-            // `Count$AFLifeLost`: the life the chain's earlier LoseLife link took (Extort's gain), recorded when that
-            // link was planned. With no such link the amount stays manual.
-            bool readsLifeLost = false;
-            if (handlerContext.svars &&
-                handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
-                    QLatin1String("Count$AFLifeLost")) {
-                if (!remembered.lifeLost) {
-                    return QStringLiteral("this gains the life an earlier link took, which wasn't planned; resolve it "
-                                          "by hand");
-                }
-                amount = *remembered.lifeLost;
-                readsLifeLost = true;
-            }
-            // A spell's own damage tally is read when the step runs, not now (no source key on the stack).
-            if (!readsLifeLost && !readsOwnDamage &&
-                !effectsupport::amountOf(link, QStringLiteral("LifeAmount"), handlerContext, &amount,
-                                         QStringLiteral("1"))) {
-                return QStringLiteral("this spell has no life amount the server can work out; resolve it by hand");
-            }
-            amount = qMax(0, amount);
-            for (const Server_Player *p : affected) {
-                if (!p->hasLifeCounter()) {
-                    return QStringLiteral("%1 has no life counter")
-                        .arg(QString::fromStdString(p->getUserInfo()->name()));
-                }
-            }
-            if (sign < 0 && !readsOwnDamage) {
-                // `Count$AFLifeLost`: the life this link takes, for a later link of the chain (Extort's gain). A
-                // player a lock stops from losing life lost none.
-                // The loss goes through the same life-loss replacements as mutators::changeLife (doubling,
-                // prevention), so the gain reads what each player really loses.
-                const rules::CardScriptLibrary *lossLibrary = game && game->getRoom() && game->getRoom()->getServer()
-                                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                                  : nullptr;
-                QList<Server_Player *> everyone;
-                if (lossLibrary && game->getAutomateCardEffects()) {
-                    for (Server_AbstractPlayer *other : game->getPlayers()) {
-                        if (auto *real = qobject_cast<Server_Player *>(other)) {
-                            everyone.append(real);
-                        }
-                    }
-                }
-                int taken = 0;
-                for (const Server_Player *p : affected) {
-                    if (!serverrules::canLoseLife(p)) {
-                        continue;
-                    }
-                    const Server_Card *unreadable = nullptr;
-                    taken +=
-                        lossLibrary && game->getAutomateCardEffects() && amount > 0
-                            ? effectsupport::replacedLifeLoss(*lossLibrary, everyone, amount, p, false, &unreadable)
-                            : amount;
-                }
-                remembered.lifeLost = taken;
-            }
-            steps.append({Step::Life, affected, sign * amount});
-            steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;
-            steps.last().lateAmount = guardedeffect::afterEnteringReader(
-                supportedLinks, linkIndex, QStringLiteral("LifeAmount"), sign, handlerContext);
-            steps.last().guardLabel = QStringLiteral("the %1 step").arg(api);
-            ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll")) {
             // L6a: "all <cards> target player controls": the one targeted player's permanents only.
             // t8-471: a card target is what `AttachedTo Targeted` and `Targeted$CardPower` read.
@@ -15592,154 +15459,28 @@ QString runResolveSegment(SegmentContext &seg,
                     effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
                 effectDamageSourceController = ownerZonePlayer ? ownerZonePlayer->getPlayerId() : -1;
             }
-            const Server_Card *namedSource = nullptr;
-            const rules::CardFacts *namedLastKnown = nullptr;
-            bool namedSourceMine = true;
-            // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
-            const bool relativeSources =
-                link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
-            // ThisTargetedCard is Forge's word for the link's own Targeted card.
-            if (const QString from =
-                    link.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("ThisTargetedCard")
-                        ? QStringLiteral("Targeted")
-                        : link.param(QStringLiteral("DamageSource")).trimmed();
-                from == QLatin1String("TriggeredCardLKICopy") && card->isOfferedTrigger() &&
-                card->getOfferedEvent().departedCard) {
-                // T8-914: the creature that died (a Dies trigger) deals the damage as the object it last was. It sits
-                // in a graveyard now, still the same object (the offer drops it once it moved again); its last-known
-                // keywords decide lifelink / deathtouch / infect / wither, which stay manual.
-                const DepartedEventCard &gone = *card->getOfferedEvent().departedCard;
-                Server_Card *dead = card->getOfferedEvent().newCardPtr();
-                Server_CardZone *deadZone = dead ? dead->getZone() : nullptr;
-                auto *deadController = static_cast<Server_Player *>(nullptr);
-                for (Server_Player *p : players) {
-                    if (p->getPlayerId() == gone.controllerId) {
-                        deadController = p;
-                    }
-                }
-                if (!dead || !deadZone || deadZone->getName() != QLatin1String(ZoneNames::GRAVE) || !deadController ||
-                    !gone.facts.keywordsKnown) {
-                    return QStringLiteral("the creature that died can't be identified; deal the damage by hand");
-                }
-                eventSourceNamed = true;
-                effectDamageSource = dead;
-                effectDamageSourceController = deadController->getPlayerId();
-                namedSource = dead;
-                namedLastKnown = &gone.facts;
-                namedSourceMine = deadController == caster;
-            } else if (const QString from2 = from;
-                       from2 == QLatin1String("TriggeredCard") || from2 == QLatin1String("TriggeredCardLKICopy")) {
-                Server_Card *entered = handlerContext.triggeredCard;
-                Server_CardZone *enteredZone = entered ? entered->getZone() : nullptr;
-                auto *enteredController =
-                    enteredZone ? qobject_cast<Server_Player *>(enteredZone->getPlayer()) : nullptr;
-                if (!enteredController || enteredZone->getName() != QLatin1String(ZoneNames::TABLE) ||
-                    !serverrules::exists(entered)) {
-                    return QStringLiteral(
-                        "the permanent that entered is no longer on a battlefield; deal the damage by hand");
-                }
-                effectDamageSource = entered;
-                effectDamageSourceController = enteredController->getPlayerId();
-                namedSource = entered;
-                namedSourceMine = enteredController == caster;
-            } else if (from == QLatin1String("Targeted") || from == QLatin1String("ParentTarget")) {
-                // TARGET-DAMAGE-SOURCE: a card an earlier targeted link chose deals the damage. Its own keywords,
-                // protection and prevention apply, not the spell's. A source that is no longer a legal target
-                // deals no damage (608.2b), and the rest of the spell still happens. A Targeted link with its own
-                // arrows and no earlier targeted link names its own target (a creature damaging itself).
-                if ((from == QLatin1String("Targeted") && targeted &&
-                     (!parentTargets.isEmpty() || skippedTargetedBefore.at(linkIndex))) ||
-                    (from == QLatin1String("ParentTarget") && skippedTargetedBefore.at(linkIndex))) {
-                    return QStringLiteral("damage from %1 is not read by the server here; resolve it by hand")
-                        .arg(from);
-                }
-                const QList<Target> &sourceSet = from == QLatin1String("Targeted") ? allTargets : parentTargets;
-                if (sourceSet.isEmpty()) {
-                    ++supportedEffects;
-                    continue;
-                }
-                Server_Card *chosen = sourceSet.size() == 1 ? sourceSet.first().card : nullptr;
-                Server_CardZone *chosenZone = chosen ? chosen->getZone() : nullptr;
-                auto *chosenController = chosenZone ? qobject_cast<Server_Player *>(chosenZone->getPlayer()) : nullptr;
-                if (!chosen || !chosenController || chosenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
-                    return QStringLiteral(
-                        "the damage source must be one permanent on a battlefield; deal the damage by hand");
-                }
-                if (!serverrules::exists(chosen) || leaving.contains(chosen)) {
-                    ++supportedEffects;
-                    continue; // phased out or gone before the damage: nothing deals it
-                }
-                effectDamageSource = chosen;
-                effectDamageSourceController = chosenController->getPlayerId();
-                namedSource = chosen;
-                namedSourceMine = chosenController == caster;
-            } else if (from == QLatin1String("Remembered")) {
-                // REMEMBERED-DAMAGE-SOURCE: the one permanent an earlier link of this resolve remembered deals the
-                // damage. Anything else (none, several, off the battlefield) is dealt by hand.
-                Server_Card *rememberedSource = remembered.cards.size() == 1 ? remembered.cards.first() : nullptr;
-                Server_CardZone *rememberedZone = rememberedSource ? rememberedSource->getZone() : nullptr;
-                auto *rememberedController =
-                    rememberedZone ? qobject_cast<Server_Player *>(rememberedZone->getPlayer()) : nullptr;
-                if (!rememberedController || rememberedZone->getName() != QLatin1String(ZoneNames::TABLE) ||
-                    !serverrules::exists(rememberedSource)) {
-                    return QStringLiteral("the remembered damage source is not one permanent on a battlefield; "
-                                          "deal the damage by hand");
-                }
-                // An earlier handler step changes the source after this plan reads its power, so a computed amount
-                // would come out short. A plain number is unaffected.
-                bool literal = false;
-                link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
-                if (!literal && std::any_of(steps.cbegin(), steps.cend(),
-                                            [](const Step &earlier) { return earlier.kind == Step::Handler; })) {
-                    return QStringLiteral("an earlier step changes the damage source before this damage is "
-                                          "counted; deal the damage by hand");
-                }
-                if (leaving.contains(rememberedSource)) {
-                    return QStringLiteral("the remembered damage source leaves before the damage; deal it by hand");
-                }
-                eventSourceNamed = true;
-                effectDamageSource = rememberedSource;
-                effectDamageSourceController = rememberedController->getPlayerId();
-                namedSource = rememberedSource;
-                namedSourceMine = rememberedController == caster;
-            } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
-                       spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
-                       spec.kind == rules::DefinedSpec::TriggeredTarget ||
-                       spec.kind == rules::DefinedSpec::TriggeredAttacker ||
-                       spec.kind == rules::DefinedSpec::TriggeredSource ||
-                       spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
-                // The attached-to permanent, or the damaged or attacking creature of the trigger. One that can't be
-                // identified now (unattached, moved, phased out) leaves the damage to the players.
-                QList<EffectTarget> named;
-                if (const QString unread =
-                        definedresolver::resolveCards(spec, handlerContext, QLatin1String(ZoneNames::TABLE), named);
+            resolvearms::DamageSourcePlan sourcePlan;
+            {
+                const resolvearms::DamageSourceInput sourceInput{
+                    effectDamageSource, effectDamageSourceController,        targeted,
+                    parentTargets,      skippedTargetedBefore.at(linkIndex), leaving};
+                if (const QString unread = resolvearms::planDamageSource(armContext, sourceInput, link, sourcePlan);
                     !unread.isEmpty()) {
                     return unread;
                 }
-                if (named.size() != 1 || !serverrules::exists(named.first().card)) {
-                    return QStringLiteral("the damage source can't be identified; deal the damage by hand");
-                }
-                // An earlier handler step (Amass onto an Army already on the board) changes the source after this
-                // plan reads its power, so a computed amount would come out short. A plain number is unaffected.
-                if (spec.kind == rules::DefinedSpec::ChosenCard || spec.kind == rules::DefinedSpec::Imprinted) {
-                    bool literal = false;
-                    link.param(QStringLiteral("NumDmg")).trimmed().toInt(&literal);
-                    const bool laterChange = std::any_of(steps.cbegin(), steps.cend(), [](const Step &earlier) {
-                        return earlier.kind == Step::Handler;
-                    });
-                    if (!literal && laterChange) {
-                        return QStringLiteral("an earlier step changes the damage source before this damage is "
-                                              "counted; deal the damage by hand");
-                    }
-                }
-                effectDamageSource = named.first().card;
-                effectDamageSourceController = named.first().controller->getPlayerId();
-                namedSource = named.first().card;
-                namedSourceMine = named.first().controller == caster;
-            } else if (!relativeSources && !from.isEmpty() && from != QLatin1String("Self") &&
-                       from != QLatin1String("EffectSource") && from != QLatin1String("OriginalHost")) {
-                return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
             }
+            if (sourcePlan.skipLink) {
+                continue;
+            }
+            effectDamageSource = sourcePlan.source;
+            effectDamageSourceController = sourcePlan.controllerId;
+            eventSourceNamed = sourcePlan.eventSourceNamed;
+            const Server_Card *namedSource = sourcePlan.namedSource;
+            const rules::CardFacts *namedLastKnown = sourcePlan.namedLastKnown;
+            const bool namedSourceMine = sourcePlan.namedSourceMine;
+            // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
+            const bool relativeSources =
+                link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
             const QString refusal = damageRefusal(namedSource, namedSourceMine, api, namedLastKnown);
             if (!refusal.isEmpty()) {
                 return refusal;
@@ -17192,29 +16933,10 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 break;
             case Step::Life:
-                for (Server_Player *p : step.players) {
-                    const int before = p->getLifeTotal();
-                    // S5c: a damage step is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
-                    // ValidCause$: a LoseLife step (not damage) names the controller of the spell or ability.
-                    {
-                        // A gain names its cause too: Rain of Gore replaces what a spell or ability causes.
-                        const Server_Game::LifeLossCauseScope cause(
-                            game, !step.dealsDamage && !step.noLossCause && caster ? caster->getPlayerId() : -1);
-                        mutators::changeLife(p, ges, step.amount, nullptr, step.dealsDamage);
-                    }
-                    const int delta = p->getLifeTotal() - before;
-                    if (step.amount < 0 && step.dealsDamage) {
-                        // damage is dealt even to a player whose life total can't change
-                        noteDamage(step, p, nullptr, delta < 0 ? -delta : -step.amount);
-                    }
-                    if (delta != 0) {
-                        ResolveUndoStep undoStep;
-                        undoStep.kind = ResolveUndoStep::Life;
-                        undoStep.playerId = p->getPlayerId();
-                        undoStep.lifeDelta = delta;
-                        record.steps.append(undoStep);
-                    }
-                }
+                resolvearms::executeLifeStep(game, step, caster, ges, record.steps,
+                                             [&](const Step &dealt, Server_Player *victim, int amount) {
+                                                 noteDamage(dealt, victim, nullptr, amount);
+                                             });
                 break;
             case Step::Mill:
                 resolvearms::executeMillStep(
@@ -19372,12 +19094,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::Life: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                if (!p) {
-                    return QStringLiteral("an affected player is no longer in the game");
-                }
-                if (!p->hasLifeCounter()) {
-                    return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
+                const QString problem = resolvearms::checkLifeUndo(game, step);
+                if (!problem.isEmpty()) {
+                    return problem;
                 }
                 break;
             }
@@ -19672,11 +19391,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::EotBuff:
                 resolvearms::undoPumpStep(game, step, ges);
                 break;
-            case ResolveUndoStep::Life: {
-                Server_Player *p = findLivePlayer(game, step.playerId);
-                p->changeLife(-step.lifeDelta, ges, false, true);
+            case ResolveUndoStep::Life:
+                resolvearms::undoLifeStep(game, step, ges);
                 break;
-            }
             case ResolveUndoStep::Mill:
             case ResolveUndoStep::MillExile:
                 resolvearms::undoMillStep(game, step, ges);
