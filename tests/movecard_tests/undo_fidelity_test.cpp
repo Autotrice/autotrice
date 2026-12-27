@@ -124,7 +124,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Instant Alpha", "Test Creature Charlie", "Test Bolt", "Test Watcher", "Test Shuffle",
-                             "Test Shuffle", "Test Search", "Test Tuck"}) {
+                             "Test Shuffle", "Test Search", "Test Tuck", "Test Search Vote"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -164,6 +164,15 @@ protected:
         server.library.addScript("search",
                                  "Name:Test Search\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                                  "Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | Shuffle$ True\n");
+        // review-G6: a search, then a vote that waits for it (a late-expanded choice: the plan pauses at the vote and
+        // the resume expands it).
+        server.library.addScript("searchvote",
+                                 "Name:Test Search Vote\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ "
+                                 "Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | Shuffle$ True | "
+                                 "SubAbility$ DBVote\n"
+                                 "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBUp,DBDown\n"
+                                 "SVar:DBUp:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Up\n"
+                                 "SVar:DBDown:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Down\n");
         server.library.addScript(
             "tuck", "Name:Test Tuck\nManaCost:1 U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ "
                     "Battlefield | Destination$ Library | Shuffle$ True\n");
@@ -631,6 +640,49 @@ TEST_F(UndoFidelityTest, TwoShufflesUndoInReverseOrder)
     expected.removeAll(firstId);
     expected.removeAll(secondId); // both spells are on the stack again
     EXPECT_EQ(libraryIds(p), expected);
+}
+
+/// review-G6: undo of a resolve whose vote was expanded late (after the search it waits for, across a pause) puts the
+/// library back in its exact order (the search's shuffle), takes the found card out of the hand, gives back the life
+/// the vote's choice moved, and puts the spell back on the stack, once, for both segments.
+TEST_F(UndoFidelityTest, UndoOfALateExpandedVoteUndoesTheSearchAndTheVote)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Search Vote", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int spellId = spell->getId();
+    const QList<int> before = libraryIds(p);
+    const int handBefore = zoneOf(p, ZoneNames::HAND)->getCards().size();
+    const int lifeBefore[2] = {life(players[0]), life(players[1])};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage searched;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, searched), Response::RespOk)
+        << refusalOf(searched).toStdString();
+    ASSERT_EQ(zoneOf(p, ZoneNames::HAND)->getCards().size(), handBefore + 1) << "the search ran before the vote";
+    for (int voter = 0; voter < 2; ++voter) {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << "voter " << voter;
+        Server_Player *responder = pending->responderId == players[1]->getPlayerId() ? players[1] : players[0];
+        EXPECT_EQ(responder, players[voter]);
+        GameEventStorage voted;
+        ASSERT_EQ(answer(responder, pending->promptId, {0}, voted), Response::RespOk) << refusalOf(voted).toStdString();
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(life(players[0]), lifeBefore[0] + 3) << "Up won the vote";
+    ASSERT_NE(libraryIds(p), before);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), before) << "the found card is back at its slot and the order is exact";
+    EXPECT_EQ(zoneOf(p, ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(life(players[0]), lifeBefore[0]);
+    EXPECT_EQ(life(players[1]), lifeBefore[1]);
+    ASSERT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack, once";
+    EXPECT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().first()->getId(), spellId);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace
