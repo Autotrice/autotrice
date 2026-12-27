@@ -8919,6 +8919,19 @@ ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, Prompt
     return state;
 }
 
+ExpansionState resumeLate(const resolvesegment::SegmentContext &seg,
+                          PromptCursor &prompts,
+                          GameEventStorage &ges,
+                          const RememberedCards &remembered,
+                          int plannedEnergyBase)
+{
+    ExpansionState state = resumeExpansion(seg, prompts, ges);
+    copyLateCounters(seg, state);
+    state.expansionRemembered = remembered;
+    state.plannedEnergyBase = plannedEnergyBase;
+    return state;
+}
+
 } // namespace linkexpand
 
 QString CardEffectResolver::resolve(Server_Card *card,
@@ -12359,10 +12372,11 @@ QString runResolveSegment(SegmentContext &seg,
             }
             rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
             lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
-            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
-            lateState.expansionRemembered = remembered;
+            // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             linkexpand::expandLink(lateState, lateLink, 0);
-            seg.answersUsed += lateState.answersTaken; // the votes are answers this segment used
+            linkexpand::commitLate(seg, lateState); // the votes are answers this segment used
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
             }
@@ -12387,21 +12401,15 @@ QString runResolveSegment(SegmentContext &seg,
             lateLink.params.removeIf([](const auto &pair) {
                 return pair.first == QLatin1String("__UnlessLate") || pair.first == QLatin1String("__UnlessLateEach");
             });
-            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
-            lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
-            lateState.expansionRemembered = remembered;
-            lateState.unlessPoolLeft = seg.unlessPoolLeft;
-            lateState.unlessGraveTaken = seg.unlessGraveTaken;
-            lateState.unlessQuestions = seg.unlessQuestions;
             linkexpand::expandLink(lateState, lateLink, 0);
+            linkexpand::commitLate(seg, lateState);
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
             }
-            seg.unlessPoolLeft = lateState.unlessPoolLeft;
-            seg.unlessGraveTaken = lateState.unlessGraveTaken;
-            seg.unlessQuestions = lateState.unlessQuestions;
             for (const auto &payment : std::as_const(lateState.unlessPayments)) {
                 Step payStep{Step::Handler, {}, 0};
                 payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);

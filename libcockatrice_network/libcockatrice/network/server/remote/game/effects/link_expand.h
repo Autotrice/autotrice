@@ -158,8 +158,49 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
 /// The state to expand links of a resumed segment with, reading answers from @p prompts and
 /// announcing into @p ges. @p seg must outlive it.
 /// Not carried by a segment, so left at their start values: the trigger scope beyond its spawner and gift flags, the
-/// SVars earlier links produced, and the roll, offer, random-pick, unless-question and repeat-group numbering.
+/// SVars earlier links produced, and the roll, offer, random-pick, unless-question and repeat-group numbering (a link
+/// planned late starts from resumeLate instead, which carries the counters on).
 ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, PromptCursor &prompts, GameEventStorage &ges);
+
+/// review-G6-L2: the counters a link the plan expands late (a `__VoteLate` vote, an `__UnlessLate` unless, a
+/// `__RepeatLate` pass) carries on from: the roll, offer and random-pick numbering (the card keeps each roll, offer and
+/// pick under its number, so a fresh state would read the first ones again) and what the unless questions planned so
+/// far left. A new counter of this kind belongs here, read by copyLateCounters and written back by commitLate.
+inline void copyLateCounters(const resolvesegment::SegmentContext &seg, ExpansionState &state)
+{
+    state.rollsPlanned = seg.rollsPlanned;
+    state.offersPlanned = seg.offersPlanned;
+    state.randomCharmsPlanned = seg.randomCharmsPlanned;
+    state.unlessPoolLeft = seg.unlessPoolLeft;
+    state.unlessGraveTaken = seg.unlessGraveTaken;
+    state.unlessQuestions = seg.unlessQuestions;
+}
+
+/// review-G6-L2: counts the answers the late expansion @p state took as answers @p seg used (a resumed segment's
+/// replan checks it used every stored answer, also when the expansion stopped at the next open question), and, unless
+/// it halted, writes what it left of those counters back to @p seg. Call it right after the expansion.
+inline void commitLate(resolvesegment::SegmentContext &seg, const ExpansionState &state)
+{
+    seg.answersUsed += state.answersTaken;
+    if (state.halted) {
+        return; // the plan stops here: what the expansion counted is not planned
+    }
+    seg.rollsPlanned = state.rollsPlanned;
+    seg.offersPlanned = state.offersPlanned;
+    seg.randomCharmsPlanned = state.randomCharmsPlanned;
+    seg.unlessPoolLeft = state.unlessPoolLeft;
+    seg.unlessGraveTaken = state.unlessGraveTaken;
+    seg.unlessQuestions = state.unlessQuestions;
+}
+
+/// review-G6-L2: the state to expand one link the plan reaches late with: resumeExpansion's, carrying on from the
+/// segment's counters (copyLateCounters), the cards the plan remembers so far (@p remembered) and the caster's energy
+/// the steps planned so far hold (@p plannedEnergyBase). Hand it to commitLate once the link is expanded.
+ExpansionState resumeLate(const resolvesegment::SegmentContext &seg,
+                          PromptCursor &prompts,
+                          GameEventStorage &ges,
+                          const RememberedCards &remembered,
+                          int plannedEnergyBase);
 
 } // namespace linkexpand
 
