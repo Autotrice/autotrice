@@ -213,6 +213,18 @@ bool parseEnterFollowUp(const CardFace &face,
         }
         return false;
     }
+    if (link.api == QLatin1String("ImmediateTrigger")) {
+        // Only the card's own line, a bare reflexive trigger as the last link: the server plans the Execute$ chain
+        // as the card enters and refuses when it cannot read it.
+        static const QSet<QString> keys = {"Execute"};
+        const QString execute = link.param(QStringLiteral("Execute")).trimmed();
+        if (!selfIsCard || !out.immediateSvar.isEmpty() || !onlyKeys(link, keys) || execute.isEmpty() ||
+            !ScriptAbility::parse(face.svars.value(execute)).isValid()) {
+            return false;
+        }
+        out.immediateSvar = svar.trimmed();
+        return true;
+    }
     if (link.api == QLatin1String("Cleanup")) {
         static const QSet<QString> keys = {"ClearRemembered"};
         return onlyKeys(link, keys) && link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");

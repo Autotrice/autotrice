@@ -2621,7 +2621,7 @@ int Server_Player::getLifeTotal() const
     return 0;
 }
 
-void Server_Player::changeLife(int delta, GameEventStorage &ges)
+void Server_Player::changeLife(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo)
 {
     for (Server_Counter *c : counters) {
         if (c->getName() != QLatin1String("life")) {
@@ -2629,9 +2629,11 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
         }
         const int oldValue = c->getCount();
         if (c->incrementCount(delta)) {
-            if (c->getCount() < oldValue) {
+            if (undo) {
+                // a revert is neither a loss nor a gain: no event, no history
+            } else if (c->getCount() < oldValue) {
                 noteLifeLost(oldValue - c->getCount(), ges);
-            } else {
+            } else if (recordGainHistory) {
                 game->noteLifeGained(playerId,
                                      c->getCount() - oldValue); // history only: no gain trigger is offered from here
             }

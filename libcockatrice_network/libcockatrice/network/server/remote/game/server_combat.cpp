@@ -5447,7 +5447,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
             case ResolveUndoStep::Life:
                 if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-                    p->changeLife(-step.lifeDelta, ges);
+                    p->changeLife(-step.lifeDelta, ges, false, true);
                 }
                 break;
             case ResolveUndoStep::Draw: {

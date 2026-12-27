@@ -134,6 +134,24 @@ QString planPumpArm(PlanArmContext &arm,
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges);
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
+/// How the resolver words the notice for cards a graveyard redirect sent elsewhere.
+using RedirectNoticeFn = std::function<
+    Event_GameLogNotice(const Server_Card *redirector, const QString &zone, const QList<ResolveSnapshotCard> &)>;
+
+/// The Step::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
+/// (effects/counter_spell_handler.cpp). undoCounterSpellStep returns the spell it put back on the stack (null when
+/// none), for the caller to restore arrows.
+void executeCounterStep(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Step &step,
+                        Server_Player *caster,
+                        GameEventStorage &ges,
+                        QList<ResolveUndoStep> &undoSteps,
+                        QList<Event_GameLogNotice> &notices,
+                        const RedirectNoticeFn &makeRedirectNotice);
+QString checkCounterSpellUndo(Server_Game *game, const QList<ResolveUndoStep> &recordSteps, int stepIndex);
+Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
 } // namespace resolvearms
 
 #endif
