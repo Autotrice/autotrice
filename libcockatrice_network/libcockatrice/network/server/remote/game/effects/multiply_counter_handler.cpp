@@ -12,7 +12,6 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
-
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -149,25 +148,23 @@ public:
 
         QList<Subject> subjects;
         if (ctx.targeted) {
-            QList<EffectTarget> named = ctx.targets;
-            if (named.isEmpty() && ctx.targetCard) {
-                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-            }
+            QList<EffectTarget> named = effectsupport::linkTargets(ctx);
             for (const EffectTarget &each : named) {
                 if (!each.card || !each.controller) {
                     return QStringLiteral("this effect targets a player, not a permanent");
                 }
                 if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; change the counters by hand").arg(nameOf(each.card));
+                    return QStringLiteral("%1 is leaving the battlefield; change the counters by hand")
+                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }
         } else {
-            const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                          : QStringLiteral("Self");
+            const QString defined =
+                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
             QList<EffectTarget> named;
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                     ZoneNames::TABLE, named);
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -185,8 +182,8 @@ public:
         }
         if (!subjects.isEmpty() && multiplier > 1) {
             if (ctx.library) {
-                if (const Server_Card *replacer =
-                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
             }

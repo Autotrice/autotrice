@@ -320,8 +320,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
                 named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
             }
-            if (named.isEmpty() && !spec.parent && (ctx.targetCard || ctx.targetPlayer)) {
-                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+            if (named.isEmpty() && !spec.parent) {
+                named = effectsupport::linkTargets(ctx);
             }
             if (named.isEmpty()) {
                 return QStringLiteral(

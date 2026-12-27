@@ -1146,6 +1146,17 @@ randomSubset(Server_Card *spell, const QList<Server_Card *> &candidates, int cou
     return picked;
 }
 
+/// The targets a link reads: `ctx.targets`, else the single `targetCard` / `targetPlayer` for a context built without
+/// the list. Empty when the link has no target.
+inline QList<EffectTarget> linkTargets(const EffectPlanContext &ctx)
+{
+    QList<EffectTarget> named = ctx.targets;
+    if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+        named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+    }
+    return named;
+}
+
 /// std::shuffle of @p items with @p gen (the caller keeps its generator).
 template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
 {
