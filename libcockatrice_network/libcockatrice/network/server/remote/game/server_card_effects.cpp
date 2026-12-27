@@ -14268,11 +14268,11 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.playersProduced = true;
                 remembered.produced = remembered.produced || !affected.isEmpty();
             }
-            if (const QString reason = effectsupport::replacementRefusal(
-                    handlerContext,
-                    api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
-                                                     : rules::ReplacementSpec::LifeLossEvent,
-                    api);
+            if (const QString reason = effectsupport::replacementRefusal(handlerContext,
+                                                                         api == QLatin1String("GainLife")
+                                                                             ? rules::ReplacementSpec::LifeGainEvent
+                                                                             : rules::ReplacementSpec::LifeLossEvent,
+                                                                         api);
                 !reason.isEmpty()) {
                 return reason;
             }
