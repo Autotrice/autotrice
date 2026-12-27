@@ -52,6 +52,13 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
+/// Seat offset (in player-id order) of the next player in a chosen direction, as Forge reads it: Left is the seat
+/// after (+1, the default turn order), Right the seat before (-1). Every ChooseDirection reader goes through this.
+inline int chosenDirectionSeatStep(bool right)
+{
+    return right ? -1 : 1;
+}
+
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
 /// enumerates the battlefield through permanentsOf.

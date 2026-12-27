@@ -401,6 +401,10 @@ struct CardRulesState
     /// t8-765: "Odd" or "Even" as chosen for this permanent as it entered (`cmcChosenEvenOdd`). Z: any reset except
     /// onto the stack; R: chosen (summary); U: yes (the Choose undo step restores it).
     QString chosenParity;
+    /// Where @ref chosenParity stands in the order choices were made (Server_Game::nextChoiceSequence(); 0 = none), so
+    /// "the most recent choice" is told by the order of the choices, not of the permanents. Z: with chosenParity;
+    /// R: no; U: yes (the Choose undo step restores it with the parity).
+    quint64 chosenParitySequence = 0;
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
     /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
     std::optional<int> pendingEnterDraw;
@@ -2275,6 +2279,14 @@ public:
     void setChosenParity(const QString &parity)
     {
         rules.chosenParity = parity;
+    }
+    quint64 getChosenParitySequence() const
+    {
+        return rules.chosenParitySequence;
+    }
+    void setChosenParitySequence(quint64 sequence)
+    {
+        rules.chosenParitySequence = sequence;
     }
     std::optional<int> getPendingEnterDraw() const
     {
