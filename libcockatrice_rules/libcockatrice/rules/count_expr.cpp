@@ -708,7 +708,8 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 seen.combat.triggeredAttackersKnown = true;
                 seen.combat.isTriggeredAttacker = false;
                 for (const CardFacts &attacker : *board.triggeredAttackers) {
-                    seen.combat.isTriggeredAttacker = seen.combat.isTriggeredAttacker || attacker.identity == seen.identity;
+                    seen.combat.isTriggeredAttacker =
+                        seen.combat.isTriggeredAttacker || attacker.identity == seen.identity;
                 }
             }
             if (node.selector.usesX() && node.selector.xVar == QLatin1String("ChosenNumber") && board.chosenNumber) {

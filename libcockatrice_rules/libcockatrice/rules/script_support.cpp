@@ -7608,9 +7608,9 @@ void checkTrigger(const CardFace &face,
         const bool chosen = (spec.validCard.xVar == QLatin1String("ChosenNumber") && value.isEmpty()) ||
                             value == QLatin1String("Count$ChosenNumber");
         const bool chosenReadable = chosen && !effectHosted && !delayed && entersChoosingNumber(face);
-        if (!chosenReadable && (effectHosted || chosen ||
-                                (value != QLatin1String("Count$CardPower") &&
-                                 value != QLatin1String("Count$CardToughness")))) {
+        if (!chosenReadable &&
+            (effectHosted || chosen ||
+             (value != QLatin1String("Count$CardPower") && value != QLatin1String("Count$CardToughness")))) {
             QString validText = trigger.param(QStringLiteral("ValidCard")).trimmed();
             if (validText.isEmpty()) {
                 validText = trigger.param(QStringLiteral("ValidAttackers")).trimmed();

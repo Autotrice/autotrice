@@ -172,8 +172,9 @@ const char *kTokenScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lamp", "Test Cantrip", "Test Divination", "Test Squall", "Test Squall Two", "Test Squall Three", "Test Squall Four", "Test Two Three",
-                             "Test Four Four", "Test Two Two", "Test Three Two"}) {
+    for (const char *name :
+         {"Test Lamp", "Test Cantrip", "Test Divination", "Test Squall", "Test Squall Two", "Test Squall Three",
+          "Test Squall Four", "Test Two Three", "Test Four Four", "Test Two Two", "Test Three Two"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -441,7 +442,8 @@ const char *kSquall = "Name:Test Squall\nManaCost:2 R W\nTypes:Legendary Creatur
 
 TEST(T8972SquallChosenAttackers, ScriptIsFullySupported)
 {
-    const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kSquall)).faces[0]);
+    const rules::FaceSupport support =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kSquall)).faces[0]);
     QStringList problems = support.vetoReasons;
     for (const rules::AbilitySupport &ability : support.abilities) {
         if (!ability.supported) {
@@ -552,9 +554,9 @@ TEST_F(SquallTest, MatchingAttackerDealsSquallsPowerOnce)
     ASSERT_EQ(offered.size(), 1) << gaps().join(QLatin1Char('\n')).toStdString();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offered.first(), ges), Response::RespOk);
-    EXPECT_EQ(life(players[1]), before - 3) << gaps().join(QLatin1Char('\n')).toStdString()
-                                            << " pending=" << (game->getPendingResolve() != nullptr)
-                                            << " offers=" << offers().size();
+    EXPECT_EQ(life(players[1]), before - 3)
+        << gaps().join(QLatin1Char('\n')).toStdString() << " pending=" << (game->getPendingResolve() != nullptr)
+        << " offers=" << offers().size();
 }
 
 TEST_F(SquallTest, NoMatchingAttackerOffersNothing)

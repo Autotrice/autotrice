@@ -2610,8 +2610,9 @@ void offerTriggers(Server_Game *game,
                 if (spec.validCard.usesX() && prep.face && watcher.card) {
                     const QString hostStat = prep.face->svars.value(spec.validCard.xVar).trimmed();
                     const rules::CardFacts host = serverrules::factsOf(*library, watcher.card.data(), true, true);
-                    const bool hostChosen = hostStat == QLatin1String("Count$ChosenNumber") ||
-                                            (spec.validCard.xVar == QLatin1String("ChosenNumber") && hostStat.isEmpty());
+                    const bool hostChosen =
+                        hostStat == QLatin1String("Count$ChosenNumber") ||
+                        (spec.validCard.xVar == QLatin1String("ChosenNumber") && hostStat.isEmpty());
                     if (hostChosen) {
                         // `powerEQChosen`: the number the watcher kept as it entered (none chosen: Unknown).
                         const std::optional<int> kept = watcher.card ? watcher.card->getChosenNumber() : std::nullopt;

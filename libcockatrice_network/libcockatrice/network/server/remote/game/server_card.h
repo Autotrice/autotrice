@@ -2676,8 +2676,8 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId,
-                rules.offeredChosenNumber};
+        return {offeredEvent,    offeredTriggerSource,  rules.xPaid,
+                offeredOriginId, offeredChosenPlayerId, rules.offeredChosenNumber};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
