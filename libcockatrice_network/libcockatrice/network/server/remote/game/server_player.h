@@ -453,6 +453,9 @@ public:
 
     /// Records on the mana action whose waiting rider is @p tokenId whether that rider's question has been asked.
     void markRiderAsked(int tokenId, bool asked);
+    /// No static line read the cards tapped to pay for the ability @p tokenId, so none has to be undone before that
+    /// payment, the newest one for it.
+    void clearTappedNote(int tokenId);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
     /// @p resolvedById: the opponent who pressed Resolve (OPPONENT-RESOLVES), -1 when this player did.

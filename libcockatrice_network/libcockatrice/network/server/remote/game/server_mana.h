@@ -217,8 +217,9 @@ struct ManaRecord
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
     bool companionRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
-    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). Any
-    /// record after it is that line's run, and has to be undone before this payment.
+    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). A
+    /// record after it may be that line's run, which has to be undone before this payment. Cleared again when the
+    /// trigger offers find no line that reads the note (Server_Player::clearTappedNote).
     bool tappedNoted = false;
     int tappedNoteResolveId = -1;
     bool paidRecorded =

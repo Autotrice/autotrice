@@ -3519,6 +3519,19 @@ void offerTriggers(Server_Game *game,
             }
         }
     }
+    // A payment waits for the undo of a static line that remembered its tapped cards: tell it when none did.
+    for (int e = 0; e < events.size(); ++e) {
+        const TriggerEvent &event = events[e];
+        if (!event.tappedCostPaid ||
+            std::any_of(candidates.cbegin(), candidates.cend(), [e](const Candidate &c) { return c.event == e; })) {
+            continue;
+        }
+        auto *payer = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr));
+        const auto *ability = qobject_cast<const Server_Card *>(event.abilityToken.data());
+        if (payer && ability) {
+            payer->clearTappedNote(ability->getId());
+        }
+    }
     // Every offer, enters triggers included, goes through this APNAP ordering and the flood caps below. Intended.
     evalScope.reset();
     std::stable_sort(candidates.begin(), candidates.end(),
