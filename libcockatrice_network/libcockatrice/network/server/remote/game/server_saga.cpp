@@ -151,7 +151,8 @@ void addTurnLore(const rules::CardScriptLibrary &library,
     placement.byGameRule = true;
     const int amount =
         effectsupport::replacedCounterCount(library, serverrules::livePlayers(controller->getGame()), placement, 1);
-    effecthandlers::addCounters(ges, controller, saga->getZone(), saga, lore, amount, nullptr, controller, false);
+    effecthandlers::addCounters(ges, controller, saga->getZone(), saga, lore, amount, nullptr, controller, false,
+                                placement.byGameRule);
 }
 
 /// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.

@@ -311,12 +311,10 @@ private:
                 // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back and
                 // that clears the counters, so the step needs no counter undo of its own.
                 for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    const int landing =
-                        effecthandlers::enterCounterCount(game, m.card, destPlayer, eachType.trimmed(), counterAmount);
-                    if (landing > 0) {
-                        (void)mutators::setCardCounterByType(ges, destPlayer->getPlayerId(), to, m.card,
-                                                             eachType.trimmed(), landing);
-                    }
+                    // Now that the card is there, a line that may be about it leaves the counters to the players.
+                    effecthandlers::addCounters(
+                        ges, destPlayer, to, m.card, eachType.trimmed(),
+                        effecthandlers::enterCounterCount(game, m.card, destPlayer, eachType.trimmed(), counterAmount));
                 }
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
@@ -1327,12 +1325,15 @@ public:
                     continue;
                 }
                 asked.insert(enterer);
-                const effectsupport::EventGateResult gate = effectsupport::counterGate(
-                    ctx.game, *ctx.library, ctx.players,
-                    effectsupport::CounterPlacement::onNewPermanent(enterer, counterType, enterer, ctx.spell),
-                    nameOf(ctx.spell), link.api);
-                if (!gate.allowed()) {
-                    return gate.reason;
+                for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    const effectsupport::EventGateResult gate =
+                        effectsupport::counterGate(ctx.game, *ctx.library, ctx.players,
+                                                   effectsupport::CounterPlacement::onNewPermanent(
+                                                       enterer, eachType.trimmed(), enterer, ctx.spell),
+                                                   nameOf(ctx.spell), link.api);
+                    if (!gate.allowed()) {
+                        return gate.reason;
+                    }
                 }
             }
         }

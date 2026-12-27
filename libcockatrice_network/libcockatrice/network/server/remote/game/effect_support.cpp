@@ -7874,7 +7874,8 @@ void addCounters(GameEventStorage &ges,
                  int delta,
                  QList<ResolveUndoStep> *undoSteps,
                  const Server_Player *source,
-                 bool asItEnters)
+                 bool asItEnters,
+                 bool byGameRule)
 {
     if (delta <= 0) {
         return;
@@ -7889,6 +7890,7 @@ void addCounters(GameEventStorage &ges,
             if (asItEnters) {
                 placement.entering = enteringWith(game, card);
             }
+            placement.byGameRule = byGameRule;
             const effectsupport::EventGateResult gate =
                 effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
                                            {}, QStringLiteral("enter"));

@@ -920,13 +920,15 @@ QMap<QString, int> ungatedCounterCalls(const QString &name, const QStringList &l
 
 /// The direct writes of a card's counters (mutators::setCardCounter / setCardCounterByType, a call of
 /// cmdSetCardCounter / cmdIncCardCounter, or the card's own setters) that may raise them, per function
-/// ("file|function"). A write whose new number is only worked out with a minus takes counters away.
+/// ("file|function"). A write whose new number is only worked out with a minus takes counters away, unless what is
+/// subtracted can be negative: a recorded change (`delta`), a number read back from a step, or a negated one.
 QMap<QString, int> raisingCounterWrites(const QString &name, const QStringList &lines)
 {
     static const QRegularExpression write(
         QStringLiteral("\\bmutators::setCardCounter(ByType)?\\(|(->|\\.)(cmd(Set|Inc)CardCounter|setCounter(ByType|"
                        "WithType)?|incrementCounter)\\("));
     static const QRegularExpression functionName(QStringLiteral("([\\w:~]+)\\s*\\("));
+    static const QRegularExpression signedPart(QStringLiteral(" - (-|\\(-|[^,;]*(\\bdelta\\b|\\btoInt\\())"));
     const auto endsStatement = [](const QString &line) {
         return line.endsWith(QLatin1Char(';')) || line.endsWith(QLatin1Char('}')) || line.endsWith(QLatin1Char('{'));
     };
@@ -944,7 +946,10 @@ QMap<QString, int> raisingCounterWrites(const QString &name, const QStringList &
         const QString &line = lines[i];
         if ((line == QLatin1String("{") || line == QLatin1String("    {")) && i > 0 && !endsStatement(lines[i - 1])) {
             const auto named = functionName.match(signatureAbove(lines, i));
-            function = named.hasMatch() ? named.captured(1) : function; // else a block inside a function
+            if (named.hasMatch()) { // else a block inside a function
+                function = named.captured(1);
+                commandValue.clear();
+            }
         }
         if (const qsizetype value = line.indexOf(QLatin1String("set_counter_value(")); value >= 0) {
             commandValue = callFrom(i, value);
@@ -955,7 +960,7 @@ QMap<QString, int> raisingCounterWrites(const QString &name, const QStringList &
         }
         const QString call =
             found.captured(3).startsWith(QLatin1String("cmd")) ? commandValue : callFrom(i, found.capturedStart());
-        if (!call.contains(QLatin1String(" - ")) || call.contains(QLatin1String(" + "))) {
+        if (!call.contains(QLatin1String(" - ")) || call.contains(QLatin1String(" + ")) || call.contains(signedPart)) {
             ++out[name + QLatin1Char('|') + function];
         }
     }
@@ -972,6 +977,24 @@ TEST_F(ReplacementGateRetireTest, EveryCounterCallNeedsItsOwnGate)
         ungatedCounterCalls(QStringLiteral("x.cpp"),
                             text.arg(QStringLiteral("    m = replacedCounterCount(b);\n")).split(QLatin1Char('\n')));
     EXPECT_EQ(second, (QMap<QString, int>{{QStringLiteral("x.cpp|Handler::execute"), 1}}));
+}
+
+TEST_F(ReplacementGateRetireTest, ACounterWriteIsJudgedByItsOwnFunction)
+{
+    const auto writes = [](const QByteArray &text) {
+        return raisingCounterWrites(QStringLiteral("x.cpp"), QString::fromLatin1(text).split(QLatin1Char('\n')));
+    };
+    const QByteArray lowers = "void Pay::execute()\n{\n    cmd.set_counter_value(before - paid);\n"
+                              "    p->cmdSetCardCounter(cmd, rc, ges);\n}\n";
+    EXPECT_TRUE(writes(lowers).isEmpty());
+    // The next function hands on a command it got: what that asks for isn't known, so it counts.
+    EXPECT_EQ(writes(lowers + "void Other::execute()\n{\n    p->cmdSetCardCounter(cmd, rc, ges);\n}\n"),
+              (QMap<QString, int>{{QStringLiteral("x.cpp|Other::execute"), 1}}));
+    // Taking away a number that may be negative may raise the counter.
+    for (const char *value : {"now - step.delta", "now - steps[i + 3].toInt()", "now - -n", "-delta"}) {
+        const QByteArray text = QByteArray("void Undo::undo()\n{\n    card->setCounter(id, ") + value + ");\n}\n";
+        EXPECT_EQ(writes(text).size(), 1) << value;
+    }
 }
 
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
@@ -1088,8 +1111,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"ring_tempts_handler.cpp|undo", {1, undo}},
         {"time_travel_handler.cpp|execute", {1, planned}},
         {"time_travel_handler.cpp|undo", {1, undo}},
-        {"zone_all_handler.cpp|leaveCardZone", {1, counted}},
-        {"zone_handler.cpp|execute", {4, "three are counted, one is for a card in exile"}},
+        {"zone_handler.cpp|execute", {1, "for a card in exile"}},
         {"zone_handler.cpp|putZoneCounters", {1, offBoard}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdCreateToken", {1, byHand}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdSetCardCounter", {2, byHand}},
