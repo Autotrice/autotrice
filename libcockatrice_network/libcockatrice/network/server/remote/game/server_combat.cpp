@@ -4032,7 +4032,6 @@ QString CombatResolver::deal(Server_Player *dealer,
                     }
                     continue;
                 }
-                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 if (const Server_Card *replacer = libraryLedger.millBlocker(library, players, p, body.amount)) {
                     return refuse(QStringLiteral("%1 changes where milled cards go; send the damage by hand")
                                       .arg(nameOf(replacer)));
