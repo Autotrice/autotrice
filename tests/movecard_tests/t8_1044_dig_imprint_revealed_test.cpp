@@ -289,9 +289,10 @@ protected:
             if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext) &&
                 item->getGameEvent().GetExtension(Event_GameLogNotice::ext).notice_type() ==
                     Event_GameLogNotice::RESOLVE_REFUSED) {
-                if (!expectRefusal)
+                if (!expectRefusal) {
                     ADD_FAILURE() << "notice: "
-                              << item->getGameEvent().GetExtension(Event_GameLogNotice::ext).DebugString();
+                                  << item->getGameEvent().GetExtension(Event_GameLogNotice::ext).DebugString();
+                }
             }
         }
         return code == Response::RespOk;
@@ -377,4 +378,4 @@ TEST_F(T81044DigImprintRevealedTest, RealScriptMayPlayEffectStillRefusesAtResolv
     EXPECT_EQ(b1->getDamage(), 0);
 }
 
-}
+} // namespace
