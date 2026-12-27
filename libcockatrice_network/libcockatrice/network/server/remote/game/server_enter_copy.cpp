@@ -1356,10 +1356,17 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     if (!spec.present) {
         return std::nullopt;
     }
+    const QString what = QStringLiteral("enters with a choice");
     if (rules::checkSupport(*face).etbVetoed) {
+        refuse(game, controller, card,
+               spec.unsupported.isEmpty()
+                   ? QStringLiteral("other enter lines of the card are not automated; make this choice by hand")
+                   : spec.unsupported.join(QStringLiteral(", ")),
+               ges, what);
+        settled = true;
+        refused = true;
         return std::nullopt;
     }
-    const QString what = QStringLiteral("enters with a choice");
     if (!spec.isReadable()) {
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
         settled = true;

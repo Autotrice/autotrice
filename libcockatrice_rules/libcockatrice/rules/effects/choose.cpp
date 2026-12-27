@@ -855,10 +855,48 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     // Only a `Choose*` / `GenericChoice` link is an enter choice. Any other ETBReplacement:Other line is a different
     // kind of enter replacement (counters, prepared, dice, ...) and is read by its own spec. A choice the server
     // cannot ask stays present with a reason: the enter paths then refuse it instead of entering without the choice.
-    const bool choiceLink = link.isValid() && link.kind == QLatin1String("DB") &&
-                            (link.api.startsWith(QLatin1String("Choose")) || link.api == QLatin1String("NameCard") ||
-                             link.api == QLatin1String("GenericChoice"));
+    const auto isChoiceLink = [](const ScriptAbility &each) {
+        return each.isValid() && each.kind == QLatin1String("DB") &&
+               (each.api.startsWith(QLatin1String("Choose")) || each.api == QLatin1String("NameCard") ||
+                each.api == QLatin1String("GenericChoice"));
+    };
+    const auto isCounterChoice = [](const ScriptAbility &each) {
+        return each.isValid() && each.kind == QLatin1String("DB") &&
+               (each.api == QLatin1String("PutCounter") || each.api == QLatin1String("AddCounter")) &&
+               each.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+    };
+    const bool choiceLink = isChoiceLink(link);
     if (!choiceLink) {
+        // A choice can follow a leading link (RevealHand, Cleanup, ...) or be a comma list of counter types.
+        bool chainChoice = isCounterChoice(link);
+        if (!chainChoice && link.isValid() && link.kind == QLatin1String("DB")) {
+            QSet<QString> seen;
+            QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+            while (!next.isEmpty() && !seen.contains(next)) {
+                seen.insert(next);
+                const ScriptAbility step = ScriptAbility::parse(face.svars.value(next));
+                if (!step.isValid()) {
+                    break;
+                }
+                if (isChoiceLink(step) || isCounterChoice(step)) {
+                    chainChoice = true;
+                    break;
+                }
+                next = step.param(QStringLiteral("SubAbility")).trimmed();
+            }
+        }
+        if (!chainChoice) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.unsupported.append(isCounterChoice(link) ? QStringLiteral("etbchoose:counter-choice")
+                                                     : QStringLiteral("etbchoose:subability-choice"));
+        if (parts.size() != 3) {
+            out.unsupported.append(QStringLiteral("etbchoose:variant"));
+        }
+        out.unsupported.removeDuplicates();
         return out;
     }
     out.present = true;

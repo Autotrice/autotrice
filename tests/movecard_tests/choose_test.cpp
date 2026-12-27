@@ -1016,6 +1016,23 @@ TEST_F(ChooseTest, UnreadEnterChoicesStayPresentWithAReason)
         EXPECT_FALSE(EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:%1").arg(svar), face).present)
             << svar;
     }
+    // A choice after a leading link (Alhammarret's RevealHand -> NameCard) or a comma list of counter types
+    // (Boot Nipper) is still an enter choice: present, with a reason so the enter path refuses it.
+    face.svars.insert("RevealFirst",
+                      "DB$ RevealHand | Defined$ Player.Opponent | RememberRevealed$ True | SubAbility$ HiddenName");
+    face.svars.insert("HiddenName", "DB$ NameCard | Defined$ You | ValidCards$ Card.nonLand");
+    face.svars.insert("CounterChoice",
+                      "DB$ PutCounter | ETB$ True | CounterType$ Deathtouch,Lifelink");
+    const EtbChooseSpec chained =
+        EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:RevealFirst"), face);
+    EXPECT_TRUE(chained.present);
+    EXPECT_FALSE(chained.isReadable());
+    EXPECT_TRUE(chained.unsupported.contains(QStringLiteral("etbchoose:subability-choice")));
+    const EtbChooseSpec counterList =
+        EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:CounterChoice"), face);
+    EXPECT_TRUE(counterList.present);
+    EXPECT_FALSE(counterList.isReadable());
+    EXPECT_TRUE(counterList.unsupported.contains(QStringLiteral("etbchoose:counter-choice")));
 }
 
 TEST_F(ChooseTest, UnreadEnterChoicesAreRefusedWithANoticeAndNotShownAsAutomated)

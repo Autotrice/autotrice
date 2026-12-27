@@ -5191,7 +5191,18 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
             if (!plan.usedLines.contains(chooseKey)) {
                 const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(*face);
-                if (spec.present && !etbVetoed) {
+                if (spec.present && etbVetoed) {
+                    plan.usedLines.insert(chooseKey);
+                    plan.manualFallback = true;
+                    plan.deferredNotices.append(
+                        {spec.unsupported.isEmpty()
+                             ? QStringLiteral("other enter lines of the card are not automated; make this choice "
+                                              "by hand")
+                             : spec.unsupported.join(QStringLiteral(", ")),
+                         QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                    break;
+                }
+                if (spec.present) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(chooseKey);
                     } else if (lookahead.abilityLossUncertain()) {
