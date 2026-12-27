@@ -848,6 +848,12 @@ struct LinkGate
         out.reads.onTargeted = !out.onBattlefield && !out.parentTarget &&
                                out.defined.kind == DefinedSpec::Kind::Targeted &&
                                !link.has(QStringLiteral("ValidTgts"));
+        {
+            // `Card.Self+counters_GE3_X` counts the source alone, which a token another link makes can't join.
+            static const QRegularExpression selfOnly(QStringLiteral("^[A-Za-z]+\\.Self(\\+[^,]*)?$"));
+            out.reads.selfOnly = out.onBattlefield && !notPresent && !link.has(QStringLiteral("ConditionDefined")) &&
+                                 !link.has(QStringLiteral("ConditionZone")) && selfOnly.match(present).hasMatch();
+        }
         if (link.has(QStringLiteral("ConditionZone"))) {
             const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
             static const QStringList zones = {"Graveyard", "Hand", "Exile", "Library", "Stack"};
