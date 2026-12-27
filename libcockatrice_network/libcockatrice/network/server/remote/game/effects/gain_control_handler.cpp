@@ -1035,8 +1035,7 @@ public:
                 return QStringLiteral("%1 would take control of itself; take it by hand").arg(nameOf(card));
             }
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
-                                                              untilEndOfTurn, spec.addKeywords,
-                                                              ctx.sourceLabel());
+                                                              untilEndOfTurn, spec.addKeywords, ctx.sourceLabel());
             if (untilEndOfCombat) {
                 effect->setUntilEndOfCombat(); // dropped by Server_Game::sweepDurations as the combat phase ends
             }
