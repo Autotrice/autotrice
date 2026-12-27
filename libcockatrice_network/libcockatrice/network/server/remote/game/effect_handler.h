@@ -1,6 +1,7 @@
 #ifndef SERVER_EFFECT_HANDLER_H
 #define SERVER_EFFECT_HANDLER_H
 
+#include "effects/resolve_step.h"
 #include "server_card_effects.h"
 #include "server_prompt.h"
 
@@ -401,6 +402,10 @@ public:
 struct EffectPlan
 {
     QList<std::shared_ptr<PlannedEffect>> effects;
+    /// Shared step kinds (Draw, Life, Mill, NamedCounter, ...) the handler plans instead of an effect. The resolver
+    /// appends them after `effects` and gives them the link's guard and, where the link's amount counts what an earlier
+    /// link changes, its late amount, as it does for a built-in step. Planned like a built-in step: as if it runs.
+    QList<resolvearms::Step> steps;
     /// Whether the link counts as a supported effect (a resolve with none is refused as "not automated").
     bool counts = true;
     /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither

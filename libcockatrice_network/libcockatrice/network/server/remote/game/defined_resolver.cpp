@@ -1147,6 +1147,34 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         return zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
     };
+    // t8-942: `Player.Opponent+controlsX_EQ0+controlsY_LE0`: the players every counted property names (the first is
+    // this spec's own, the rest are in allOf).
+    if (!spec.allOf.isEmpty()) {
+        rules::PlayerSpec first = spec;
+        first.allOf.clear();
+        QList<Server_Player *> kept;
+        if (const QString reason = resolvePlayers(first, ctx, kept); !reason.isEmpty()) {
+            return reason;
+        }
+        for (const rules::PlayerSpec &more : spec.allOf) {
+            rules::PlayerSpec each = more;
+            each.base = spec.base;
+            each.form = spec.form;
+            QList<Server_Player *> named;
+            if (const QString reason = resolvePlayers(each, ctx, named); !reason.isEmpty()) {
+                return reason;
+            }
+            for (int i = int(kept.size()) - 1; i >= 0; --i) {
+                if (!named.contains(kept[i])) {
+                    kept.removeAt(i);
+                }
+            }
+        }
+        for (Server_Player *p : kept) {
+            one(p);
+        }
+        return {};
+    }
     // Triggered*: the offer token's record; resolve reads the token, so nothing here is stored.
     const Server_Card *offer = ctx.spell;
     switch (spec.kind) {

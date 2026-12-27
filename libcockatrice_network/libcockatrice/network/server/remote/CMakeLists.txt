@@ -96,6 +96,7 @@ add_library(
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
   game/effects/counter_defined_handler.cpp
+  game/effects/counter_spell_handler.cpp
   game/effects/multiply_counter_handler.cpp
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp

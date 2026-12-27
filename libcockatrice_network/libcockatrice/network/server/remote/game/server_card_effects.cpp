@@ -13590,9 +13590,9 @@ QString runResolveSegment(SegmentContext &seg,
                 .arg(api)
                 .arg(allTargets.size());
         }
+        handlerContext.targeted = targeted;
         if (handler) {
             handlerContext.plannedLinkIndex = linkIndex;
-            handlerContext.targeted = targeted;
             // C1-10: a handler that plans a replaced draw (learn, life/end Draw) can't see the other links itself.
             bool libraryMovedAlready = !plannedDrawn.isEmpty() || !libraryBodyRan.isEmpty();
             for (auto it = milledSoFar.constBegin(); it != milledSoFar.constEnd(); ++it) {
@@ -13745,6 +13745,40 @@ QString runResolveSegment(SegmentContext &seg,
                 step.effect = effect;
                 steps.append(step);
             }
+            if (!plan.steps.isEmpty()) {
+                // B2: the steps a handler plans carry the link's guard and late amount, like a built-in step.
+                guardedeffect::Reader stepGuard;
+                if (guardCheckSvar || guardGate) {
+                    stepGuard = sharedGuard;
+                } else if (boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
+                    stepGuard = guardedeffect::boundReader(rememberBound);
+                }
+                guardedeffect::AmountReader stepLate;
+                if (stepGuard) {
+                    int sign = 1;
+                    const QString amountKey = guardedeffect::lateAmountKey(api, sign);
+                    const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
+                    bool literal = false;
+                    amountText.toInt(&literal);
+                    if (!amountText.isEmpty() && !literal &&
+                        guardedeffect::earlierLinkWrites(supportedLinks, linkIndex)) {
+                        stepLate = guardedeffect::amountReader(
+                            link, amountKey, amountKey == QLatin1String("NumCards") ? QStringLiteral("1") : QString(),
+                            sign, handlerContext);
+                    }
+                }
+                for (Step step : std::as_const(plan.steps)) {
+                    if (stepGuard) {
+                        step.guard = stepGuard;
+                        step.guardLabel = QStringLiteral("the %1 step").arg(api);
+                        if (stepLate && (step.kind == Step::Draw || step.kind == Step::Life ||
+                                         step.kind == Step::Mill || step.kind == Step::NamedCounter)) {
+                            step.lateAmount = stepLate;
+                        }
+                    }
+                    steps.append(step);
+                }
+            }
             if (plan.counts) {
                 ++supportedEffects;
             }
@@ -13772,16 +13806,15 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (api == QLatin1String("Draw")) {
-            QList<Server_Player *> targetedDrawers;
-            if (targeted && !targetedPlayers(targetedDrawers)) {
-                return QStringLiteral("this spell targets a card, not a player");
+            QList<Server_Player *> drawers;
+            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, drawers); !why.isEmpty()) {
+                return why;
             }
             int drawn = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            QList<Server_Player *> drawers = targeted ? targetedDrawers : definedPlayers(defined);
             if (targeted && defined == QLatin1String("TargetedAndYou") && caster && caster != target.player) {
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
@@ -14044,15 +14077,14 @@ QString runResolveSegment(SegmentContext &seg,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
-            QList<Server_Player *> targetedMillers;
-            if (targeted && !targetedPlayers(targetedMillers)) {
-                return QStringLiteral("this spell targets a player, not a card");
+            QList<Server_Player *> milling;
+            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, milling); !why.isEmpty()) {
+                return why;
             }
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
                 return QStringLiteral("this spell has no mill amount the server can read");
             }
-            const QList<Server_Player *> milling = targeted ? targetedMillers : definedPlayers(defined);
             const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
             // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
             // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
@@ -14146,14 +14178,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
+            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
             QList<Server_Player *> holders;
-            if (targeted) {
-                // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
-                if (!targetedPlayers(holders)) {
-                    return QStringLiteral("this spell targets a player, not a card");
-                }
-            } else {
-                holders = definedPlayers(defined);
+            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, holders); !why.isEmpty()) {
+                return why;
             }
             if (holders.size() != 1) {
                 return QStringLiteral("%1 must name exactly one player; resolve it by hand").arg(api);
@@ -14165,8 +14193,11 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             QList<Server_Player *> affected;
-            if (targeted && !targetedPlayers(affected)) {
-                return QStringLiteral("this spell targets a player, not a card");
+            if (targeted) {
+                if (const QString why = definedresolver::affectedPlayers(link, handlerContext, affected);
+                    !why.isEmpty()) {
+                    return why;
+                }
             }
             if (!targeted && api == QLatin1String("GainLife") && defined == QLatin1String("RememberedController")) {
                 // S4c2: each player who owns a card the earlier Draw remembered gains the life, once. The drawn
@@ -14186,7 +14217,10 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             } else if (!targeted && !earliertargets::names(defined)) {
-                affected = definedPlayers(defined);
+                if (const QString why = definedresolver::affectedPlayers(link, handlerContext, affected);
+                    !why.isEmpty()) {
+                    return why;
+                }
             } else if (!targeted) {
                 if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {
                     return why;
@@ -14214,9 +14248,11 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.playersProduced = true;
                 remembered.produced = remembered.produced || !affected.isEmpty();
             }
-            if (const QString reason =
-                    blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
-                                                             : rules::ReplacementSpec::LifeLossEvent);
+            if (const QString reason = effectsupport::replacementRefusal(handlerContext,
+                                                                         api == QLatin1String("GainLife")
+                                                                             ? rules::ReplacementSpec::LifeGainEvent
+                                                                             : rules::ReplacementSpec::LifeLossEvent,
+                                                                         api);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -17964,69 +18000,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 resolvearms::executePumpStep(game, step, record.steps, ges);
                 break;
-            case Step::Counter: {
-                Server_Player *holder = step.controller;
-                Server_CardZone *holderStack = holder->getZones().value(ZoneNames::STACK);
-                Server_Card *countered = step.card;
-                Server_Player *owner = holder;
-                if (!findOwner(game, countered, holder, owner).isEmpty()) {
-                    break;
-                }
-                Server_CardZone *destZone = owner->getZones().value(step.destination);
-                if (!holderStack || !destZone) {
-                    break;
-                }
-                // Mode$ Countered: the spell or ability is countered. Noted while it is still on the stack, so its
-                // facts and caster are the ones the trigger judges; the countering player is the resolving caster.
-                if (game->getAutomateCardEffects()) {
-                    TriggerEvent counteredEvent;
-                    counteredEvent.kind = rules::TriggerSpec::Event::Countered;
-                    counteredEvent.subject = countered;
-                    counteredEvent.subjectZoneChanges = countered->getZoneChanges();
-                    counteredEvent.name = nameOf(countered);
-                    counteredEvent.activeFace = countered->getActiveFace();
-                    counteredEvent.providerId = countered->getProviderId();
-                    counteredEvent.faceDown = countered->getFaceDown();
-                    counteredEvent.controllerId = step.controller->getPlayerId();
-                    counteredEvent.sourceControllerId = caster->getPlayerId();
-                    counteredEvent.turnPlayerId = game->getActivePlayer();
-                    counteredEvent.spell = serverrules::spellFactsOf(library, countered, true);
-                    counteredEvent.facts = counteredEvent.spell.card;
-                    game->noteTriggerEvent(counteredEvent);
-                }
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::CounterSpell;
-                undoStep.playerId = holder->getPlayerId();
-                undoStep.countered =
-                    snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
-                undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
-                undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
-                // The move deletes the arrows at the countered spell's targets; undo draws them again.
-                snapshotArrowsOf(game, countered, undoStep.counteredArrows);
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
-                notice.set_card_id(countered->getId());
-                notice.set_card_name(nameOf(countered).toStdString());
-                notice.set_zone_name(step.destination.toStdString());
-                if (countered->isOfferedAbility()) {
-                    // A countered ability stays used for ActivationLimit$ (the snapshot above keeps the flag for undo).
-                    countered->setActivationCounted(false);
-                }
-                {
-                    const Server_AbstractPlayer::CrossOwnerMoves cross(holder);
-                    moveCards(ges, holder, holderStack, {countered}, destZone, step.x);
-                }
-                // A token or a card put into the library gets a new id; a card in a visible zone keeps its own.
-                if (!undoStep.countered.wasToken && step.destination != QLatin1String(ZoneNames::DECK)) {
-                    undoStep.countered.movedCardId = countered->getId();
-                }
-                notices.append(notice);
-                if (step.redirector) {
-                    notices.append(redirectNotice(step.redirector, step.destination, {undoStep.countered}));
-                }
-                record.steps.append(undoStep);
+            case Step::Counter:
+                resolvearms::executeCounterStep(
+                    game, library, step, caster, ges, record.steps, notices,
+                    [](const Server_Card *redirector, const QString &zone, const QList<ResolveSnapshotCard> &cards) {
+                        return redirectNotice(redirector, zone, cards);
+                    });
                 break;
-            }
             case Step::LeaveBattlefield:
                 (*leaveRunner)(step);
                 break;
@@ -19999,47 +19979,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::CounterSpell: {
-                const ResolveSnapshotCard &snap = step.countered;
-                Server_Player *holder = findLivePlayer(game, snap.playerId);
-                if (!holder) {
-                    return QStringLiteral("the player whose spell was countered is no longer in the game");
-                }
-                Server_Player *owner = findLivePlayer(game, snap.ownerId);
-                Server_CardZone *destZone = owner ? owner->getZones().value(snap.destinationZone) : nullptr;
-                if (!destZone || !holder->getZones().value(ZoneNames::STACK)) {
-                    return QStringLiteral("%1's zones are unavailable").arg(holder->getPlayerName());
-                }
-                if (!snap.wasToken) {
-                    if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
-                        const QList<Server_Card *> &deckCards = destZone->getCards();
-                        const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
-                        const Server_Card *moved = deckCards.value(idx, nullptr);
-                        // #2790: a shuffle after the move is undone first and puts the card back where the move left
-                        // it, so look for the card that was there when the shuffle started, wherever it is now.
-                        for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
-                            const ResolveUndoStep &laterStep = record.steps.at(later);
-                            const QVariantList order = laterStep.data.value(QStringLiteral("order")).toList();
-                            if (laterStep.kind != ResolveUndoStep::Handler ||
-                                laterStep.handler != QLatin1String("Shuffle") || laterStep.playerId != snap.ownerId ||
-                                order.isEmpty()) {
-                                continue;
-                            }
-                            const int movedId =
-                                order.value(effectsupport::libraryIndexOf(snap.destinationX, int(order.size())))
-                                    .toInt();
-                            const auto at = std::find_if(deckCards.cbegin(), deckCards.cend(),
-                                                         [&](const Server_Card *c) { return c->getId() == movedId; });
-                            moved = at == deckCards.cend() ? nullptr : *at;
-                            break;
-                        }
-                        if (!moved || moved->getName() != snap.name) {
-                            return QStringLiteral("%1 is no longer at its expected position in %2's library")
-                                .arg(snap.name, holder->getPlayerName());
-                        }
-                    } else if (!destZone->getCard(snap.movedCardId)) {
-                        return QStringLiteral("%1 is no longer in %2's %3")
-                            .arg(snap.name, holder->getPlayerName(), snap.destinationZone);
-                    }
+                const QString problem = resolvearms::checkCounterSpellUndo(game, record.steps, stepIndex);
+                if (!problem.isEmpty()) {
+                    return problem;
                 }
                 break;
             }
@@ -20141,37 +20083,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CounterSpell: {
                 const ResolveSnapshotCard &snap = step.countered;
                 Server_Player *holder = findLivePlayer(game, snap.playerId);
-                Server_CardZone *destZone = findLivePlayer(game, snap.ownerId)->getZones().value(snap.destinationZone);
-                Server_CardZone *holderStack = holder->getZones().value(ZoneNames::STACK);
-                Server_Card *restored = nullptr;
-                if (snap.wasToken) {
-                    restored = recreateToken(holder, ZoneNames::STACK, snap, ges);
-                } else {
-                    QSet<int> beforeIds;
-                    for (const Server_Card *c : holderStack->getCards()) {
-                        beforeIds.insert(c->getId());
-                    }
-                    CardToMove ret;
-                    if (snap.destinationZone == QLatin1String(ZoneNames::DECK)) {
-                        ret.set_card_id(
-                            effectsupport::libraryIndexOf(snap.destinationX, int(destZone->getCards().size())));
-                    } else {
-                        ret.set_card_id(snap.movedCardId);
-                    }
-                    ret.set_face_down(snap.faceDown);
-                    const Server_AbstractPlayer::CrossOwnerMoves cross(holder);
-                    mutators::moveCard(holder, ges, destZone, {&ret}, holderStack,
-                                       qMin(step.counteredStackIndex, int(holderStack->getCards().size())), 0, false);
-                    for (Server_Card *c : holderStack->getCards()) {
-                        if (!beforeIds.contains(c->getId())) {
-                            restored = c;
-                            break;
-                        }
-                    }
-                }
-                if (restored) {
-                    restoreCardState(holder, ZoneNames::STACK, restored, snap, ges);
-                    game->setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
+                if (Server_Card *restored = resolvearms::undoCounterSpellStep(game, step, ges)) {
                     if (restored->getId() != snap.cardId) {
                         leftIds.insert({snap.playerId, snap.cardId}, restored->getId()); // arrows follow it
                     }
@@ -20281,7 +20193,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                p->changeLife(-step.lifeDelta, ges);
+                p->changeLife(-step.lifeDelta, ges, false, true);
                 break;
             }
             case ResolveUndoStep::Mill:
