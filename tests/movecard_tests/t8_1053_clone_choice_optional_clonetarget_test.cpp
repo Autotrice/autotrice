@@ -1,6 +1,7 @@
 /** @file t8_1053_clone_choice_optional_clonetarget_test.cpp
- *  @brief t8-1053: Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4): t8-1053: Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4)
- *         Uses made-up scripts only.
+ *  @brief t8-1053: Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4):
+ * t8-1053: Clone API: ChoiceOptional$, CloneTarget$ Valid, ExcludeChosen$ (Brudiclad, Telchor Engineer + 4) Uses
+ * made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -20,10 +21,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
