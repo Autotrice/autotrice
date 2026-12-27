@@ -2931,7 +2931,7 @@ rules::Match yesOrNo(bool value)
 }
 
 /// Whether the filters of @p spec, on @p holder and controlled by @p p, certainly leave the event alone. A damage line
-/// has its own readers, so it is never ruled out here.
+/// has its own readers: here it is only ruled out when it is about its own card and that isn't @p affected.
 bool filtersRuleOut(const rules::CardScriptLibrary &library,
                     const rules::ReplacementSpec &spec,
                     const Server_Player *p,
@@ -2942,7 +2942,7 @@ bool filtersRuleOut(const rules::CardScriptLibrary &library,
                     const EventSubject &subject)
 {
     if (spec.events & rules::ReplacementSpec::DamageEvent) {
-        return false;
+        return spec.selfOnly && (holderZone.isEmpty() || affected != holder);
     }
     rules::LineEvent event;
     event.phases = subject.phases;
