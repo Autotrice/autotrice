@@ -330,21 +330,47 @@ inline bool asksAtResolve(const ScriptAbility &link)
            link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice");
 }
 
-/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
-/// may ask its question when the chain runs. It keeps #4251's answer: the vote waits for every link except seven quiet
-/// APIs, and for those only when asksByModifier. That list is kept here, apart from asksAtResolve, because the two
-/// disagree until a behaviour slice decides each case with a test:
-/// - BlankLine, Planeswalk and ChaosEnsues are not plainBeforePause (asksAtResolve says they ask), but the vote
-///   does not wait for them.
-/// - Every plainBeforePause API other than GainLife, LoseLife, Draw and Cleanup that asksAtResolve calls quiet (a
-///   Destroy, a Dig, a defined ChangeZone, a whole-hand Discard, Scry, Surveil, ChooseCard ...) still makes the vote
-///   wait.
-inline bool voteWaitsFor(const ScriptAbility &earlier)
+/// review-G6-L4: what an API's own effect asks while it resolves, apart from its modifiers (asksByModifier) and the
+/// chosen Discard / Sacrifice / ChangeZone picks (chosenPickAtResolve). This is not plainBeforePause: a plain link runs
+/// straight through a pause, yet a Dig, a Scry or a ChooseCard still asks its pick when its step runs.
+enum class ResolvePick
 {
-    static const QSet<QString> quiet = {
+    Never,     ///< audited against Forge's effect: asks nobody (GainLife, LoseLife, Draw, Cleanup, BlankLine,
+               ///< Planeswalk, ChaosEnsues)
+    Picks,     ///< audited: asks a pick of its own (Dig, Scry, Surveil, ChooseCard, Draft)
+    Unaudited, ///< not audited yet: counts as asking, the safe default
+};
+
+/// review-G6-L4: the ResolvePick of @p api. Only an audited API is Never; a new one stays Unaudited (it asks) until a
+/// test decides it.
+inline ResolvePick resolvePickOf(const QString &api)
+{
+    static const QSet<QString> never = {
         QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
         QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
-    return !quiet.contains(earlier.api) || asksByModifier(earlier);
+    static const QSet<QString> picks = {QStringLiteral("Dig"), QStringLiteral("Scry"), QStringLiteral("Surveil"),
+                                        QStringLiteral("ChooseCard"), QStringLiteral("Draft")};
+    if (never.contains(api)) {
+        return ResolvePick::Never;
+    }
+    return picks.contains(api) ? ResolvePick::Picks : ResolvePick::Unaudited;
+}
+
+/// review-G6-L4: whether @p link may ask a pick (or a "may" / unless question) when its step runs: a modifier
+/// (asksByModifier), a chosen Discard / Sacrifice / ChangeZone pick (chosenPickAtResolve), or an API that is not
+/// audited Never (resolvePickOf). Unlike asksAtResolve it does not read plainBeforePause.
+inline bool asksPickAtResolve(const ScriptAbility &link)
+{
+    return asksByModifier(link) || chosenPickAtResolve(link) || resolvePickOf(link.api) != ResolvePick::Never;
+}
+
+/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
+/// may ask its question when the chain runs (asksPickAtResolve). The vote waits for every link but an audited-Never
+/// one without a modifier. review-G6-L4: this replaced L1's hard-coded seven-API list with the same answers
+/// (asks_pick_test pins all 39 exceptions); a new API is decided in resolvePickOf, not here.
+inline bool voteWaitsFor(const ScriptAbility &earlier)
+{
+    return asksPickAtResolve(earlier);
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
