@@ -4065,7 +4065,8 @@ bool pausableChain(const rules::CardFace &face,
                    (!rules::plainBeforePause(step.api) &&
                     // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
                     // plain link (the choice that follows is asked as the chain is planned).
-                    !(i == 0 && step.api == QLatin1String("Shuffle") && rules::opensOptionalRepeatChoice(step, face.svars)) &&
+                    !(i == 0 && step.api == QLatin1String("Shuffle") &&
+                      rules::opensOptionalRepeatChoice(step, face.svars)) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
@@ -6990,6 +6991,18 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const auto expandBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const TempChooser saved = tempChooser;
             tempChooser = {true, chooser->getPlayerId(), tempRemember};
+            // #4406: a picked branch that is not the optional Repeat, beside a sibling that is, runs without the
+            // loop, so the memory the loop would have written is produced and empty (as a skipped link leaves it):
+            // a later `Defined$ Remembered` link reads that empty set instead of finding no remembering link.
+            if (!rules::isOptionalRepeat(rules::ScriptAbility::parse(expandFace->svars.value(svarName)))) {
+                for (const QString &sibling : choiceNames) {
+                    if (sibling.trimmed() != svarName && rules::isOptionalRepeat(rules::ScriptAbility::parse(
+                                                             expandFace->svars.value(sibling.trimmed())))) {
+                        delayedRemembers = true;
+                        break;
+                    }
+                }
+            }
             expandLink(state, boundBranch(svarName, chooser), depth + 1);
             tempChooser = saved;
         };

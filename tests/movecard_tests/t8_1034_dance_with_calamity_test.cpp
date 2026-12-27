@@ -250,22 +250,22 @@ QStringList reasonsOf(const QString &text)
     return all;
 }
 
-TEST(T81034DanceWithCalamitySupport, TheRealScriptIsRefusedForItsUnloopedPlayBranch)
+TEST(T81034DanceWithCalamitySupport, TheRealScriptIsFullySupported)
 {
-    // The real script has the shape the resolver always refuses (#4406), so the verdict refuses it for the same reason.
-    // This one reads the card file, so it skips when FORGE_CARDSFOLDER is unset.
+    // Both branches resolve: the loop, or the Play with the loop skipped (its memory is empty, #4406). This one reads
+    // the card file, so it skips when FORGE_CARDSFOLDER is unset.
     const QString text = danceText();
     if (text.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
     }
     const QStringList reasons = reasonsOf(text);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:choice-play-unlooped"))) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-TEST(T81034DanceWithCalamitySupport, ANonLoopBranchBesideAnOptionalRepeatStaysRefused)
+TEST(T81034DanceWithCalamitySupport, ANonLoopBranchBesideAnOptionalRepeatIsSupported)
 {
-    // #4406: the resolver expands only the picked branch, so picking the non-loop one beside the optional Repeat is
-    // always refused at resolve (RespContextError). The checker must refuse the same shape, with no card file needed.
+    // #4406: picking the non-loop branch resolves with the loop's memory produced and empty, so the checker supports
+    // the shape with no card file needed.
     const QString text = QStringLiteral(
         "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBRepeat,DBGain | Defined$ You\n"
         "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"
@@ -273,7 +273,7 @@ TEST(T81034DanceWithCalamitySupport, ANonLoopBranchBesideAnOptionalRepeatStaysRe
         "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ "
         "Exile\n");
     const QStringList reasons = reasonsOf(text);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:choice-play-unlooped"))) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(T81034DanceWithCalamitySupport, ARepeatInAChoiceThatRemembersNothingStaysRefused)
@@ -482,11 +482,10 @@ TEST_F(T81034DanceFillerTest, ANonSpellExiledCardIsNotOffered)
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
 }
 
-TEST_F(T81034DanceFillerTest, PickingThePlayBranchRefusesAndChangesNothing)
+TEST_F(T81034DanceFillerTest, PickingThePlayBranchResolvesWithNothingExiledOrCast)
 {
-    // The Play branch picked with no loop run (#4406): its remembered set is empty, which the resolver does not read yet (it
-    // reports a remembered card from another resolve). The resolve is refused whole: the spell stays on the stack and
-    // nothing moves.
+    // The Play branch picked with no loop run (#4406): the loop's memory counts as produced and empty, so the Play
+    // reads an empty set and casts nothing; the resolve is fine and undo puts the spell back.
     startGame();
     Server_Player *p = players[0];
     Server_Card *spell = put(p, "Dance with Calamity", ZoneNames::STACK);
@@ -495,11 +494,16 @@ TEST_F(T81034DanceFillerTest, PickingThePlayBranchRefusesAndChangesNothing)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(answer(p, game, {1}), Response::RespContextError) << "the Play branch";
+    EXPECT_EQ(answer(p, game, {1}), Response::RespOk) << "the Play branch";
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards().size(), deckSize);
-    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is still there to resolve by hand";
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0) << "nothing cast, and the spell has resolved";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards().size(), deckSize);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack";
 }
 
 TEST(T81034DanceWithCalamitySupport, AChoiceWithTwoOptionalRepeatBranchesStaysRefused)
