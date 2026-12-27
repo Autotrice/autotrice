@@ -1644,6 +1644,15 @@ public:
         // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later), or
         // in this resolve's memory when the source is a spell (no permanent to keep them on).
         if (isDig && imprint) {
+            // ImprintRevealed$ is only read for a Dig that takes every looked card to exile with Reveal$ True.
+            if (link.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True") &&
+                link.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True") &&
+                (changeText != QLatin1String("All") ||
+                 link.param(QStringLiteral("DestinationZone")).trimmed() != QLatin1String("Exile") ||
+                 link.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True"))) {
+                return QStringLiteral("this imprints revealed cards in a form the server does not read; resolve it by "
+                                      "hand");
+            }
             if (!ctx.remembered) {
                 return QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
             }

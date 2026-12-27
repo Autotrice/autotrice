@@ -299,13 +299,21 @@ protected:
     }
 };
 
-TEST(T81044DigImprintRevealedSupport, RealScriptIsFullyRead)
+TEST(T81044DigImprintRevealedSupport, RealScriptRefusesTheExiledWithRead)
 {
     const QString text = realScript("s/soulfire_eruption.txt");
     if (text.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    EXPECT_TRUE(reasonsOf(text).isEmpty()) << reasonsOf(text).join(",").toStdString();
+    EXPECT_EQ(reasonsOf(text).join(","), QString("param:Effect.RememberObjects.ExiledWithSource"));
+}
+
+TEST(T81044DigImprintRevealedSupport, ImprintRevealedWithoutRevealStaysRefused)
+{
+    const QString text = "Name:T\nManaCost:R\nTypes:Sorcery\n"
+                         "A:SP$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+                         "ImprintRevealed$ True\n";
+    EXPECT_TRUE(reasonsOf(text).join(",").contains("Dig.ImprintRevealed"));
 }
 
 TEST(T81044DigImprintRevealedSupport, ImprintRevealedOnAPartialDigStaysRefused)

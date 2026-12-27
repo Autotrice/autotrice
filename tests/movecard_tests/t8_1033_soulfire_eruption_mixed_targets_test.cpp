@@ -297,20 +297,21 @@ protected:
 };
 
 // The mixed-target RepeatEach loop (ValidTgts$ Any, RepeatTargeted$ True, SVar TargetMax) is read. The one reason
-// left on the real script is the Dig's own ImprintRevealed$, a separate seam the Dig handler does not read yet.
-TEST(T81033SoulfireEruptionSupport, RealScriptOnlyLacksDigImprintRevealed)
+// left on the real script is the closing MayPlay Effect's ExiledWithSource read, which the server refuses on a host
+// whose Dig exiles (the exile record of a Dig is not trusted).
+TEST(T81033SoulfireEruptionSupport, RealScriptOnlyRefusesTheDigExileRecordRead)
 {
     const QString text = realScript("s/soulfire_eruption.txt");
     if (text.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    // t8-1044: Dig ImprintRevealed$ is read now, so no reason is left.
-    EXPECT_TRUE(reasonsOf(text).isEmpty()) << reasonsOf(text).join(",").toStdString();
+    // t8-1044: Dig ImprintRevealed$ is read; the Effect's ExiledWithSource read on a Dig host is the one reason left.
+    EXPECT_EQ(reasonsOf(text).join(","), QString("param:Effect.RememberObjects.ExiledWithSource"));
 }
 
 // Verdict on a MODIFIED script (ImprintRevealed$ -> Imprint$, Effect kept): it only shows the mixed-target loop adds
 // no reason of its own; it does not claim the MayPlay Effect works at runtime (untested).
-TEST(T81033SoulfireEruptionSupport, ModifiedScriptWithDigImprintHasNoLoopReasons)
+TEST(T81033SoulfireEruptionSupport, ModifiedScriptWithDigImprintAddsNoLoopReasons)
 {
     QString text = realScript("s/soulfire_eruption.txt");
     if (text.isEmpty()) {
@@ -318,7 +319,7 @@ TEST(T81033SoulfireEruptionSupport, ModifiedScriptWithDigImprintHasNoLoopReasons
     }
     text.replace("ImprintRevealed$ True", "Imprint$ True");
     const QStringList reasons = reasonsOf(text);
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+    EXPECT_EQ(reasons.join(","), QString("param:Effect.RememberObjects.ExiledWithSource"));
 }
 
 // Kaboom! (RepeatTargeted$ Targeted over players/planeswalkers, DigUntil ImprintFound$) is reached by the widened gate;

@@ -6410,6 +6410,19 @@ void checkChain(const CardFace &face,
                        depth + 1, refScope);
         }
     }
+    // EXILED-WITH-DIG: only ChangeZone and ChangeZoneAll record what they exile, so a host whose Dig exiles has an
+    // incomplete exile record; the server refuses to resolve a read of it (exiledWithSourceCards).
+    if (ability.param(QStringLiteral("RememberObjects")).contains(QLatin1String("ExiledWithSource"))) {
+        const auto digExiles = [](const ScriptAbility &line) {
+            return line.api == QLatin1String("Dig") &&
+                   line.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile");
+        };
+        if (std::any_of(face.abilities.cbegin(), face.abilities.cend(), digExiles) ||
+            std::any_of(face.svars.cbegin(), face.svars.cend(),
+                        [&](const QString &line) { return digExiles(ScriptAbility::parse(line)); })) {
+            reasons.append(QStringLiteral("param:Effect.RememberObjects.ExiledWithSource"));
+        }
+    }
     // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and
     // reads no remembering. The exiled-with store is the exception: the handler reads it, so a selector naming it
     // may also filter on IsRemembered (Elite Arcanist).
