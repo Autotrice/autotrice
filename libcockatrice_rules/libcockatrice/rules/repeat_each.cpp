@@ -377,8 +377,9 @@ bool branchWordsFramed(const QString &text, bool overPlayers)
 }
 
 /// Whether the SVar `name`, or any SVar a parameter of it names (a SubAbility, Execute or StaticAbilities line, and
-/// the chain each of those carries on), says `Remembered`. Follows every named SVar once, so a nested line is read.
-bool svarChainMentionsRemembered(const QMap<QString, QString> &svars, const QString &name)
+/// the chain each of those carries on), satisfies `matches`. Follows every named SVar once, so a nested line is read.
+template <typename Matches>
+bool svarChainAny(const QMap<QString, QString> &svars, const QString &name, const Matches &matches)
 {
     QSet<QString> visited;
     QStringList pending{name.trimmed()};
@@ -389,14 +390,22 @@ bool svarChainMentionsRemembered(const QMap<QString, QString> &svars, const QStr
         }
         visited.insert(at);
         const QString text = svars.value(at);
-        if (text.contains(QLatin1String("Remembered"))) {
+        const ScriptAbility line = ScriptAbility::parse(text);
+        if (matches(text, line)) {
             return true;
         }
-        for (const auto &[key, value] : ScriptAbility::parse(text).params) {
+        for (const auto &[key, value] : line.params) {
             pending.append(value.trimmed());
         }
     }
     return false;
+}
+
+bool svarChainMentionsRemembered(const QMap<QString, QString> &svars, const QString &name)
+{
+    return svarChainAny(svars, name, [](const QString &text, const ScriptAbility &) {
+        return text.contains(QLatin1String("Remembered"));
+    });
 }
 
 /// Selector words that read the chain's remembered set as it is (`IsRemembered` / `!IsRemembered`), without asking
@@ -1785,6 +1794,18 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     passRemembersPlayers = true;
                 } else {
                     r << QStringLiteral("repeat:Bookkeeping.RememberObjects"); // nothing would forget the caster
+                }
+            }
+            // The caster joins the pass only from a link of the chain itself. One nested under another line (an
+            // Execute, StaticAbilities or Branch side, or the chain such a line carries on) is not run as part of the
+            // pass's chain, so the pass would not remember the caster there: refuse it like any unsupported form.
+            for (const auto &[key, value] : step.params) {
+                if (key != QLatin1String("SubAbility") &&
+                    svarChainAny(svars, value, [](const QString &, const ScriptAbility &line) {
+                        return line.api == QLatin1String("Bookkeeping") &&
+                               line.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("You");
+                    })) {
+                    r << QStringLiteral("repeat:Bookkeeping.RememberObjects");
                 }
             }
             at = step.param(QStringLiteral("SubAbility")).trimmed();

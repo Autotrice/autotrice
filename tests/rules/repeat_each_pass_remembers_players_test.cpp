@@ -132,6 +132,28 @@ TEST(RepeatEachPassRemembersPlayers, ANestedChainUnderAnExecuteOrStaticOrBranchL
     }
 }
 
+// A caster-remembering Bookkeeping nested under an Execute, StaticAbilities or Branch line (directly or down its own
+// SubAbility chain) is not a link of the pass's chain, so the pass is refused whatever the top-level Token / Draw read.
+TEST(RepeatEachPassRemembersPlayers, ARememberObjectsYouNestedUnderAnotherLineIsRefused)
+{
+    for (const QString &line :
+         {QStringLiteral("DB$ ImmediateTrigger | Execute$ Line"), QStringLiteral("DB$ Effect | StaticAbilities$ Line"),
+          QStringLiteral("DB$ Branch | BranchConditionSVar$ Cond | TrueSubAbility$ Line")}) {
+        for (const QString &nested : {QStringLiteral("DB$ Bookkeeping | RememberObjects$ You"),
+                                      QStringLiteral("DB$ Draw | Defined$ You | SubAbility$ DBA")}) {
+            const QMap<QString, QString> svars{
+                {"DBNote", QStringLiteral("DB$ Draw | Defined$ You | SubAbility$ DBBody")},
+                {"DBBody", line + QStringLiteral(" | SubAbility$ DBTok")},
+                {"DBTok", "DB$ Token | TokenOwner$ Remembered | TokenScript$ c_a_treasure_sac"},
+                {"Cond", "Count$Valid Creature.YouCtrl"},
+                {"Line", nested},
+                {"DBA", "DB$ Bookkeeping | RememberObjects$ You"}};
+            const auto plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kNotedHead), svars);
+            EXPECT_FALSE(plan.isSupported()) << line.toStdString() << " / " << nested.toStdString();
+        }
+    }
+}
+
 // Runs the same checkSupport the coverage generator (forge_coverage_test.cpp) uses on the real script: Master of
 // Ceremonies has no unsupported ability, so it is not a sole-blocker row. Skipped without FORGE_CARDSFOLDER.
 TEST(RepeatEachPassRemembersPlayers, RealMasterOfCeremoniesScriptHasNoUnsupportedAbility)
