@@ -280,6 +280,11 @@ struct EffectPlanContext
     /// payment, take from) a player, so a later `Count$YourCountersEnergy` bound or a Subtract payment sees them.
     std::function<int(const Server_Player *, const QString &kind)> plannedPlayerCounters;
     std::function<bool(const Server_Card *)> isLeaving; ///< a card an earlier link sends off the battlefield
+    /// A4: isLeaving, false when the context was built without one (a replacement body's), so a bare call can't throw.
+    bool leaving(const Server_Card *c) const
+    {
+        return isLeaving && isLeaving(c);
+    }
     /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
     /// several modes of one spell leaves once: a later link with the same destination plans nothing.
     std::function<QString(const Server_Card *)> leavingDestination;
