@@ -1122,6 +1122,23 @@ template <typename List, typename Generator> void shuffleInPlace(List &items, Ge
     std::shuffle(items.begin(), items.end(), gen);
 }
 
+/// A7: what a handler does with a subject card an earlier link of this resolve already sends off the battlefield.
+/// By CR 400.7 a later instruction does nothing to a card that left (Skip); Refuse hands the link to the players.
+enum class LeavingPolicy
+{
+    Skip,
+    Refuse
+};
+
+/// Copies @p in to @p kept, dealing with each card an earlier link sends away by @p policy: Skip drops it, Refuse
+/// returns "<name> is leaving the battlefield; <verb> by hand" (@p verb such as "regenerate it") and leaves @p kept
+/// as it was. Entries with no card (players) are kept. Empty when nothing was refused.
+QString liveSubjects(const EffectPlanContext &ctx,
+                     const QList<EffectTarget> &in,
+                     LeavingPolicy policy,
+                     const QString &verb,
+                     QList<EffectTarget> &kept);
+
 } // namespace effectsupport
 
 #endif

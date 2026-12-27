@@ -6,6 +6,7 @@
 // permanent, when the permanent leaves the battlefield, and undone by removing it.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -225,10 +226,14 @@ public:
             if (!each.card || !each.controller || !ctx.caster) {
                 return QStringLiteral("the permanent is not on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
-            }
         }
+        QList<EffectTarget> live;
+        if (const QString reason = effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Refuse,
+                                                               QStringLiteral("do it"), live);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        subjects = live;
         QStringList keywords;
         for (const QString &part :
              link.param(QStringLiteral("Keywords")).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {

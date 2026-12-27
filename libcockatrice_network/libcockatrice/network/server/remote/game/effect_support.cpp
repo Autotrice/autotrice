@@ -7195,6 +7195,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 namespace effectsupport
 {
 
+QString liveSubjects(const EffectPlanContext &ctx,
+                     const QList<EffectTarget> &in,
+                     LeavingPolicy policy,
+                     const QString &verb,
+                     QList<EffectTarget> &kept)
+{
+    QList<EffectTarget> result;
+    for (const EffectTarget &each : in) {
+        if (each.card && ctx.leaving(each.card)) {
+            if (policy == LeavingPolicy::Refuse) {
+                return QStringLiteral("%1 is leaving the battlefield; %2 by hand").arg(nameOf(each.card), verb);
+            }
+            continue;
+        }
+        result.append(each);
+    }
+    kept = result;
+    return {};
+}
+
 bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {
     if (!ctx.library) {
