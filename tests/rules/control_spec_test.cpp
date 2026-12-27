@@ -109,6 +109,20 @@ TEST(ControlSpecGain, TargetCounts)
     EXPECT_TRUE(x.reasons.contains("param:GainControl.TargetMax"));
 }
 
+TEST(ControlSpecGain, ComputedTargetCountWithSVar)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("OneEach"), QStringLiteral("PlayerCountOpponents$Amount")}};
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("SP$ GainControl | ValidTgts$ Artifact.OppCtrl | TargetMin$ 0 | TargetMax$ OneEach | "
+                       "TargetsForEachPlayer$ True"));
+    const ControlSpec withSvars = ControlSpec::parse(line, false, &svars);
+    EXPECT_TRUE(withSvars.isSupported()) << withSvars.reasons.join(", ").toStdString();
+    EXPECT_TRUE(withSvars.targetMaxComputed);
+    const ControlSpec withoutSvars = ControlSpec::parse(line);
+    EXPECT_FALSE(withoutSvars.isSupported());
+    EXPECT_TRUE(withoutSvars.reasons.contains("param:GainControl.TargetMax"));
+}
+
 TEST(ControlSpecGain, UnsupportedParamsGetReasons)
 {
     // W21-8: the plain mass take is read now; a target beside AllValid$ is not.
