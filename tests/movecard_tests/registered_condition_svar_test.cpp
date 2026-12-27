@@ -679,7 +679,7 @@ TEST_F(RegisteredConditionTest, TheMonarchsCourtWithNoTargetCopiesNothing)
 TEST_F(RegisteredConditionTest, WithoutTheCrownTheCourtAsksOnlyAboutBecomingACopy)
 {
     ASSERT_NO_FATAL_FAILURE(courtUpkeep(false));
-    EXPECT_TRUE(question().contains("Clone")) << question().toStdString();
+    EXPECT_TRUE(question().contains("become a copy of Test Relic")) << question().toStdString();
     ASSERT_NE(game->getPendingResolve(), nullptr);
     // Declined: the copy is not offered after it.
     ASSERT_EQ(answer(false), Response::RespOk) << uis[0]->reasons;
@@ -729,7 +729,7 @@ TEST_F(RegisteredConditionTest, TheCourtThatBecameACopyKeepsItsUpkeepTrigger)
 TEST_F(RegisteredConditionTest, LosingTheCrownBeforeTheResolveMakesTheCourtACopy)
 {
     ASSERT_NO_FATAL_FAILURE(courtUpkeep(true, false));
-    EXPECT_TRUE(question().contains("Clone")) << question().toStdString();
+    EXPECT_TRUE(question().contains("become a copy of Test Relic")) << question().toStdString();
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
     EXPECT_EQ(court()->getCopyOf(), QString("Test Relic"));
