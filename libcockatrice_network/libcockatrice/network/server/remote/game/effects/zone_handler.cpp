@@ -2591,7 +2591,8 @@ public:
             (spec.origins.size() == 2 ||
              (spec.origins.size() == 3 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard))) &&
             spec.hasDestination && spec.destination == rules::ZoneMoveSpec::Zone::Exile &&
-            (acrossWho.isEmpty() || acrossWho == QLatin1String("You") || acrossWho == QLatin1String("Player")) &&
+            (acrossWho.isEmpty() || acrossWho == QLatin1String("You") || acrossWho == QLatin1String("Player") ||
+             acrossWho == QLatin1String("Opponent") || acrossWho == QLatin1String("Player.Opponent")) &&
             link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
             link.has(QStringLiteral("ChangeNum")) && !spec.tapped && !spec.attacking && !spec.hasLibraryPosition &&
             !spec.reorder && !spec.shuffle && spec.withCountersType.isEmpty() && !spec.atRandom &&
