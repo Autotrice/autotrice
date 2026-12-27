@@ -1207,6 +1207,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                                                                                            : nullptr;
         if (imprintSource) {
             board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+            // A card the source imprinted while it sits on the stack (a cast `ImprintPlayed$`) has no owner zone:
+            // read the owner the card carries, so `OwnedBy` over it is known. One fact per card, in order.
+            if (board.imprinted && board.imprinted->size() == imprintSource->getImprintedCards().size()) {
+                for (int i = 0; i < board.imprinted->size(); ++i) {
+                    rules::CardFacts &facts = (*board.imprinted)[i];
+                    const Server_Card *card = imprintSource->getImprintedCards().at(i);
+                    if (facts.ownerId < 0 && card) {
+                        if (const Server_Player *owner = cardOwner(
+                                ctx.game, card,
+                                qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                            facts.ownerId = owner->getPlayerId();
+                        }
+                    }
+                }
+            }
             // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
             // manual.
             board.devoured = imprintSource->getDevoured();
@@ -1756,6 +1771,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (facts.ownerId < 0) {
+                // A spell on the stack has no owner zone: read the owner the card carries (`OwnedBy` over the cards
+                // an earlier link imprinted, as a cast puts them there).
+                if (const Server_Player *owner = cardOwner(
+                        ctx.game, card,
+                        qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                    facts.ownerId = owner->getPlayerId();
+                }
+            }
             // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
             applyRememberedRef(facts, ctx.remembered);
             list.append(facts);

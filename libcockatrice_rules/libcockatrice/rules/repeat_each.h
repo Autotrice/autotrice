@@ -207,6 +207,9 @@ struct RepeatEachPlan
     /// `RepeatPlayers$ Player.NotedFor<name>`: the players the chain's Bookkeeping links noted. Those links are
     /// planned before the marker, so the resolver splices one pass per noted player where it reaches the marker.
     bool fromNoted = false;
+    /// `RepeatPlayers$ ImprintedOwner`: the distinct owners of the cards the chain's earlier links imprint. Those
+    /// links are planned before the marker, so the resolver splices one pass per owner where it reaches the marker.
+    bool fromImprintedOwners = false;
     /// `RepeatCards$ Card.IsImprinted` after a `DigUntil | ImprintFound`: the cards this resolve imprinted. The
     /// resolver pauses before the marker, so the cards are where they landed, and splices one pass per card there.
     /// Set by the parser only when rules::imprintedPoolSplicable holds for the links before the marker.
