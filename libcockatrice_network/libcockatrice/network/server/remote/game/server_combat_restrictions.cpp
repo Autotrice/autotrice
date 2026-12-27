@@ -943,20 +943,9 @@ bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Se
             return false;
         }
     }
-    const QList<Server_Player *> seats =
-        effectsupport::playersInSeatOrder(ctx.game, serverrules::livePlayers(ctx.game));
-    int from = -1;
-    for (int i = 0; i < seats.size(); ++i) {
-        if (seats[i]->getPlayerId() == attack.attackerPlayerId) {
-            from = i;
-        }
-    }
-    if (from < 0 || seats.size() < 2) {
-        return false;
-    }
-    const int step = serverrules::chosenDirectionSeatStep(chosen == QLatin1String("Right"));
-    const int nearest = (from + step + int(seats.size())) % int(seats.size());
-    return seats[nearest]->getPlayerId() != attack.defenderPlayerId;
+    const int step = chosen == QLatin1String("Right") ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
+    const int nearest = ctx.game->nextSeatFrom(attack.attackerPlayerId, step);
+    return nearest >= 0 && nearest != attack.defenderPlayerId;
 }
 
 } // namespace

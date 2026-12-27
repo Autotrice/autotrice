@@ -1833,23 +1833,25 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(ctx.game->getActivePlayer());
             }
             return {};
-        case Kind::NextPlayerToYourRight: {
-            // The turn order passes to the left, so the player to the caster's right is the seat before it. One player
-            // only: the caster must be seated.
-            const QList<Server_Player *> seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
-            const int at = seats.indexOf(ctx.caster);
-            if (at >= 0 && seats.size() > 1) {
-                one(seats[(at + int(seats.size()) - 1) % seats.size()]);
-            }
-            return {};
-        }
+        case Kind::NextPlayerToYourRight:
         case Kind::NextOpponentToYourLeft: {
-            // The turn order passes to the left: the seat after the caster's. The caster is not an opponent of itself,
-            // so a table of one names nobody.
-            const QList<Server_Player *> seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
-            const int at = seats.indexOf(ctx.caster);
-            if (at >= 0 && seats.size() > 1) {
-                one(seats[(at + 1) % seats.size()]);
+            // Left is the next seat in seat order (CR 101.4 / 103.1: turns pass to the left); right is the seat
+            // before it. The caster is not an opponent of itself, so a table of one names nobody. Without a seat
+            // order the neighbour cannot be read: refuse rather than guess by player id.
+            if (!ctx.game || !ctx.caster) {
+                return QStringLiteral("Defined$ %1 needs the seat order; resolve it by hand").arg(spec.form);
+            }
+            const int step = spec.kind == Kind::NextPlayerToYourRight ? Server_Game::SEAT_STEP_RIGHT
+                                                                       : Server_Game::SEAT_STEP_LEFT;
+            const QList<int> seats = ctx.game->seatsFrom(ctx.caster->getPlayerId(), step);
+            if (seats.isEmpty()) {
+                return QStringLiteral("Defined$ %1 can't read where %2 sits; resolve it by hand")
+                    .arg(spec.form, ctx.caster->getPlayerName());
+            }
+            if (seats.first() != ctx.caster->getPlayerId()) {
+                byId(seats.first());
+            } else if (seats.size() > 1) {
+                byId(seats.at(1));
             }
             return {};
         }

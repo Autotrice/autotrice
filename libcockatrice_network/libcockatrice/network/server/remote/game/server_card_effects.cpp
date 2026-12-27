@@ -8629,15 +8629,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // order (Opponent: each opponent in turn until one pays).
                 // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
                 // player who has conceded is skipped, so the next live player in turn order is asked first.
-                QList<int> seats = game->getSeatOrder();
-                if (game->isTurnOrderReversed()) {
-                    std::reverse(seats.begin(), seats.end());
-                }
-                for (Server_Player *p : std::as_const(players)) {
-                    if (!seats.contains(p->getPlayerId())) {
-                        seats.append(p->getPlayerId());
-                    }
-                }
+                const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
                 QList<Server_Player *> named = players;
                 if (unless.payer == rules::UnlessSpec::Payer::Defined) {
                     const QString earlierRefusal = definedRefusal;
@@ -8662,9 +8654,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
-                const int start = qMax(0, int(seats.indexOf(game->getActivePlayer())));
-                for (int i = 0; i < seats.size(); ++i) {
-                    const int id = seats.at((start + i) % seats.size());
+                for (int id : seats) {
                     for (Server_Player *p : std::as_const(named)) {
                         if (p->getPlayerId() == id) {
                             payers.append(p);
@@ -20327,6 +20317,13 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             {
                 // Back on the slot it had, not the first free slot of its column.
                 Server_CardZone::ExactPlacementScope exact(controllerTable);
+                // An undo restores the old controller; it is not a new enter that picks one (issue #4434).
+                // A library position is in ret.card_id() for the DECK; getCard() reads that position for a hidden zone.
+                const Server_Card *undoneCard = destZone->getCard(ret.card_id());
+                std::optional<Server_AbstractPlayer::EnterControlHonoured> honoured;
+                if (undoneCard) {
+                    honoured.emplace(owner, undoneCard);
+                }
                 mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
             }
             for (Server_Card *c : controllerTable->getCards()) {

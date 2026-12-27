@@ -7,6 +7,7 @@
 
 #include "game/defined_resolver.h"
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -19,7 +20,11 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
 #include <QList>
+#include <QRegularExpression>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -100,6 +105,14 @@ const char *kScripts[][2] = {
                  "A:SP$ ChooseDirection | SubAbility$ DBControl\n"
                  "SVar:DBControl:DB$ GainControlVariant | AllValid$ Permanent.nonLand+Other | "
                  "ChangeController$ NextPlayerInChosenDirection\n"},
+    {"chooseleft", "Name:Test Choose Left\nManaCost:1 U\nTypes:Sorcery\n"
+                   "A:SP$ ChooseCard | Defined$ You | Choices$ Creature | ControlledByPlayer$ Left | Mandatory$ True | "
+                   "SubAbility$ DBDestroy\n"
+                   "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"},
+    {"chooseright", "Name:Test Choose Right\nManaCost:1 U\nTypes:Sorcery\n"
+                    "A:SP$ ChooseCard | Defined$ You | Choices$ Creature | ControlledByPlayer$ Right | "
+                    "Mandatory$ True | SubAbility$ DBDestroy\n"
+                    "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"},
 };
 
 std::string makeDeck()
@@ -107,6 +120,8 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Wall", "main");
     deck.addCard("Test Rotation", "main");
+    deck.addCard("Test Choose Left", "main");
+    deck.addCard("Test Choose Right", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -417,6 +432,160 @@ TEST_F(DirectionSeatOrderTest, NextPlayerToYourRightIsThePreviousSeat)
     EXPECT_EQ(resolved("NextPlayerToYourRight", 3), 1);
     players[3]->setConceded(true); // seats 0, 2, 1
     EXPECT_EQ(resolved("NextPlayerToYourRight", 0), 1);
+}
+
+TEST_F(DirectionSeatOrderTest, NextOpponentToYourLeftAgreesWithTheSeatHelper)
+{
+    startGame();
+    const QList<Server_Player *> all{players[0], players[1], players[2], players[3]};
+    for (int i = 0; i < 4; ++i) {
+        const int expected = resolved("NextOpponentToYourLeft", i);
+        ASSERT_GE(expected, 0);
+        EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[i]), players[expected]->getPlayerId());
+    }
+    players[2]->setConceded(true); // seats 0, 2 (left), 1, 3
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 0), 1);
+    EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[0]), players[1]->getPlayerId());
+}
+
+TEST_F(DirectionSeatOrderTest, SeatHelperSkipsPlayersWhoHaveLeftAndKeepsLeftRightThroughReversal)
+{
+    startGame();
+    const int id0 = players[0]->getPlayerId();
+    const int id1 = players[1]->getPlayerId();
+    const int id2 = players[2]->getPlayerId();
+    const int id3 = players[3]->getPlayerId();
+    EXPECT_EQ(game->seatsFrom(id0, Server_Game::SEAT_STEP_LEFT), (QList<int>{id0, id2, id1, id3}));
+    EXPECT_EQ(game->seatsFrom(id0, Server_Game::SEAT_STEP_RIGHT), (QList<int>{id0, id3, id1, id2}));
+    EXPECT_EQ(game->nextSeatFrom(id0, Server_Game::SEAT_STEP_LEFT), id2);
+    EXPECT_EQ(game->nextSeatFrom(id0, Server_Game::SEAT_STEP_RIGHT), id3);
+    players[2]->setConceded(true);
+    EXPECT_EQ(game->seatsFrom(id0, Server_Game::SEAT_STEP_LEFT), (QList<int>{id0, id1, id3}));
+    EXPECT_EQ(game->nextSeatFrom(id0, Server_Game::SEAT_STEP_LEFT), id1);
+    EXPECT_EQ(game->nextSeatFrom(id1, Server_Game::SEAT_STEP_LEFT), id3);
+    EXPECT_EQ(game->nextSeatFrom(id3, Server_Game::SEAT_STEP_LEFT), id0);
+    game->reverseTurnOrder();
+    EXPECT_EQ(game->seatsFrom(id0, Server_Game::SEAT_STEP_LEFT), (QList<int>{id0, id1, id3}));
+    EXPECT_EQ(game->nextSeatFrom(id0, Server_Game::SEAT_STEP_LEFT), id1);
+    EXPECT_EQ(game->seatsFrom(id0, game->turnOrderStep()), (QList<int>{id0, id3, id1}));
+}
+
+TEST_F(DirectionSeatOrderTest, ReversingTurnOrderDoesNotMoveLeftOrRightSeats)
+{
+    startGame();
+    giveEachABear();
+    game->reverseTurnOrder();
+    ASSERT_TRUE(game->isTurnOrderReversed());
+    resolveChoosing("Test Wall", "Left");
+    EXPECT_EQ(mayAttack(0), QList<int>{2}); // seats 0, 2, 1, 3: left is still the next seat
+    EXPECT_EQ(resolved("NextOpponentToYourLeft", 0), 2);
+    EXPECT_EQ(resolved("NextPlayerToYourRight", 0), 3);
+    const QList<Server_Player *> all{players[0], players[1], players[2], players[3]};
+    EXPECT_EQ(effectsupport::nextOpponentLeftOf(game, all, players[0]), players[2]->getPlayerId());
+}
+
+TEST_F(DirectionSeatOrderTest, RightTakesFromThePreviousSeatWhenTurnOrderIsReversed)
+{
+    startGame();
+    giveEachABear();
+    game->reverseTurnOrder();
+    resolveChoosing("Test Rotation", "Right");
+    EXPECT_EQ(controllerOfBear(0), 2);
+    EXPECT_EQ(controllerOfBear(2), 1);
+    EXPECT_EQ(controllerOfBear(1), 3);
+    EXPECT_EQ(controllerOfBear(3), 0);
+}
+
+TEST_F(DirectionSeatOrderTest, ControlledByPlayerLeftReadsTheNextSeatThroughAReversedTurnOrder)
+{
+    startGame();
+    giveEachABear();
+    game->reverseTurnOrder();
+    Server_Card *spell = put(players[0], "Test Choose Left", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr); // the neighbour's only creature is forced
+    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCard(bears[2]->getId()), nullptr); // seat after player 0
+    EXPECT_NE(zone(players[3], ZoneNames::TABLE)->getCard(bears[3]->getId()), nullptr);
+}
+
+TEST_F(DirectionSeatOrderTest, ControlledByPlayerRightReadsThePreviousSeatThroughAReversedTurnOrder)
+{
+    startGame();
+    giveEachABear();
+    game->reverseTurnOrder();
+    Server_Card *spell = put(players[0], "Test Choose Right", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_ResolveCard resolve;
+    resolve.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr); // the neighbour's only creature is forced
+    EXPECT_EQ(zone(players[3], ZoneNames::TABLE)->getCard(bears[3]->getId()), nullptr); // seat before player 0
+    EXPECT_NE(zone(players[2], ZoneNames::TABLE)->getCard(bears[2]->getId()), nullptr);
+}
+
+TEST_F(DirectionSeatOrderTest, NeighbourFormsRefuseWithoutASeatOrder)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = nullptr;
+    ctx.caster = players[0];
+    ctx.players = {players[0], players[1], players[2], players[3]};
+    for (const char *form : {"NextOpponentToYourLeft", "NextPlayerToYourRight"}) {
+        QList<Server_Player *> out;
+        const QString why = definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out);
+        EXPECT_FALSE(why.isEmpty()) << form;
+        EXPECT_TRUE(out.isEmpty()) << form;
+    }
+}
+
+QString repoRoot()
+{
+#ifdef COCKATRICE_SOURCE_DIR
+    return QString::fromUtf8(COCKATRICE_SOURCE_DIR);
+#else
+    QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir();
+    dir.cdUp();
+    dir.cdUp();
+    return dir.absolutePath();
+#endif
+}
+
+// The seat helper is the only place that decides who is next: no code sorts players by id for a neighbour.
+TEST(DirectionSeatOrderGuardTest, NoSourceComparesPlayerIdsToFindANeighbour)
+{
+    const QDir root(repoRoot());
+    QDirIterator it(root.filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game")),
+                    {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    const QRegularExpression compare(QStringLiteral("getPlayerId\\(\\)\\s*(?:<=|>=|<|>)\\s*[A-Za-z_]"));
+    QStringList hits;
+    int scanned = 0;
+    while (it.hasNext()) {
+        const QString path = it.next();
+        ++scanned;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+        for (int i = 0; i < lines.size(); ++i) {
+            const QString line = lines.at(i).trimmed();
+            if (line.startsWith(QLatin1String("//")) || line.startsWith(QLatin1Char('*'))) {
+                continue;
+            }
+            if (compare.match(line).hasMatch()) {
+                hits << QStringLiteral("%1:%2: %3").arg(path).arg(i + 1).arg(line);
+            }
+        }
+    }
+    EXPECT_GT(scanned, 20);
+    EXPECT_TRUE(hits.isEmpty()) << hits.join(QLatin1Char('\n')).toStdString();
 }
 
 } // namespace

@@ -1330,21 +1330,40 @@ public:
         QList<Server_Card *> chosen;
         for (Server_Player *chooserPlayer : choosers) {
             const int chooserId = chooserPlayer ? chooserPlayer->getPlayerId() : spec.chooserId;
-            // `ControlledByPlayer$ Left|Right`: the chooser's neighbour in turn order (the seat after it for Left,
-            // before it for Right), so each chooser reads that player's cards.
+            // `ControlledByPlayer$ Left|Right`: the chooser's neighbour at the table (the seat after it for Left,
+            // before it for Right), so each chooser reads that player's cards. Reversing the turn order does not
+            // move the seats; without a seat order the neighbour is refused, never guessed by player id.
             Server_Player *relative = nullptr;
             if (!spec.controlledByRelative.isEmpty()) {
                 Server_Player *from = chooserPlayer ? chooserPlayer : ctx.caster;
-                const QList<Server_Player *> seats = from ? voteexpand::votersFrom(from, ctx.players) : ctx.players;
-                const int index = seats.indexOf(from);
-                if (index >= 0 && seats.size() > 1) {
-                    const int step =
-                        (serverrules::chosenDirectionSeatStep(spec.controlledByRelative == QLatin1String("Right")) +
-                         int(seats.size())) %
-                        int(seats.size());
-                    relative = seats.at((index + step) % seats.size());
-                } else {
-                    relative = from;
+                const QString reason =
+                    QStringLiteral("can't read the seat order to find the chooser's neighbour; choose by hand");
+                if (!from || !ctx.game || !ctx.game->hasSeatOrder()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                const int step = spec.controlledByRelative == QLatin1String("Right") ? Server_Game::SEAT_STEP_RIGHT
+                                                                                     : Server_Game::SEAT_STEP_LEFT;
+                const QList<int> seats = ctx.game->seatsFrom(from->getPlayerId(), step);
+                if (seats.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                const int neighbourId = seats.first() == from->getPlayerId()
+                                            ? (seats.size() > 1 ? seats.at(1) : from->getPlayerId())
+                                            : seats.first();
+                for (Server_Player *candidate : ctx.players) {
+                    if (candidate && candidate->getPlayerId() == neighbourId) {
+                        relative = candidate;
+                        break;
+                    }
+                }
+                if (!relative) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
                 }
             }
             QList<Server_Card *> candidates;

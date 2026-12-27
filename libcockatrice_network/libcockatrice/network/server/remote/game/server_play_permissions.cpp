@@ -87,16 +87,13 @@ constexpr int kMaxTurnLookahead = 256;
 int turnsUntilTurnOf(Server_Game *game, int playerId)
 {
     const QMap<int, Server_AbstractPlayer *> players = game->getPlayers();
-    QList<int> seats;
-    for (int id : game->getSeatOrder()) {
-        const Server_AbstractPlayer *p = players.value(id, nullptr);
-        if (p && !p->getConceded()) {
-            seats.append(id);
-        }
-    }
+    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
     QList<int> extras = game->getExtraTurnQueue();
     QHash<int, int> skips;
     int pos = seats.indexOf(game->getActivePlayer());
+    if (pos < 0) {
+        pos = int(seats.size()) - 1;
+    }
     int taken = 0;
     for (int step = 0; step < kMaxTurnLookahead; ++step) {
         int next = -1;
