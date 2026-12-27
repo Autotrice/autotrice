@@ -519,3 +519,38 @@ void applyBackupCounters(Server_Game *game,
     }
     effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps);
 }
+
+namespace effecthandlers
+{
+
+QList<Server_Card *> createTokens(GameEventStorage &ges,
+                                  Server_Player *owner,
+                                  Server_CardZone *table,
+                                  const rules::TokenAppearance &look,
+                                  const QString &script,
+                                  int count,
+                                  QList<ResolveUndoStep> *undoSteps,
+                                  const QString &pt)
+{
+    QList<Server_Card *> made;
+    if (count <= 0 || !table) {
+        return made;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CreateTokens;
+    step.playerId = owner->getPlayerId();
+    for (int i = 0; i < count; ++i) {
+        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+        Server_Card *token =
+            owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+                                   true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+        made.append(token);
+        step.createdTokenIds.append(token->getId());
+    }
+    if (undoSteps) {
+        undoSteps->append(step);
+    }
+    return made;
+}
+
+} // namespace effecthandlers
