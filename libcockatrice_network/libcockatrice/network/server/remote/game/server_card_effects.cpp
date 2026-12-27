@@ -10478,13 +10478,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 if (fits.size() >= hi) {
                                     break;
                                 }
-                                const int a = arrows.indexOf(arrow);
-                                // A backstop: the `hi` cap above already keeps hi within the arrows this link may take,
-                                // so no test can reach this skip alone; each guard is pinned by removing both. Nothing
-                                // fits anywhere: drawn order decides. Never an arrow another link matched when some
-                                // targets vanished: the link just takes fewer (it was capped above).
-                                if (!fits.contains(arrow) && !(shortfallIsVanished && a >= 0 && arrowMatched.at(a))) {
-                                    fits.append(arrow);
+                                if (!fits.contains(arrow)) {
+                                    fits.append(arrow); // nothing fits anywhere: drawn order decides
                                 }
                             }
                             QList<Server_Arrow *> took;
