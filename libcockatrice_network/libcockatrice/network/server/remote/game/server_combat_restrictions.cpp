@@ -899,6 +899,38 @@ bool unlessDefenderAllows(Context &ctx,
     return false;
 }
 
+/// The direction @p source's `DefenderNotNearestToYouInChosenDirection` static applies (empty when a newer permanent's
+/// static takes its place, so only one such static bars an attack). Each source's static is its own
+/// continuous effect for as long as it is on the battlefield (CR 611.3a); a face marked `NonStackingEffect` (Mystic
+/// Barrier: "the last chosen direction") yields to a newer such permanent still on the battlefield that holds a choice,
+/// the one with the latest timestamp (CR 613.7). Read live, so the older one applies again when the newer one leaves,
+/// and undoing a choice needs nothing extra. A face without the mark (Pramikon) keeps its own direction.
+QString effectiveChosenDirection(Context &ctx, const Server_Card *source)
+{
+    if (!source) {
+        return QString();
+    }
+    const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(ctx.library, source);
+    if (!face || !rules::isNonStackingEffect(*face)) {
+        return source->getChosenParity();
+    }
+    const Server_Card *winner = source;
+    for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
+        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (card == source || card->getChosenParity().isEmpty() || card->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *other = serverrules::faceOf(ctx.library, card);
+            if (other && rules::hasChosenDirectionStatic(*other) && rules::isNonStackingEffect(*other) &&
+                (winner->getChosenParity().isEmpty() || card->getTimestamp() > winner->getTimestamp())) {
+                winner = card;
+            }
+        }
+    }
+    return winner == source ? source->getChosenParity() : QString();
+}
+
 /// `DefenderNotNearestToYouInChosenDirection$`: whether @p attack goes at a player other than the nearest opponent of
 /// the attacking player in the direction @p source chose (stored as "Left" / "Right"). Seats run in player-id order and
 /// a player who has left the game is skipped; right is the next seat, as ChooseDirection's other readers take it. A
@@ -906,7 +938,7 @@ bool unlessDefenderAllows(Context &ctx,
 /// battle, so an attack on a battle is never barred, whoever controls or protects it.
 bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Server_Card *source)
 {
-    const QString chosen = source ? source->getChosenParity() : QString();
+    const QString chosen = effectiveChosenDirection(ctx, source);
     if (chosen != QLatin1String("Left") && chosen != QLatin1String("Right")) {
         return false;
     }

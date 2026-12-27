@@ -93,7 +93,8 @@ public:
     }
 };
 
-constexpr int kUpkeepPhase = 1;   // phase index of the upkeep step
+constexpr int kUpkeepPhase = 1;          // phase index of the upkeep step
+constexpr int kDeclareAttackersPhase = 5; // phase index of the declare attackers step (add_phase.h)
 constexpr int kBarrierScript = 3; // index of the "barrier" entry in kScripts
 
 const char *kScripts[][2] = {
@@ -601,7 +602,7 @@ TEST_F(ChooseDirectionTest, ABarrierDeclarationAgainstTheWrongOpponentIsReported
     ASSERT_EQ(choose(players[0], pendingId(), 0, answered), Response::RespOk);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/2");
-    game->setActivePhase(5); // declare attackers
+    game->setActivePhase(kDeclareAttackersPhase);
     Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
     second->setPT("2/2");
     auto declare = [&](Server_Card *attacker, int defender) {
@@ -671,6 +672,101 @@ TEST_F(ChooseDirectionTest, TwoBarriersKeepOnlyTheLastChosenDirection)
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_EQ(first->getChosenParity(), QStringLiteral("Left"));
     EXPECT_TRUE(second->getChosenParity().isEmpty());
+    EXPECT_TRUE(attack(3).isEmpty());
+    EXPECT_EQ(attack(1).size(), 1);
+}
+
+TEST_F(ChooseDirectionTest, TheOlderBarrierAppliesAgainWhenTheNewerOneLeavesAndUndoNeedsNothingSpecial)
+{
+    seats = 4;
+    startGame();
+    auto enterAndChoose = [&](int owner, int key) -> Server_Card * {
+        Server_Card *barrier = enterBattlefield(players[owner], "Test Barrier");
+        EXPECT_NE(barrier, nullptr);
+        Server_Card *offer = nullptr;
+        for (Server_Card *card : players[owner]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                offer = card;
+            }
+        }
+        EXPECT_NE(offer, nullptr);
+        if (!barrier || !offer) {
+            return nullptr;
+        }
+        GameEventStorage trig;
+        EXPECT_EQ(resolve(players[owner], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+        GameEventStorage answered;
+        EXPECT_EQ(choose(players[owner], pendingId(), key, answered), Response::RespOk);
+        return barrier;
+    };
+    Server_Card *older = enterAndChoose(0, 0); // left
+    ASSERT_NE(older, nullptr);
+    Server_Card *newer = enterAndChoose(1, 1); // right: the newer Barrier's direction wins while both are here
+    ASSERT_NE(newer, nullptr);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    auto attack = [&](int defender) {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = a->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false);
+    };
+    EXPECT_TRUE(attack(1).isEmpty());
+    EXPECT_EQ(attack(3).size(), 1);
+    // The older Barrier's own choice was never rewritten.
+    EXPECT_EQ(older->getChosenParity(), QStringLiteral("Left"));
+
+    // The newer Barrier leaves: the older one's left applies again (CR 611.3a).
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = players[1]->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(newer->getId());
+    GameEventStorage gone;
+    ASSERT_EQ(players[1]->moveCard(gone, table, {&move}, grave, 0, 0), Response::RespOk);
+    EXPECT_TRUE(attack(3).isEmpty());
+    EXPECT_EQ(attack(1).size(), 1);
+    EXPECT_EQ(attack(2).size(), 1);
+}
+
+TEST_F(ChooseDirectionTest, UndoingTheNewerBarriersChoiceBringsTheOlderOnesDirectionBack)
+{
+    seats = 4;
+    startGame();
+    auto enterAndChoose = [&](int owner, int key) -> Server_Card * {
+        Server_Card *barrier = enterBattlefield(players[owner], "Test Barrier");
+        EXPECT_NE(barrier, nullptr);
+        Server_Card *offer = nullptr;
+        for (Server_Card *card : players[owner]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                offer = card;
+            }
+        }
+        EXPECT_NE(offer, nullptr);
+        if (!barrier || !offer) {
+            return nullptr;
+        }
+        GameEventStorage trig;
+        EXPECT_EQ(resolve(players[owner], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+        GameEventStorage answered;
+        EXPECT_EQ(choose(players[owner], pendingId(), key, answered), Response::RespOk);
+        return barrier;
+    };
+    Server_Card *older = enterAndChoose(0, 0); // left
+    Server_Card *newer = enterAndChoose(1, 1); // right
+    ASSERT_NE(older, nullptr);
+    ASSERT_NE(newer, nullptr);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    auto attack = [&](int defender) {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = a->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false);
+    };
+    EXPECT_TRUE(attack(1).isEmpty());
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_TRUE(newer->getChosenParity().isEmpty());
+    EXPECT_EQ(older->getChosenParity(), QStringLiteral("Left"));
     EXPECT_TRUE(attack(3).isEmpty());
     EXPECT_EQ(attack(1).size(), 1);
 }
