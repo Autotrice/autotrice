@@ -81,11 +81,13 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
-    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability.
+    // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability;
+    // `From:` only names the card the granted triggers come from.
     bool grantsLine = false;
     for (const QString &item : mods.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         grantsLine =
-            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")));
+            grantsLine || (!item.startsWith(QLatin1String("Without:")) && !item.startsWith(QLatin1String("Loyalty:")) &&
+                           !item.startsWith(QLatin1String("From:")));
     }
     if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
@@ -2374,6 +2376,13 @@ public:
                 edits.append(QStringLiteral("Loyalty:") + QString::number(spec.setLoyalty));
             }
             spec.grantedAbility = edits.join(QLatin1Char('\n'));
+        }
+        // COPY-ADDED-TRIGGER: the copied card's script has neither an added trigger nor what it runs, so the copy
+        // remembers the card that gave it (grantedTriggersOf offers it in that card's name).
+        if (spellFace && !spellFace->name.isEmpty() &&
+            (spec.grantedAbility.startsWith(QLatin1String("T:")) ||
+             spec.grantedAbility.contains(QLatin1String("\nT:")))) {
+            spec.grantedAbility += QStringLiteral("\nFrom:") + spellFace->name;
         }
         if (inheritsTarget(spec) && !ctx.targeted) {
             // The earlier link's targets, each copied in turn as if it were this link's only target.

@@ -1,5 +1,6 @@
 /** @file copy_ateot_test.cpp
- *  @brief CopyPermanent AtEOT$ (end-step duty on the copies, undo) and ImmediateTrigger RememberObjects$ support.
+ *  @brief CopyPermanent AtEOT$ (end-step duty on the copies, undo), the triggers AtEOTTrig$ and AddTriggers$ give the
+ *         copies, and ImmediateTrigger RememberObjects$ support.
  *         Made-up cards.
  *  @ingroup Tests
  */
@@ -27,6 +28,8 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -92,13 +95,24 @@ public:
 const char *kScripts[][2] = {
     {"brief", "Name:Test Brief\nManaCost:1 R\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ 2 "
               "| AtEOT$ Sacrifice\n"},
+    {"echo", "Name:Test Echo\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature.YouCtrl | "
+             "AddKeywords$ Haste | AtEOTTrig$ Sacrifice\n"},
+    {"haze", "Name:Test Haze\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+             "AddKeywords$ Haste | AtEOTTrig$ Exile\n"},
+    {"blessing", "Name:Test Blessing\nManaCost:2 W\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+                 "AddTriggers$ TrigUpkeep | AddSVars$ TrigGain\n"
+                 "SVar:TrigUpkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                 "Execute$ TrigGain | TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\n"
+                 "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    deck.addCard("Test Brief", "main");
+    for (const char *name : {"Test Brief", "Test Echo", "Test Haze", "Test Blessing"}) {
+        deck.addCard(name, "main");
+    }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -253,6 +267,58 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    /// Player 0 has a Test Bear and resolves @p spellName on it. @p tokenOut: the copy.
+    void copyBear(const QString &spellName, Server_Card *&bearOut, Server_Card *&tokenOut)
+    {
+        bearOut = put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_NE(bearOut, nullptr);
+        ASSERT_NE(spell, nullptr);
+        ASSERT_EQ(arrow(players[0], spell, bearOut), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card != bearOut && card->getName() == QLatin1String("Test Bear")) {
+                tokenOut = card;
+            }
+        }
+        ASSERT_NE(tokenOut, nullptr);
+        ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    }
+
+    /// The end step begins: the copy's trigger, and only the copy's, is offered. Resolving it takes the copy away.
+    void copyLeavesAtTheEndStep(const QString &spellName)
+    {
+        Server_Card *bear = nullptr;
+        Server_Card *token = nullptr;
+        ASSERT_NO_FATAL_FAILURE(copyBear(spellName, bear, token));
+        EXPECT_TRUE(token->getCopyMods().addKeywords.contains("Haste"));
+        EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+        EXPECT_TRUE(offers(players[0]).isEmpty());
+        game->setActivePhase(10);
+        ASSERT_EQ(offers(players[0]).size(), 1);
+        Server_Card *offer = offers(players[0]).first();
+        EXPECT_EQ(offer->getName(), spellName);
+        EXPECT_EQ(offer->getOfferedTriggerSource(), token);
+        EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2) << "nothing happens before it resolves";
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        const QList<Server_Card *> table = players[0]->getZones().value(ZoneNames::TABLE)->getCards();
+        ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+        EXPECT_TRUE(table.contains(bear)) << "the original stays";
+    }
 };
 
 TEST_F(CopyTest, SupportCheck)
@@ -306,6 +372,62 @@ TEST_F(CopyTest, UndoTakesTheDutiesBackWithTheCopies)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(CopyTest, ACopyWithAnAddedTriggerIsSacrificedAtTheEndStep)
+{
+    startGame();
+    copyLeavesAtTheEndStep("Test Echo");
+}
+
+TEST_F(CopyTest, ACopyWithAnAddedTriggerIsExiledAtTheEndStep)
+{
+    startGame();
+    copyLeavesAtTheEndStep("Test Haze");
+}
+
+TEST_F(CopyTest, ACopyMadeDuringTheEndStepWaitsForTheNextOne)
+{
+    startGame();
+    game->setActivePhase(10);
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    game->nextTurn(true);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    // The next end step, whoever's turn it is.
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+}
+
+TEST_F(CopyTest, UndoTakesTheAddedTriggerBackWithTheCopy)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    game->setActivePhase(10);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(CopyTest, AddTriggersGivesTheCopyTheTrigger)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Test Blessing", bear, token));
+    const int before = life(players[0]);
+    game->setActivePhase(1);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
 }
 
 } // namespace

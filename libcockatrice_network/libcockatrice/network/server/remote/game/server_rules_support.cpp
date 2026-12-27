@@ -769,7 +769,8 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
         return text;
     };
     for (QString item : items) {
-        if (item.startsWith(QLatin1String("Without:")) || item.startsWith(QLatin1String("Loyalty:"))) {
+        if (item.startsWith(QLatin1String("Without:")) || item.startsWith(QLatin1String("Loyalty:")) ||
+            item.startsWith(QLatin1String("From:"))) { // the card an added trigger comes from (grantedTriggersOf)
             continue;
         }
         if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
