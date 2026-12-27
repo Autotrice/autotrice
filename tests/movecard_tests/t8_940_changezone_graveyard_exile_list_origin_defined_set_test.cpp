@@ -363,7 +363,9 @@ TEST_F(DelayedReturnTest, ACardInTheGraveyardReturnsAtTheEndStep)
 
 TEST_F(DelayedReturnTest, ACardExiledAfterItDiedIsAnotherObjectAndStaysPut)
 {
-    // CR 400.7: the delayed set drops a card that moved off the battlefield again (delayed_trigger_handler.cpp).
+    // Known gap (listed under Next in the PR): Forge's Guardian of Forever text would also return a creature that
+    // went graveyard -> exile before the end step. This pins the current CR 400.7 behaviour: the delayed set drops a
+    // card that moved off the battlefield again (delayed_trigger_handler.cpp). Change both together if that is built.
     startGame();
     enter(players[0], "Test Guard");
     Server_Card *offer = offerOn(players[0]);
@@ -390,7 +392,7 @@ TEST_F(DelayedReturnTest, ACardThatMovedElsewhereIsNotReturned)
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
     Server_Card *dead = players[0]->getZones().value(ZoneNames::GRAVE)->getCards().first();
     move(players[0], dead, ZoneNames::GRAVE, players[0], ZoneNames::HAND);
-    ASSERT_EQ(count(0, ZoneNames::HAND) > 0, true);
+    ASSERT_GT(count(0, ZoneNames::HAND), 0);
     const int hand = count(0, ZoneNames::HAND);
     game->setActivePhase(10);
     offer = offerOn(players[0]);
