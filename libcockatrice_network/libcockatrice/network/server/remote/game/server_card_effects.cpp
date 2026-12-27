@@ -4368,8 +4368,10 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             const Server_AbstractPlayer::CrossOwnerMoves cross(taker);
             // Only this one card is let through the shared check, and only because the enter was planned above.
             const Server_AbstractPlayer::EnterControlHonoured honoured(taker, card);
+            // RespOk is also what a refused enter answers (the card stays), so the spell must really have left.
             if (!takerTable ||
-                mutators::moveCard(taker, ges, stack, {&move}, takerTable, 0, kAutoTableRow) != Response::RespOk) {
+                mutators::moveCard(taker, ges, stack, {&move}, takerTable, 0, kAutoTableRow) != Response::RespOk ||
+                card->getZone() == stack) {
                 return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
             }
         }

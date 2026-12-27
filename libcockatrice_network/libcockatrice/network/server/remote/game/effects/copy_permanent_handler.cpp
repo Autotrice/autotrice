@@ -323,6 +323,18 @@ QString plainCopyBlock(const rules::CardScriptLibrary &library, const Server_Car
     return {};
 }
 
+/// CR 614.12: a token copy would be on the caster's battlefield before the opponent could be chosen, so every copy
+/// route refuses before any token exists. This is the one call of the check, for every kind and zone of source.
+QString chosenControlBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (EnterBatch::entersUnderChosenControl(library, card)) {
+        return QStringLiteral("%1 enters under an opponent's control of your choice, which a copy can't honour; copy "
+                              "it by hand")
+            .arg(nameOf(card));
+    }
+    return {};
+}
+
 /// Why @p card can't be copied by the server, or an empty string. @p sourceIsCopy: the caller copies a token or a copy
 /// on purpose and has checked zone, face and prototype itself, so only the check every source shares is made.
 QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card, bool sourceIsCopy = false)
@@ -332,14 +344,7 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
             return why;
         }
     }
-    // CR 614.12: a token copy would be on the caster's battlefield before the opponent could be chosen, so every copy
-    // route refuses before any token exists. This is the one call of the check, for every kind of source.
-    if (EnterBatch::entersUnderChosenControl(library, card)) {
-        return QStringLiteral("%1 enters under an opponent's control of your choice, which a copy can't honour; copy "
-                              "it by hand")
-            .arg(nameOf(card));
-    }
-    return {};
+    return chosenControlBlock(library, card);
 }
 
 /// True when @p card is a token the server can name a copy of: a token made from a token script or a token copy.
@@ -1281,7 +1286,7 @@ QString publicZoneCopyBlock(const rules::CardScriptLibrary &library, const Serve
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
-    return {};
+    return chosenControlBlock(library, card);
 }
 
 /// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all

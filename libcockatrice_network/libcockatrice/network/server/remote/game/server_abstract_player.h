@@ -134,9 +134,9 @@ protected:
     bool sideboardLocked;
     bool freeformBattlefield = false;
     bool crossOwnerMoves = false; ///< see CrossOwnerMoves
+    bool restoringSpell = false;  ///< see RestoringSpell
     /// see EnterControlHonoured
     const Server_Card *enterControlHonouredCard = nullptr;
-    bool restoringSpell = false; ///< see RestoringSpell
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;

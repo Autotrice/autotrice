@@ -7,6 +7,7 @@
 
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
+#include "game/effects/library_moves.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -130,6 +131,11 @@ const char *kScripts[][2] = {
                "SVar:TrigCopy:DB$ CopyPermanent | ValidTgts$ Permanent.Other\n"},
     {"humantutor", "Name:Test Human Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                    "Destination$ Battlefield | ChangeType$ Creature.Human | ChangeNum$ 1\n"},
+    {"separator", "Name:Test Separator\nManaCost:3\nTypes:Artifact\n"
+                  "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Creature | "
+                  "RememberChanged$ True | SubAbility$ DBCopy\n"
+                  "SVar:DBCopy:DB$ CopyPermanent | Defined$ Remembered | SubAbility$ DBCleanup\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 const char *kTranscribedCaptive =
@@ -174,6 +180,7 @@ std::string makeDeck()
     deck.addCard("Test Revive", "main");
     deck.addCard("Test Human Tutor", "main");
     deck.addCard("Test Cloner", "main");
+    deck.addCard("Test Separator", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -211,6 +218,7 @@ protected:
         server.library.addScript("bear", kScripts[4][1]);
         server.library.addScript("humantutor", kScripts[6][1]);
         server.library.addScript("cloner", kScripts[5][1]);
+        server.library.addScript("separator", kScripts[7][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -926,4 +934,76 @@ TEST_F(EnterUnderChosenTest, EveryCardRefusedReturnsOkAndMovesNothing)
     EXPECT_GE(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 1);
     EXPECT_EQ(abby->getZone()->getName(), QString(ZoneNames::HAND));
     EXPECT_EQ(captive->getZone()->getName(), QString(ZoneNames::HAND));
+}
+
+TEST_F(EnterUnderChosenTest, ACopyOfAChosenControlCardInAPublicZoneIsRefusedBeforeAnyTokenExists)
+{
+    startGame();
+    Server_Card *separator = put(players[0], "Test Separator", ZoneNames::TABLE);
+    Server_Card *dead = put(players[0], "Test Abby", ZoneNames::GRAVE);
+    ASSERT_NE(separator, nullptr);
+    ASSERT_NE(dead, nullptr);
+
+    Command_ActivateAbility activate;
+    activate.set_card_id(separator->getId());
+    activate.set_ability_index(0);
+    activate.set_pay_cost(false);
+    ResponseContainer arc(0);
+    GameEventStorage agesx;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, arc, agesx), Response::RespOk);
+    const auto stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *ability = stack.last();
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(ability->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::GRAVE);
+    arrow.set_target_card_id(dead->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+
+    uis[0]->notices.clear();
+    (void)resolve(players[0], ability);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 0) << "no token copy of Abby exists under any player";
+    EXPECT_EQ(pendingId(), 0u);
+}
+
+TEST_F(EnterUnderChosenTest, ARefusedSpellEnterRecordsNoUndoStepAndReportsFailure)
+{
+    startGame();
+    Server_Card *abby = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(abby, nullptr);
+    QList<ResolveUndoStep> steps;
+    GameEventStorage ges;
+    // The shared move refuses a chosen-control card that no resolve planned: it stays on the stack.
+    EXPECT_FALSE(effecthandlers::enterPermanentSpell(game, players[0], abby, ges, steps));
+    EXPECT_TRUE(steps.isEmpty());
+    EXPECT_EQ(abby->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 0);
+}
+
+TEST_F(EnterUnderChosenTest, ARefusedLibraryMoveOntoTheBattlefieldReportsFailureAndLeavesTheCard)
+{
+    startGame();
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    int abbyId = -1;
+    for (const Server_Card *card : deck->getCards()) {
+        if (card->getName() == QLatin1String("Test Abby")) {
+            abbyId = card->getId();
+        }
+    }
+    ASSERT_GE(abbyId, 0);
+    const qsizetype before = deck->getCards().size();
+    GameEventStorage ges;
+    int landed = 0;
+    EXPECT_FALSE(librarymoves::moveLibraryCard(players[0], players[0], ges, abbyId,
+                                                 players[0]->getZones().value(ZoneNames::TABLE), 0, false, false,
+                                                 &landed));
+    EXPECT_EQ(landed, -1);
+    EXPECT_EQ(deck->getCards().size(), before);
+    EXPECT_EQ(namedOnAnyTable(players, 3, "Test Abby"), 0);
 }
