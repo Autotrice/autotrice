@@ -254,7 +254,7 @@ public:
             }
         }
         out.effects.append(std::make_shared<TapAllEffect>(entries, tap, omitted, ctx.caster,
-                                                          ctx.spell ? ctx.spell->getName() : QString()));
+                                                          ctx.sourceLabel()));
         return {};
     }
 

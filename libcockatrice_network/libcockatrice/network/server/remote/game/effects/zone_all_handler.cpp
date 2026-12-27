@@ -1362,7 +1362,7 @@ public:
         }
         out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
                                                            omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
+                                                           ctx.sourceLabel(), tapped,
                                                            libraryX, atEot, exileFaceDown, counterType, counterAmount));
         // CHANGEZONE-STATIC: after the move, the cards that reached the battlefield get the permanent animation a
         // `StaticEffect$` SVar names. The buff effect sits after the move, so one undo takes back both.

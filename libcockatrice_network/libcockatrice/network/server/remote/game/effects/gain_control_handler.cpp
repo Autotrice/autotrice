@@ -576,7 +576,7 @@ public:
                                       "exchange them by hand");
             }
         }
-        const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         // An attached Aura / Equipment changes hands with its permanent unattached (CR 303.4e, 301.5d); undo is refused
         // only once the attachments differ from those recorded here, as in the single-card take.
         for (int i = 0; i < 2; ++i) {
@@ -697,7 +697,7 @@ public:
         if (spec.randomPlayer && (randomSeats.isEmpty() || !rng)) {
             return QStringLiteral("no player can be drawn at random here; change control by hand");
         }
-        const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
         QList<std::shared_ptr<PlannedEffect>> own; // the taker's own matches: untap / keywords only
@@ -1036,7 +1036,7 @@ public:
             }
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
                                                               untilEndOfTurn, spec.addKeywords,
-                                                              ctx.spell ? ctx.spell->getName() : QString());
+                                                              ctx.sourceLabel());
             if (untilEndOfCombat) {
                 effect->setUntilEndOfCombat(); // dropped by Server_Game::sweepDurations as the combat phase ends
             }
