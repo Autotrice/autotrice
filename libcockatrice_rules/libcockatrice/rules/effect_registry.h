@@ -177,6 +177,10 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// The `Attacking$` value of a Dig or ChangeZone that enters the creature attacking the trigger's defending player or
+/// a planeswalker they control. Rules, support check and server read this one literal.
+QString attackingDefenderOrPlaneswalkerForm();
+
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);

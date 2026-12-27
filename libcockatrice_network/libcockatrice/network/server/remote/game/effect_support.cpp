@@ -57,6 +57,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/triggers/chapter.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <limits>
@@ -1206,6 +1207,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                                                                                            : nullptr;
         if (imprintSource) {
             board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+            // A card the source imprinted while it sits on the stack (a cast `ImprintPlayed$`) has no owner zone:
+            // read the owner the card carries, so `OwnedBy` over it is known. One fact per card, in order.
+            if (board.imprinted && board.imprinted->size() == imprintSource->getImprintedCards().size()) {
+                for (int i = 0; i < board.imprinted->size(); ++i) {
+                    rules::CardFacts &facts = (*board.imprinted)[i];
+                    const Server_Card *card = imprintSource->getImprintedCards().at(i);
+                    if (facts.ownerId < 0 && card) {
+                        if (const Server_Player *owner = cardOwner(
+                                ctx.game, card,
+                                qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                            facts.ownerId = owner->getPlayerId();
+                        }
+                    }
+                }
+            }
             // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
             // manual.
             board.devoured = imprintSource->getDevoured();
@@ -1755,6 +1771,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (facts.ownerId < 0) {
+                // A spell on the stack has no owner zone: read the owner the card carries (`OwnedBy` over the cards
+                // an earlier link imprinted, as a cast puts them there).
+                if (const Server_Player *owner = cardOwner(
+                        ctx.game, card,
+                        qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                    facts.ownerId = owner->getPlayerId();
+                }
+            }
             // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
             applyRememberedRef(facts, ctx.remembered);
             list.append(facts);
@@ -2436,28 +2461,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`.
 QString forgeZone(const QString &zone)
 {
-    if (zone == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zone == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zone == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zone == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zone == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zone == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zone == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {};
+    return rules::forgeWordOf(zone);
 }
 
 namespace
@@ -7273,6 +7277,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 
 namespace effectsupport
 {
+
+QString liveSubjects(const EffectPlanContext &ctx,
+                     const QList<EffectTarget> &in,
+                     LeavingPolicy policy,
+                     const QString &verb,
+                     QList<EffectTarget> &kept)
+{
+    QList<EffectTarget> result;
+    for (const EffectTarget &each : in) {
+        if (each.card && ctx.leaving(each.card)) {
+            if (policy == LeavingPolicy::Refuse) {
+                return QStringLiteral("%1 is leaving the battlefield; %2 by hand").arg(nameOf(each.card), verb);
+            }
+            continue;
+        }
+        result.append(each);
+    }
+    kept = result;
+    return {};
+}
 
 bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {

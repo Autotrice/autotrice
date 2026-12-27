@@ -221,6 +221,7 @@ QString playersFilterForm(const QString &players, const QMap<QString, QString> &
         case PlayerSpec::Kind::TargetedAndYou:
         case PlayerSpec::Kind::TargetedController:
         case PlayerSpec::Kind::NotedFor:
+        case PlayerSpec::Kind::ImprintedOwner:
             return players;
         default:
             return {};
@@ -585,6 +586,17 @@ bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, 
         "^PlayerCountRemembered\\$(LifeLostThisTurn|CardsDrawn)((?:/(?:Twice|Thrice|HalfUp|HalfDown))*)$"));
     if (const QRegularExpressionMatch h = history.match(all); h.hasMatch()) {
         out.stat = QStringLiteral("TargetedPlayer$") + h.captured(1) + h.captured(2);
+        out.count = true;
+        return CountExpr::parse(out.stat, {}).isSupported();
+    }
+    // REPEAT-IMPRINTED-OWNER: a card stat summed over the source's imprinted cards the iteration player owns (Kefka,
+    // Dancing Mad's `Card.IsImprinted+OwnedBy Remembered$CardManaCost`). The iteration player stands in for the
+    // targeted one, so the sum reads `OwnedBy Targeted` over the imprinted list.
+    static const QRegularExpression imprintedOwned(
+        QStringLiteral("^Count\\$ValidAll Card\\.IsImprinted\\+OwnedBy (?:Remembered|Player\\.IsRemembered)\\$"
+                       "(CardManaCost|CardPower|CardToughness)$"));
+    if (const QRegularExpressionMatch m = imprintedOwned.match(all); m.hasMatch()) {
+        out.stat = QStringLiteral("Imprinted$Valid Card.OwnedBy Targeted$") + m.captured(1);
         out.count = true;
         return CountExpr::parse(out.stat, {}).isSupported();
     }
@@ -1553,6 +1565,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 plan.deferred = true;
                 plan.fromNoted = true;
                 break;
+            case PlayerSpec::Kind::ImprintedOwner:
+                // The owners of the cards earlier links of this chain imprint: spliced once those are planned.
+                plan.deferred = true;
+                plan.fromImprintedOwners = true;
+                break;
             default:
                 break;
         }
@@ -1562,9 +1579,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
         (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
-         plan.over != Over::Players || (link.kind == QLatin1String("DB") && !plan.fromNoted) ||
-         (!plan.fromNoted && players != QLatin1String("Player") && players != QLatin1String("Opponent") &&
-          players != QLatin1String("Player.Opponent") && players != QLatin1String("OppNonDefendingPlayer")))) {
+         plan.over != Over::Players ||
+         (link.kind == QLatin1String("DB") && !plan.fromNoted && !plan.fromImprintedOwners) ||
+         (!plan.fromNoted && !plan.fromImprintedOwners && players != QLatin1String("Player") &&
+          players != QLatin1String("Opponent") && players != QLatin1String("Player.Opponent") &&
+          players != QLatin1String("OppNonDefendingPlayer")))) {
         // A pass over players frames its own player as the remembered one, so clearing the set first changes
         // nothing the body reads; over cards or a remembered group the set is the loop's input. The server does not
         // clear the set, so only the head of a chain (SP/AB: nothing remembered yet) may carry it.
@@ -2156,7 +2175,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             }
         }
     }
-    if (plan.deferred && !plan.cardStats && (!plan.amounts.isEmpty() || plan.damageFromCard)) {
+    // An imprinted-owner loop reads each count for its pass player where the resolver splices the passes (the cards
+    // are imprinted by then), so its amounts are not the targeted-stat form refused here.
+    if (plan.deferred && !plan.cardStats && !plan.fromImprintedOwners &&
+        (!plan.amounts.isEmpty() || plan.damageFromCard)) {
         // Reads the card itself (cards) or a count planned before the targets are known (players): separate
         r << (plan.over == RepeatEachPlan::Over::Players
                   ? QStringLiteral("param:RepeatEach.RepeatPlayers:targeted-stat")
