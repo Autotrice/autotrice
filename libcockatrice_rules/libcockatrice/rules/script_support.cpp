@@ -5412,17 +5412,7 @@ void checkChain(const CardFace &face,
                 QString notTheToken;
                 if (gate.reads.selfOnly) {
                     for (const ScriptAbility &earlierLink : flow.links) {
-                        if (earlierLink.api == QLatin1String("Token") ||
-                            earlierLink.api == QLatin1String("TargetOnly") ||
-                            earlierLink.api == QLatin1String("ChoosePlayer") ||
-                            earlierLink.api == QLatin1String("Cleanup") ||
-                            earlierLink.api == QLatin1String("DamageResolve") ||
-                            earlierLink.api == QLatin1String("Nothing")) {
-                            continue;
-                        }
-                        linkfacts::Writes own;
-                        own.add(earlierLink);
-                        if (linkfacts::conflicts(gate.reads, own)) {
+                        if (linkfacts::disturbsBesidesTokens(gate.reads, earlierLink)) {
                             notTheToken = earlierLink.api.toLower();
                             break;
                         }
