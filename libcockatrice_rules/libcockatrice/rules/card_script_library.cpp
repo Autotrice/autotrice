@@ -326,7 +326,8 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     for (const auto &[faceName, flavorName] : flavorNames) {
         addAlternateName(flavorName, {path, faceName});
     }
-    // The script names each face by itself; a two-faced printing is listed as "Front // Back", like the card's own name.
+    // The script names each face by itself; a two-faced printing is listed as "Front // Back", like the card's own
+    // name.
     const bool split = mode == QLatin1String("Split");
     if (names.size() == 2 && (split || twoFacedModes().contains(mode))) {
         QStringList fronts;
