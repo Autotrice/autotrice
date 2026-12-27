@@ -126,6 +126,25 @@ void executeDiscardStep(Server_Game *game,
 QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
+/// GainLife and LoseLife links (effects/life_handler.cpp), the Step::Life execute case, and the ResolveUndoStep::Life
+/// check and undo cases. @p noteDamage hears a damage step's life loss (step, victim, amount).
+QString planLifeArm(PlanArmContext &arm,
+                    const rules::ScriptAbility &link,
+                    const QString &api,
+                    const QString &defined,
+                    bool targeted,
+                    const QList<rules::ScriptAbility> &supportedLinks,
+                    int linkIndex,
+                    ArmOutcome &outcome);
+void executeLifeStep(Server_Game *game,
+                     const Step &step,
+                     Server_Player *caster,
+                     GameEventStorage &ges,
+                     QList<ResolveUndoStep> &recordSteps,
+                     const std::function<void(const Step &, Server_Player *, int)> &noteDamage);
+QString checkLifeUndo(Server_Game *game, const ResolveUndoStep &step);
+void undoLifeStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
 /// The resolver state the PutCounter / RemoveCounter / PutCounterAll arm shares with it: the steps planned so far, the
 /// cards an earlier link sends away, the replacement check, the divide prompt and the link's targets.
 struct CounterPlanService
