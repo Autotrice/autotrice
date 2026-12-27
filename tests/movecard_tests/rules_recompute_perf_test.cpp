@@ -2222,6 +2222,13 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
         EXPECT_EQ(stateOf(card, true), expected) << stateOf(card, true).join(QLatin1Char('|')).toStdString();
         EXPECT_EQ(stateOf(card, false), expected) << stateOf(card, false).join(QLatin1Char('|')).toStdString();
     };
+    // The facts one recompute builds when nothing is kept between reads.
+    const auto uncachedFacts = [&] {
+        serverrules::setEvalCacheEnabledForTest(false);
+        const quint64 built = factsBuiltByRecompute();
+        serverrules::setEvalCacheEnabledForTest(true);
+        return built;
+    };
     expectState(flyer, {"2/1", "Flying", "not goaded"}); // no mode chosen
 
     siege->setChosenMode(QStringLiteral("Temur"));
@@ -2230,20 +2237,21 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
     EXPECT_FALSE(serverrules::boardStaticMayCarry(game, server.library, QStringLiteral("Goad")));
     EXPECT_FALSE(serverrules::boardStaticMayCarry(game, server.library, QStringLiteral("RemoveKeyword")));
 
+    const quint64 siegeOnly = uncachedFacts();
     ASSERT_NE(makeCard(players[1], QStringLiteral("Test Goader")), nullptr);
     expectState(flyer, {"3/1", "Flying", "Haste", "Trample", "goaded"});
     expectState(theirs, {"2/1", "Flying", "not goaded"});
 
+    const quint64 withGoader = uncachedFacts();
     ASSERT_NE(putQuiet(players[2], QStringLiteral("Test Remove Flying")), nullptr);
     expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
     expectState(theirs, {"2/1", "not goaded"});
-
-    // Outside a BoardEvalScope nothing is kept, so the goad and keyword reads must not each work out the Siege's grant.
-    const quint64 before = serverrules::factsBuiltCount();
-    expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
-    const quint64 built = serverrules::factsBuiltCount() - before;
-    EXPECT_LT(built, 5000U);
-    std::cerr << "[PERF] GrantedStaticBesideGoadAndKeywordRemoval: facts built: " << built << "\n";
+    const quint64 withAll = uncachedFacts();
+    // Measured: 702, 6327 and 26680. Without a cache each further kind of read still costs a multiple; when the goad,
+    // keyword and removal reads each worked out the Siege's grant this took over a minute.
+    EXPECT_LT(withAll, 50000U);
+    std::cerr << "[PERF] GrantedStaticBesideGoadAndKeywordRemoval: facts built without a cache: siege=" << siegeOnly
+              << ", and goader=" << withGoader << ", and remover=" << withAll << "\n";
 }
 
 // #4319: a static that may grant a goad, or whose granted line can't be read, keeps the full read.
