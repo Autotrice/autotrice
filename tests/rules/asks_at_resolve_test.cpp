@@ -73,10 +73,13 @@ bool oldAsks(const ScriptAbility &earlier)
 QList<ScriptAbility> variants(const QString &api)
 {
     QList<ScriptAbility> out;
-    out.append(ScriptAbility::parse(QStringLiteral("DB$ %1").arg(api)));
-    out.append(ScriptAbility::parse(QStringLiteral("DB$ %1 | Optional$ True").arg(api)));
-    out.append(ScriptAbility::parse(QStringLiteral("DB$ %1 | UnlessCost$ 2").arg(api)));
-    out.append(ScriptAbility::parse(QStringLiteral("DB$ %1 | Optional$ True | UnlessCost$ 2").arg(api)));
+    // A Discard always names a Mode$ in Forge's cardsfolder; TgtChoose is the form that asks.
+    const QString base = api == QLatin1String("Discard") ? QStringLiteral("DB$ Discard | Mode$ TgtChoose")
+                                                          : QStringLiteral("DB$ %1").arg(api);
+    out.append(ScriptAbility::parse(base));
+    out.append(ScriptAbility::parse(base + QStringLiteral(" | Optional$ True")));
+    out.append(ScriptAbility::parse(base + QStringLiteral(" | UnlessCost$ 2")));
+    out.append(ScriptAbility::parse(base + QStringLiteral(" | Optional$ True | UnlessCost$ 2")));
     return out;
 }
 
@@ -104,7 +107,7 @@ TEST(AsksAtResolve, FactReadsPlainBeforePauseAndModifiers)
 {
     for (const QString &api : kPlain) {
         const auto v = variants(api);
-        // A bare Discard names no Mode$ Hand / Random, so someone picks the cards: see ChosenPicksAskAtResolve.
+        // A Mode$ TgtChoose Discard has someone pick the cards: see ChosenPicksAskAtResolve.
         EXPECT_EQ(asksAtResolve(v.at(0)), api == QLatin1String("Discard")) << api.toStdString();
         for (int i = 1; i < v.size(); ++i) {
             EXPECT_TRUE(asksAtResolve(v.at(i))) << describe(v.at(i)).toStdString();
@@ -136,7 +139,7 @@ TEST(AsksAtResolve, DifferencesFromOldWhitelistArePinned)
     apis.removeDuplicates();
     QStringList differ;
     for (const QString &api : apis) {
-        const ScriptAbility bare = ScriptAbility::parse(QStringLiteral("DB$ %1").arg(api));
+        const ScriptAbility bare = variants(api).at(0);
         if (asksAtResolve(bare) != oldAsks(bare)) {
             differ << api;
         }
@@ -147,7 +150,7 @@ TEST(AsksAtResolve, DifferencesFromOldWhitelistArePinned)
     }
     QStringList expected = {"BlankLine", "Planeswalk", "ChaosEnsues"}; // quiet to the whitelist, not plain
     for (const QString &api : kPlain) {
-        // A bare Discard is a chosen pick, so both ask; the rest of plain runs straight through.
+        // A Mode$ TgtChoose Discard is a chosen pick, so both ask; the rest of plain runs straight through.
         if (!QStringList{"GainLife", "LoseLife", "Draw", "Cleanup", "Discard"}.contains(api)) {
             expected << api; // plain, but the whitelist made the vote wait for it
         }
@@ -171,6 +174,14 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
         "DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1",
         "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | Hidden$ True",
         "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | Hidden$ True | Chooser$ Opponent",
+        "DB$ Discard | ValidTgts$ Opponent | Mode$ YouChoose | NumCards$ 1",
+        "DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ X",
+        "DB$ ChangeZone | Hidden$ True | ChangeType$ Card | ChooseFromDefined$ AttachedTo TriggeredCardLKICopy.Aura | "
+        "OptionalPrompt$ Select any number of Aura cards | Origin$ Graveyard | Destination$ Battlefield",
+        "DB$ ChangeZone | ChooseFromDefined$ Targeted.cmcLE4 | OptionalPrompt$ Put one onto the battlefield? | "
+        "Optional$ True | Origin$ Graveyard | Destination$ Battlefield | Hidden$ True | ChangeNum$ 1",
+        "DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChooseFromDefined$ ReplacedCards.Land | "
+        "ChangeNum$ 1",
     };
     for (const QString &text : asking) {
         const ScriptAbility link = ScriptAbility::parse(text);
@@ -180,6 +191,16 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
     const QStringList quiet = {
         "DB$ Discard | Defined$ You | Mode$ Hand",
         "DB$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ Random",
+        // Shapes from Forge's cardsfolder: a Defined discard, a RevealDiscardAll, a Random discard of X cards or by a
+        // trigger's / target's player, a Hidden$-only move of a defined card.
+        "DB$ Discard | Defined$ Targeted | Mode$ Defined | DefinedCards$ Remembered",
+        "DB$ Discard | ValidTgts$ Opponent | Mode$ RevealDiscardAll | DiscardValid$ Card.nonLand",
+        "DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X",
+        "DB$ Discard | Defined$ TriggeredTarget | Mode$ Random | NumCards$ ChosenInitiation",
+        "DB$ Discard | ValidTgts$ Player | Mode$ Random | NumCards$ 2 | Defined$ Targeted",
+        "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard",
+        "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+        "GainControl$ ChosenPlayer",
         "DB$ Sacrifice | SacValid$ Self",
         "DB$ Sacrifice | Defined$ You | SacValid$ Creature | Random$ True | Amount$ 1",
         "DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand",

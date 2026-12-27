@@ -291,18 +291,33 @@ inline bool asksByModifier(const ScriptAbility &link)
     return link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost"));
 }
 
-/// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard or
-/// Sacrifice that is not unpromptedPick (a whole hand, a literal random discard, the source itself) nor a
-/// randomSacrificeAsksNobody draw, or a ChangeZone pick (`ChangeType$`, `Hidden$` or `Chooser$`). It runs straight
+/// G6-L1: whether a Discard's `Mode$` leaves the cards to someone's choice when it resolves (Forge's DiscardEffect).
+/// `Hand` (the whole hand), `Defined` (the named cards), `RevealDiscardAll` (every card of the revealed type) and
+/// `Random` (a random draw, whatever its `NumCards$` or `Defined$` player) choose nothing; `TgtChoose`,
+/// `RevealYouChoose`, `RevealTgtChoose`, `YouChoose`, `LookYouChoose` and any other or missing mode ask.
+inline bool discardModeAsks(const ScriptAbility &link)
+{
+    static const QSet<QString> quiet = {QStringLiteral("Hand"), QStringLiteral("Defined"),
+                                        QStringLiteral("RevealDiscardAll"), QStringLiteral("Random")};
+    return !quiet.contains(link.param(QStringLiteral("Mode")).trimmed());
+}
+
+/// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard whose
+/// `Mode$` asks (discardModeAsks), a Sacrifice that is not unpromptedPick (the source itself) nor a
+/// randomSacrificeAsksNobody draw, or a ChangeZone pick (`ChangeType$`, `Chooser$` or `ChooseFromDefined$`; `Hidden$`
+/// alone only says the move is not announced, so a `Defined$` card moved with it asks nobody). It runs straight
 /// through a pause (plainBeforePause), yet asks its question when its step runs.
 inline bool chosenPickAtResolve(const ScriptAbility &link)
 {
-    if (link.api == QLatin1String("Discard") || link.api == QLatin1String("Sacrifice")) {
+    if (link.api == QLatin1String("Discard")) {
+        return discardModeAsks(link);
+    }
+    if (link.api == QLatin1String("Sacrifice")) {
         return !unpromptedPick(link) && !randomSacrificeAsksNobody(link);
     }
     return link.api == QLatin1String("ChangeZone") &&
-           (link.has(QStringLiteral("ChangeType")) || link.has(QStringLiteral("Hidden")) ||
-            link.has(QStringLiteral("Chooser")));
+           (link.has(QStringLiteral("ChangeType")) || link.has(QStringLiteral("Chooser")) ||
+            link.has(QStringLiteral("ChooseFromDefined")));
 }
 
 /// G6-L1: whether @p link may ask a question when the chain runs instead of running straight through. plainBeforePause
