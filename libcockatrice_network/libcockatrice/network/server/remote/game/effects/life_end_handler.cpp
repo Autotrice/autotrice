@@ -8,10 +8,11 @@
 // without being asked). Nothing here can be undone, since a concede is the player's own act (they can unconcede).
 // SetLife and Poison change the player's life or poison counter and undo exactly that change.
 //
-// A Draw with RememberDrawn$ is taken here too (other draws stay with the resolver): it remembers the library's top
-// cards for the later links and draws them like any draw, undone by the resolver's own draw step.
+// Draw is resolved here for every form: a plain draw is the resolver's own Draw step (late amounts, guards and the undo
+// are the resolver's); RememberDrawn$ and replaced draws are planned effects that draw like any draw.
 
 #include "../../server_response_containers.h"
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -38,6 +39,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -602,11 +604,6 @@ public:
         return true; // ExchangeLife takes two target players; plan() refuses the others when they have several
     }
 
-    bool handles(const rules::ScriptAbility &link) const override
-    {
-        return link.api != QLatin1String("Draw") || link.has(QStringLiteral("RememberDrawn")) || drawsAbstainers(link);
-    }
-
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("ExchangeLife")) {
@@ -630,13 +627,22 @@ public:
                                                                QStringLiteral("draws"), everyone, QList<int>()));
             return {};
         }
-        if (ctx.targets.size() > 1) {
+        if (ctx.targets.size() > 1 && link.api != QLatin1String("Draw")) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
                 .arg(link.api)
                 .arg(ctx.targets.size());
         }
         QList<Server_Player *> affected;
-        if (ctx.targeted) {
+        if (link.api == QLatin1String("Draw") && !drawsAbstainers(link)) {
+            // Every targeted player draws ("you and target opponent each draw" for TargetedAndYou).
+            if (const QString why = definedresolver::affectedPlayers(link, ctx, affected); !why.isEmpty()) {
+                return why;
+            }
+            if (ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedAndYou") &&
+                ctx.caster && ctx.caster != ctx.targetPlayer) {
+                affected.prepend(ctx.caster);
+            }
+        } else if (ctx.targeted) {
             if (!ctx.targetPlayer) {
                 return QStringLiteral("%1 needs a player target, not a card").arg(link.api);
             }
@@ -1017,6 +1023,8 @@ private:
                 }
                 if (remember) {
                     rememberDrawn(p, drawPlan.draws);
+                } else if (ctx.libraryPlan) {
+                    ctx.libraryPlan->noteDrawn(p, drawPlan.draws);
                 }
                 out.effects.append(std::make_shared<RememberedDrawEffect>(
                     QList<Server_Player *>{p}, QList<int>{drawPlan.draws}, QList<int>{drawPlan.loseLife}, reveal));
@@ -1065,7 +1073,10 @@ private:
             }
             if (const QString reason = effecthandlers::planDrawOutcomes(
                     drawCtx, p, drawPlan,
-                    [reveal](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
+                    [reveal, remember, &ctx](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
+                        if (!remember && ctx.libraryPlan) {
+                            ctx.libraryPlan->noteDrawn(who, count);
+                        }
                         return std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{who}, QList<int>{count},
                                                                       QList<int>{0}, reveal);
                     },
@@ -1189,8 +1200,11 @@ private:
         }
         for (Server_Player *p : drawersNow) {
             // Earlier links' cards are still in the library here, but count as drawn for this one.
-            const effectsupport::DrawCheckContext check =
+            effectsupport::DrawCheckContext check =
                 ctx.libraryPlan ? ctx.libraryPlan->checkFor(p) : effectsupport::DrawCheckContext();
+            check.isCycling = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                              ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+                              ctx.spell->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                 ctx.game, *ctx.library, p, pickedAmount.value(p, amount), check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
@@ -1229,6 +1243,24 @@ private:
                     ctx.remembered->cards.append(deck->getCards().at(i));
                 }
             }
+        }
+        if (!(ctx.remembered && link.has(QStringLiteral("RememberDrawn")))) {
+            // A plain draw is the resolver's own step, so a late amount or guard applies to it.
+            for (int idx = 0; idx < drawersNow.size(); ++idx) {
+                Server_Player *p = drawersNow.at(idx);
+                if (ctx.libraryPlan) {
+                    ctx.libraryPlan->noteDrawn(p, drawCounts.at(idx));
+                }
+                resolvearms::Step drawStep{resolvearms::Step::Draw, {p}, drawCounts.at(idx)};
+                drawStep.reveal = reveal;
+                out.steps.append(drawStep);
+                if (lifeLosses.at(idx) > 0) {
+                    resolvearms::Step lossStep{resolvearms::Step::Life, {p}, -lifeLosses.at(idx)};
+                    lossStep.noLossCause = true;
+                    out.steps.append(lossStep);
+                }
+            }
+            return {};
         }
         out.effects.append(
             std::make_shared<RememberedDrawEffect>(drawersNow, std::move(drawCounts), std::move(lifeLosses), reveal));
