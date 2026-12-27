@@ -28,11 +28,6 @@ namespace
 const QString kFamily = QStringLiteral("PeekAndReveal");
 constexpr int kMaxPeek = 20;
 
-bool isTrue(const rules::ScriptAbility &link, const QString &key)
-{
-    return link.param(key).trimmed() == QLatin1String("True");
-}
-
 class PeekRevealEffect : public PlannedEffect
 {
 public:
@@ -139,21 +134,21 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        const bool peek = !isTrue(link, QStringLiteral("NoPeek"));
-        const bool reveal = !isTrue(link, QStringLiteral("NoReveal"));
-        const bool optional = reveal && isTrue(link, QStringLiteral("RevealOptional"));
+        const bool peek = !link.flag(QStringLiteral("NoPeek"));
+        const bool reveal = !link.flag(QStringLiteral("NoReveal"));
+        const bool optional = reveal && link.flag(QStringLiteral("RevealOptional"));
         if (optional && (players.size() != 1 || players.first() != ctx.caster)) {
             return QStringLiteral("an optional reveal from another player's library; resolve it by hand");
         }
         // Forge remembers the looked-at cards even when they are not shown (NoPeek$): later links read them.
-        const bool rememberPeeked = isTrue(link, QStringLiteral("RememberPeeked"));
-        const bool rememberRevealed = reveal && isTrue(link, QStringLiteral("RememberRevealed"));
+        const bool rememberPeeked = link.flag(QStringLiteral("RememberPeeked"));
+        const bool rememberRevealed = reveal && link.flag(QStringLiteral("RememberRevealed"));
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
         // ImprintRevealed$ keeps the revealed cards on the source permanent, or in this resolve's memory when the
         // source is a spell (no permanent to keep them on).
-        const bool imprintRevealed = reveal && isTrue(link, QStringLiteral("ImprintRevealed"));
+        const bool imprintRevealed = reveal && link.flag(QStringLiteral("ImprintRevealed"));
         const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                                    ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE;
         if (imprintRevealed && !ctx.remembered) {

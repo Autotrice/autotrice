@@ -49,11 +49,6 @@ constexpr int kMaxRearrange = 20;
 constexpr int kRankKeyStride = 100000; // card ids are per player
 constexpr int kMaxRank = 1000000;
 
-bool isTrue(const rules::ScriptAbility &link, const QString &key)
-{
-    return link.param(key).trimmed() == QLatin1String("True");
-}
-
 QVariantList toVariants(const QList<int> &ids)
 {
     QVariantList list;
@@ -515,7 +510,7 @@ private:
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
         }
-        const bool mayShuffle = isTrue(link, QStringLiteral("MayShuffle"));
+        const bool mayShuffle = link.flag(QStringLiteral("MayShuffle"));
         for (Server_Player *p : players) {
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             if (!deck) {
@@ -607,7 +602,7 @@ private:
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
         }
-        const bool remember = isTrue(link, QStringLiteral("RememberRevealed"));
+        const bool remember = link.flag(QStringLiteral("RememberRevealed"));
         if (remember && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
@@ -617,10 +612,10 @@ private:
         if (link.has(QStringLiteral("RevealAllValid"))) {
             return planRevealAllValid(link, ctx, out, players, remember);
         }
-        const bool revealAll = isTrue(link, QStringLiteral("RevealAll"));
-        const bool anyNumber = isTrue(link, QStringLiteral("AnyNumber"));
-        const bool optional = isTrue(link, QStringLiteral("Optional"));
-        const bool random = isTrue(link, QStringLiteral("Random"));
+        const bool revealAll = link.flag(QStringLiteral("RevealAll"));
+        const bool anyNumber = link.flag(QStringLiteral("AnyNumber"));
+        const bool optional = link.flag(QStringLiteral("Optional"));
+        const bool random = link.flag(QStringLiteral("Random"));
         int amount = 1;
         if (!revealAll && !anyNumber &&
             (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
@@ -802,16 +797,16 @@ private:
         if (const QString why = namedPlayers(link, ctx, players); !why.isEmpty()) {
             return why;
         }
-        const bool look = isTrue(link, QStringLiteral("Look"));
-        const bool remember = isTrue(link, QStringLiteral("RememberRevealed"));
-        const bool imprint = isTrue(link, QStringLiteral("ImprintRevealed"));
+        const bool look = link.flag(QStringLiteral("Look"));
+        const bool remember = link.flag(QStringLiteral("RememberRevealed"));
+        const bool imprint = link.flag(QStringLiteral("ImprintRevealed"));
         if ((remember || imprint) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
         QList<Server_Card *> imprinted;
         // `Optional$ True` is the resolver's own "do you want to" confirm before this link runs.
         const bool rememberPlayers =
-            isTrue(link, QStringLiteral("RememberRevealedPlayer")) || isTrue(link, QStringLiteral("RememberTargets"));
+            link.flag(QStringLiteral("RememberRevealedPlayer")) || link.flag(QStringLiteral("RememberTargets"));
         if (rememberPlayers && !ctx.remembered) {
             return QStringLiteral("this effect remembers players and has nowhere to keep them; resolve it by hand");
         }
@@ -941,7 +936,7 @@ private:
         if (before.size() < 2) {
             return {};
         }
-        const bool random = isTrue(link, QStringLiteral("Random"));
+        const bool random = link.flag(QStringLiteral("Random"));
         QList<int> after = before;
         if (!random) {
             QHash<QString, int> byKey;
