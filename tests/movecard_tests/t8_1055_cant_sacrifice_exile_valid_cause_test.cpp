@@ -19,6 +19,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -108,6 +109,8 @@ const char *kScripts[][2] = {
                "Destination$ Exile\n"},
     {"selfmaker", "Name:Test Selfmaker\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ Token | TokenScript$ w_1_1_selfsac | TokenAmount$ 1\n"},
+    {"actmaker", "Name:Test Actmaker\nManaCost:1\nTypes:Sorcery\n"
+                 "A:SP$ Token | TokenScript$ w_1_1_actsac | TokenAmount$ 1\n"},
     {"spellsweep", "Name:Test Spell Sweep\nManaCost:2\nTypes:Sorcery\n"
                    "A:SP$ SacrificeAll | ValidCards$ Creature.YouCtrl\n"},
 };
@@ -119,7 +122,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler",
-                             "Test Spell Sweep", "Test Selfmaker"}) {
+                             "Test Spell Sweep", "Test Selfmaker", "Test Actmaker"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -151,6 +154,16 @@ protected:
             "SVar:TrigMake:DB$ Token | TokenScript$ w_1_1_test | TokenAmount$ 1 | SubAbility$ DBSac\n"
             "SVar:DBSac:DB$ Sacrifice | Defined$ Self\n"
             "Oracle:\n");
+        server.library.addTokenScript("w_1_1_actsac",
+                                      "Name:Test Actsac Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\n"
+                                      "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | TokenAmount$ 1 | "
+                                      "SubAbility$ DBSac\n"
+                                      "SVar:DBSac:DB$ Sacrifice | Defined$ Self\n"
+                                      "Oracle:\n");
+        server.library.addScript("actsac_token", "Name:Test Actsac Token\nTypes:Creature Soldier\nPT:1/1\n"
+                                                 "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | TokenAmount$ 1 | "
+                                                 "SubAbility$ DBSac\n"
+                                                 "SVar:DBSac:DB$ Sacrifice | Defined$ Self\n");
         server.library.addScript(
             "selfsac_token",
             "Name:Test Selfsac Token\nTypes:Creature Soldier\nPT:1/1\n"
@@ -365,8 +378,37 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredSacrificeThisAfterABoard
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;
-    resolve(players[0], stack.last(), ges);
+    const Response::ResponseCode result = resolve(players[0], stack.last(), ges);
+    EXPECT_NE(result, Response::RespOk) << "the planner refuses a triggered sacrifice of the token";
+    EXPECT_TRUE(noticeText(ges).contains("can't be sacrificed by a triggered ability"))
+        << noticeText(ges).toStdString();
     EXPECT_TRUE(onTable(players[0], selfToken)) << "a triggered 'sacrifice this' can't take the token";
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, ActivatedSacrificeThisAfterABoardChangeIsNotRefused)
+{
+    startGame();
+    put(players[0], "Test Master");
+    Server_Card *maker = put(players[0], "Test Actmaker", ZoneNames::STACK);
+    GameEventStorage g0;
+    ASSERT_EQ(resolve(players[0], maker, g0), Response::RespOk) << noticeText(g0).toStdString();
+    Server_Card *actToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        actToken = c->getName() == "Test Actsac Token" ? c : actToken;
+    }
+    ASSERT_NE(actToken, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(actToken->getId());
+    act.set_ability_index(0);
+    act.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], stack.last(), g2), Response::RespOk) << noticeText(g2).toStdString();
+    EXPECT_FALSE(onTable(players[0], actToken)) << "an activated ability isn't a triggered cause";
 }
 
 TEST_F(T81055CantSacrificeExileValidCauseTest, ASpellStillSacrificesTheToken)

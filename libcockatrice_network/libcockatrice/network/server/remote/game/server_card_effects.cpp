@@ -11303,7 +11303,7 @@ QString runResolveSegment(SegmentContext &seg,
                 game->setResolvingTriggered(previous);
             }
         }
-    } triggeredScope(game, seg.card && seg.card->isOfferedTrigger());
+    } triggeredScope(game, seg.card && seg.card->isOfferedTrigger() && !seg.card->isOfferedAbility());
     const rules::CardScriptLibrary &library = seg.library;
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
@@ -14006,7 +14006,8 @@ QString runResolveSegment(SegmentContext &seg,
             } else {
                 pickPlayers.append(caster->getPlayerId());
                 // A triggered ability can't make its controller sacrifice what a `ValidCause$ Triggered` static covers.
-                if (!serverrules::canSacrifice(sourcePermanent, false, caster, /*causeTriggered=*/true)) {
+                if (!serverrules::canSacrifice(sourcePermanent, false, caster,
+                                               /*causeTriggered=*/game->isResolvingTriggered())) {
                     return QStringLiteral("%1 can't be sacrificed by a triggered ability; resolve it by hand")
                         .arg(nameOf(sourcePermanent));
                 }
