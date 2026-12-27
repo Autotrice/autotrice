@@ -1070,6 +1070,17 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 /// until an enabling slice adds APIs to it.
 void setDrawBodiesTrustedForTest(bool trusted);
 
+/// B1: asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
+/// return an empty string, as for ask(). Otherwise true for `yes`, false for any other answer.
+inline std::optional<bool> askYesNo(const EffectPlanContext &ctx, const PromptSpec &spec)
+{
+    QStringList keys;
+    if (!ctx.ask(spec, keys)) {
+        return std::nullopt;
+    }
+    return keys.value(0) == QLatin1String("yes");
+}
+
 } // namespace effectsupport
 
 #endif

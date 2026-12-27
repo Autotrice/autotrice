@@ -13883,21 +13883,15 @@ QString runResolveSegment(SegmentContext &seg,
                     if (mayDrawDecider == QLatin1String("Opponent") && p == caster) {
                         const QString why = QStringLiteral("this draw is up to an opponent, but you would draw; draw "
                                                            "by hand");
-                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
-                                          QStringLiteral("resolve"));
-                        return why;
+                        return gaplog::refuseResolve(game, nameOf(card), link.api, why);
                     }
-                    PromptSpec may;
-                    may.kind = PromptSpec::Confirm;
-                    may.responderId = p->getPlayerId();
-                    may.text = QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(card));
-                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                   {QStringLiteral("no"), QStringLiteral("No")}};
-                    QStringList mayKeys;
-                    if (!handlerContext.ask(may, mayKeys)) {
+                    const PromptSpec may = confirmPrompt(
+                        p->getPlayerId(), QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(card)));
+                    const std::optional<bool> mayDraw = effectsupport::askYesNo(handlerContext, may);
+                    if (!mayDraw) {
                         return prompts.refusal; // empty when the cursor holds the question
                     }
-                    if (mayKeys.value(0) != QLatin1String("yes")) {
+                    if (!*mayDraw) {
                         continue; // declined: this player draws nothing, no step
                     }
                 }
