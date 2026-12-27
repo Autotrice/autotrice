@@ -160,7 +160,6 @@ public:
     int effectDamageSourceController;
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; ///< the most one damage hit (one source) puts on a creature in this plan
-    QSet<Server_Card *> plannedDeathtouch;     ///< creatures the plan damaged from a source with deathtouch (CR 702.2b)
     QMap<Server_Card *, int> plannedPrevented; ///< REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; ///< the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       ///< F2-7: +1/+1 counters lost to prevented damage in this plan
@@ -168,6 +167,11 @@ public:
     QMap<Server_Card *, Server_Player *> damageController;
     // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
     QStringList damageKeywords;
+    /// Creatures a planned damage hit with Deathtouch dealt damage to (the lethal pass sees them as lethal, CR 702.2b).
+    QSet<Server_Card *> deathtouchDamaged;
+    void markDeathtouchDamage(Server_Card *card);
+    /// Adds the lifelink life-gain step for @p amount dealt by the current damage source (CR 702.15b).
+    void gainLifelink(int amount);
     // Set while a link's remembered DamageSource$ deals the damage, so its steps name it to DamageDone triggers.
     bool eventSourceNamed = false;
     // The victim player's id is set when the damage was to a player (Mode$ DamagePreventedOnce), else -1.

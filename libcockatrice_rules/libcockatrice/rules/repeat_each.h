@@ -181,8 +181,8 @@ struct RepeatEachPlan
     /// `RepeatOptionalForEachPlayer$ True`: each player of a player loop is asked whether their pass runs
     /// (the link's `RepeatOptionalMessage$` is the question). A declined pass simply does not run.
     bool optionalForEachPlayer = false;
-    /// A link says `DamageSource$ Remembered`: the card the iteration is on deals the damage. The parameter is dropped
-    /// from the chain; the server refuses an iteration whose card has a keyword that changes damage.
+    /// A link says `DamageSource$ Remembered` (or `Imprinted` under `UseImprinted$`): the card the iteration is on
+    /// deals the damage. The parameter stays on the link and the pass frames that card as the source.
     bool damageFromCard = false;
     /// `DefinedCards$ Targeted | DirectRemembered`: the cards are the legal targets of the nearest earlier targeted
     /// link, known only once the resolver has read the arrows. The resolver keeps the link as a marker and splices

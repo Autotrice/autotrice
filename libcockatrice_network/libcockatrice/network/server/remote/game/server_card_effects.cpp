@@ -6197,9 +6197,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             if (plan.damageFromCard) {
-                // The damage is dealt by each iteration's card, so what that card has matters; the server only
-                // plans damage from the spell, so a card whose keywords it can't read, or that changes damage,
-                // stays manual.
+                // The damage is dealt by each iteration's card; its keywords are read live by the damage planner.
+                // A card whose keywords can't be read stays manual.
                 for (const auto &entry : eachCard) {
                     const rules::CardFacts facts = factsOf(library, entry.first, entry.second == caster, false);
                     if (!facts.keywordsKnown) {
@@ -6208,20 +6207,6 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                                 .arg(nameOf(entry.first));
                         return;
-                    }
-                    for (const QString &keyword : facts.keywords) {
-                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        for (const QString &banned :
-                             {QStringLiteral("Lifelink"), QStringLiteral("Infect"), QStringLiteral("Wither"),
-                              QStringLiteral("Deathtouch"), QStringLiteral("Protection")}) {
-                            if (name == banned) {
-                                halted = true;
-                                prompts.refusal =
-                                    QStringLiteral("%1 has %2, which changes the damage it deals; resolve it by hand")
-                                        .arg(nameOf(entry.first), banned);
-                                return;
-                            }
-                        }
                     }
                 }
             }
@@ -12142,6 +12127,7 @@ QString runResolveSegment(SegmentContext &seg,
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
     handlerContext.markDamaged = markPlannedDamage;
+    handlerContext.markDeathtouchDamage = [&damage](Server_Card *c) { damage.markDeathtouchDamage(c); };
     bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (ask(spec, keys)) {
@@ -13440,19 +13426,12 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (plan.damageFromCard) {
-                // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
-                // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
+                // The damage is dealt by each pass's card; its keywords are read live by the damage planner. A card
+                // whose keywords can't be read stays manual.
                 for (Server_Card *each : subjects) {
                     const rules::CardFacts facts =
                         factsOf(library, each, each->getZone()->getPlayer() == caster, false);
-                    bool changesDamage = false;
-                    for (const QString &keyword : facts.keywords) {
-                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        changesDamage = changesDamage || name == QLatin1String("Lifelink") ||
-                                        name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
-                                        name == QLatin1String("Deathtouch") || name == QLatin1String("Protection");
-                    }
-                    if (!facts.keywordsKnown || changesDamage) {
+                    if (!facts.keywordsKnown) {
                         return refuseRepeat(QStringLiteral("repeat:RepeatEach.damage-source"),
                                             QStringLiteral("can't tell what %1 does when it deals damage; resolve it "
                                                            "by hand")
@@ -16439,7 +16418,7 @@ QString runResolveSegment(SegmentContext &seg,
                 toughness += planned;
             }
             const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
-            const bool deathtouch = damage.plannedDeathtouch.contains(creature);
+            const bool deathtouch = damage.deathtouchDamaged.contains(creature);
             const creaturedamage::LethalVerdict verdict =
                 toughnessKnown && (total > 0 || deathtouch)
                     ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
@@ -16455,7 +16434,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
-                lethalAt.insert(creature, toughness - plannedCounterLoss.value(creature));
+                // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
+                // plan added so an unexecuted guarded step still leaves the creature alive.
+                lethalAt.insert(creature, deathtouch ? qMax(1, total) : toughness - plannedCounterLoss.value(creature));
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =

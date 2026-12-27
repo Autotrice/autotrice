@@ -20,15 +20,15 @@
 #include <QFile>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -36,7 +36,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -95,13 +94,14 @@ const char *kScripts[][2] = {
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"bite", "Name:Test Bite\nManaCost:G\nTypes:Instant\n"
-        "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl+untapped | SubAbility$ DBDmg\n"
-        "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget\n"
-        "SVar:X:ParentTargeted$CardPower\n"},
-    {"growbite", "Name:Test Growbite\nManaCost:G\nTypes:Instant\n"
-        "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | SubAbility$ DBDmg\n"
-        "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget\n"
-        "SVar:X:ParentTargeted$CardPower\n"},
+             "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl+untapped | SubAbility$ DBDmg\n"
+             "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget\n"
+             "SVar:X:ParentTargeted$CardPower\n"},
+    {"growbite",
+     "Name:Test Growbite\nManaCost:G\nTypes:Instant\n"
+     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | SubAbility$ DBDmg\n"
+     "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ X | DamageSource$ ParentTarget\n"
+     "SVar:X:ParentTargeted$CardPower\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -114,7 +114,6 @@ QString realScript(const QString &file)
     QFile f(folder + "/" + file);
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
-
 
 std::string makeDeck()
 {
@@ -288,9 +287,7 @@ protected:
     }
 };
 
-
 } // namespace
-
 
 namespace
 {
@@ -321,13 +318,16 @@ TEST_F(TargetDamageSourceFlowTest, SupportCheck)
     const auto link = [&](const char *text, bool earlierTarget) {
         return checkAbilityLink(ScriptAbility::parse(text), false, &svars, {}, earlierTarget);
     };
-    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ X | DamageSource$ ParentTarget", true), QStringList{});
+    EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ X | DamageSource$ ParentTarget", true),
+              QStringList{});
     EXPECT_EQ(link("DB$ DealDamage | Defined$ TargetedController | NumDmg$ Y | DamageSource$ Targeted", true),
               QStringList{});
     // The link's own arrows never name its source, and with no earlier targeted link there is nothing to read.
-    EXPECT_FALSE(link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ X | DamageSource$ ParentTarget", false).isEmpty());
+    EXPECT_FALSE(
+        link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ X | DamageSource$ ParentTarget", false).isEmpty());
     EXPECT_FALSE(link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ Targeted", true).isEmpty());
-    EXPECT_FALSE(link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredTarget", true).isEmpty());
+    EXPECT_FALSE(
+        link("DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredTarget", true).isEmpty());
 }
 
 TEST_F(TargetDamageSourceFlowTest, RealCardsReadTheirSource)
@@ -411,6 +411,9 @@ TEST_F(TargetDamageSourceFlowTest, DeathtouchOfTheChosenSourceIsLethal)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0); // 1 deathtouch damage (CR 702.2b)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
 }
 
 TEST_F(TargetDamageSourceFlowTest, IllegalSourceDealsNoDamageButTheSpellStillResolves)

@@ -1695,16 +1695,34 @@ TEST_F(CardEffectsTest, UntargetedDamageHitsTheDefinedPlayers)
     EXPECT_EQ(life(players[2]), 38);
 }
 
-TEST_F(CardEffectsTest, LifelinkSourceRefusesDamage)
+TEST_F(CardEffectsTest, LifelinkSpellGainsTheDamageItDealsAndUndoTakesItBack)
 {
     startGame();
     Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Leech", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, titan), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("Lifelink")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(titan->getDamage(), 3);
+    EXPECT_EQ(life(players[0]), 43);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(titan->getDamage(), 0);
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(CardEffectsTest, DeathtouchSpellKillsACreatureAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Fang", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, titan), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Titan"), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Titan"), 1);
 }
 
 TEST_F(CardEffectsTest, DeathtouchSourceDealsLethalDamage)

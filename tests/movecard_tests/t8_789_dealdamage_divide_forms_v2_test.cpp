@@ -486,7 +486,7 @@ TEST_F(DivideFormsTest, AuraBarbsEachSourceDamagesItsOwnRelativesThenUndo)
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-TEST_F(DivideFormsTest, AuraBarbsWithALifelinkEnchantmentStaysManual)
+TEST_F(DivideFormsTest, AuraBarbsAppliesTheLifelinkOfAnEnchantment)
 {
     NEED_SCRIPTS();
     startGame();
@@ -494,9 +494,9 @@ TEST_F(DivideFormsTest, AuraBarbsWithALifelinkEnchantmentStaysManual)
     put(players[1], "Test Leech", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Aura Barbs", ZoneNames::STACK);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(life(players[1]), 40);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 38) << "the Idol dealt 2 to its controller";
+    EXPECT_EQ(life(players[1]), 40) << "the Lifelink Leech dealt 2 to its controller and gained 2 back";
 }
 
 TEST_F(DivideFormsTest, FireballCostsOneMorePerTargetBeyondTheFirst)

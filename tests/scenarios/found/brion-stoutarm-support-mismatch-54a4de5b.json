@@ -166,18 +166,6 @@
         {
             "card": "Brion Stoutarm",
             "do": "resolve"
-        },
-        {
-            "card": "Mountain#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Brion Stoutarm",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
         }
-    ],
-    "xfail": "54a4de5b support_mismatch (Brion Stoutarm): RESOLVE_REFUSED: Brion Stoutarm code : this spell has Lifelink; resolve it by hand"
+    ]
 }

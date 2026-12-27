@@ -346,16 +346,20 @@ TEST_F(EachDamagePlayersTest, DefinedYouTakesTheDamage)
     EXPECT_EQ(life(players[0]), 38);
 }
 
-TEST_F(EachDamagePlayersTest, LifelinkDamagerStaysManual)
+TEST_F(EachDamagePlayersTest, LifelinkDamagerGainsTheDamageItDeals)
 {
     startGame();
     put(players[0], "Test Leech");
     Server_Card *spell = put(players[0], "Test Zap", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(life(players[0]), 41) << "the 1/1 Lifelink Leech gained 1 life";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
 }
 
 TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)

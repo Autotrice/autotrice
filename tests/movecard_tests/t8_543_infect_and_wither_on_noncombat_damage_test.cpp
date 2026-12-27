@@ -2,7 +2,7 @@
  *  @brief T8-543: noncombat damage from a source with Infect or Wither. Infect deals damage to a creature as
  *         -1/-1 counters and to a player as poison counters (CR 120.3a, 120.3d); Wither deals damage to a
  *         creature as -1/-1 counters and leaves a player's damage alone (CR 120.3h). Covers DealDamage and
- *         EachDamage, and that the other damage-changing keywords are still refused. Made-up cards.
+ *         EachDamage, and that Deathtouch and Lifelink apply to the same noncombat damage. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -97,8 +97,7 @@ const char *kScripts[][2] = {
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"venom", "Name:Test Venom\nManaCost:1 B\nTypes:Instant\nK:Wither\nK:Deathtouch\n"
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
-    {"leech", "Name:Test Leech\nManaCost:B\nTypes:Instant\nK:Lifelink\n"
-              "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
+    {"asp", "Name:Test Asp\nManaCost:B\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"swarm", "Name:Test Swarm\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Creature\n"},
     {"plague", "Name:Test Plague\nManaCost:2 B\nTypes:Sorcery\n"
@@ -150,9 +149,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ram", "Test Elf", "Test Blast", "Test Spray", "Test Venom",
-                             "Test Leech", "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall",
-                             "Test Cure", "Test Balm", "Test Shell", "Test Reflector", "Test Martyrdom"}) {
+    for (const char *name : {"Test Bear", "Test Ram", "Test Elf", "Test Blast", "Test Spray", "Test Venom", "Test Asp",
+                             "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall", "Test Cure",
+                             "Test Balm", "Test Shell", "Test Reflector", "Test Martyrdom"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -426,15 +425,27 @@ TEST_F(T8_543Test, CounterReplacementsApplyToKeywordDamage)
     EXPECT_EQ(countersOf(bear, "M1M1"), 6) << "the AddCounter replacement doubled the three counters";
 }
 
-TEST_F(T8_543Test, OtherDamageKeywordsAreStillRefused)
+TEST_F(T8_543Test, DeathtouchAndWitherDamageIsLethal)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
     ASSERT_NE(bear, nullptr);
-    const QString refusal = castAndResolve("Test Leech", bear);
-    EXPECT_TRUE(refusal.contains("Lifelink")) << refusal.toStdString();
+    EXPECT_EQ(castAndResolve("Test Venom", bear), QString());
+    EXPECT_NE(zone(players[1], ZoneNames::GRAVE)->getCard(bear->getId()), nullptr)
+        << "any nonzero deathtouch damage to a creature is lethal";
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(countersOf(bear, "M1M1"), 0);
-    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(T8_543Test, EachDamageFromADeathtouchCreatureIsLethal)
+{
+    startGame();
+    put(players[0], "Test Asp", ZoneNames::TABLE, "1/1");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(castAndResolve("Test Swarm", bear), QString());
+    EXPECT_NE(zone(players[1], ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
 }
 
 TEST_F(T8_543Test, DeathtouchWithWitherIsLethalButPutsCounters)
