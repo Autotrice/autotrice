@@ -311,8 +311,12 @@ private:
                 // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back and
                 // that clears the counters, so the step needs no counter undo of its own.
                 for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    (void)mutators::setCardCounterByType(ges, destPlayer->getPlayerId(), to, m.card, eachType.trimmed(),
-                                                         counterAmount);
+                    const int landing =
+                        effecthandlers::enterCounterCount(game, m.card, destPlayer, eachType.trimmed(), counterAmount);
+                    if (landing > 0) {
+                        (void)mutators::setCardCounterByType(ges, destPlayer->getPlayerId(), to, m.card,
+                                                             eachType.trimmed(), landing);
+                    }
                 }
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
@@ -1312,6 +1316,25 @@ public:
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
             return reason;
+        }
+        if (!counterType.isEmpty() && counterAmount > 0) {
+            // The cards enter with counters: a counter line about them that the server can't apply leaves the move to
+            // the players.
+            QSet<const Server_Player *> asked;
+            for (const Move &m : moves) {
+                const Server_Player *enterer = gainControl ? ctx.caster : m.owner;
+                if (asked.contains(enterer)) {
+                    continue;
+                }
+                asked.insert(enterer);
+                const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                    ctx.game, *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onNewPermanent(enterer, counterType, enterer, ctx.spell),
+                    nameOf(ctx.spell), link.api);
+                if (!gate.allowed()) {
+                    return gate.reason;
+                }
+            }
         }
         out.effects.append(std::make_shared<ZoneAllEffect>(
             moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,

@@ -3473,6 +3473,9 @@ rules::Match placementMatch(const rules::CardScriptLibrary &library,
     if (holder != placement.card && placement.entering.contains(holder)) {
         return rules::Match::No; // CR 614.12: it is not on the battlefield yet
     }
+    if (placement.byGameRule && spec.counterAmount.effectOnly) {
+        return rules::Match::No;
+    }
     rules::LineEvent event;
     if (!placement.counterType.contains(QLatin1Char(','))) { // a list of kinds: any of them, so not known
         event.counterType = placement.counterType;
@@ -3620,16 +3623,24 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const Server_Player *sourceController,
                          const QSet<const Server_Card *> &entering)
 {
-    if (count <= 0 || !target) {
-        return count;
-    }
-    if (!serverrules::canPutCounter(target, counterType)) {
-        return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
-    }
     CounterPlacement placement = CounterPlacement::onCard(target, targetController, counterType, sourceController);
     placement.entering = entering;
+    return replacedCounterCount(library, players, placement, count);
+}
+
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const CounterPlacement &placement,
+                         int count)
+{
+    if (count <= 0 || !placement.card) {
+        return count;
+    }
+    if (!serverrules::canPutCounter(placement.card, placement.counterType)) {
+        return 0; // CANT-ACTION: a CantPutCounter static stops these counters entirely
+    }
     return applyCounterLines(linesApplied(library, players, placement), count,
-                             Server_Card::normalizeCounterType(counterType));
+                             Server_Card::normalizeCounterType(placement.counterType));
 }
 
 int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
