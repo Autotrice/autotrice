@@ -817,7 +817,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             for (const Server_Card *card : grave) {
                 // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
                 // 400.7).
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
+                // t8-933: the source rides along so `CanEnchantEquippedBy` reads the source's host.
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, mine, card == triggerSource, false, source);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;

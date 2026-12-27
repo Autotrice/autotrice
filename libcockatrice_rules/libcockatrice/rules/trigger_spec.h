@@ -116,12 +116,15 @@ struct TriggerSpec
         Exerted, ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         /// A cumulative upkeep was paid or not paid (the expanded `K:Cumulative upkeep` link; trigger_mode.cpp).
         PayCumulativeUpkeep,
-        Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
-        Proliferate,       ///< a player proliferated (trigger_mode.cpp)
-        SpellCopy,         ///< a spell was copied (trigger_mode.cpp)
-        BecomeMonarch,     ///< a player became the monarch (trigger_mode.cpp)
-        Adapt,             ///< a permanent adapted (a PutCounter with Adapt$; trigger_mode.cpp)
-        BecomeRenowned,    ///< a creature became renowned (K:Renown; trigger_mode.cpp)
+        Explores,       ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
+        Proliferate,    ///< a player proliferated (trigger_mode.cpp)
+        SpellCopy,      ///< a spell was copied (trigger_mode.cpp)
+        BecomeMonarch,  ///< a player became the monarch (trigger_mode.cpp)
+        Adapt,          ///< a permanent adapted (a PutCounter with Adapt$; trigger_mode.cpp)
+        BecomeRenowned, ///< a creature became renowned (K:Renown; trigger_mode.cpp)
+        /// A permanent championed a card (CR 702.72): the champion is the subject, the exiled card is `explored`
+        /// (ValidCard$); the server derives it from the champion's own exile resolve (server_trigger_offers.cpp).
+        Championed,
         LosesGame,         ///< a player lost (conceded) the game (trigger_mode.cpp)
         FacesDilemma,      ///< a player faced a dilemma: chose modes for a spell or ability (trigger_mode.cpp)
         ChangesController, ///< a permanent on a battlefield changed controller (trigger_mode.cpp)
