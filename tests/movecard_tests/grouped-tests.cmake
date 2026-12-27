@@ -444,6 +444,7 @@ set(MOVECARD_GROUPED_TESTS
     t8_1014_unless_paylife_life_lock_test
     t8_1037_waterbend_unless_cost_test
     t8_1038_multiversal_passage_test
+    t8_1048_excess_damage_trigger_test
     t8_672_replicating_terror_test
     t8_677_coin_and_dice_effects_test
     t8_798_triggered_defender_damage_test
