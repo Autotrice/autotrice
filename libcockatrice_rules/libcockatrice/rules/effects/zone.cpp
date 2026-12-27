@@ -324,8 +324,7 @@ attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
     // Recruiter): the creature enters attacking the trigger's defending player or a planeswalker they control, chosen
     // by its controller. Read only where the trigger supplies a defending player, and only for a hand pick onto the
     // battlefield (zone_handler planChosen).
-    if (triggeredDefenderOk &&
-        attacking == QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer")) {
+    if (triggeredDefenderOk && attacking == attackingDefenderOrPlaneswalkerForm()) {
         const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
         if (origin == QLatin1String("Hand") &&
             ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield")) {

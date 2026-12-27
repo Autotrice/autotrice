@@ -837,8 +837,7 @@ public:
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
         // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
         const bool attackingDefender =
-            isDig && link.param(QStringLiteral("Attacking")).trimmed() ==
-                         QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+            isDig && link.param(QStringLiteral("Attacking")).trimmed() == rules::attackingDefenderOrPlaneswalkerForm();
         const bool attacking =
             attackingDefender || (isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True"));
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {

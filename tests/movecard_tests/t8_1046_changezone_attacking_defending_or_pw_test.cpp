@@ -1,7 +1,6 @@
 /** @file t8_1046_changezone_attacking_defending_or_pw_test.cpp
  *  @brief t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara, Renegade
- * Recruiter + 2): t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara,
- * Renegade Recruiter + 2) Uses made-up scripts only.
+ * Recruiter + 2). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -425,6 +424,19 @@ TEST_F(AttackingDefendingOrPwTest, TheBorrowedCreatureReturnsToItsOwnersHandAtTh
     ASSERT_EQ(resolve(players[0], ret, back), Response::RespOk);
     EXPECT_TRUE(zone(players[1], ZoneNames::HAND)->getCards().contains(bear)) << "back to its owner's hand";
     EXPECT_FALSE(onTable(players[0], bear));
+}
+
+TEST(AttackingDefendingOrPwSupport, RefusedWithoutATriggerDefendingPlayer)
+{
+    rules::TriggerScope scope;
+    scope.hasTriggeredDefendingPlayer = false;
+    const auto reasons = rules::checkAbilityLink(
+        rules::ScriptAbility::parse(QStringLiteral(
+            "DB$ ChangeZone | DefinedPlayer$ TriggeredDefendingPlayer | Chooser$ You | ChangeType$ Creature | "
+            "Origin$ Hand | Destination$ Battlefield | GainControl$ True | Tapped$ True | "
+            "Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer")),
+        false, nullptr, scope);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ChangeZone.Attacking")));
 }
 
 TEST(AttackingDefendingOrPwSupport, OnlyTheDefendingPlayerOrPlaneswalkerFormOnTheHandPickIsRead)

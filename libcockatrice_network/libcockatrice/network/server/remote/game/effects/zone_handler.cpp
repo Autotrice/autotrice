@@ -1187,9 +1187,7 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
 /// creature enters attacking the trigger's defending player or a planeswalker they control (rule 508.4).
 bool attackingDefenderOrPlaneswalker(const rules::ScriptAbility &link)
 {
-    // Same spelling the support check reads (rules/effects/zone.cpp attackingReasons).
-    return link.param(QStringLiteral("Attacking")).trimmed() ==
-           QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+    return link.param(QStringLiteral("Attacking")).trimmed() == rules::attackingDefenderOrPlaneswalkerForm();
 }
 
 /// Who the creature this link puts onto the battlefield attacks for `Attacking$ DefendingPlayer & Valid
