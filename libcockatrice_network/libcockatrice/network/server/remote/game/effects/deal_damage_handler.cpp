@@ -217,9 +217,6 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     }
     static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
     QList<std::pair<Server_Card *, Server_Player *>> marked;
-    auto onBattlefield = [](Server_Card *c) {
-        return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-    };
     auto isCreature = [&](Server_Card *c) {
         return creature.matches(serverrules::factsOf(arm.library, c, false)) == rules::Match::Yes;
     };
@@ -238,7 +235,7 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
         }
     } else {
         for (const Target &each : arm.allTargets) {
-            if (!each.card || !onBattlefield(each.card) || !each.controller) {
+            if (!each.card || !serverrules::onBattlefield(each.card) || !each.controller) {
                 continue;
             }
             if (creaturesOnly && !isCreature(each.card)) {
