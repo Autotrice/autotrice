@@ -1209,9 +1209,8 @@ rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLi
 /// it can't be paid): a face-down object, whose hidden face is not read (CR 708.2a), a copy made without one, a face
 /// with no `ManaCost:`. Nothing when the card is gone or its cost can't be read. A card an earlier link of the resolve
 /// puts onto the battlefield is read as what it will be there (@p planned): a Clone has the copied creature's cost.
-std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &library,
-                                               const Server_Card *card,
-                                               const RememberedCards *planned)
+std::optional<rules::ManaCost>
+manaCostToPrice(const rules::CardScriptLibrary &library, const Server_Card *card, const RememberedCards *planned)
 {
     if (!card) {
         return std::nullopt;
@@ -4629,24 +4628,55 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         return Drawn::Unknown;
     }
     const rules::CardFace &face = choice.script->faces[choice.face];
-    rules::ScriptAbility first;
     Server_Card *sourcePermanent = nullptr;
+    // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
+    const auto chainLegality = [&](const rules::ScriptAbility &first) -> Drawn {
+        bool anyLegal = false;
+        bool allIllegal = false;
+        bool sawTargeted = false;
+        rules::ScriptAbility link = first;
+        for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+            if (link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice")) {
+                return Drawn::Unknown;
+            }
+            if (link.has(QStringLiteral("ValidTgts"))) {
+                const QStringList otherZones = targetZonesOf(link);
+                Server_Arrow probe(-1, startCard, target, color(), 0, 0);
+                Target read;
+                QString reason;
+                const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe, read,
+                                                     otherZones, reason, hasComputableX(face.svars));
+                allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
+                anyLegal = anyLegal || legality == Legality::Legal;
+                sawTargeted = true;
+            }
+            const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+            if (sub.isEmpty() || !face.svars.contains(sub)) {
+                break;
+            }
+            link = rules::ScriptAbility::parse(face.svars.value(sub));
+        }
+        if (!sawTargeted) {
+            return Drawn::Unknown;
+        }
+        return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
+    };
     if (startCard->isOfferedAbility()) {
+        rules::ScriptAbility first;
         if (!rules::AttachSpec::activatedAbility(face, startCard->getOfferedAbility(), first) ||
             first.kind != QLatin1String("AB")) {
             return Drawn::Unknown;
         }
         sourcePermanent = startCard->getOfferedTriggerSource();
-    } else {
-        int spell = -1;
-        for (int i = 0; i < face.abilities.size(); ++i) {
-            if (face.abilities[i].kind == QLatin1String("SP")) {
-                if (spell != -1) {
-                    return Drawn::Unknown; // several modes
-                }
-                spell = i;
-            }
+        return chainLegality(first);
+    }
+    const auto lineLegality = [&](bool cleave) -> Drawn {
+        bool multiple = false;
+        const int spell = rules::spellAbilityIndexForCast(face, cleave, &multiple);
+        if (multiple || (spell < 0 && cleave)) {
+            return Drawn::Unknown; // several modes
         }
+        rules::ScriptAbility first;
         if (spell == -1) {
             // An Aura spell targets what its `K:Enchant:<restriction>` keyword says (303.4a).
             QString restriction;
@@ -4665,37 +4695,29 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         } else {
             first = face.abilities[spell];
         }
+        return chainLegality(first);
+    };
+    if (rules::spellAbilityIndexForCast(face, true) < 0) {
+        return lineLegality(false);
     }
-    // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
-    bool anyLegal = false;
-    bool allIllegal = false;
-    bool sawTargeted = false;
-    rules::ScriptAbility link = first;
-    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
-        if (link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice")) {
-            return Drawn::Unknown;
-        }
-        if (link.has(QStringLiteral("ValidTgts"))) {
-            const QStringList otherZones = targetZonesOf(link);
-            Server_Arrow probe(-1, startCard, target, color(), 0, 0);
-            Target read;
-            QString reason;
-            const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe, read,
-                                                 otherZones, reason, hasComputableX(face.svars));
-            allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
-            anyLegal = anyLegal || legality == Legality::Legal;
-            sawTargeted = true;
-        }
-        const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
-        if (sub.isEmpty() || !face.svars.contains(sub)) {
-            break;
-        }
-        link = rules::ScriptAbility::parse(face.svars.value(sub));
+    if (startCard->isCleaveCast()) {
+        return lineLegality(true);
     }
-    if (!sawTargeted) {
+    if (startCard->getAltCostPaid() < 0) {
+        // Unpaid: the normal line is the fallback. Only a target that is legal for the normal line is stored as
+        // Legal; a target legal only on the cleave line stays Unknown until the payment rejudges the arrows.
+        const Drawn normal = lineLegality(false);
+        if (normal == Drawn::Legal) {
+            return Drawn::Legal;
+        }
+        const Drawn cleave = lineLegality(true);
+        if (normal == Drawn::Illegal && cleave == Drawn::Illegal) {
+            return Drawn::Illegal;
+        }
         return Drawn::Unknown;
     }
-    return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
+    // A payment was recorded for the normal cost or another alternative cost: the normal line runs.
+    return lineLegality(false);
 }
 
 void snapshotArrowsOf(Server_Game *game, const Server_Card *card, QList<ResolveArrowSnapshot> &out)
@@ -9862,14 +9884,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             delayedPlayers = card->getRememberedPlayers();
             castRemembersPlayers = true;
         }
-        int spell = -1;
-        for (int i = 0; i < face.abilities.size(); ++i) {
-            if (face.abilities[i].kind == QLatin1String("SP")) {
-                if (spell != -1) {
-                    return QStringLiteral("this spell has several modes; resolve it by hand");
-                }
-                spell = i;
-            }
+        bool multipleSpells = false;
+        const bool cleaveCast = card->isCleaveCast() && rules::spellAbilityIndexForCast(face, true) >= 0;
+        const int spell = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
+        if (multipleSpells) {
+            return QStringLiteral("this spell has several modes; resolve it by hand");
         }
         if (cursor && cursor->castProbe && (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
             return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
@@ -12434,7 +12453,7 @@ QString runResolveSegment(SegmentContext &seg,
         QSet<const Server_Card *> plannedDiscarded;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
-        QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
+        QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
         QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
@@ -18114,16 +18133,14 @@ static bool targetedLinks(const rules::CardFace &face,
                           Response_ValidTargets::Status &status,
                           QString &reason)
 {
-    int spellIdx = -1;
-    for (int i = 0; i < face.abilities.size(); ++i) {
-        if (face.abilities[i].kind == QLatin1String("SP")) {
-            if (spellIdx != -1) {
-                status = Response_ValidTargets::UNSUPPORTED;
-                reason = QStringLiteral("this spell has several modes");
-                return false;
-            }
-            spellIdx = i;
-        }
+    bool multipleSpells = false;
+    const bool hasCleaveLine = rules::spellAbilityIndexForCast(face, true) >= 0;
+    const bool cleaveCast = spell && hasCleaveLine && (spell->isCleaveCast() || spell->getAltCostPaid() < 0);
+    const int spellIdx = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
+    if (multipleSpells) {
+        status = Response_ValidTargets::UNSUPPORTED;
+        reason = QStringLiteral("this spell has several modes");
+        return false;
     }
     status = Response_ValidTargets::NO_TARGETS;
     if (spellIdx == -1) {

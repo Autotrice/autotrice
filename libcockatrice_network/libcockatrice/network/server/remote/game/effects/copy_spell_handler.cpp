@@ -194,6 +194,7 @@ public:
             copy->setAnnouncedNumber(original->getAnnouncedNumber()); // CR 707.10: choices made on cast are copied
             copy->setAnnouncedCounts(original->getAnnouncedCounts());
             copy->setAltCostPaid(original->getAltCostPaid());
+            copy->setCleaveCast(original->isCleaveCast());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());
             copy->setImpended(original->isImpended());
