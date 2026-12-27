@@ -135,6 +135,10 @@ protected:
 
     void SetUp() override
     {
+        // The runtime tests resolve the real Forge script, so they skip when FORGE_CARDSFOLDER is unset.
+        if (danceText().isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+        }
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
