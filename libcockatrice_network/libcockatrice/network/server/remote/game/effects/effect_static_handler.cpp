@@ -727,7 +727,7 @@ public:
                         return QStringLiteral("what this shield protects is not known; apply it by hand");
                     }
                 }
-                const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                const QString by = ctx.sourceLabel();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
                     line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,

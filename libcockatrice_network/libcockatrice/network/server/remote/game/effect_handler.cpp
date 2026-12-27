@@ -24,6 +24,11 @@ std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
 std::shared_ptr<const EffectHandler> makePutStickerHandler();
 } // namespace effecthandlers
 
+QString EffectPlanContext::sourceLabel() const
+{
+    return spell && !spell->getFaceDown() ? spell->getName() : QString();
+}
+
 QStringList EffectHandler::targetZones() const
 {
     return {QString::fromLatin1(ZoneNames::TABLE)};
