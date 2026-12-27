@@ -364,9 +364,9 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
-    /// `RememberCostMana$ True` (Jeweled Amulet): the mana CostPayer spent on the last activation, one count per type in
-    /// `WUBRGC` order (as manaSpent; empty: none noted), read by `Produced$ Special LastNotedType`. Overwritten by each
-    /// note. Z: as chosenColor; R: no; U: yes (whole-struct snapshot).
+    /// `RememberCostMana$ True` (Jeweled Amulet): the mana CostPayer spent on the last activation, one count per type
+    /// in `WUBRGC` order (as manaSpent; empty: none noted), read by `Produced$ Special LastNotedType`. Overwritten by
+    /// each note. Z: as chosenColor; R: no; U: yes (whole-struct snapshot).
     QList<int> notedMana;
     /// The player a ChoosePlayer link (an ETB `Cursed Rack` choice) picked for this permanent; statics read it as
     /// `Player.Chosen`. -1 = none. Z: any reset (resetPermanent); R: no; U: yes (whole struct).
@@ -636,6 +636,8 @@ struct CardRulesState
     /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
     /// Z, R, U as evoked.
     bool warped = false;
+    /// KW-WEBSLINGING, server-only: CostPayer charged the card's web-slinging cost. Z, R, U as evoked.
+    bool webSlinged = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -1790,6 +1792,14 @@ public:
     void setWarped(bool value)
     {
         rules.warped = value;
+    }
+    bool isWebSlinged() const
+    {
+        return rules.webSlinged;
+    }
+    void setWebSlinged(bool value)
+    {
+        rules.webSlinged = value;
     }
     void setBlitzed(bool value)
     {

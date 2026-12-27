@@ -271,6 +271,10 @@ bool parseEnterCounterBody(const CardFace &face,
             return false;
         }
         out.counterNum = literal;
+    } else if (face.svars.value(amount).trimmed() == QLatin1String("CastSA>Returned$CardManaCost") ||
+               amount == QLatin1String("CastSA>Returned$CardManaCost")) {
+        // WEB-SLINGING: the mana value of the creature returned as the cast's cost, recorded by the server.
+        out.counterReturnedMv = true;
     } else {
         // A computed amount is read at apply time by the count expressions (the entering card's X and the
         // Effect's remembered cards and chosen number are the values they see).

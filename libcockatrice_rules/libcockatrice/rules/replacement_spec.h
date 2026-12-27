@@ -1119,8 +1119,11 @@ struct ReplacementSpec
         bool battlefieldHeld = false; ///< `ActiveZones$ Battlefield`: a permanent's line about other entering cards
         bool selfProps = false; ///< the subject was `Card.Self+props`: `validCard` is judged against the entering card
         QStringList counterTypes;
-        int counterNum = 0;          ///< literal `CounterNum$`
-        QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        int counterNum = 0;  ///< literal `CounterNum$`
+        QString counterExpr; ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        /// `CounterNum$ X` with `X:CastSA>Returned$CardManaCost` (Scarlet Spider): the mana value of the creature the
+        /// cast returned to hand as its cost, as it was (CR 608.2h). The server reads it off the entering card.
+        bool counterReturnedMv = false;
         bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
         /// The chain then taps the card (`DB$ Tap | ETB$ True | Defined$ ReplacedCard`), when `tapCheckSvar` holds
         /// (`ConditionCheckSVar$`/`ConditionSVarCompare$`; empty means unconditionally).
