@@ -6797,7 +6797,25 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
         const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(svarName));
-            return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+            rules::ScriptAbility bound = rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+            if (tempRemember && bound.has(QStringLiteral("NoteCardsFor"))) {
+                // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast left
+                // under another branch's name does not count again (Seize the Spotlight never clears its notes).
+                QStringList others;
+                for (const QString &other : choiceNames) {
+                    const QString siblingName = rules::ScriptAbility::parse(expandFace->svars.value(other.trimmed()))
+                                                    .param(QStringLiteral("NoteCardsFor"))
+                                                    .trimmed();
+                    if (!siblingName.isEmpty() &&
+                        siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                        others << siblingName;
+                    }
+                }
+                if (!others.isEmpty()) {
+                    bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                }
+            }
+            return bound;
         };
         const auto expandBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const TempChooser saved = tempChooser;
@@ -13516,6 +13534,30 @@ QString runResolveSegment(SegmentContext &seg,
                     !reason.isEmpty()) {
                     return reason;
                 }
+                // __DropNotedFor (set by the choice splice): these players leave the other names first.
+                for (const QString &dropName :
+                     link.param(QStringLiteral("__DropNotedFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    QSet<int> kept = remembered.notedPlanned.contains(dropName.trimmed())
+                                         ? remembered.notedPlanned.value(dropName.trimmed())
+                                         : handlerContext.game->notedPlayers(dropName.trimmed());
+                    QList<int> dropped;
+                    for (const Server_Player *each : noting) {
+                        if (kept.remove(each->getPlayerId())) {
+                            dropped.append(each->getPlayerId());
+                        }
+                    }
+                    if (dropped.isEmpty()) {
+                        continue;
+                    }
+                    remembered.notedPlanned.insert(dropName.trimmed(), kept);
+                    QList<int> keptList = kept.values();
+                    std::sort(keptList.begin(), keptList.end());
+                    Step dropStep{Step::Handler, {}, 0};
+                    dropStep.effect =
+                        effecthandlers::makeNotedPlayersEffect(handlerContext.game, dropName.trimmed(), keptList, true);
+                    steps.append(dropStep);
+                    ++supportedEffects;
+                }
                 const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
                 QSet<int> now = remembered.notedPlanned.contains(noteName)
                                     ? remembered.notedPlanned.value(noteName)
@@ -13967,7 +14009,26 @@ QString runResolveSegment(SegmentContext &seg,
                             parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
                             (parsed.api == QLatin1String("ChangeZone") &&
                              parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
-                    spliced.append(rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember));
+                    rules::ScriptAbility bound =
+                        rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+                    if (tempRemember && links == 0 && bound.has(QStringLiteral("NoteCardsFor"))) {
+                        // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
+                        // left under another branch's name does not count again (Seize the Spotlight never clears).
+                        QStringList others;
+                        for (const QString &other : choiceNames) {
+                            const rules::ScriptAbility sibling =
+                                rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
+                            const QString siblingName = sibling.param(QStringLiteral("NoteCardsFor")).trimmed();
+                            if (!siblingName.isEmpty() &&
+                                siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                                others << siblingName;
+                            }
+                        }
+                        if (!others.isEmpty()) {
+                            bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                        }
+                    }
+                    spliced.append(bound);
                     key = parsed.param(QStringLiteral("SubAbility")).trimmed();
                 }
                 if (gatedOnImprinted && spent) {
