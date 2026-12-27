@@ -727,7 +727,7 @@ public:
                         return QStringLiteral("what this shield protects is not known; apply it by hand");
                     }
                 }
-                const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                const QString by = ctx.sourceLabel();
                 out.effects.append(std::make_shared<ChosenSourceShieldEffect>(
                     ctx.game, ctx.caster, chosenCard, by, line.prevention.nextOnly, victim, victimController,
                     line.prevention.gainsLife, line.prevention.anyTarget && line.prevention.shieldAmount == 0,
@@ -1317,11 +1317,27 @@ public:
                 // The spell the SpellCast trigger was about, while it is still on the stack.
                 Server_Card *spell =
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventSpell() : nullptr;
-                if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
-                    return QStringLiteral(
-                        "the spell this effect remembers is no longer on the stack; apply it by hand");
+                if (!spell && ctx.spell && ctx.spell->isOfferedTrigger() &&
+                    ctx.spell->getOfferedEvent().newCardZoneChanges >= 0) {
+                    // A dies trigger: the card it is about, as the object it became (CR 400.7). Planning runs before
+                    // any link applies, so it is still in the graveyard it died to (the chain's earlier link moves it
+                    // to exile when it runs) or already one move on. Which zone it ends in is judged when the effect
+                    // applies, by the zones the effect watches (ForgetOnMoved$): a card that never reached exile is
+                    // not remembered.
+                    const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                    auto *moved = static_cast<Server_Card *>(event.newCard.data());
+                    const int sinceDeath = moved ? moved->getZoneChanges() - event.newCardZoneChanges : -1;
+                    if (!moved || !moved->getZone() || sinceDeath < 0 || sinceDeath > 1) {
+                        return {};
+                    }
+                    cards.append(moved);
+                } else {
+                    if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                        return QStringLiteral(
+                            "the spell this effect remembers is no longer on the stack; apply it by hand");
+                    }
+                    cards.append(spell);
                 }
-                cards.append(spell);
             } else if (forRemember && spec.remembersTriggeredAttacker) {
                 // The creature the attack trigger was about, while it is still on the battlefield.
                 Server_Card *attacker =

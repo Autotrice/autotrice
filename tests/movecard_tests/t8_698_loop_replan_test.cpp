@@ -310,6 +310,27 @@ TEST_F(LoopReplanTest, EachPassAsksAfterItsCardIsExiledAndARefusedMayEndsTheLoop
     EXPECT_EQ(inZone(p, ZoneNames::EXILE, "Test Land B"), 0) << "no third pass";
 }
 
+/// t8-988 pin: Primal Surge's marker keeps its planned stop across resumed segments. Three permanents taken, then a
+/// non-permanent ends the loop without a question.
+TEST_F(LoopReplanTest, ThreeTakenPassesThenANonPermanentEnds)
+{
+    startGame();
+    Server_Player *p = players[0];
+    stackLibrary(p, {"Test Bear", "Test Land A", "Test Land B", "Test Rain"});
+    Server_Card *spell = put(p, "Test Surge", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    for (const char *name : {"Test Bear", "Test Land A", "Test Land B"}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr) << name;
+        EXPECT_EQ(inZone(p, ZoneNames::EXILE, name), 1) << name;
+        ASSERT_EQ(answer(p, 0), Response::RespOk);
+        EXPECT_EQ(inZone(p, ZoneNames::TABLE, name), 1) << name;
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(inZone(p, ZoneNames::EXILE, "Test Rain"), 1);
+}
+
 TEST_F(LoopReplanTest, ANonPermanentEndsTheLoopWithoutAQuestion)
 {
     startGame();

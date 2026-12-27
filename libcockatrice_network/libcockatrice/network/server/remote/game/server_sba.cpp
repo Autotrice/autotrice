@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_exile_links.h"
@@ -30,6 +31,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <limits>
 #include <utility>
 
 namespace
@@ -99,18 +101,22 @@ bool anyStatic(const QList<Server_Player *> &players,
 
 /// Why @p card, an Aura with @p face controlled by @p you, is not attached to a legal host (CR 704.5m), or empty when
 /// it is or the server can't tell. `K:Enchant:<selector>` judges a permanent host, `K:Enchant:Player`/`Opponent` a
-/// player host (a Curse, attached through enchantedPlayerId rather than a parent card).
+/// player host (a Curse, attached through enchantedPlayerId rather than a parent card). @p isProtected is set when the
+/// reason is the host's protection from the Aura.
 QString auraHostIllegality(const rules::CardScriptLibrary &library,
                            const Server_Player *you,
                            const Server_Card *card,
                            const rules::CardFace &face,
-                           const Server_Game *game)
+                           const Server_Game *game,
+                           bool &isProtected)
 {
+    isProtected = false;
     const Server_Card *host = card->getParentCard();
     const int enchantedPlayer = card->getEnchantedPlayerId();
     // GRAVE-HOST: an Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still there.
     const Server_Card *graveHost = nullptr;
-    if (!host && card->getEnchantedGraveCardId() >= 0) {
+    // Not once it was attached to a permanent that has left: that permanent's card can have the recorded id (#4172).
+    if (!host && card->getEnchantedGraveCardId() >= 0 && !card->getHostLeftBattlefield()) {
         if (Server_Player *owner =
                 game ? qobject_cast<Server_Player *>(game->getPlayers().value(card->getEnchantedGraveOwnerId()))
                      : nullptr) {
@@ -126,7 +132,9 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
         return QStringLiteral("is not attached to anything");
     }
     // CR 704.5m / 303.4d: a host that gained protection from the Aura (Gods Willing on a Pacifism host) is illegal.
-    if (host && protectedFrom(library, host, card) == rules::Match::Yes) {
+    // "This effect doesn't remove this Aura" (White Ward) is counted.
+    if (host && protectedFrom(library, host, card, true) == rules::Match::Yes) {
+        isProtected = true;
         return QStringLiteral("is attached to %1, which has protection from it").arg(host->getName());
     }
     // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
@@ -253,6 +261,18 @@ QString findingKey(const SbaFinding &finding)
 QString cardKey(int playerId, const Server_Card *card)
 {
     return QStringLiteral("%1:%2:%3").arg(playerId).arg(card->getId()).arg(card->getPT());
+}
+
+/// SbaState::declined key of an Aura on a permanent that has protection from it: the Aura and what it is attached to.
+QString protectedAuraKey(int playerId, const Server_Card *aura)
+{
+    const Server_Card *host = aura->getParentCard();
+    const Server_CardZone *zone = host ? host->getZone() : nullptr;
+    return QStringLiteral("aura:%1:%2:%3:%4")
+        .arg(playerId)
+        .arg(aura->getId())
+        .arg(zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1)
+        .arg(host ? host->getId() : -1);
 }
 
 /// The ids and values of @p card's counters named @p type.
@@ -499,13 +519,14 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
             // on a player is attached there directly (enchantedPlayerId, not parentCard).
             if (!typesMutable && facts.types.contains(QStringLiteral("Aura"))) {
                 if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
-                    const QString illegal = auraHostIllegality(library, player, card, *face, game);
+                    bool isProtected = false;
+                    const QString illegal = auraHostIllegality(library, player, card, *face, game, isProtected);
                     if (!illegal.isEmpty()) {
-                        // amount 1: attached to a battlefield host it can't legally have (not a host that left)
+                        // amount 1: the server moves it. An Enchant line that doesn't fit is only reported.
                         add({SbaFinding::UnattachedAura,
                              playerId,
                              {card->getId()},
-                             card->getParentCard() ? 1 : 0,
+                             isProtected ? 1 : 0,
                              QStringLiteral("%1 %2").arg(cardLabel(card), illegal)});
                     }
                 }
@@ -731,6 +752,15 @@ QList<DamagedCreature> damagedCreatures(Server_Game *game,
     return out;
 }
 
+/// Toughness stored in SbaState::damageSeen for a creature that has lethal damage but is indestructible, so the
+/// lethal-damage check looks at it again once it stops being indestructible.
+constexpr int kProtectedToughness = std::numeric_limits<int>::max();
+
+bool stillIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
+}
+
 /// A print of the newest resolve record: its kind, caster and Damage steps. Empty without a record.
 QString recordPrint(const Server_Game *game)
 {
@@ -796,6 +826,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     QList<Moved> moved;
     QList<Moved> movedWalkers; // CR 704.5i: planeswalkers with no loyalty left (toughness unused)
     QList<Moved> movedAuras; // #1179: Auras whose host left the battlefield, put into the graveyard (toughness unused)
+    QMap<QString, QString> protectedAuras;   // "player:card" -> why, for an Aura moved off a protected permanent
     QMap<QString, QString> leftReasons;      // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
@@ -864,9 +895,23 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
-        // CR 704.5m, only for an Aura that fell off a permanent that left the battlefield (#1179). One a player put on
-        // the battlefield by hand and hasn't attached yet keeps the notice: the server can't tell it from one that
-        // is about to be attached.
+        // CR 704.5m, only for an Aura that fell off a permanent that left the battlefield (#1179) or whose host has
+        // protection from it. One a player put on the battlefield by hand and hasn't attached yet keeps the notice: the
+        // server can't tell it from one that is about to be attached. So does one on a permanent its Enchant line
+        // doesn't fit (#4185): players attach by hand what the server couldn't (Animate Dead on the creature they
+        // returned, a creature Aura on a land they treat as a creature).
+        if (afterUndo) {
+            for (const SbaFinding &finding : passFindings) {
+                const Server_Card *card = finding.kind == SbaFinding::UnattachedAura && finding.amount == 1
+                                              ? tableCard(game, finding.playerId, finding.cardIds.value(0, -1))
+                                              : nullptr;
+                if (card) {
+                    state.declined.insert(protectedAuraKey(finding.playerId, card)); // the player took the move back
+                    leftReasons.insert(QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId()),
+                                       QStringLiteral("a player undid the move"));
+                }
+            }
+        }
         QList<QPair<Server_Player *, Server_Card *>> auras;
         QList<creaturedamage::Damaged> lethal;
         if (!afterUndo) {
@@ -922,9 +967,14 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     needFinalFindings = true;
                     continue;
                 }
-                if (!card || !face || !(card->getHostLeftBattlefield() || finding.amount == 1) || hasBestow(*face) ||
+                const bool isProtected =
+                    card && finding.amount == 1 && !state.declined.contains(protectedAuraKey(finding.playerId, card));
+                if (!card || !face || !(card->getHostLeftBattlefield() || isProtected) || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;
+                }
+                if (isProtected) {
+                    protectedAuras.insert(local, finding.reason);
                 }
                 auras.append({player, card});
             }
@@ -969,8 +1019,14 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card);
-                if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) || d.damage < d.toughness ||
-                    d.damage >= seen->second) { // not lethal now, or the damage step already saw it as lethal
+                if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
+                    !creaturedamage::lethalDamageReached(d.damage, d.toughness)) {
+                    continue;
+                }
+                // Already lethal last pass: the damage step handled it, unless indestructible left it standing
+                // (recorded as kProtectedToughness). It is re-checked once that protection is gone (CR 704.5g).
+                if (seen->second == kProtectedToughness ? stillIndestructible(library, d.card)
+                                                        : d.damage >= seen->second) {
                     continue;
                 }
                 // Same damage as before (toughness dropped), or damage the server itself marked in this command.
@@ -1070,7 +1126,9 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     {
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-            state.damageSeen.insert(d.card, {d.damage, d.toughness});
+            const bool standing =
+                creaturedamage::lethalDamageReached(d.damage, d.toughness) && stillIndestructible(library, d.card);
+            state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);
         findings = needFinalFindings ? computeAdvisorySbas(game, library) : lastPassFindings;
@@ -1113,10 +1171,13 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         pending.notice.set_card_id(m.cardId);
         pending.notice.set_card_name(m.name.toStdString());
         pending.notice.set_zone_name(ZoneNames::TABLE);
+        const QString why = protectedAuras.value(QStringLiteral("%1:%2").arg(m.controllerId).arg(m.cardId));
         pending.notice.set_reason(
-            QStringLiteral("%1 was attached to nothing after what it enchanted left the battlefield, "
-                           "and was put into its owner's graveyard; undo the last resolve to take it back")
-                .arg(m.name)
+            QStringLiteral("%1, and was put into its owner's graveyard; undo the last resolve to take it back")
+                .arg(why.isEmpty()
+                         ? QStringLiteral("%1 was attached to nothing after what it enchanted left the battlefield")
+                               .arg(m.name)
+                         : why)
                 .toStdString());
         notices.append(pending);
     }
@@ -1218,14 +1279,17 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     state.notified = notified;
 
-    // A declined creature stays declined only while it is still at zero toughness with the same P/T.
+    // A declined creature stays declined only while it is still at zero toughness with the same P/T, and an Aura only
+    // while it is on the same permanent, which has protection from it.
     QSet<QString> declined;
     for (const SbaFinding &finding : findings) {
-        if (finding.kind != SbaFinding::ZeroToughness) {
+        const bool isProtectedAura = finding.kind == SbaFinding::UnattachedAura && finding.amount == 1;
+        if (finding.kind != SbaFinding::ZeroToughness && !isProtectedAura) {
             continue;
         }
         if (const Server_Card *card = tableCard(game, finding.playerId, finding.cardIds.value(0, -1))) {
-            const QString key = cardKey(finding.playerId, card);
+            const QString key =
+                isProtectedAura ? protectedAuraKey(finding.playerId, card) : cardKey(finding.playerId, card);
             if (state.declined.contains(key)) {
                 declined.insert(key);
             }

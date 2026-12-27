@@ -385,6 +385,51 @@ void recomputePtStatics(Server_Game *game,
                             effect.timestamp,
                             effect.chosenPlayerId});
         }
+        // BUFF-STATIC: a permanent Animate's `staticAbilities$` (The Irencrag's "Equipped creature gets +3/+3") is the
+        // animated permanent's own static, read from its buff. The animating card's face holds the SVars; the line's
+        // timestamp is the buff's, and a removal of abilities newer than the buff takes it away (CR 613.1f).
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            for (Server_Player *player : players) {
+                if (player->getPlayerId() != buff.targetPlayerId) {
+                    continue;
+                }
+                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                const Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
+                if (!card || card->getFaceDown() || !serverrules::exists(card)) {
+                    continue;
+                }
+                const GrantedSurvival survival =
+                    grantedSurvives(abilityLossOf(game, library, card), buff.timestamp, buff.removeAllAbilities);
+                if (survival == GrantedSurvival::Lost) {
+                    continue;
+                }
+                const int index = lookup.script->faceIndex(buff.sourceName);
+                const rules::CardFace *buffFace = &lookup.script->faces[index >= 0 ? index : lookup.face];
+                const int buffChosen = card->getChosenPlayerId();
+                for (const QString &name : buff.addStatics) {
+                    const rules::ScriptAbility line = rules::grantedAbilityLine(*buffFace, name);
+                    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
+                        line.api != QLatin1String("Continuous")) {
+                        continue;
+                    }
+                    holders.append({player,
+                                    card,
+                                    buffFace,
+                                    {line},
+                                    nullptr,
+                                    survival == GrantedSurvival::Unknown,
+                                    buff.timestamp,
+                                    buffChosen >= 0 ? std::optional<int>(buffChosen) : std::nullopt});
+                }
+            }
+        }
 
         QList<Source> sources;
         {

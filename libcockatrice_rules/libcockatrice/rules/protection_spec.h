@@ -57,6 +57,9 @@ struct ProtectionSpec
     /// An exception names the card that grants the protection (`Card.CardUID_HostCardUID`). Only a check that knows
     /// the source is that card (`CardFacts::isSource`) can exempt it; targeting keeps the protection.
     bool hostException = false;
+    /// A trailing `SBA` marker (Benevolent Blessing): the exceptions only keep what is already attached. Targeting,
+    /// blocking, damage and attaching ignore them (protectedFrom drops them there).
+    bool exceptionsAttachedOnly = false;
     /// An exception parse() can't read: a source the protection would stop answers Unknown (players resolve it).
     bool exceptionUnreadable = false;
 

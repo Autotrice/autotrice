@@ -129,6 +129,29 @@ const char *kScripts[][2] = {
                  "Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBManifest\n"
                  "SVar:DBManifest:DB$ Manifest | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // t8-930: Eladamri, Korvecdal: choose the top card of the library or a card in hand; a creature enters.
+    {"korvec",
+     "Name:Test Korvec\nManaCost:1 G\nTypes:Sorcery\n"
+     "A:SP$ ChooseCard | ChoiceZone$ Hand,Library | Choices$ Card.TopLibrary+YouOwn,Card.YouOwn+inZoneHand | "
+     "SubAbility$ DBPut\n"
+     "SVar:DBPut:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Library,Hand | ConditionDefined$ ChosenCard | "
+     "ConditionPresent$ Creature | Destination$ Battlefield\n"},
+    // t8-930: Chief Montgomery Scott: the chosen creature enters with X +1/+1 counters, X the differently named lands.
+    {"scott", "Name:Test Scott\nManaCost:1 R\nTypes:Sorcery\n"
+              "A:SP$ ChooseCard | ChoiceZone$ Hand | Choices$ Creature.YouOwn | Optional$ True | SubAbility$ DBPut\n"
+              "SVar:DBPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ ChosenCard | "
+              "WithCountersType$ P1P1 | WithCountersAmount$ X | ConditionDefined$ ChosenCard | "
+              "ConditionPresent$ Creature.nonSpacecraft\n"
+              "SVar:X:Count$Valid Land.YouCtrl$DifferentCardNames\n"},
+    {"scottany", "Name:Test Scott Any\nManaCost:1 R\nTypes:Sorcery\n"
+                 "A:SP$ ChooseCard | ChoiceZone$ Hand | Choices$ Creature.YouOwn | Optional$ True | "
+                 "SubAbility$ DBPut\n"
+                 "SVar:DBPut:DB$ ChangeZone | Destination$ Battlefield | Defined$ ChosenCard | "
+                 "WithCountersType$ P1P1 | WithCountersAmount$ X | ConditionDefined$ ChosenCard | "
+                 "ConditionPresent$ Creature.nonSpacecraft\n"
+                 "SVar:X:Count$Valid Land.YouCtrl$DifferentCardNames\n"},
+    {"island", "Name:Test Island\nTypes:Basic Land Island\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"hood", "Name:Test Hood\nManaCost:1 U\nTypes:Creature Rogue\nPT:1/4\nK:Disguise:2\n"},
     {"mask", "Name:Test Mask\nManaCost:1 U\nTypes:Creature Rogue\nPT:3/3\nK:Disguise:3\n"},
 };
@@ -136,7 +159,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig", "Test Culprit", "Test Mask"}) {
+    for (const char *name : {"Test Take", "Test Give", "Test Zombie", "Test Valig", "Test Culprit", "Test Mask",
+                             "Test Korvec", "Test Scott", "Test Scott Any"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -145,6 +169,10 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Hood", "main");
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Island", "main");
+        deck.addCard("Test Forest", "main");
+    }
     deck.addCard("Test Open Pile", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -361,6 +389,58 @@ protected:
         EXPECT_TRUE(caster->getZones().value(ZoneNames::EXILE)->getCards().isEmpty());
     }
 
+    /// Resolves @p spell and answers its card choice with the option for @p cardId (none when 0 is not offered).
+    bool pickAndResolve(Server_Player *caster, Server_Card *spell, int cardId, const char *libraryLabel = nullptr)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage asked;
+        if (const auto code = caster->cmdResolveCard(cmd, rc, asked); code != Response::RespOk) {
+            ADD_FAILURE() << "resolve answered " << code;
+            return false;
+        }
+        Event_PromptRequest request = requestOf(asked);
+        for (int step = 0; step < 4 && request.has_prompt(); ++step) {
+            int answer = -1;
+            for (int i = 0; i < request.prompt().options_size(); ++i) {
+                if (request.prompt().options(i).card_id() == cardId ||
+                    (libraryLabel && request.prompt().options(i).label() == libraryLabel)) {
+                    answer = i; // the library's cards are listed by position, not by id
+                }
+            }
+            if (answer < 0 && request.prompt().options_size() == 2 && request.prompt().options(0).label() == "Yes") {
+                answer = 0; // "Do you want to ChooseCard?"
+            }
+            if (answer < 0) {
+                std::string seen;
+                for (int i = 0; i < request.prompt().options_size(); ++i) {
+                    seen += " [" + request.prompt().options(i).label() + "|" +
+                            std::to_string(request.prompt().options(i).card_id()) + "]";
+                }
+                ADD_FAILURE() << "card " << cardId << " not offered:" << seen;
+                return false;
+            }
+            Command_PromptResponse reply;
+            reply.set_prompt_id(request.prompt().prompt_id());
+            reply.add_option(answer);
+            GameEventStorage done;
+            if (const auto code = caster->cmdPromptResponse(reply, rc, done); code != Response::RespOk) {
+                std::string events;
+                for (const auto *item : done.getGameEventList()) {
+                    events += item->getGameEvent().ShortDebugString() + "\n";
+                }
+                ADD_FAILURE() << "EVENTS " << events << "answer " << step << " got " << code << " idx " << answer
+                              << " of " << request.prompt().options_size() << " min " << request.prompt().min()
+                              << " max " << request.prompt().max() << " kind " << request.prompt().kind() << " text "
+                              << request.prompt().text();
+                return false;
+            }
+            request = requestOf(done);
+        }
+        return true;
+    }
+
     /// Casts @p name at @p target, answers the pick as @p chooser, then undoes it.
     void pickAndUndo(const QString &name, int chooser)
     {
@@ -569,4 +649,85 @@ TEST_F(ChangeZoneChooserTest, BattlefieldPickMayTakeNone)
     ASSERT_EQ(caster->cmdPromptResponse(reply, rc, done), Response::RespOk);
     ASSERT_EQ(table->getCards().size(), 1);
     EXPECT_FALSE(table->getCards().first()->getFaceDown());
+}
+
+TEST_F(ChangeZoneChooserTest, ChosenCardMovesFromAListedOrAnOmittedOrigin)
+{
+    for (const char *name : {"Test Korvec", "Test Scott", "Test Scott Any"}) {
+        const auto lookup = server.library.find(QString::fromLatin1(name));
+        ASSERT_TRUE(lookup) << name;
+        for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
+            EXPECT_EQ((ability.supported
+                           ? QString()
+                           : QString::fromLatin1(name) + QLatin1String(": ") + ability.reasons.join(QLatin1Char(',')))
+                          .toStdString(),
+                      std::string());
+        }
+    }
+}
+
+TEST_F(ChangeZoneChooserTest, ChosenCardCountersAreWorkedOutFromTheDifferentlyNamedLands)
+{
+    for (const char *name : {"Test Scott", "Test Scott Any"}) {
+        startGame();
+        Server_Player *caster = players[0];
+        put(caster, QStringLiteral("Test Island"), ZoneNames::TABLE);
+        put(caster, QStringLiteral("Test Island"), ZoneNames::TABLE);
+        put(caster, QStringLiteral("Test Forest"), ZoneNames::TABLE);
+        Server_Card *bear = put(caster, QStringLiteral("Test Bear"), ZoneNames::HAND);
+        Server_Card *spell = put(caster, QString::fromLatin1(name), ZoneNames::STACK);
+        ASSERT_NE(bear, nullptr);
+        const int bearId = bear->getId();
+        EXPECT_TRUE(pickAndResolve(caster, spell, bearId)) << name;
+        EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::TABLE)) << name;
+        int counters = 0;
+        for (const int each : bear->getCounters()) {
+            counters += each;
+        }
+        EXPECT_EQ(counters, 2) << name << ": two different land names";
+        delete game;
+        game = nullptr;
+    }
+}
+
+TEST_F(ChangeZoneChooserTest, ChosenCardMovesFromTheHandOrTheTopOfTheLibrary)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *deck = caster->getZones().value(ZoneNames::DECK);
+    // a creature in hand
+    Server_Card *inHand = put(caster, QStringLiteral("Test Bear"), ZoneNames::HAND);
+    Server_Card *spell = put(caster, QStringLiteral("Test Korvec"), ZoneNames::STACK);
+    ASSERT_NE(inHand, nullptr);
+    const int handId = inHand->getId();
+    EXPECT_TRUE(pickAndResolve(caster, spell, handId));
+    EXPECT_EQ(inHand->getZone()->getName(), QLatin1String(ZoneNames::TABLE));
+    // a noncreature in hand stays where it is
+    Server_Card *island = put(caster, QStringLiteral("Test Island"), ZoneNames::HAND);
+    Server_Card *second = put(caster, QStringLiteral("Test Korvec"), ZoneNames::STACK);
+    const int islandId = island->getId();
+    EXPECT_TRUE(pickAndResolve(caster, second, islandId));
+    EXPECT_EQ(island->getZone()->getName(), QLatin1String(ZoneNames::HAND));
+    // the top card of the library, a creature
+    ASSERT_NE(put(caster, QStringLiteral("Test Zombie"), ZoneNames::HAND), nullptr);
+    Server_Card *bear = caster->getZones().value(ZoneNames::HAND)->getCards().first(); // a new card goes in front
+    ASSERT_EQ(bear->getName(), QLatin1String("Test Zombie"));
+    {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(caster->moveCard(ges, caster->getZones().value(ZoneNames::HAND), {&move}, deck, 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *top = deck->getCards().first();
+    ASSERT_EQ(top, bear) << "the zombie is on top of the library";
+    ASSERT_EQ(top->getName(), QLatin1String("Test Zombie"));
+    const int topId = top->getId();
+    Server_Card *third = put(caster, QStringLiteral("Test Korvec"), ZoneNames::STACK);
+    const auto libraryBefore = deck->getCards().size();
+    EXPECT_TRUE(pickAndResolve(caster, third, topId, "Test Zombie"));
+    EXPECT_EQ(table->getCards().size(), 2) << "the bear from hand and the zombie from the library";
+    EXPECT_EQ(deck->getCards().size(), libraryBefore - 1);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::TABLE)) << "the library card itself moved";
 }

@@ -292,10 +292,10 @@ TEST(ChooseDirectionAttack, EnterChoiceAndStaticAreReadable)
     EXPECT_EQ(faceReasons(QString::fromUtf8(kScripts[1][1])), QStringList{});
 }
 
-TEST_F(DirectionAttackTest, RightLetsEachPlayerAttackOnlyTheNextSeat)
+TEST_F(DirectionAttackTest, LeftLetsEachPlayerAttackOnlyTheNextSeat)
 {
     startGame();
-    enterWall("Right");
+    enterWall("Left");
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[1], "Test Bear");
     Server_Card *c = put(players[2], "Test Bear");
@@ -305,10 +305,10 @@ TEST_F(DirectionAttackTest, RightLetsEachPlayerAttackOnlyTheNextSeat)
     EXPECT_TRUE(bad[0].reason.contains("can't attack because of Test Wall")) << bad[0].reason.toStdString();
 }
 
-TEST_F(DirectionAttackTest, LeftGoesTheOtherWay)
+TEST_F(DirectionAttackTest, RightGoesTheOtherWay)
 {
     startGame();
-    enterWall("Left");
+    enterWall("Right");
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[1], "Test Bear");
     EXPECT_TRUE(issues({attack(a, 0, 2), attack(b, 1, 0)}).isEmpty());
@@ -318,7 +318,7 @@ TEST_F(DirectionAttackTest, LeftGoesTheOtherWay)
 TEST_F(DirectionAttackTest, BattleIsNeverBarredButPlaneswalkerIsJudgedByController)
 {
     startGame();
-    enterWall("Right"); // player 0 may attack only player 1
+    enterWall("Left"); // player 0 may attack only player 1
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *siege = put(players[2], "Test Siege");
     Server_Card *walker2 = put(players[2], "Test Walker");
@@ -340,7 +340,7 @@ TEST_F(DirectionAttackTest, BattleIsNeverBarredButPlaneswalkerIsJudgedByControll
 TEST_F(DirectionAttackTest, ConcededSeatIsSkipped)
 {
     startGame();
-    enterWall("Right");
+    enterWall("Left");
     Server_Card *a = put(players[0], "Test Bear");
     players[1]->setConceded(true);
     EXPECT_TRUE(issues({attack(a, 0, 2)}).isEmpty());
