@@ -1,13 +1,14 @@
 /** @file t8_1042_targeted_mana_mill_cost_test.cpp
- *  @brief t8-1042: Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad): t8-1042: Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad)
- *         Uses made-up scripts only.
+ *  @brief t8-1042: Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad):
+ * t8-1042: Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad) Uses made-up
+ * scripts only.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_counter.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -21,10 +22,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>

@@ -8698,7 +8698,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         QStringLiteral("Library"), QStringLiteral("Graveyard"));
                     if (verdict.blocker || verdict.redirector) {
                         millProblem = QStringLiteral("%1 changes where cards go")
-                                             .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName());
+                                          .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName());
                         break;
                     }
                 }
