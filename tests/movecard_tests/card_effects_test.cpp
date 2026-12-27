@@ -3114,6 +3114,7 @@ TEST_F(PromptTest, ChosenCounterModeWithoutAPickIsAGap)
 {
     startGame();
     put(players[1], "Test Insight", ZoneNames::STACK);
+    put(players[1], "Forest", ZoneNames::TABLE); // a mode is offered only when something on the battlefield fits it
     Server_Card *spell = put(players[0], "Test Counter Mode", ZoneNames::STACK);
     const unsigned id = resolveToPrompt(players[0], spell);
     ASSERT_NE(id, 0u);
