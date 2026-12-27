@@ -6020,11 +6020,11 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
         if (!event.damagedFacts.powerKnown) {
             // The excess can't be judged without the toughness, so an ExcessDamage watcher would silently miss it:
             // report it (the planner refuses the same case with "resolve it by hand").
-            gaplog::recordGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
-                              QStringLiteral("ExcessDamage"),
-                              QStringLiteral("the toughness of %1 is not known; resolve it by hand")
-                                  .arg(victim->getName()),
-                              QStringLiteral("offerDamage"));
+            gaplog::recordGap(
+                game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
+                QStringLiteral("ExcessDamage"),
+                QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(victim->getName()),
+                QStringLiteral("offerDamage"));
             continue;
         }
         const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
