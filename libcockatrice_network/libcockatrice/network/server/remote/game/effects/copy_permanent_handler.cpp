@@ -1108,7 +1108,7 @@ void appendTokens(const rules::CopySpec &spec,
                   EffectPlan &out,
                   const std::shared_ptr<CopyTokensEffect> &effect)
 {
-    const QString source = ctx.spell ? ctx.spell->getName() : QString();
+    const QString source = ctx.sourceLabel();
     if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }

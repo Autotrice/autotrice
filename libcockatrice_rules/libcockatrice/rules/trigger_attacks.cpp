@@ -33,6 +33,7 @@ bool AttackTargets::accepts(const Facts &facts) const
                                       : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
                                       : prop == QLatin1String("IsPoisoned")         ? facts.isPoisoned
                                       : prop == QLatin1String("hasInitiative")      ? facts.hasInitiative
+                                      : isLifeProp(prop)                            ? facts.lifeHolds.contains(prop)
                                                                                     : false);
         }
         if (propsHold) {
@@ -40,6 +41,25 @@ bool AttackTargets::accepts(const Facts &facts) const
         }
     }
     return false;
+}
+
+bool AttackTargets::isLifeProp(const QString &prop)
+{
+    static const QRegularExpression form(QStringLiteral("^life(GE|GT|LE|LT)[A-Za-z_][A-Za-z0-9_]*$"));
+    return form.match(prop).hasMatch();
+}
+
+QStringList AttackTargets::lifeProps() const
+{
+    QStringList out;
+    for (const Alternative &alt : alternatives) {
+        for (const QString &prop : alt.props) {
+            if (isLifeProp(prop) && !out.contains(prop)) {
+                out.append(prop);
+            }
+        }
+    }
+    return out;
 }
 
 namespace
@@ -57,7 +77,7 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
     const QString base = words.takeFirst().trimmed();
     out.props = words;
     for (const QString &prop : out.props) {
-        if (!knownProps.contains(prop)) {
+        if (!knownProps.contains(prop) && !AttackTargets::isLifeProp(prop)) {
             return false; // a property the server can't answer: stay manual
         }
     }
@@ -77,6 +97,18 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
         out.who = Who::Opponent;
         return true;
     }
+    // `Opponent.lifeGTX` / `You.lifeLE3`: the player's life against a number or an SVar (the server reads it).
+    if ((head == QLatin1String("Opponent") || head == QLatin1String("You")) && !rest.isEmpty()) {
+        out.kind = Kind::Player;
+        out.who = head == QLatin1String("You") ? Who::You : Who::Opponent;
+        for (const QString &word : rest) {
+            if (!AttackTargets::isLifeProp(word)) {
+                return false;
+            }
+            out.props.append(word);
+        }
+        return true;
+    }
     if (head == QLatin1String("Player")) {
         out.kind = Kind::Player;
         for (const QString &word : rest) {
@@ -85,7 +117,7 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
             } else if (word == QLatin1String("Opponent") || word == QLatin1String("Other")) {
                 out.who = Who::Opponent;
             } else if (word != QLatin1String("Active")) {
-                if (!knownProps.contains(word)) {
+                if (!knownProps.contains(word) && !AttackTargets::isLifeProp(word)) {
                     return false;
                 }
                 out.props.append(word);
@@ -222,7 +254,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     // factsOf fill (server_combat.cpp), after the goad buff or static is in place.
     eventparams::appendSelectorReasons(spec.attackers, spec.unsupported, true);
 
-    if (!parseTargets(trigger.param(targetKey), spec.attacked)) {
+    if (!parseTargets(trigger.param(targetKey), spec.attacked) ||
+        (!spec.declaredBatch && !spec.attacked.lifeProps().isEmpty())) {
+        // a life comparison is read only for the AttackersDeclared batch events, never for Mode$ Attacks
         spec.unsupported.append(prefix + targetKey);
     }
     if (spec.declaredBatch) {

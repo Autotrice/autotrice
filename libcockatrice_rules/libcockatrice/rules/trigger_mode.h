@@ -137,6 +137,7 @@ struct TriggerContext
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
     bool attackedIsPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
     bool attackedHasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
+    QStringList attackedLifeHolds;           ///< the `life<op><X>` properties that hold for the attacked player
     bool attackAlone = false;                ///< the attacker is the only creature declared
     bool firstAttack = false;                ///< this is the attacker's first attack this turn (FirstAttack$)
     bool attackDifferentPlayers = false;     ///< another attacker hit a different player (AttackDifferentPlayers$)

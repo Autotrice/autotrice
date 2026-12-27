@@ -87,6 +87,7 @@ AttackTargets::Facts attackedFactsOf(const TriggerContext &context)
     facts.isEffectSource = context.attackedIsEffectSource;
     facts.isPoisoned = context.attackedIsPoisoned;
     facts.hasInitiative = context.attackedHasInitiative;
+    facts.lifeHolds = context.attackedLifeHolds;
     return facts;
 }
 

@@ -22,6 +22,7 @@
 
 #include <QHash>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -38,6 +39,7 @@
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
@@ -2428,6 +2430,49 @@ void offerTriggers(Server_Game *game,
                         into.attackedHasInitiative =
                             defenderId >= 0 &&
                             game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == defenderId;
+                        // `Opponent.lifeGTX`: the attacked player's life against the number or SVar (read as the
+                        // watcher's controller sees the board, now, when the attack is declared).
+                        into.attackedLifeHolds.clear();
+                        if (defender && prep.face && !isPlaneswalker && !isBattle) {
+                            QStringList lifeProps;
+                            for (const rules::TriggerSpec &lifeSpec : prep.specs) {
+                                for (const QString &prop : lifeSpec.attacks.attacked.lifeProps()) {
+                                    if (!lifeProps.contains(prop)) {
+                                        lifeProps.append(prop);
+                                    }
+                                }
+                            }
+                            if (!lifeProps.isEmpty()) {
+                                const QList<Server_Player *> lifePlayers = serverrules::livePlayers(game);
+                                const rules::BoardView lifeBoard = serverrules::buildBoard(
+                                    lifePlayers, *library, watcher.controller, watcher.card.data(),
+                                    serverrules::anyTypeChangingStatic(lifePlayers, *library));
+                                static const QRegularExpression lifeForm(
+                                    QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(.+)$"));
+                                for (const QString &prop : lifeProps) {
+                                    const QRegularExpressionMatch m = lifeForm.match(prop);
+                                    if (!m.hasMatch()) {
+                                        continue;
+                                    }
+                                    const std::optional<int> against =
+                                        rules::CountExpr::parseAmount(m.captured(2), prep.face->svars)
+                                            .evaluate(lifeBoard);
+                                    if (!against) {
+                                        continue;
+                                    }
+                                    const int life = defender->getLifeTotal();
+                                    const QString op = m.captured(1);
+                                    if (op == QLatin1String("EQ")   ? life == *against
+                                        : op == QLatin1String("NE") ? life != *against
+                                        : op == QLatin1String("GE") ? life >= *against
+                                        : op == QLatin1String("GT") ? life > *against
+                                        : op == QLatin1String("LE") ? life <= *against
+                                                                    : life < *against) {
+                                        into.attackedLifeHolds.append(prop);
+                                    }
+                                }
+                            }
+                        }
                     };
                     fillAttacked(context, event.defenderPlayerId, event.defenderCardId, event.defenderIsPlaneswalker,
                                  event.defenderIsBattle);
