@@ -4612,12 +4612,27 @@ private:
         // Q6b: `ChooseFromDefined$` bounds the pick to the cards a Defined$ value names (`TriggeredCards`,
         // `Remembered`, `ExiledWithSource`...). They may still be in another zone while the chain is planned (an
         // earlier link of this resolve moves them), so they are looked for anywhere.
-        const bool chooseBounded = !spec.chooseFromDefined.isEmpty();
+        // t8-1045: `ChangeType$ Land.IsRemembered | Hidden$ True | GainControl$ True` (Rona, Tolarian Obliterator)
+        // picks among the cards an earlier link remembered, wherever those are (the earlier link only plans its exile),
+        // in any player's zone; the one picked enters under the caster's control. Bounded like `ChooseFromDefined$
+        // Remembered`.
+        const QStringList rememberedAlternatives = spec.changeType.split(QLatin1Char(','));
+        const bool rememberedGainPick =
+            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE) &&
+            spec.gainControl && spec.hidden && spec.chooseFromDefined.isEmpty() && spec.origins.size() == 1 && !who &&
+            !spec.changeType.isEmpty() && !link.has(QStringLiteral("DefinedPlayer")) &&
+            !link.has(QStringLiteral("ValidTgts")) && ctx.remembered &&
+            std::all_of(rememberedAlternatives.cbegin(), rememberedAlternatives.cend(), [](const QString &each) {
+                return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
+            });
+        const bool chooseBounded = !spec.chooseFromDefined.isEmpty() || rememberedGainPick;
         QList<Server_Card *> choosePool;
         if (chooseBounded) {
             QList<EffectTarget> named;
             if (const QString reason = definedresolver::resolveCardsAnywhere(
-                    rules::DefinedSpec::parse(spec.chooseFromDefined), ctx, named);
+                    rules::DefinedSpec::parse(rememberedGainPick ? QStringLiteral("Remembered")
+                                                                 : spec.chooseFromDefined),
+                    ctx, named);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -4858,7 +4873,8 @@ private:
             }
             // The plan is made before anything moves: a remembered card still in the library is one an earlier Mill
             // link is about to put into the graveyard (CR 701.17c).
-            if (rememberedPick && ctx.remembered) {
+            // t8-1045: the remembered cards are already the pool (choosePool), wherever they are now.
+            if (rememberedPick && ctx.remembered && !rememberedGainPick) {
                 // Imprinted cards join the pool here; the facts loop below sets imprintedKnown / isImprinted for them.
                 QList<Server_Card *> named = ctx.remembered->cards;
                 for (Server_Card *card : ctx.remembered->imprinted) {

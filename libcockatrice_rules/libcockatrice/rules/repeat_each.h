@@ -265,12 +265,18 @@ struct RepeatEachPlan
 /// or forgets imprinted cards. When @p zones (server zone names) is not empty the dig's landing zone
 /// (`FoundDestination$`, Hand by default) must be one of them. The parser and the server splice share this check, so
 /// the parser never accepts a pool the splice would refuse.
-inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links, int marker, const QStringList &zones = {})
+inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links,
+                                   int marker,
+                                   const QStringList &zones = {},
+                                   bool typesLoop = false)
 {
     bool produced = false;
     for (int i = 0; i < marker && i < links.size(); ++i) {
         const ScriptAbility &link = links.at(i);
         const bool dig = link.api == QLatin1String("DigUntil");
+        // REPEAT-TYPES: a `RepeatTypesFrom$ ValidLibrary Card.IsImprinted` loop may read the cards a PeekAndReveal
+        // revealed (`ImprintRevealed$`); they stay in the library, so the loop's pool zone must be the library.
+        const bool peek = typesLoop && link.api == QLatin1String("PeekAndReveal");
         for (const auto &param : link.params) {
             const QString &key = param.first;
             const bool off = param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
@@ -278,6 +284,13 @@ inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links, int marker
                 key == QLatin1String("ForgetImprinted") ||
                 (key == QLatin1String("ForgetObjects") && param.second.trimmed() == QLatin1String("Imprinted"))) {
                 if (off) {
+                    continue;
+                }
+                if (peek && key == QLatin1String("ImprintRevealed")) {
+                    if (!zones.isEmpty() && !zones.contains(QStringLiteral("deck"))) {
+                        return false;
+                    }
+                    produced = true;
                     continue;
                 }
                 if (!(dig && key == QLatin1String("ImprintFound"))) {

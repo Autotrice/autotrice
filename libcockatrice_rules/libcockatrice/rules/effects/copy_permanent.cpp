@@ -234,7 +234,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
              spec.defined.isEmpty()) ||
             (copiesTarget && spec.defined.isEmpty() &&
              (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget"))) ||
-            validCloneTarget ||
+            validCloneTarget || spec.clonesChosenOntoAll() ||
             // T5A-COPY-SUBJECT: a subject form names the permanent that becomes the copy (Enchanted, Exiled, a
             // Triggered*LKICopy object); the copied card comes from `Defined$`, `Choices$` or this link's target.
             (CopySpec::isSubjectForm(spec.cloneTarget) && !spec.cloneTargetIsValid &&

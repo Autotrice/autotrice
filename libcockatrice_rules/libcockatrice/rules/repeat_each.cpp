@@ -1430,6 +1430,18 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         plan.over = Over::Types;
         plan.typesFrom = typesFrom;
         parseTypesFrom(typesFrom, plan, r);
+        if (plan.typesValid == QLatin1String("Card.IsImprinted") && !plan.typesFromCast &&
+            plan.zones == QStringList{QStringLiteral("deck")}) {
+            // The pool is the cards this resolve's PeekAndReveal imprinted (`ImprintRevealed$`), still in the library.
+            // The server pauses before the marker and plans one pass per distinct type of those cards. The producer
+            // must be visible among the SVars: the face's own ability line is not, so a loop reached from it (Portent
+            // of Calamity) stays manual here rather than show as automated while the resolver may refuse it.
+            const QList<ScriptAbility> before = withPlayerLoopBodies(linksBefore(link, svars), svars);
+            if (!before.isEmpty() && imprintedPoolSplicable(before, int(before.size()), plan.zones, true)) {
+                plan.deferred = true;
+                plan.fromImprinted = true;
+            }
+        }
     } else if (cards == QLatin1String("Card.ChosenCard")) {
         // Sylvan Library: a pool of exactly the chosen cards is the `DefinedCards$ ChosenCard` loop written as a
         // selector. Zone$ only says where they are (for the order prompt), as on that form.
@@ -2512,7 +2524,7 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
             }
         }
     }
-    if (plan.over == RepeatEachPlan::Over::Types) {
+    if (plan.over == RepeatEachPlan::Over::Types && !plan.fromImprinted) {
         // #2523: the plan reads the pool and the body, but the resolver has no per-type pass list yet and refuses
         // every such link with this same gap key (server_card_effects.cpp), so the loop stays manual until it can.
         reasons << QStringLiteral("repeat:RepeatEach.types");
