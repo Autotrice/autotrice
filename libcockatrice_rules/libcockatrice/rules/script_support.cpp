@@ -4631,6 +4631,8 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     /// as `!earlier.isEmpty()`, passing over `RememberDrawn$` draws (a remembered draw may follow those)
     bool changedBesidesRememberedDraws = false;
+    bool linkSeen = false;   ///< a link of this chain has been read already (of any api)
+    bool headLink = false;   ///< the link being read is the first of the chain (of any api)
     QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
     /// Every earlier link is neutral or puts a literal number of +1/+1 / -1/-1 counters on the source itself. The
@@ -5681,6 +5683,8 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     flow.untalliedDamage = flow.untalliedDamage || linkfacts::dealsUntalliedDamage(ability);
+    flow.headLink = !flow.linkSeen;
+    flow.linkSeen = true;
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
@@ -5750,6 +5754,7 @@ void checkChain(const CardFace &face,
     // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
     // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
     const bool movedBefore = flow.targetMoved; // by the links before this one
+    bool plainBeforeLink = flow.plain;         // the chain ran straight up to this link
     if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
@@ -5874,7 +5879,11 @@ void checkChain(const CardFace &face,
         // T8-678: a Charm that opens the chain is spliced out for the modes the caster chose, so the chain the resolver
         // pauses in is those modes' links read straight down (pausableChain). The Charm itself changes nothing.
         const bool headCharm = api == QLatin1String("Charm") && flow.earlier == QLatin1String("charm");
-        flow.plain = flow.plain && (headCharm || plainBeforePause(api));
+        // t8-1034: a Shuffle that opens the chain keeps it plain, like pausableChain's head-Shuffle exemption.
+        const bool headShuffle =
+            api == QLatin1String("Shuffle") && flow.headLink && opensOptionalRepeatChoice(ability, face.svars);
+        plainBeforeLink = flow.plain;
+        flow.plain = flow.plain && (headCharm || headShuffle || plainBeforePause(api));
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
         // against the hand as the draw will leave it.
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
@@ -6215,6 +6224,33 @@ void checkChain(const CardFace &face,
                 modeLink = bindTempRememberedChooser(modeLink, -1, ability.has(QStringLiteral("TempRemember")));
                 modeFlow.tempChooser = true;
                 modeFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
+            }
+            if (ability.api == QLatin1String("GenericChoice") && oneMode) {
+                // t8-1034: the caster's own choice is asked while the chain is planned, and the picked branch is
+                // spliced in after it, so an optional Repeat heading the branch pauses between its passes like one
+                // in a plain chain (Dance with Calamity). A sibling branch that reads the cards it remembers (the
+                // Play) finds an empty set there when the branch with the loop was not picked.
+                if (isOptionalRepeat(modeLink)) {
+                    // The resolver splices the first branch whose pass matches, not the one picked, so a choice with
+                    // two optional-Repeat branches stays manual: one optional-Repeat branch per choice.
+                    if (optionalRepeatBranchCount(ability, face.svars) > 1) {
+                        reasons.append(QStringLiteral("repeat:choice-two-loops"));
+                    }
+                    // Only the choice that opens the chain, or follows a Shuffle that does, is followed link by link.
+                    // `flow.earlier == shuffle` is what keeps Dance plain: its choice is link 2, so flow.headLink is
+                    // false. It is safe because plainBeforeLink is true only after an exempt head Shuffle
+                    // (opensOptionalRepeatChoice above); paused_pick.h has no plain Shuffle entry otherwise.
+                    modeFlow.plain = plainBeforeLink && (flow.headLink || flow.earlier == QLatin1String("shuffle"));
+                } else if (!modeFlow.remembers && !chainProducesRemembered(name, face.svars)) {
+                    for (const QString &other : modes) {
+                        if (other.trimmed() != name && chainProducesRemembered(other, face.svars) &&
+                            isOptionalRepeat(ScriptAbility::parse(face.svars.value(other.trimmed())))) {
+                            modeFlow.remembers = true;
+                            modeFlow.remembersCards = true;
+                            modeFlow.rememberedPlanned = true;
+                        }
+                    }
+                }
             }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
