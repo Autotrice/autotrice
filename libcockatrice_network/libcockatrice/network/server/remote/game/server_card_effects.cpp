@@ -15708,6 +15708,9 @@ QString runResolveSegment(SegmentContext &seg,
                 // Wither leaves a player's damage alone.
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
+                    if (const QString refused = damage.hitRefusal(p, nullptr, hurtAmount); !refused.isEmpty()) {
+                        return refused;
+                    }
                     if (bodyFirst) {
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
@@ -15934,6 +15937,10 @@ QString runResolveSegment(SegmentContext &seg,
                     } else if (split[i] > 0) {
                         if (!hit[i].player->hasLifeCounter()) {
                             return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        if (const QString refused = damage.hitRefusal(hit[i].player, nullptr, split[i]);
+                            !refused.isEmpty()) {
+                            return refused;
                         }
                         const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
                             game, library, effectDamageSource, effectDamageSourceController, hit[i].player, nullptr,

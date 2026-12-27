@@ -729,12 +729,12 @@ void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int
     for (const ProvenanceLot &lot : lots) {
         SpentProvenance::Source *entry = nullptr;
         for (SpentProvenance::Source &have : out.sources) {
-            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges) {
+            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges && have.spentSvar == lot.spentSvar) {
                 entry = &have;
             }
         }
         if (!entry) {
-            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0});
+            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0, lot.spentSvar});
             entry = &out.sources.last();
         }
         entry->low += qMax(0, used - (pool - lot.count));
@@ -790,7 +790,7 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
             }
             SpentProvenance::Source *entry = nullptr;
             for (SpentProvenance::Source &have : out.sources) {
-                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges) {
+                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges && have.spentSvar == t.spentSvar) {
                     entry = &have;
                 }
             }

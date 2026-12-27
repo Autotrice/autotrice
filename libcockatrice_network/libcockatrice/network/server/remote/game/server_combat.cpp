@@ -2538,6 +2538,17 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     // A replacement or prevention effect the server can't apply may change any of this damage. One that only
     // concerns its own card matters when that card is in the combat.
     if (cmd.assignments_size() == 0) {
+        // Who is dealt the damage is decided later, so the lines are asked about each creature that may deal it.
+        QList<effectsupport::DamageParties> hits;
+        const auto deals = [&](int playerId, int cardId) {
+            hits.append({serverrules::tableCard(game, playerId, cardId), playerId, nullptr, nullptr, true});
+        };
+        for (const CombatAttack &attack : state.getAttacks()) {
+            deals(attack.attackerPlayerId, attack.attackerCardId);
+            for (const auto &blocker : attack.blockers) {
+                deals(blocker.first, blocker.second);
+            }
+        }
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             auto *owner = qobject_cast<Server_Player *>(each);
             Server_CardZone *table =
@@ -2549,8 +2560,16 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
-                    if (spec.kind == rules::ReplacementSpec::Unsupported &&
-                        (spec.events & rules::ReplacementSpec::DamageEvent) && (!spec.selfOnly || participant)) {
+                    if (spec.kind != rules::ReplacementSpec::Unsupported ||
+                        !(spec.events & rules::ReplacementSpec::DamageEvent)) {
+                        continue;
+                    }
+                    const bool concerned =
+                        spec.selfOnly ? participant : std::any_of(hits.cbegin(), hits.cend(), [&](const auto &hit) {
+                            return !effectsupport::damageLineRuledOut(library, spec, owner, permanent,
+                                                                      QStringLiteral("Battlefield"), hit);
+                        });
+                    if (concerned) {
                         refuse(QStringLiteral("%1 has a damage replacement effect; send the damage by hand")
                                    .arg(nameOf(permanent)),
                                owner->getPlayerId(), permanent->getId());

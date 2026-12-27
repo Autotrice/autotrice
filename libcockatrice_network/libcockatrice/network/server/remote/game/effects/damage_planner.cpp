@@ -222,15 +222,23 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
         return QStringLiteral("this spell has %1; resolve it by hand")
             .arg(kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
     }
-    if (!bodyFirst) {
-        if (const effectsupport::EventGateResult gate =
-                effectsupport::eventGate(game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {},
-                                         true, true, nameOf(card), damageApi, QStringLiteral("resolve"));
-            !gate.allowed()) {
-            return gate.reason;
-        }
-    }
+    gateHits = !bodyFirst; // who is hit isn't known yet: hitRefusal asks the lines for each hit
+    gateApi = damageApi;
+    gateSourceKnown = !lastKnown && (!source || source == effectDamageSource);
     return QString();
+}
+
+QString DamagePlanner::hitRefusal(const Server_Player *victim, const Server_Card *victimCard, int amount) const
+{
+    if (!gateHits || amount <= 0) {
+        return {};
+    }
+    const effectsupport::DamageParties hit{gateSourceKnown ? effectDamageSource : nullptr, effectDamageSourceController,
+                                           victim, victimCard};
+    const effectsupport::EventGateResult gate = effectsupport::eventGate(
+        game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true, nameOf(card), gateApi,
+        QStringLiteral("resolve"), nullptr, effectsupport::EventSubject::ofDamage({hit}));
+    return gate.allowed() ? QString() : gate.reason;
 }
 
 void DamagePlanner::nameEventSource(Step &step)
@@ -412,6 +420,9 @@ bool DamagePlanner::divideAmong(const QList<Target> &hit,
 
 QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *battlefield, int amount)
 {
+    if (const QString refused = hitRefusal(battlefield, permanent, amount); !refused.isEmpty()) {
+        return refused;
+    }
     if (leaving.contains(permanent)) {
         return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
             .arg(nameOf(permanent));
@@ -624,6 +635,11 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
 
 QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int hurt)
 {
+    for (const Server_Player *p : to) {
+        if (const QString refused = hitRefusal(p, nullptr, hurt); !refused.isEmpty()) {
+            return refused;
+        }
+    }
     const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (keywordDamage.poison) {
         // #2992: a counter line the server can't apply (Melira, the Living Cure) keeps the damage by hand.
@@ -709,6 +725,10 @@ void DamagePlanner::markPlannedDamage(Server_Card *c, int amount)
 
 QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlefield, int amount)
 {
+    // Before a redirection sends it elsewhere; damageCardDirect asks again for where it ends up.
+    if (const QString refused = hitRefusal(battlefield, permanent, amount); !refused.isEmpty()) {
+        return refused;
+    }
     if (amount > 0 && bodyFirst) {
         // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
         // read the damaged card as `Remembered` when they name `Defined$ ReplacedTarget`.
