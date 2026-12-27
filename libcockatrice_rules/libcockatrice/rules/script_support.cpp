@@ -7530,8 +7530,12 @@ bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigg
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     const bool enters = mode == QLatin1String("ChangesZone") &&
                         trigger.param(QStringLiteral("Destination")) == QLatin1String("Battlefield") &&
-                        trigger.param(QStringLiteral("Origin")) != QLatin1String("Battlefield");
-    const bool phase = mode == QLatin1String("Phase") && (zones.isEmpty() || zones == QLatin1String("Battlefield"));
+                        trigger.param(QStringLiteral("Origin")) != QLatin1String("Battlefield") &&
+                        trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+    // Only "at the beginning of your upkeep": any other step, or a trigger for another player, stays refused.
+    const bool phase = mode == QLatin1String("Phase") && (zones.isEmpty() || zones == QLatin1String("Battlefield")) &&
+                       trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("Upkeep") &&
+                       trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
     if (!enters && !phase) {
         return false;
     }

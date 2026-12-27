@@ -683,6 +683,8 @@ public:
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+        // The taker sits on the side opposite the chosen direction: Left (step +1) takes from the seat before the
+        // holder, Right (step -1) from the seat after it (ControlGainVariantEffect). `size - step` is that seat offset.
         const int towardTaker =
             massTake || spec.randomPlayer ? 0
             : !spec.toOwner ? int(seats.size()) - serverrules::chosenDirectionSeatStep(*ctx.remembered->chosenRight)

@@ -70,6 +70,27 @@ TEST(T8937ChooseDirectionStoredOnSource, TheRuntimeAndTheSupportCheckDecidePerTr
     EXPECT_TRUE(support.abilities[1].reasons.contains("choosedirection:unused"));
 }
 
+TEST(T8937ChooseDirectionStoredOnSource, OnlyTheEntersAndYourUpkeepShapesKeepTheChoice)
+{
+    const auto reasonsFor = [](const QString &trigger) {
+        return reasonsOf(QStringLiteral("Name:Test Shape\nTypes:Enchantment\nT:%1 | Execute$ T1\n"
+                                        "SVar:T1:DB$ ChooseDirection\n"
+                                        "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n")
+                             .arg(trigger));
+    };
+    // The two accepted shapes.
+    EXPECT_EQ(reasonsFor("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self"), QStringList{});
+    EXPECT_EQ(reasonsFor("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You"), QStringList{});
+    // An end-of-turn phase trigger is refused.
+    EXPECT_TRUE(reasonsFor("Mode$ Phase | Phase$ EndOfTurn | ValidPlayer$ You").contains("choosedirection:unused"));
+    // So is an upkeep trigger for every player.
+    EXPECT_TRUE(reasonsFor("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Each").contains("choosedirection:unused"));
+    // So is an enters trigger of some other card.
+    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Other")
+                    .contains("choosedirection:unused"));
+    EXPECT_TRUE(reasonsFor("Mode$ ChangesZone | Destination$ Battlefield").contains("choosedirection:unused"));
+}
+
 // Gameplay: the Barrier keeps the direction on the source, in the real command flow.
 namespace
 {

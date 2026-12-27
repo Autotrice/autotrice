@@ -1371,7 +1371,10 @@ public:
                 const QList<Server_Player *> seats = from ? voteexpand::votersFrom(from, ctx.players) : ctx.players;
                 const int index = seats.indexOf(from);
                 if (index >= 0 && seats.size() > 1) {
-                    const int step = spec.controlledByRelative == QLatin1String("Left") ? 1 : seats.size() - 1;
+                    const int step =
+                        (serverrules::chosenDirectionSeatStep(spec.controlledByRelative == QLatin1String("Right")) +
+                         int(seats.size())) %
+                        int(seats.size());
                     relative = seats.at((index + step) % seats.size());
                 } else {
                     relative = from;
