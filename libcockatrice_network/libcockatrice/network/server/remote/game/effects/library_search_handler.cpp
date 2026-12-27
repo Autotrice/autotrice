@@ -156,6 +156,12 @@ public:
         search = forbidden ? Search::Forbidden : Search::Done;
     }
 
+    /// #4301: the finds a hidden zone keeps (hand or library) are shown to everyone, not only named in the log.
+    void setShowFinds(bool show)
+    {
+        showFinds = show;
+    }
+
     /// Cast-in-search: the library card cast (put on the stack) before the search goes on, or -1.
     void setCastFirst(int cardId)
     {
@@ -220,6 +226,7 @@ public:
         int foundCount = 0;
         int foundId = -1;
         QStringList foundNames;
+        QList<Server_Card *> foundCards;
         for (const int cardId : cardIds) {
             Server_CardZone *from = deck;
             int pos = positionOf(from, cardId);
@@ -274,6 +281,7 @@ public:
             ++foundCount;
             foundId = pickedId;
             foundNames.append(name);
+            foundCards.append(card);
             if (mode == SearchMode::Move && destination == QLatin1String(ZoneNames::TABLE)) {
                 const Server_Card *entered = to->getCard(pickedId);
                 if (tapped && entered && !entered->getTapped()) {
@@ -322,6 +330,19 @@ public:
             }
         }
         const bool found = foundCount > 0;
+
+        // CR 701.20: "reveal it". Sent once the cards are where they go, so clients show them there; before a final
+        // shuffle, so a card left in the library doesn't give away where it ends up.
+        if (showFinds && found && !faceDown) {
+            Server_Player *holder = mode == SearchMode::Remember ? player : receiver;
+            Server_CardZone *zone = mode == SearchMode::Remember ? deck : to;
+            QList<int> shownIds; // a library addresses its cards by position
+            for (const Server_Card *card : std::as_const(foundCards)) {
+                shownIds.append(zone->getType() == ServerInfo_Zone::HiddenZone ? positionOf(zone, card->getId())
+                                                                               : card->getId());
+            }
+            holder->revealCards(zone, foundCards, shownIds, false, -1, false, ges);
+        }
 
         // Undo runs the steps backwards: a card moved before a shuffle is recorded before it (the order comes back
         // first, then the card), while a shuffle before a move is already recorded first (the card comes back first).
@@ -376,6 +397,7 @@ private:
     QString destination;
     bool tapped;
     bool reveal;
+    bool showFinds = false;
     QString source;
     SearchMode mode;
     bool shuffle;
@@ -1436,6 +1458,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
         effect->setSearch(restriction.cantSearch != nullptr);
     }
     effect->setCastFirst(castInSearchId);
+    // Only the search itself reveals; a later link moving cards already found (Cultivate) doesn't repeat it. A card
+    // found to be cast from the library (Sunforger) isn't revealed unless the script says so.
+    effect->setShowFinds(
+        reveal && !fromRemembered && (mode != SearchMode::Move || destination == QLatin1String(ZoneNames::HAND)) &&
+        (mode != SearchMode::Position || !spec.rememberChanged || paramTrue(link, QStringLiteral("Reveal"))));
     out.effects.append(std::move(effect));
     out.effects.append(foundFollowUps); // FoundSearchingLibrary$: each exiled card's follow-up, after the move
     return {};
