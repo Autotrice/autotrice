@@ -4582,9 +4582,6 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
-    /// The API of an earlier link that asks its question when it resolves (a library search): a vote after it is asked
-    /// while the chain is planned, ahead of that question (CR 608.2c), so the chain refuses (slice 995b orders them).
-    QString askedApi;
     /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the
     /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
     /// reaches its link, and only that chooser, paying, is read.
@@ -4635,7 +4632,12 @@ struct ChainFlow
     /// (CR 608.2c) and the resolve does not pause for it, so it stays manual.
     QString exchanged;
     bool paused = false; ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
-    bool plain = true;   ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    /// t8-1039: an earlier link is a move the resolver pauses before (asksExiledCardMove), so the links from it on are
+    /// planned once the links ahead of it have run; writesSinceAskedMove is what that move and the links after it
+    /// write.
+    bool afterAskedMove = false;
+    linkfacts::Writes writesSinceAskedMove;
+    bool plain = true; ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
@@ -5333,15 +5335,18 @@ void checkChain(const CardFace &face,
             // the looked-at card stays in the library (CR 701.20), so it reads the same when the link is planned.
             const bool readsLookedMemory = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Remembered &&
                                            !gate.parentTarget && !flow.chosenMoved;
+            // t8-1039: the links after a move the resolver pauses before are planned once the links ahead of it have
+            // run, so their gates read the board that move and the links after it leave (flow.writesSinceAskedMove).
+            const linkfacts::Writes &gateWrites = flow.afterAskedMove ? flow.writesSinceAskedMove : flow.writes;
             const bool disturbed =
                 !destroyedTargetGate &&
                 linkfacts::conflicts(gate.reads, (readsRecordedMoves || readsLookedMemory) ? flow.writesBesideChosenMove
-                                                                                           : flow.writes);
+                                                                                           : gateWrites);
             const bool afterBoard = disturbed && !flow.board.isEmpty() &&
                                     (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
             const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
                                     !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar),
-                                                            flow.earlierNotMove.isEmpty(), flow.writes);
+                                                            flow.earlierNotMove.isEmpty(), gateWrites);
             gateNeedsGuard = disturbed || xMayChange;
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
             // H6/T5b: a gate on the cards an earlier link remembered: the guard reads the planned set when the step
@@ -5393,7 +5398,10 @@ void checkChain(const CardFace &face,
                 (flow.rememberedPlanned || plansOwnRemembered) && !flow.rememberedPending, flow.remembers);
             if ((disturbed || xMayChange) &&
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
-                  pausesConditionHere)) {
+                  pausesConditionHere ||
+                  // t8-1039: the resolver pauses before this move, so its gate is read on the board the earlier links
+                  // left (a remembered read still needs a producer: condition:Remembered-without-producer below)
+                  (asksExiledCardMove(ability) && (!remembered || flow.remembers)))) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
@@ -5517,12 +5525,18 @@ void checkChain(const CardFace &face,
         // An Optional link the handler does not ask after the gate would prompt before the look ran, so it is not one.
         const bool onlyLooksEarlier = !flow.writesBesideChosenMove.any && !flow.chosenMoved &&
                                       (!ability.has(QStringLiteral("Optional")) || optionalAskedByHandler);
+        // t8-1039: the resolver pauses before a move it asks about once the card is shown (asksExiledCardMove), or
+        // refuses where it can't pause; the earlier links of the chain (the pass's Bookkeeping, Cleanup and Dig) have
+        // run when its gate is read, so the gate reads what they left (CR 608.2c). A Remembered read still needs a
+        // producer in the chain.
+        const bool pausedBefore = asksExiledCardMove(ability);
         const bool rememberedReadable =
             (flow.remembers || storedMemory) &&
-            (rememberedOnlyBySize
-                 ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
-                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
-                       (reread || onlyLooksEarlier));
+            (pausedBefore ||
+             (rememberedOnlyBySize
+                  ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                  : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) &&
+                        (reread || onlyLooksEarlier)));
         if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
@@ -5539,7 +5553,8 @@ void checkChain(const CardFace &face,
         }
         if (!flow.earlier.isEmpty()) {
             const auto stable = [&](const QString &text) {
-                return onlyLooksEarlier || text.isEmpty() || isInteger(text) ||
+                return onlyLooksEarlier || pausedBefore || text.isEmpty() || isInteger(text) ||
+                       (flow.afterAskedMove && linkfacts::svarStableAfter(text, flow.writesSinceAskedMove)) ||
                        text.startsWith(QLatin1String("Number$")) ||
                        (flow.remembers && !flow.rememberedMayMissPlayers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
@@ -5663,6 +5678,22 @@ void checkChain(const CardFace &face,
     }
     flow.writes.add(ability);
     flow.links.append(ability);
+    if (asksExiledCardMove(ability)) {
+        flow.afterAskedMove = true;
+        flow.writesSinceAskedMove = linkfacts::Writes{};
+    }
+    if (flow.afterAskedMove) {
+        const QString askedTo = ability.param(QStringLiteral("Destination")).trimmed();
+        if (asksExiledCardMove(ability) &&
+            (askedTo == QLatin1String("Hand") || askedTo == QLatin1String("Graveyard"))) {
+            // The asked move takes a card out of exile into the hand or graveyard: the library and the battlefield are
+            // left as they were (the generic ChangeZone write is wider than this).
+            flow.writesSinceAskedMove.general.bits |= linkfacts::Hand | linkfacts::Other;
+            flow.writesSinceAskedMove.any = true;
+        } else {
+            flow.writesSinceAskedMove.add(ability);
+        }
+    }
     if (isRecordedChosenMove(ability)) {
         flow.chosenMoved = true;
     }
@@ -5948,9 +5979,6 @@ void checkChain(const CardFace &face,
             flow.writes.merge(subFlow.writes);
             flow.writesBesideChosenMove.merge(subFlow.writes);
         }
-    }
-    if (ability.api == QLatin1String("Vote") && !flow.askedApi.isEmpty()) {
-        reasons.append(QStringLiteral("vote:after-asked-") + flow.askedApi);
     }
     if (ability.api == QLatin1String("Vote")) {
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
@@ -6806,10 +6834,6 @@ void checkChain(const CardFace &face,
     // A RepeatEach whose trailing SubAbility$ is its own RepeatSubAbility$ ends with the loop (checked as its body).
     const QString sub = trailingSubAbilityIsLoopBody(ability) ? QString() : ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
-    if (ability.api == QLatin1String("ChangeZone") && ability.has(QStringLiteral("ChangeType")) &&
-        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
-        flow.askedApi = ability.api; // the zone handler asks which cards to take when the link resolves
-    }
     noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.
