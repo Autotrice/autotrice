@@ -388,6 +388,13 @@ void restoreCardState(Server_Player *owner,
 Server_Card *
 recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges);
 
+/// IMPRINT-TOKENS: `ImprintTokens$ True` on a Token or CopyPermanent link. The @p tokens a CreateTokens step made
+/// join @p source's imprinted set, as Forge's TokenEffectBase does (`host.addImprintedCard`): a set is never cleared
+/// here, only by the script's own `Cleanup | ClearImprinted$`. Only a source on the battlefield holds them. Writes the
+/// undo keys the CreateTokens undo reads into @p undoStep, so undoing the step takes the tokens off again and puts the
+/// earlier set back. Does nothing when no token is added.
+void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, ResolveUndoStep &undoStep);
+
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
 

@@ -2670,7 +2670,9 @@ public:
         // T8-308 s1: each acting player (the caster, or every player for `DefinedPlayer$ Player`) picks X cards of
         // their own across the battlefield, hand (and graveyard) and exiles them together (planChosen reads the
         // battlefield as one more zone of the pool). Only a mandatory pick to exile.
+        // review-G1: the acting players are read as PlayerSpec words: you, every player, or every opponent.
         const QString acrossWho = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const rules::PlayerSpec acrossSpec = rules::PlayerSpec::parse(acrossWho);
         const bool acrossBattlefield =
             !ctx.targeted && spec.defined.isEmpty() && spec.chooser.isEmpty() && !link.has(QStringLiteral("Chooser")) &&
             spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield) &&
@@ -2678,8 +2680,8 @@ public:
             (spec.origins.size() == 2 ||
              (spec.origins.size() == 3 && spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard))) &&
             spec.hasDestination && spec.destination == rules::ZoneMoveSpec::Zone::Exile &&
-            (acrossWho.isEmpty() || acrossWho == QLatin1String("You") || acrossWho == QLatin1String("Player") ||
-             acrossWho == QLatin1String("Opponent") || acrossWho == QLatin1String("Player.Opponent")) &&
+            (acrossWho.isEmpty() || acrossSpec.kind == rules::PlayerSpec::Kind::You ||
+             acrossSpec.kind == rules::PlayerSpec::Kind::Each || acrossSpec.isOpponentsOnly()) &&
             link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
             link.has(QStringLiteral("ChangeNum")) && !spec.tapped && !spec.attacking && !spec.hasLibraryPosition &&
             !spec.reorder && !spec.shuffle && spec.withCountersType.isEmpty() && !spec.atRandom &&
@@ -3436,7 +3438,8 @@ public:
         // t8-941: `DefinedPlayer$ TriggeredPlayer` (Omen Machine, Dimensional Breach): the trigger's player owns the
         // exile pool and makes the pick (the checker reads only that player, with no other chooser).
         if (!useDefined && picking && !ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && spec.hidden &&
-            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+            rules::PlayerSpec::parse(link.param(QStringLiteral("DefinedPlayer"))).kind ==
+                rules::PlayerSpec::Kind::TriggeredPlayer &&
             (spec.chooser.isEmpty() || spec.chooser == QLatin1String("TriggeredPlayer"))) {
             QList<Server_Card *> moved;
             const QString reason =
@@ -4715,16 +4718,12 @@ private:
         // t8-1045: `ChangeType$ Land.IsRemembered | Hidden$ True | GainControl$ True` (Rona, Tolarian Obliterator)
         // picks among the cards an earlier link remembered, wherever those are (the earlier link only plans its exile),
         // in any player's zone; the one picked enters under the caster's control. Bounded like `ChooseFromDefined$
-        // Remembered`.
-        const QStringList rememberedAlternatives = spec.changeType.split(QLatin1Char(','));
+        // Remembered`. The link's shape is the support check's reader (rules::rememberedGainControlPick); the zones
+        // this pick runs for and the resolve's state are checked here.
         const bool rememberedGainPick =
-            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE) &&
-            spec.gainControl && spec.hidden && spec.chooseFromDefined.isEmpty() && spec.origins.size() == 1 && !who &&
-            !spec.changeType.isEmpty() && !link.has(QStringLiteral("DefinedPlayer")) &&
-            !link.has(QStringLiteral("ValidTgts")) && ctx.remembered &&
-            std::all_of(rememberedAlternatives.cbegin(), rememberedAlternatives.cend(), [](const QString &each) {
-                return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
-            });
+            rules::rememberedGainControlPick(link) && origin == QLatin1String(ZoneNames::EXILE) &&
+            destination == QLatin1String(ZoneNames::TABLE) && spec.gainControl && spec.origins.size() == 1 && !who &&
+            !link.has(QStringLiteral("ValidTgts")) && ctx.remembered;
         const bool chooseBounded = !spec.chooseFromDefined.isEmpty() || rememberedGainPick;
         QList<Server_Card *> choosePool;
         if (chooseBounded) {

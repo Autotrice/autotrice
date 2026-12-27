@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_mill_cost.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -34,6 +35,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -96,6 +98,9 @@ const char *kScripts[][2] = {
               "A:AB$ Mana | Cost$ T Mill<1> | Defined$ Targeted | ValidTgts$ Player | Produced$ G\n"},
     {"triad2", "Name:Test Deep Triad\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ Mana | Cost$ T Mill<2> | Defined$ Targeted | ValidTgts$ Player | Produced$ G\n"},
+    {"triadx", "Name:Test Wide Triad\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Mana | Cost$ T Mill<X> | Defined$ Targeted | ValidTgts$ Player | Produced$ G | "
+               "SVar$ X:Count$xPaid\n"},
     {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
                   "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
                   "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | "
@@ -110,6 +115,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Triad", "main");
     deck.addCard("Test Deep Triad", "main");
+    deck.addCard("Test Wide Triad", "main");
     deck.addCard("Test Voidstone", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -396,6 +402,32 @@ TEST_F(T81042TargetedManaMillCostTest, AReplacementOnTheMilledCardsLeavesTheCost
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), exile);
     EXPECT_FALSE(triad->getTapped());
     EXPECT_TRUE(abilityOnStack(players[0])) << "the ability waits for the player to pay by hand";
+}
+
+// Pin (review-G5): a `Mill<X>` cost is never a fixed mill cost: the shared reader skips it, so no path pays it.
+TEST(MillCostReaderTest, MillXIsNotAFixedMillCost)
+{
+    const rules::Cost cost = rules::Cost::parse(QStringLiteral("T Mill<X>"));
+    EXPECT_EQ(serverrules::millCostOf(cost), 0);
+    for (const rules::CostPart &part : cost.parts) {
+        EXPECT_FALSE(serverrules::isMillCostPart(part)) << part.kind.toStdString();
+    }
+    EXPECT_EQ(serverrules::millCostOf(rules::Cost::parse(QStringLiteral("T Mill<2>"))), 2);
+}
+
+// Pin (review-G5): activating an ability whose cost is `Mill<X>` mills nothing; the cost stays the player's.
+TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsNotPaidAndNothingIsMilled)
+{
+    startGame();
+    Server_Card *triad = put(players[0], "Test Wide Triad");
+    ASSERT_NE(triad, nullptr);
+    const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage ges;
+    activate(players[0], triad, ges);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
+    EXPECT_FALSE(triad->getTapped()) << "a cost left to the player is not part-paid";
 }
 
 } // namespace

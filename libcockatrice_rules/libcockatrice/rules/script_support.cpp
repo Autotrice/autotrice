@@ -221,7 +221,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // as Player.NotedFor<name>, and ClearNotedCardsFor$ drops the names. NoteNumber$ stays manual.
         {"Bookkeeping",
          {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility",
-          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor"}},
+          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor",
+          // Set by the resolver when a choice splices the branch: the chooser leaves the other branches' notes.
+          "__DropNotedFor"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -5412,17 +5414,7 @@ void checkChain(const CardFace &face,
                 QString notTheToken;
                 if (gate.reads.selfOnly) {
                     for (const ScriptAbility &earlierLink : flow.links) {
-                        if (earlierLink.api == QLatin1String("Token") ||
-                            earlierLink.api == QLatin1String("TargetOnly") ||
-                            earlierLink.api == QLatin1String("ChoosePlayer") ||
-                            earlierLink.api == QLatin1String("Cleanup") ||
-                            earlierLink.api == QLatin1String("DamageResolve") ||
-                            earlierLink.api == QLatin1String("Nothing")) {
-                            continue;
-                        }
-                        linkfacts::Writes own;
-                        own.add(earlierLink);
-                        if (linkfacts::conflicts(gate.reads, own)) {
+                        if (linkfacts::disturbsBesidesTokens(gate.reads, earlierLink)) {
                             notTheToken = earlierLink.api.toLower();
                             break;
                         }
@@ -5584,13 +5576,13 @@ void checkChain(const CardFace &face,
             // by the trigger event, but the answer is re-read live at resolution (intervening-if), so it is only
             // stable when no earlier link writes life; a change made in response is covered by that live re-read.
             const auto attackedLifeStable = [&flow, &triggerScope](const QString &text) {
-                static const QRegularExpression form(QStringLiteral(
-                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasProperty(life(?:GE|GT|LE|LT)[A-Za-z_]\\w*)$"));
+                static const QLatin1String prefix("PlayerCountDefinedTriggeredAttackedTarget$HasProperty");
                 linkfacts::Reads lifeRead;
                 lifeRead.facts.bits = linkfacts::Life;
-                // The condition must restate one of this trigger's own AttackedTarget$ life comparisons.
-                const QRegularExpressionMatch m = form.match(text.trimmed());
-                return m.hasMatch() && triggerScope.attackedLifeProps.contains(m.captured(1)) &&
+                // The condition must restate one of this trigger's own AttackedTarget$ life comparisons (each one
+                // already passed AttackTargets::isLifeProp, so the life form is not read again here).
+                const QString read = text.trimmed();
+                return read.startsWith(prefix) && triggerScope.attackedLifeProps.contains(read.mid(prefix.size())) &&
                        !linkfacts::conflicts(lifeRead, flow.writes);
             };
             const auto stable = [&](const QString &text) {
@@ -7626,7 +7618,7 @@ void checkTrigger(const CardFace &face,
     }
     // `AttackedTarget$ Opponent.lifeGTX`: the SVar the life is compared with must be one the server can evaluate.
     for (const QString &prop : spec.attacks.attacked.lifeProps()) {
-        const QString operand = prop.mid(6);
+        const QString operand = LifeComparison::parse(prop)->operand; // lifeProps() holds only parsed comparisons
         bool isNumber = false;
         operand.toInt(&isNumber);
         if (!isNumber &&

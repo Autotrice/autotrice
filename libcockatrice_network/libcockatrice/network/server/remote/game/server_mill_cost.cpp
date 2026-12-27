@@ -1,6 +1,7 @@
 #include "server_mill_cost.h"
 
 #include "effect_support.h"
+#include "effects/library_ledger.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -41,20 +42,12 @@ int millableCards(const Server_Player *player)
 const Server_Card *
 millCostChanger(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *player, int amount)
 {
-    const Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK, nullptr) : nullptr;
-    if (!deck) {
+    if (!player) {
         return nullptr;
     }
-    const QList<Server_Player *> players = livePlayers(game);
-    for (int i = 0; i < amount && i < deck->getCards().size(); ++i) {
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(library, players, deck->getCards().at(i), player, player,
-                                       QStringLiteral("Library"), QStringLiteral("Graveyard"));
-        if (verdict.blocker || verdict.redirector) {
-            return verdict.blocker ? verdict.blocker : verdict.redirector;
-        }
-    }
-    return nullptr;
+    // the same per-card read the resolver's Mill step plans with (LibraryLedger), from an empty ledger
+    LibraryLedger ledger;
+    return ledger.millBlocker(library, livePlayers(game), player, amount);
 }
 
 QList<int> millForCost(Server_Player *player, GameEventStorage &ges, int amount)

@@ -5,6 +5,7 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/library_ledger.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/deck_list/tree/inner_deck_list_node.h"
@@ -104,7 +105,6 @@
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
-#include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/choose_spec.h>
@@ -112,6 +112,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -1562,10 +1563,10 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     // the cost and returns the card to hand. Any other move of the card ends it.
     // PLOT-ZONE: the top card of the library is plotted the same way when a PlotZone static allows it.
     const bool fromLibraryTop = startzone->getName() == ZoneNames::DECK && cardStruct.position == 0;
-    if (game->getAutomateCardEffects() &&
-        (startzone->getName() == ZoneNames::HAND || fromLibraryTop) && targetzone->getName() == ZoneNames::EXILE &&
-        startzone->getPlayer() == this && targetzone->getPlayer() == this && !card->getFaceDown() &&
-        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
+    if (game->getAutomateCardEffects() && (startzone->getName() == ZoneNames::HAND || fromLibraryTop) &&
+        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
+        targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
+        !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             if (choice) {
@@ -4208,14 +4209,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         if (game->getAutomateCardEffects()) {
             effectsupport::DrawCheckContext dctx;
             dctx.isCycling = true;
-            const effectsupport::DrawReplacementPlan drawPlan =
-                effectsupport::planDrawReplacement(game, *library, this, 1, dctx, effectsupport::DrawBodies::Allow);
-            if (drawPlan.refusedBy) {
-                gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), drawPlan.refusedBy->getName(), {},
-                                  drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("cycling"));
-                issues << drawPlan.refusalReason;
+            const effectsupport::OutsideDraw drawPlan = effectsupport::planDrawOutside(game, *library, this, dctx);
+            if (drawPlan.kind == effectsupport::OutsideDraw::Refused) {
+                gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), drawPlan.cardName, {}, drawPlan.api,
+                                  drawPlan.reason, QStringLiteral("cycling"));
+                issues << drawPlan.reason;
                 draws = 0;
-            } else if (!drawPlan.outcomes.isEmpty()) {
+            } else if (drawPlan.kind == effectsupport::OutsideDraw::OnStack) {
                 // CY1: a replacement body changes this draw, so it waits on the stack as the ability's own effect
                 // (CR 702.29a) and resolves through the ordinary Draw arm, where the body is run and undone.
                 draws = 0;

@@ -14,6 +14,7 @@
 #include "effects/guarded_effect.h"
 #include "effects/late_repeat.h"
 #include "effects/leave_planner.h"
+#include "effects/library_ledger.h"
 #include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
@@ -6797,7 +6798,25 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
         const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(svarName));
-            return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+            rules::ScriptAbility bound = rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+            if (tempRemember && bound.has(QStringLiteral("NoteCardsFor"))) {
+                // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast left
+                // under another branch's name does not count again (Seize the Spotlight never clears its notes).
+                QStringList others;
+                for (const QString &other : choiceNames) {
+                    const QString siblingName = rules::ScriptAbility::parse(expandFace->svars.value(other.trimmed()))
+                                                    .param(QStringLiteral("NoteCardsFor"))
+                                                    .trimmed();
+                    if (!siblingName.isEmpty() &&
+                        siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                        others << siblingName;
+                    }
+                }
+                if (!others.isEmpty()) {
+                    bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                }
+            }
+            return bound;
         };
         const auto expandBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const TempChooser saved = tempChooser;
@@ -8915,6 +8934,19 @@ ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, Prompt
             state.expandedSvars.insert(it.key(), it.value());
         }
     }
+    return state;
+}
+
+ExpansionState resumeLate(const resolvesegment::SegmentContext &seg,
+                          PromptCursor &prompts,
+                          GameEventStorage &ges,
+                          const RememberedCards &remembered,
+                          int plannedEnergyBase)
+{
+    ExpansionState state = resumeExpansion(seg, prompts, ges);
+    copyLateCounters(seg, state);
+    state.expansionRemembered = remembered;
+    state.plannedEnergyBase = plannedEnergyBase;
     return state;
 }
 
@@ -11751,14 +11783,15 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.tokensPlanned = &tokensPlanned;
     handlerContext.nextTokenGroup = &nextTokenGroup;
     handlerContext.plannedTokenFacts = &plannedTokenFacts;
-    QHash<const Server_Player *, int>
-        milledSoFar; // cards earlier Mill and Draw links of this plan take off each library
-    // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
-    // Discard can ask about them before anything has moved (the library's top cards are known to the server).
-    QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
-    QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
-    effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
-    QSet<const Server_Player *> libraryTouched; // libraries a replacement body may have changed
+    // B4: what earlier Mill and Draw links take off each library and put into each hand (the library's top cards are
+    // known to the server, so a later Discard can ask about them before anything has moved).
+    LibraryLedger libraryLedger;
+    auto &milledSoFar = libraryLedger.milledSoFar;
+    auto &plannedDrawn = libraryLedger.plannedDrawn;
+    auto &libraryBodyRan = libraryLedger.libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
+    auto &libraryTouched = libraryLedger.libraryTouched; // libraries a replacement body may have changed
+    effecthandlers::ChainLibraryUse chainUse;            // #2054: what replacement bodies' Draw and Mill links take
+    handlerContext.libraryPlan = &libraryLedger;
     handlerContext.plannedDrawn = &plannedDrawn;
     handlerContext.libraryTaken = &milledSoFar;
     handlerContext.libraryBodyRan = &libraryBodyRan;
@@ -12357,10 +12390,11 @@ QString runResolveSegment(SegmentContext &seg,
             }
             rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
             lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
-            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
-            lateState.expansionRemembered = remembered;
+            // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             linkexpand::expandLink(lateState, lateLink, 0);
-            seg.answersUsed += lateState.answersTaken; // the votes are answers this segment used
+            linkexpand::commitLate(seg, lateState); // the votes are answers this segment used
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
             }
@@ -12385,21 +12419,15 @@ QString runResolveSegment(SegmentContext &seg,
             lateLink.params.removeIf([](const auto &pair) {
                 return pair.first == QLatin1String("__UnlessLate") || pair.first == QLatin1String("__UnlessLateEach");
             });
-            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
-            lateState.plannedEnergyBase = handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy"));
-            lateState.expansionRemembered = remembered;
-            lateState.unlessPoolLeft = seg.unlessPoolLeft;
-            lateState.unlessGraveTaken = seg.unlessGraveTaken;
-            lateState.unlessQuestions = seg.unlessQuestions;
             linkexpand::expandLink(lateState, lateLink, 0);
+            linkexpand::commitLate(seg, lateState);
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
             }
-            seg.unlessPoolLeft = lateState.unlessPoolLeft;
-            seg.unlessGraveTaken = lateState.unlessGraveTaken;
-            seg.unlessQuestions = lateState.unlessQuestions;
             for (const auto &payment : std::as_const(lateState.unlessPayments)) {
                 Step payStep{Step::Handler, {}, 0};
                 payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
@@ -13516,6 +13544,30 @@ QString runResolveSegment(SegmentContext &seg,
                     !reason.isEmpty()) {
                     return reason;
                 }
+                // __DropNotedFor (set by the choice splice): these players leave the other names first.
+                for (const QString &dropName :
+                     link.param(QStringLiteral("__DropNotedFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    QSet<int> kept = remembered.notedPlanned.contains(dropName.trimmed())
+                                         ? remembered.notedPlanned.value(dropName.trimmed())
+                                         : handlerContext.game->notedPlayers(dropName.trimmed());
+                    QList<int> dropped;
+                    for (const Server_Player *each : noting) {
+                        if (kept.remove(each->getPlayerId())) {
+                            dropped.append(each->getPlayerId());
+                        }
+                    }
+                    if (dropped.isEmpty()) {
+                        continue;
+                    }
+                    remembered.notedPlanned.insert(dropName.trimmed(), kept);
+                    QList<int> keptList = kept.values();
+                    std::sort(keptList.begin(), keptList.end());
+                    Step dropStep{Step::Handler, {}, 0};
+                    dropStep.effect =
+                        effecthandlers::makeNotedPlayersEffect(handlerContext.game, dropName.trimmed(), keptList, true);
+                    steps.append(dropStep);
+                    ++supportedEffects;
+                }
                 const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
                 QSet<int> now = remembered.notedPlanned.contains(noteName)
                                     ? remembered.notedPlanned.value(noteName)
@@ -13967,7 +14019,26 @@ QString runResolveSegment(SegmentContext &seg,
                             parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
                             (parsed.api == QLatin1String("ChangeZone") &&
                              parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
-                    spliced.append(rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember));
+                    rules::ScriptAbility bound =
+                        rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
+                    if (tempRemember && links == 0 && bound.has(QStringLiteral("NoteCardsFor"))) {
+                        // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
+                        // left under another branch's name does not count again (Seize the Spotlight never clears).
+                        QStringList others;
+                        for (const QString &other : choiceNames) {
+                            const rules::ScriptAbility sibling =
+                                rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
+                            const QString siblingName = sibling.param(QStringLiteral("NoteCardsFor")).trimmed();
+                            if (!siblingName.isEmpty() &&
+                                siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                                others << siblingName;
+                            }
+                        }
+                        if (!others.isEmpty()) {
+                            bound.params.append({QStringLiteral("__DropNotedFor"), others.join(QLatin1Char(','))});
+                        }
+                    }
+                    spliced.append(bound);
                     key = parsed.param(QStringLiteral("SubAbility")).trimmed();
                 }
                 if (gatedOnImprinted && spent) {
@@ -14604,14 +14675,12 @@ QString runResolveSegment(SegmentContext &seg,
                         continue; // draws nothing: no step, nothing to undo
                     }
                 }
-                effectsupport::DrawCheckContext dctx;
+                // #2054: the cards replacement bodies planned earlier draw and mill count too.
+                effectsupport::DrawCheckContext dctx =
+                    libraryLedger.checkFor(p, chainUse.drawn.value(p), chainUse.milled.value(p));
                 dctx.isCycling = card->isOfferedTrigger() &&
                                  card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                                  card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
-                // #2054: the cards replacement bodies planned earlier draw and mill count too.
-                dctx.handSizeDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
-                dctx.librarySizeDelta = -milledSoFar.value(p) - chainUse.drawn.value(p) - chainUse.milled.value(p);
-                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
                 const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                     game, library, p, drawnHere, dctx, effectsupport::DrawBodies::Allow);
                 if (drawPlan.refusedBy) {
@@ -14622,14 +14691,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 const auto planDrawBy = [&](Server_Player *who, int amount) {
-                    Server_CardZone *whoDeck = who == p ? deck : who->getZones().value(ZoneNames::DECK);
-                    const int already = milledSoFar.value(who);
-                    const int size = whoDeck ? int(whoDeck->getCards().size()) : 0;
-                    const int taken = qMax(0, qMin(amount, size - already));
-                    for (int i = 0; i < taken; ++i) {
-                        plannedDrawn[who].append(whoDeck->getCards().at(already + i));
-                    }
-                    milledSoFar[who] = already + taken;
+                    libraryLedger.noteDrawn(who, amount);
                     Step drawStep{Step::Draw, {who}, amount};
                     drawStep.reveal = revealDrawn;
                     steps.append(drawStep);
@@ -16930,41 +16992,17 @@ QString runResolveSegment(SegmentContext &seg,
                         combat::offerBlockTriggers(game, library, ges, changes);
                     }
                 }
-                if (step.imprintOnSource && !undoStep.createdTokenIds.isEmpty() && sourcePermanent &&
-                    sourcePermanent->getZone() &&
-                    sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                    // IMPRINT-TOKENS: the made tokens are imprinted on the source permanent (Defined$ Imprinted).
-                    // Each resolve imprints its own tokens only: tokens an earlier resolve imprinted stop being the
-                    // source's imprinted set, so a later `Defined$ Imprinted` link never reaches them again (a grant
-                    // given twice would trigger them twice, CR 611.2c). Undo puts the earlier set back.
-                    const QList<Server_Card *> earlier = sourcePermanent->getImprintedCards();
-                    QList<Server_Card *> imprinted;
-                    QVariantList imprintedIds;
+                if (step.imprintOnSource) {
+                    // IMPRINT-TOKENS: the made tokens join the source permanent's imprinted set (Defined$ Imprinted),
+                    // the policy CopyPermanent shares (effectsupport::imprintMadeTokens). Undo puts the earlier set
+                    // back.
+                    QList<Server_Card *> tokens;
                     for (int tokenId : undoStep.createdTokenIds) {
                         if (Server_Card *token = table->getCard(tokenId)) {
-                            if (!imprinted.contains(token)) {
-                                imprinted.append(token);
-                            }
-                            imprintedIds.append(tokenId);
+                            tokens.append(token);
                         }
                     }
-                    if (!imprintedIds.isEmpty()) {
-                        QVariantList earlierPlayerIds;
-                        QVariantList earlierCardIds;
-                        for (Server_Card *each : earlier) {
-                            if (each->getZone() && each->getZone()->getPlayer()) {
-                                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
-                                earlierCardIds.append(each->getId());
-                            }
-                        }
-                        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
-                        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
-                        sourcePermanent->setImprintedCards(imprinted);
-                        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
-                                             sourcePermanent->getZone()->getPlayer()->getPlayerId());
-                        undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
-                        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
-                    }
+                    effectsupport::imprintMadeTokens(sourcePermanent, tokens, undoStep);
                 }
                 if (!step.rememberExiledOnTokens.isEmpty()) {
                     // TokenRemembered$ ExiledCards: each token remembers the cards the cost exiled. Undo removes the

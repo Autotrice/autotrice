@@ -8786,7 +8786,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     Server_Card *loyaltySource = nullptr;
     int loyaltyDelta = 0;
     QString loyaltyProblem;
-    loyaltyProblem = millProblem;
     if (spell->isOfferedAbility() && !request.hasCost) {
         // LOYALTY-X: `SubCounter<X/LOYALTY>`; the announced X is the number of counters paid and the effect's X.
         const bool loyaltyX = !cost.loyaltyDelta().has_value() && cost.hasLoyaltyX() && cost.mana.xCount() == 0;
@@ -9006,6 +9005,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
         payNow = false;
     }
+    if (!millProblem.isEmpty()) {
+        // a refused Mill<N> cost is a card move, not a counter change: the hint names the cost
+        result.issues << millProblem + QStringLiteral("; pay the mill cost by hand");
+        payNow = false;
+    }
     if (!selfCostProblem.isEmpty()) {
         result.issues << selfCostProblem;
         payNow = false;
@@ -9120,7 +9124,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if ((hasConvoke || hasImprovise || hasDelve || hasHandExile) && !request.convokeAnswered && convokeCount == 0 &&
         handExileIds.isEmpty() && !request.preview && !request.hasPayment && !altNeeded.needed && !altPickSpec &&
         !behold && costProblems.isEmpty() && library && table && !result.costMayChange && loyaltyProblem.isEmpty() &&
-        harmonizeTapId < 0) {
+        millProblem.isEmpty() && harmonizeTapId < 0) {
         CostPayResult::AltPickNeeded convokeNeeded;
         if (hasConvoke) {
             for (Server_Card *candidate : table->getCards()) {
