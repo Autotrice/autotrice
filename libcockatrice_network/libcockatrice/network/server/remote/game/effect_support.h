@@ -405,6 +405,10 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
 /// hand.
 [[nodiscard]] bool serverIsMovingCards();
 
+/// The card with @p id in @p zone, searched by id (a library addresses its cards by position, not id). Null when
+/// @p zone is null, @p id is negative or no card has it.
+[[nodiscard]] Server_Card *cardInZone(const Server_CardZone *zone, int id);
+
 /// The key of a prompt option that stands for @p card: "p<player>c<card id>", with the player whose zone holds it. Card
 /// ids are only unique per player, so a prompt that can list several players' cards must not key them by id alone.
 [[nodiscard]] QString cardOptionKey(const Server_Card *card);

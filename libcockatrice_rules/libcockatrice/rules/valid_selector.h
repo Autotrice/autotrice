@@ -1153,6 +1153,10 @@ private:
 /// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
 ValidSelector keywordQualitySelector(const QString &quality);
 
+/// The permanent card types (CR 110.4, 205.2a): the card types a permanent can have. Kindred is a card type but not
+/// one of these; an instant or sorcery card is not a permanent.
+const QStringList &permanentTypeWords();
+
 /// CR 205.3d: true when @p word is one of the official creature subtypes (Elf, Human, ...), so a board read can
 /// count the most prominent creature type.
 bool isCreatureTypeWord(const QString &word);

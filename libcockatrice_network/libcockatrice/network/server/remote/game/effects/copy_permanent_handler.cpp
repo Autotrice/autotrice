@@ -2196,20 +2196,6 @@ QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     return {};
 }
 
-/// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's event
-/// or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the chain. A
-/// value of the target needs this link to target a permanent. Keep in step with rules/effects/copy_permanent.cpp.
-bool countIsComputable(const rules::CopySpec &spec)
-{
-    const rules::CountExpr &n = spec.numCopiesExpr;
-    const bool targetsPermanent = !spec.validTgts.isEmpty() && !spec.targetsController();
-    return n.isSupported() && (!n.usesTarget() || targetsPermanent) && !n.usesParentTarget() &&
-           !n.usesTriggerRememberedCmc() && !n.usesTriggerLifeAmount() && !n.usesTriggerDamageAmount() &&
-           !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
-           !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
-           !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
-}
-
 class CopyHandler : public EffectHandler
 {
 public:
@@ -2329,7 +2315,7 @@ public:
                 spec.duration == rules::CopySpec::Duration::UntilYourNextTurn ||
                 spec.duration == rules::CopySpec::Duration::UntilUnattached ||
                 spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay))) ||
-            (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
+            (spec.numCopiesIsExpr && !spec.numCopiesComputable()) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (spec.mustAttackPlayer &&

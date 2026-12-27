@@ -153,17 +153,6 @@ QString withoutMathSuffix(const QString &text)
     return base;
 }
 
-/// The zone a `Valid<Zone>` count reads: `Count$Valid` counts the battlefield, `Count$ValidExile` exile, and so on.
-/// Empty when the suffix names no zone.
-QString countedZone(const QString &validSuffix)
-{
-    static const QSet<QString> zones = {"Exile", "Hand", "Graveyard", "Library", "Command", "Stack"};
-    if (validSuffix.isEmpty() || validSuffix == QLatin1String("Battlefield")) {
-        return QStringLiteral("Battlefield");
-    }
-    return zones.contains(validSuffix) ? validSuffix : QString();
-}
-
 /// What a check body is read against: the face's SVars, what the pass writes, and where it puts the planned sets.
 struct CheckRead
 {
