@@ -169,6 +169,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_1018_convoke_colorless_pip_test
     t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
     t8_dice_cost_roll_x_p2_test
