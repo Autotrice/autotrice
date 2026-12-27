@@ -11290,7 +11290,8 @@ QString runResolveSegment(SegmentContext &seg,
     {
         Server_Game *game;
         bool previous;
-        TriggeredScope(Server_Game *_game, bool triggered) : game(_game), previous(_game && _game->isResolvingTriggered())
+        TriggeredScope(Server_Game *_game, bool triggered)
+            : game(_game), previous(_game && _game->isResolvingTriggered())
         {
             if (game) {
                 game->setResolvingTriggered(triggered);
@@ -16553,11 +16554,10 @@ QString runResolveSegment(SegmentContext &seg,
         Step step = plannedLeave;
         if (game->isResolvingTriggered() && step.destination == QLatin1String(ZoneNames::EXILE)) {
             for (auto it = step.cards.begin(); it != step.cards.end(); ++it) {
-                it.value().erase(std::remove_if(it.value().begin(), it.value().end(),
-                                                [&](Server_Card *moved) {
-                                                    return !serverrules::canExile(moved, caster, true);
-                                                }),
-                                 it.value().end());
+                it.value().erase(
+                    std::remove_if(it.value().begin(), it.value().end(),
+                                   [&](Server_Card *moved) { return !serverrules::canExile(moved, caster, true); }),
+                    it.value().end());
             }
         }
         resolvearms::runLeaveStep(

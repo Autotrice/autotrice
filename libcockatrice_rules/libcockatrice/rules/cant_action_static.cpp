@@ -191,7 +191,8 @@ CantDiscardStatic CantDiscardStatic::parse(const ScriptAbility &ability)
 CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
 {
     CantSacrificeStatic out;
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || (ability.api != QLatin1String("CantSacrifice") && ability.api != QLatin1String("CantExile"))) {
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (ability.api != QLatin1String("CantSacrifice") && ability.api != QLatin1String("CantExile"))) {
         return out;
     }
     out.present = true;

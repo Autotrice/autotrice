@@ -179,7 +179,9 @@ namespace
 /// True when a `ValidCause$ Triggered.YouCtrl` static controlled by @p controller covers the cause: a triggered ability
 /// (named by @p causeTriggered, or the one resolving now) that @p controller controls. The causing player is
 /// @p causePlayer, or the controller of the effect resolving now.
-bool triggeredByController(const Server_Game *game, bool causeTriggered, const Server_Player *causePlayer,
+bool triggeredByController(const Server_Game *game,
+                           bool causeTriggered,
+                           const Server_Player *causePlayer,
                            const Server_Player *controller)
 {
     if (!causeTriggered && !game->isResolvingTriggered()) {
