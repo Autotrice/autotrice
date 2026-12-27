@@ -441,9 +441,14 @@ TEST_F(T81047RepeatEachTypesResolverTest, AMultiTypeCardCountsForEachOfItsTypes)
         GameEventStorage done;
         ASSERT_EQ(answer(p, game->getPendingResolve()->promptId, 0, done), Response::RespOk);
     }
-    EXPECT_EQ(offered, (QList<int>{2, 2, 1}));
+    EXPECT_EQ(offered, (QList<int>{2, 1, 1})) << "a card an earlier pass picked is not offered again";
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_GE(int(names(p, ZoneNames::HAND).size()), int(handBefore.size()) + 2);
+    QStringList expectedHand = handBefore;
+    expectedHand << "Test Golem" << "Test Bear" << "Test Plains";
+    QStringList handNow = names(p, ZoneNames::HAND);
+    expectedHand.sort();
+    handNow.sort();
+    EXPECT_EQ(handNow, expectedHand) << "three distinct cards reach the hand";
 }
 
 // The dump must only call the types loop automated for shapes the resolver can plan: a PeekAndReveal on the face line

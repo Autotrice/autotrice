@@ -12747,7 +12747,12 @@ QString runResolveSegment(SegmentContext &seg,
                 for (int typePass = 0; typePass < types.size(); ++typePass) {
                     for (rules::ScriptAbility eachLink : plan.chain) {
                         for (auto &pair : eachLink.params) {
+                            const bool framesType = pair.second.contains(chosenTypeWord);
                             pair.second.replace(chosenTypeWord, types.at(typePass));
+                            // CR 608.2c: a card an earlier pass picked is not offered for another type.
+                            if (framesType && typePass > 0 && pair.first == QLatin1String("Choices")) {
+                                pair.second += QStringLiteral("+!IsRemembered");
+                            }
                         }
                         typeSpliced.append(eachLink);
                         typePassOf.append(typePass);
