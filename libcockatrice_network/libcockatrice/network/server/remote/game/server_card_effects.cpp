@@ -19,6 +19,7 @@
 #include "effects/minigame_expand.h"
 #include "effects/replacement_body.h"
 #include "effects/resolve_arms.h"
+#include "effects/resolve_step.h"
 #include "effects/secret_number_expand.h"
 #include "effects/token_replace.h"
 #include "effects/vote_expand.h"
@@ -48,6 +49,7 @@
 #include "server_unless_cost.h"
 
 #include <QHash>
+#include <QList>
 #include <QMap>
 #include <QPair>
 #include <QRegularExpression>
@@ -104,19 +106,15 @@
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <tuple>
 #include <utility>
-#include "effects/resolve_step.h"
-#include <QList>
-#include <memory>
 
 // RESOLVER-SPLIT: the enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
 // enter as one batch (CR 616.1: they are one event), so their enter plans wait in the TokenBatcher and commit together
 // once the last pass has made its tokens. Any other Token link commits its plan at once.
-
-
 
 namespace resolvearms
 {
@@ -767,7 +765,6 @@ inline QString planTokenArm(PlanArmContext &arm,
 }
 
 } // namespace resolvearms
-
 
 namespace
 {
