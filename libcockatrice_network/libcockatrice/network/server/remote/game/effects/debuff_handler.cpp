@@ -216,7 +216,7 @@ public:
             }
         } else {
             Server_Card *card = ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+            if (!serverrules::onBattlefield(card)) {
                 return QStringLiteral("the permanent is not on the battlefield; do it by hand");
             }
             subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});

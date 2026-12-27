@@ -2121,8 +2121,7 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const CombatBlockSnapshot *snapshot)
 {
     auto onBattlefield = [](const Server_Card *c) {
-        return c && c->getZone() && c->getZone()->getPlayer() &&
-               c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return serverrules::onBattlefield(c) && c->getZone()->getPlayer();
     };
     auto keyOf = [](const Server_Card *c) { return qMakePair(c->getZone()->getPlayer()->getPlayerId(), c->getId()); };
     if (!onBattlefield(card)) {
@@ -4309,9 +4308,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             return *tableMutable;
         };
-        auto onTable = [](const Server_Card *c) {
-            return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-        };
+        auto onTable = [](const Server_Card *c) { return serverrules::onBattlefield(c); };
         // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
                                    rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
