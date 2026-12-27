@@ -187,8 +187,6 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
-    /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
-    bool megamorphRecorded = false;
     /// PayCost (ROOM-UNLOCK): the payment unlocked a door of Room `cardId`; undoing it puts the door list
     /// `doorsBefore` and the active face `doorFaceBefore` back, while the door is still unlocked.
     bool unlockedRecorded = false;
@@ -197,8 +195,8 @@ struct ManaRecord
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
     /// `ignoredControllerId`; undoing it restores them, while that is unused.
     int ignoredControllerId = -1;
-    /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
-    /// payment takes them off again (one unit with the turn-down).
+    /// PayCost (T8-412): the counters `cardId` got as it turned up (a `Event$ TurnFaceUp` replacement, Megamorph);
+    /// undoing the payment takes them off again (one unit with the turn-down).
     QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
         false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it

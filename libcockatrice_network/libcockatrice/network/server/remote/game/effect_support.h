@@ -600,6 +600,9 @@ struct CounterPlacement
     QSet<const Server_Card *> entering;
     /// The caller puts a number fixed now, so a line the server could apply later blocks as well.
     bool amountFixed = false;
+    /// A rule of the game puts them, not an effect (a Saga's lore counter each turn): "if an effect would put" lines
+    /// (`EffectOnly$ True`, Doubling Season) leave them alone.
+    bool byGameRule = false;
 };
 
 /// #4372: the card whose line keeps @p placement by hand: a counter line the server can't apply that is, or may be,
@@ -638,6 +641,11 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                          int count,
                          const Server_Player *sourceController,
                          const QSet<const Server_Card *> &entering = {});
+/// The same for a placement on a card that says more than who puts the counters.
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const CounterPlacement &placement,
+                         int count);
 
 /// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
 /// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,

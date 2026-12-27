@@ -249,6 +249,21 @@ const char *kScripts[][2] = {
     {"barbara", "Name:Test Barbara\nManaCost:1 W\nTypes:Legendary Creature Human\nPT:1/3\n"
                 "S:Mode$ Continuous | Affected$ Saga.YouCtrl | AddKeyword$ Read ahead | Description$ x\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"doubling_season",
+     "Name:Doubling Season\nManaCost:4 G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+     "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"vorinclex",
+     "Name:Vorinclex, Monstrous Raider\nManaCost:4 G G\nTypes:Legendary Creature Phyrexian Praetor\nPT:6/6\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+     "Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Twice\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
+     "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+     "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+     "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
     // Urza's Saga's chapters under another name (#2074, #2075).
     {"construct_saga",
      "Name:Test Construct Saga\nManaCost:no cost\nTypes:Enchantment Land Saga\n"
@@ -296,6 +311,8 @@ std::string makeDeck(bool withBinding)
                              "Test Trinket",
                              "Test White Trinket",
                              "Test Prophecy",
+                             "Doubling Season",
+                             "Vorinclex, Monstrous Raider",
                              "Test Named Spell",
                              "Test Named Spell",
                              "Test Other Spell"}) {
@@ -810,6 +827,45 @@ TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterOnlyToSagasWithChaptersLeft
     EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), saga);
     // The opponent's turn offers this player nothing.
     EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+// #4451: the turn's lore counter is a turn-based action, not an effect (CR 714.3c, 703.4f, 609.1), so Doubling Season
+// ("if an effect would put") leaves it alone. Vorinclex ("if an opponent would put") doesn't care who or what puts it.
+TEST_F(SagaChaptersTest, TheTurnsLoreCounterMeetsOnlyTheLinesAboutMoreThanEffects)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(lore(saga), 1);
+    ASSERT_NE(enter(players[0], "Doubling Season"), nullptr);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 2);
+
+    ASSERT_NE(enter(players[1], "Vorinclex, Monstrous Raider"), nullptr);
+    ASSERT_EQ(phase(players[0], 2), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 2) << "half of one, rounded down";
+}
+
+// The other side: the lore counter a Saga enters with comes from its own replacement effect (CR 714.3a, 614.1c), so
+// Doubling Season makes it two. Your own Vorinclex doubles both kinds.
+TEST_F(SagaChaptersTest, TheEnteringLoreCounterIsAnEffect)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Doubling Season"), nullptr);
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_EQ(lore(saga), 2);
+}
+
+TEST_F(SagaChaptersTest, YourVorinclexDoublesTheTurnsLoreCounter)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_NE(enter(players[0], "Vorinclex, Monstrous Raider"), nullptr);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 3) << "1 + 2";
 }
 
 TEST_F(SagaChaptersTest, TheMainPhaseAddsALoreCounterToASagaWhoseCountersWereAllRemoved)
