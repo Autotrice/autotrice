@@ -16930,41 +16930,17 @@ QString runResolveSegment(SegmentContext &seg,
                         combat::offerBlockTriggers(game, library, ges, changes);
                     }
                 }
-                if (step.imprintOnSource && !undoStep.createdTokenIds.isEmpty() && sourcePermanent &&
-                    sourcePermanent->getZone() &&
-                    sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                    // IMPRINT-TOKENS: the made tokens are imprinted on the source permanent (Defined$ Imprinted).
-                    // Each resolve imprints its own tokens only: tokens an earlier resolve imprinted stop being the
-                    // source's imprinted set, so a later `Defined$ Imprinted` link never reaches them again (a grant
-                    // given twice would trigger them twice, CR 611.2c). Undo puts the earlier set back.
-                    const QList<Server_Card *> earlier = sourcePermanent->getImprintedCards();
-                    QList<Server_Card *> imprinted;
-                    QVariantList imprintedIds;
+                if (step.imprintOnSource) {
+                    // IMPRINT-TOKENS: the made tokens join the source permanent's imprinted set (Defined$ Imprinted),
+                    // the policy CopyPermanent shares (effectsupport::imprintMadeTokens). Undo puts the earlier set
+                    // back.
+                    QList<Server_Card *> tokens;
                     for (int tokenId : undoStep.createdTokenIds) {
                         if (Server_Card *token = table->getCard(tokenId)) {
-                            if (!imprinted.contains(token)) {
-                                imprinted.append(token);
-                            }
-                            imprintedIds.append(tokenId);
+                            tokens.append(token);
                         }
                     }
-                    if (!imprintedIds.isEmpty()) {
-                        QVariantList earlierPlayerIds;
-                        QVariantList earlierCardIds;
-                        for (Server_Card *each : earlier) {
-                            if (each->getZone() && each->getZone()->getPlayer()) {
-                                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
-                                earlierCardIds.append(each->getId());
-                            }
-                        }
-                        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
-                        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
-                        sourcePermanent->setImprintedCards(imprinted);
-                        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
-                                             sourcePermanent->getZone()->getPlayer()->getPlayerId());
-                        undoStep.data.insert(QStringLiteral("imprintSourceId"), sourcePermanent->getId());
-                        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
-                    }
+                    effectsupport::imprintMadeTokens(sourcePermanent, tokens, undoStep);
                 }
                 if (!step.rememberExiledOnTokens.isEmpty()) {
                     // TokenRemembered$ ExiledCards: each token remembers the cards the cost exiled. Undo removes the

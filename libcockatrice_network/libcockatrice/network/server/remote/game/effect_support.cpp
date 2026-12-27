@@ -2459,6 +2459,40 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
 }
 
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`.
+void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, ResolveUndoStep &undoStep)
+{
+    if (!source || tokens.isEmpty() || !source->getZone() ||
+        source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !source->getZone()->getPlayer()) {
+        return;
+    }
+    const QList<Server_Card *> earlier = source->getImprintedCards();
+    QList<Server_Card *> imprinted = earlier;
+    QVariantList imprintedIds;
+    for (Server_Card *token : tokens) {
+        if (token && !imprinted.contains(token)) {
+            imprinted.append(token);
+            imprintedIds.append(token->getId());
+        }
+    }
+    if (imprintedIds.isEmpty()) {
+        return;
+    }
+    QVariantList earlierPlayerIds;
+    QVariantList earlierCardIds;
+    for (Server_Card *each : earlier) {
+        if (each->getZone() && each->getZone()->getPlayer()) {
+            earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
+            earlierCardIds.append(each->getId());
+        }
+    }
+    source->setImprintedCards(imprinted);
+    undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
+    undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
+    undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"), source->getZone()->getPlayer()->getPlayerId());
+    undoStep.data.insert(QStringLiteral("imprintSourceId"), source->getId());
+    undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
+}
+
 QString forgeZone(const QString &zone)
 {
     return rules::forgeWordOf(zone);
