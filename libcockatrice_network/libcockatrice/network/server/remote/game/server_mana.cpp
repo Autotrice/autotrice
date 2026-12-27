@@ -104,11 +104,28 @@ void applyUpgrades(Server_Game *game,
     }
 }
 
+/// A face-down permanent has no abilities of its own, but a type change that makes it a land with a basic land type
+/// (Yedora, Grave Gardener's "Forest land") gives it that type's intrinsic mana ability (CR 305.6).
+bool faceDownBasicLand(Server_Game *game, const Server_Card *card)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (!game || !card->getFaceDown() || !zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
+        return false;
+    }
+    QStringList types{QStringLiteral("Creature")};
+    if (!game->eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
+        return false;
+    }
+    return types.contains(QStringLiteral("Land"));
+}
+
 QList<rules::ManaAbility> everyManaAbilityOf(Server_Game *game,
                                              const rules::CardScriptLibrary &library,
                                              const Server_Card *card,
-                                             const rules::CardFace &face)
+                                             const rules::CardFace &printedFace)
 {
+    static const rules::CardFace bareFace;
+    const rules::CardFace &face = card->getFaceDown() ? bareFace : printedFace;
     const AbilityLoss loss =
         (game && game->getAutomateCardEffects()) ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
@@ -147,7 +164,7 @@ QList<rules::ManaAbility> everyManaAbilityOf(Server_Game *game,
     // CONT-GRANTS-4: an Animate's type change (layer 4) decides the intrinsic land abilities too (CR 305.6/305.7): a
     // basic land type it removes takes its ability away, one it adds gives it.
     const Server_CardZone *zone = card->getZone();
-    if (card->getFaceDown() || !zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
+    if (!zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
         return result;
     }
     QStringList types = printed;
@@ -2036,12 +2053,12 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         {
             ResolveRecord shieldRecord;
             // CR 615.12: damage that can't be prevented ignores the shield, which is not spent.
-            const bool unpreventable = effectsupport::damageCantBePrevented(game, library, source,
-                                                                            player->getPlayerId(), false, nullptr);
-            const int prevented =
-                unpreventable ? 0
-                              : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord, ges,
-                                                                 player->getPlayerId(), source, &library);
+            const bool unpreventable =
+                effectsupport::damageCantBePrevented(game, library, source, player->getPlayerId(), false, nullptr);
+            const int prevented = unpreventable
+                                      ? 0
+                                      : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord,
+                                                                         ges, player->getPlayerId(), source, &library);
             if (!shieldRecord.steps.isEmpty()) {
                 if (!checked.record.riderRecord) {
                     checked.record.riderRecord = std::make_shared<ResolveRecord>();
@@ -2112,16 +2129,22 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (!serverrules::exists(card)) {
         return refused(QStringLiteral("%1 is phased out").arg(card->getName())); // PHASING
     }
-    if (card->getFaceDown()) {
+    const bool bareLand = faceDownBasicLand(game, card);
+    if (card->getFaceDown() && !bareLand) {
         return refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
     }
-    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
-    if (!chosen.script) {
-        return refused(QStringLiteral("no card script for this card"), true);
+    static const rules::CardFace kBareFace;
+    serverrules::FaceChoice chosen;
+    if (!bareLand) {
+        chosen = serverrules::chooseFace(library, card);
+        if (!chosen.script) {
+            return refused(QStringLiteral("no card script for this card"), true);
+        }
+        if (!chosen) {
+            return refused(QStringLiteral("split card: tap it for mana by hand"), true);
+        }
     }
-    if (!chosen) {
-        return refused(QStringLiteral("split card: tap it for mana by hand"), true);
-    }
+    const rules::CardFace &checkFace = bareLand ? kBareFace : chosen.script->faces[chosen.face];
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
         if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
@@ -2129,7 +2152,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
         return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
     }
-    const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, chosen.script->faces[chosen.face]);
+    const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, checkFace);
     if (abilities.isEmpty()) {
         if (loss.kind == AbilityLossKind::Lost) {
             if (grantedManaOf(game, library, card).unknown) {
@@ -2524,7 +2547,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     // `AddCounter<N/LOYALTY>`, `Mill<N>`, `PayEnergy<N>` (read back from the printed cost; granted lines never have
     // them).
-    const NonManaCost extra = nonManaCostOf(chosen.script->faces[chosen.face], ability);
+    const NonManaCost extra = nonManaCostOf(checkFace, ability);
     if (extra.energy > 0) {
         const int energyId = energyCounterId(player);
         const Server_Counter *energy = energyId >= 0 ? player->getCounters().value(energyId, nullptr) : nullptr;
@@ -2579,7 +2602,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                            true);
         }
     }
-    const rules::Match cond = conditionHolds(ability, chosen.script->faces[chosen.face], card, player, game, library);
+    const rules::Match cond = conditionHolds(ability, checkFace, card, player, game, library);
     if (cond == rules::Match::No) {
         return refused(QStringLiteral("this mana ability's condition is not met"));
     }
@@ -2745,7 +2768,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             picks = QStringList(amount, options);
         } else if (choice.isEmpty()) {
             const int trigDmg = ability.taps && !serverrules::losesIntrinsicAbilities(library, card)
-                                    ? selfTapTriggerDamage(chosen.script->faces[chosen.face])
+                                    ? selfTapTriggerDamage(checkFace)
                                     : 0;
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
@@ -2876,7 +2899,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 }
                 // BONUS-PICK: ask which type; the answer comes back as `bonus:X` beside the ability's own picks.
                 const int trigDmg = ability.taps && !serverrules::losesIntrinsicAbilities(library, card)
-                                        ? selfTapTriggerDamage(chosen.script->faces[chosen.face])
+                                        ? selfTapTriggerDamage(checkFace)
                                         : 0;
                 ManaTapResult r;
                 r.status = ManaTapResult::NeedsChoice;
@@ -3321,17 +3344,22 @@ QList<Server_Card *> ManaTapper::tapCandidates(const rules::ManaAbility &ability
 ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
-    if (card->getFaceDown()) {
+    const bool bareLand = faceDownBasicLand(game, card);
+    if (card->getFaceDown() && !bareLand) {
         return refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
     }
-    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
-    if (!chosen.script) {
-        return refused(QStringLiteral("no card script for this card"), true);
+    static const rules::CardFace kBareFace;
+    serverrules::FaceChoice chosen;
+    if (!bareLand) {
+        chosen = serverrules::chooseFace(library, card);
+        if (!chosen.script) {
+            return refused(QStringLiteral("no card script for this card"), true);
+        }
+        if (!chosen) {
+            return refused(QStringLiteral("split card: tap it for mana by hand"), true);
+        }
     }
-    if (!chosen) {
-        return refused(QStringLiteral("split card: tap it for mana by hand"), true);
-    }
-    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    const rules::CardFace &face = bareLand ? kBareFace : chosen.script->faces[chosen.face];
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
         if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
@@ -4118,8 +4146,8 @@ QString ManaTapper::undo(Server_Game *game,
         // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being
         // foretold).
         Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
-        Server_CardZone *hand = player->getZones().value(record.plotFromLibrary ? ZoneNames::DECK : ZoneNames::HAND,
-                                                         nullptr);
+        Server_CardZone *hand =
+            player->getZones().value(record.plotFromLibrary ? ZoneNames::DECK : ZoneNames::HAND, nullptr);
         if (exiled && hand && exiled->getCard(record.cardId)) {
             CardToMove back;
             back.set_card_id(record.cardId);

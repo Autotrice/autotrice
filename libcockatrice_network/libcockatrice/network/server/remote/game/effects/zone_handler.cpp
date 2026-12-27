@@ -4104,6 +4104,8 @@ public:
             EndOfTurnBuff faceDownTypes;
             faceDownTypes.sourceName = buff.sourceName;
             faceDownTypes.addTypes = spec.faceDownSetType;
+            // A list without Creature makes the face-down permanent that type instead (CR 708.2, a face-down land).
+            faceDownTypes.removeCardTypes = !spec.faceDownSetType.contains(QStringLiteral("Creature"));
             faceDownTypes.whileFaceDown = true;
             faceDownTypes.duration = serverrules::Duration::permanent();
             out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, faceDownTypes, moved));
