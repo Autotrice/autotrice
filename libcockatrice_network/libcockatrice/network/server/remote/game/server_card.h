@@ -65,9 +65,9 @@ struct DepartedEventCard
 /// have taken, so what a link accepts is read from these facts, not from a count.
 struct VanishedTarget
 {
-    bool player = false; ///< a player who left the game, not a card
-    bool known = false;  ///< the facts below were read; unread targets excuse no link's shortfall
-    QString zone;        ///< the zone the card was in, empty for a player
+    bool player = false;   ///< a player who left the game, not a card
+    bool known = false;    ///< the facts below were read; unread targets excuse no link's shortfall
+    QString zone;          ///< the zone the card was in, empty for a player
     int controllerId = -1; ///< the player whose zone it was in (-1: a player, or unread)
     rules::CardFacts facts;
     bool operator==(const VanishedTarget &) const = default;
