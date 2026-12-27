@@ -146,21 +146,21 @@ struct CountExpr::Node
         ManaPoolAmount,             ///< Count$ManaPool:All / Count$ManaPool:<color>: mana in your pool
         TeamworkPaid,               ///< Count$Teamwork.<if cast with teamwork>.<if not>
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
-        CastFromHand,      ///< Count$wasCastFromYourHandByYou.A.B
-        CastFromGraveyard, ///< Count$wasCastFromGraveyard.A.B
-        CastFromExile,     ///< Count$wasCastFromExile.A.B
-        CastFromLibrary,   ///< Count$wasCastFromYourLibrary.A.B
-        CastOwnMainPhase,  ///< Count$IfCastInOwnMainPhase.A.B
-        CommanderCasts,    ///< Count$TotalCommanderCastFromCommandZone
+        CastFromHand,            ///< Count$wasCastFromYourHandByYou.A.B
+        CastFromGraveyard,       ///< Count$wasCastFromGraveyard.A.B
+        CastFromExile,           ///< Count$wasCastFromExile.A.B
+        CastFromLibrary,         ///< Count$wasCastFromYourLibrary.A.B
+        CastOwnMainPhase,        ///< Count$IfCastInOwnMainPhase.A.B
+        CommanderCasts,          ///< Count$TotalCommanderCastFromCommandZone
         TriggeredCommanderCasts, ///< TriggeredCard$CommanderCastFromCommandZone: the cast commander's own count
-        YouCastThisGame,   ///< Count$YouCastThisGame
-        HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
-        HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
-        HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
-        HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
-        HistoryExplored,   ///< PlayerCountPropertyYou$ExploredThisTurn: times your permanents explored this turn
-        HistoryPlayerSum,  ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
-                           ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
+        YouCastThisGame,         ///< Count$YouCastThisGame
+        HistoryRevolt,           ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
+        HistoryVoid,      ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
+        HistoryLeftGrave, ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
+        HistoryLifeLost,  ///< Count$LifeYouLostThisTurn
+        HistoryExplored,  ///< PlayerCountPropertyYou$ExploredThisTurn: times your permanents explored this turn
+        HistoryPlayerSum, ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
+                          ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
         HistoryCounters,        ///< Count$CountersAddedThisTurn <listProp> <listName> <selector>
         HistoryRemovedCounters, ///< Count$CountersRemovedThisTurn <kind> <player>: counters taken off players
