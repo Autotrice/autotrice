@@ -465,6 +465,13 @@ TEST_F(T81037WaterbendUnlessCostTest, UntappedLandCanStillPayWithAnEmptyPool)
     GameEventStorage pay;
     ASSERT_EQ(answer({0}, pay), Response::RespOk) << noticeText(pay).toStdString();
     EXPECT_EQ(handSize(), hand) << "no card discarded";
+
+    // When the pool is still empty and the land is untapped, takeUnlessMana asks again with a notice.
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "server re-asks for payment when pool is short";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+
+    // Hand size remains unchanged after the re-ask (no card discarded yet).
+    EXPECT_EQ(handSize(), hand) << "still no discard after re-ask";
 }
 
 TEST_F(T81037WaterbendUnlessCostTest, TappingOneCreatureAndPayingOneManaWhenBothAreAvailable)
