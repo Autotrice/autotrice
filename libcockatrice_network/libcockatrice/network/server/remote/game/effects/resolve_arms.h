@@ -6,6 +6,7 @@
 // resolver's locals, not registered EffectHandlers.
 
 #include "../effect_handler.h"
+#include "../resolve_pause.h"
 #include "../server_card_effects.h"
 #include "guarded_effect.h"
 #include "resolve_step.h"
@@ -173,6 +174,23 @@ void executeCounterStep(Server_Game *game,
                         const RedirectNoticeFn &makeRedirectNotice);
 QString checkCounterSpellUndo(Server_Game *game, const QList<ResolveUndoStep> &recordSteps, int stepIndex);
 Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
+/// The Step::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
+/// (effects/mill_handler.cpp). milledZone is where a Mill or MillExile step's cards are; milledCardRef is where the
+/// milled card @p id sits in @p holder as a move addresses it (its id, or its position in a library; -1 gone).
+QString milledZone(const ResolveUndoStep &step);
+int milledCardRef(const Server_CardZone *holder, int id);
+void executeMillStep(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const QList<Server_Player *> &players,
+                     const Step &step,
+                     GameEventStorage &ges,
+                     QList<ResolveUndoStep> &record,
+                     QList<Event_GameLogNotice> &notices,
+                     QHash<const Server_Card *, resolvepause::SavedCardRef> &stepRemaps,
+                     const RedirectNoticeFn &redirectNotice);
+QString checkMillUndo(Server_Game *game, const ResolveUndoStep &step);
+void undoMillStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
 } // namespace resolvearms
 
