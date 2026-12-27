@@ -627,7 +627,7 @@ struct ResolveRecord
  * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
+ * LoseLife, Mill (fixed count), (BecomeMonarch and TakeInitiative run through the Venture handler family), Tap and Untap
  * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
  * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one
  * link may have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before

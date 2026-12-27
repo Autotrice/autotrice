@@ -346,19 +346,6 @@ answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned>
     return player->cmdPromptResponse(cmd, rc, ges);
 }
 
-/// The prompt a resolve opened: the full one for the responder, or (toOthers) the stripped one everyone else sees.
-Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
-{
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_PromptRequest::ext) &&
-            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
-            return event.GetExtension(Event_PromptRequest::ext);
-        }
-    }
-    return {};
-}
-
 /// The index of the option whose label contains @p part, or 99.
 unsigned optionWith(const Event_PromptRequest &req, const char *part)
 {
@@ -444,4 +431,22 @@ TEST_F(BecomeMonarchHandlerTest, ALateDiscardAfterBecomeMonarchStillAsksAndUndoe
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Madman"), 1);
+}
+
+TEST_F(BecomeMonarchHandlerTest, ALateDiscardWithASingleReplacementAfterBecomeMonarchIsNotRefused)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[2], "Test Rip A", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Crown Discard", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[0]->getPlayerId());
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 1);
 }
