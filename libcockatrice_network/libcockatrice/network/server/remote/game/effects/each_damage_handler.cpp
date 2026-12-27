@@ -337,13 +337,10 @@ public:
             if (!facts.keywordsKnown && !damager.card->getFaceDown()) {
                 return QStringLiteral("the keywords of %1 are not known; do it by hand").arg(nameOf(damager.card));
             }
-            for (const QString &keyword : facts.keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                for (const char *banned : {"Lifelink", "Deathtouch"}) {
-                    if (name == QLatin1String(banned)) {
-                        return QStringLiteral("%1 has %2; do it by hand").arg(nameOf(damager.card), name);
-                    }
-                }
+            if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
+                kind.lifelink || kind.deathtouch) {
+                return QStringLiteral("%1 has %2; do it by hand")
+                    .arg(nameOf(damager.card), kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
             }
             QStringList damageKeywords = facts.keywords;
             if (serverrules::witherDamageActive(ctx.game, *ctx.library)) {
