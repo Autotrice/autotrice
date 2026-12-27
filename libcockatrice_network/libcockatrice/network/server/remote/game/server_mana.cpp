@@ -2586,8 +2586,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (!player->hasLifeCounter()) {
             return refused(QStringLiteral("this player has no life counter"));
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(library, serverrules::livePlayers(game),
-                                                                          rules::ReplacementSpec::DamageEvent)) {
+        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, false,
+                false, nullptr, effectsupport::EventSubject::ofDamage({{card, player->getPlayerId(), player}}))) {
             return refused(QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName()),
                            true);
         }

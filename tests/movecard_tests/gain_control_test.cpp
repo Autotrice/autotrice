@@ -125,6 +125,10 @@ const char *kScripts[][2] = {
     // GAINCONTROL-NEXTTURN: `until the end of your next turn`.
     {"lease", "Name:Test Lease\nManaCost:3 U\nTypes:Sorcery\n"
               "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True\n"},
+    // One target for each opponent, the count worked out from the face's SVar (`TargetMax$ OneEach`).
+    {"ransom", "Name:Test Ransom\nManaCost:2 U\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature.OppCtrl | TargetMin$ 0 | TargetMax$ OneEach | "
+               "TargetsForEachPlayer$ True\nSVar:OneEach:PlayerCountOpponents$Amount\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -145,10 +149,26 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Threaten", "Test Combat Loan", "Test Lease", "Test Steal", "Test Grab", "Test Borrow",
-          "Test Borrow Artifact", "Test Aura Steal", "Test Giver", "Test Chain Steal", "Test Swap", "Test Aladdin",
-          "Test Old Man", "Test Wrong Turn", "Aladdin", "Wrong Turn", "Test Jinx", "Test Rock", "Test Bear"}) {
+    for (const char *name : {"Test Threaten",
+                             "Test Combat Loan",
+                             "Test Lease",
+                             "Test Steal",
+                             "Test Grab",
+                             "Test Borrow",
+                             "Test Borrow Artifact",
+                             "Test Aura Steal",
+                             "Test Giver",
+                             "Test Chain Steal",
+                             "Test Swap",
+                             "Test Aladdin",
+                             "Test Old Man",
+                             "Test Wrong Turn",
+                             "Aladdin",
+                             "Wrong Turn",
+                             "Test Jinx",
+                             "Test Ransom",
+                             "Test Rock",
+                             "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -419,6 +439,22 @@ Response::ResponseCode attachTo(Server_Player *owner, const Server_Card *child, 
     return owner->cmdAttachCard(cmd, rc, ges);
 }
 } // namespace
+
+TEST_F(GainControlTest, ForEachOpponentTakesOneTargetFromEach)
+{
+    startGame();
+    Server_Card *first = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Ransom", ZoneNames::STACK);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, first), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(first->getZone()->getPlayer(), players[0]);
+    EXPECT_EQ(second->getZone()->getPlayer(), players[0]);
+}
 
 TEST_F(GainControlTest, StealingAnAttachedPermanentKeepsItAttachedAndUndoRestoresIt)
 {
