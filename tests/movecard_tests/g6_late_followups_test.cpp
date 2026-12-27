@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effects/late_link.h"
 #include "game/game_config.h"
 #include "game/resolve_pause.h"
 #include "game/server_card.h"
@@ -468,21 +469,26 @@ TEST_F(G6LateFollowupsTest, LateVoteRecordIsSavedWithThePauseAndReadBackByTheRes
 /// affected player is the target); asks_at_resolve_test pins RevealTgtChoose only with a Defined$ You.
 TEST_F(G6LateFollowupsTest, ChosenDiscardModesWithoutDefinedAreSupported)
 {
-    auto reasons = [&](const char *name) {
+    auto ability = [&](const char *name) {
+        rules::AbilitySupport none;
         const auto found = server.library.find(QString::fromLatin1(name));
         if (!found || found.script->faces.isEmpty()) {
-            return QStringList{QStringLiteral("no script")};
+            none.reasons = QStringList{QStringLiteral("no script")};
+            return none;
         }
         const rules::FaceSupport support = rules::checkSupport(found.script->faces[0]);
         if (support.abilities.isEmpty()) {
-            return QStringList{QStringLiteral("no ability")};
+            none.reasons = QStringList{QStringLiteral("no ability")};
+            return none;
         }
-        return support.abilities.at(0).reasons;
+        return support.abilities.at(0);
     };
-    const QStringList look = reasons("Test Look Discard");
-    EXPECT_TRUE(look.isEmpty()) << look.join(' ').toStdString();
-    const QStringList reveal = reasons("Test Reveal Discard");
-    EXPECT_TRUE(reveal.isEmpty()) << reveal.join(' ').toStdString();
+    const rules::AbilitySupport look = ability("Test Look Discard");
+    EXPECT_TRUE(look.reasons.isEmpty()) << look.reasons.join(' ').toStdString();
+    EXPECT_TRUE(look.supported);
+    const rules::AbilitySupport reveal = ability("Test Reveal Discard");
+    EXPECT_TRUE(reveal.reasons.isEmpty()) << reveal.reasons.join(' ').toStdString();
+    EXPECT_TRUE(reveal.supported);
 }
 
 } // namespace
