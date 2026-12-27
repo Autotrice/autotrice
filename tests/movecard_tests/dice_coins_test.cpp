@@ -1,7 +1,7 @@
 /** @file dice_coins_test.cpp
  *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
- *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is
- *         a copy of the card's chain.
+ *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a
+ * copy of the card's chain.
  *  @ingroup Tests
  */
 
@@ -272,6 +272,7 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// Answers the pending vote prompt with @p option, as its responder.
     /// Answers every pending question: a PickCards one is the search (@p basics), any other a vote (the third
     /// answered is for chaos). Order-agnostic, so it does not depend on whether the search or the vote is asked first.
     void answerAll(const QList<uint> &basics, GameEventStorage &ges)
@@ -293,7 +294,6 @@ protected:
         }
     }
 
-    /// Answers the pending vote prompt with @p option, as its responder.
     Response::ResponseCode vote(unsigned option, GameEventStorage &ges)
     {
         const auto *pending = game->getPendingResolve();
@@ -462,6 +462,7 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
         QStringList{});
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("BlankLine")), nullptr);
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Cost$ 1")).isEmpty());
     for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[6][1]).faces.first()).abilities) {
         EXPECT_EQ(ability.reasons, QStringList{});
     }
@@ -483,14 +484,12 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
     EXPECT_EQ(players[0]->getLifeTotal(), before);
 }
 
-// Path of the Animist's shape (a copy of the card's chain; the spacer and vote are verbatim): the ChangeZone
-// search, the BlankLine spacer, then the vote. The test answers whichever question is pending (a PickCards
-// question is the search, anything else a vote) so it asserts the end state, not the order the resolver asks in.
+// Path of the Animist's shape, resolved directly (a hand-written copy of the chain: the ChangeZone search, the
+// BlankLine spacer, then the vote). The real card is refused at cast (vote:after-asked-ChangeZone, see
+// vote_after_asked_link_test) until slice 995b asks the vote after the search; this runs the resolver's BlankLine and
+// search pieces. It answers whichever question is pending, so it asserts the end state, not the order asked.
 TEST_F(DiceCoinsTest, PathOfTheAnimistSearchesTwoTappedBasicsAndHoldsTheVote)
 {
-    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
-        EXPECT_EQ(ability.reasons, QStringList{});
-    }
     startGame();
     Server_CardZone *field = players[0]->getZones().value(ZoneNames::TABLE);
     Server_CardZone *library = players[0]->getZones().value(ZoneNames::DECK);

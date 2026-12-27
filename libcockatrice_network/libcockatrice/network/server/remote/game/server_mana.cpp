@@ -5442,11 +5442,13 @@ CostChanges costChanges(Server_Game *game,
         }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND, ZoneNames::STACK}) {
             Server_CardZone *zone = other->getZones().value(zoneName, nullptr);
             if (!zone) {
                 continue;
             }
+            // STACK-COST-STATICS: a spell on the stack carries its statics too (Kaervek's Torch's `EffectZone$ Stack`
+            // raise); each is gated by its own EffectZone, so a battlefield-only line stays quiet there.
             for (const Server_Card *card : zone->getCards()) {
                 if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;
@@ -8670,6 +8672,40 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    // t8-1042: `Mill<N>` on an activated ability's cost is paid here, not by the planner: the top N cards of the
+    // library go to the graveyard, undone with the payment.
+    int millAmount = 0;
+    QString millProblem;
+    if (spell->isOfferedAbility() && !request.hasCost) {
+        QList<rules::CostPart> keep;
+        for (const rules::CostPart &part : std::as_const(cost.parts)) {
+            if (part.kind == QLatin1String("Mill") && !part.amountIsX && part.amount > 0) {
+                millAmount += part.amount;
+            } else {
+                keep.append(part);
+            }
+        }
+        if (millAmount > 0) {
+            cost.parts = keep;
+            cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
+            const Server_CardZone *millDeck = player->getZones().value(ZoneNames::DECK, nullptr);
+            if (!millDeck || millDeck->getCards().size() < millAmount) {
+                millProblem = QStringLiteral("your library has fewer than %1 cards to mill").arg(millAmount);
+            } else if (library) {
+                for (int i = 0; i < millAmount; ++i) {
+                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                        *library, serverrules::livePlayers(game), millDeck->getCards().at(i), player, player,
+                        QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                    if (verdict.blocker || verdict.redirector) {
+                        millProblem = QStringLiteral("%1 changes where cards go")
+                                          .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName());
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     int assistGeneric = 0; ///< generic mana of the cost after the other changes, before an Assist helper pays
     // COST-ROLL-X: only an activated ability's own cost rolls a die (a spell, an unless cost or two dice stay manual).
     const bool allowRoll = spell->isOfferedAbility() && !request.hasCost;
@@ -8746,6 +8782,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     Server_Card *loyaltySource = nullptr;
     int loyaltyDelta = 0;
     QString loyaltyProblem;
+    loyaltyProblem = millProblem;
     if (spell->isOfferedAbility() && !request.hasCost) {
         // LOYALTY-X: `SubCounter<X/LOYALTY>`; the announced X is the number of counters paid and the effect's X.
         const bool loyaltyX = !cost.loyaltyDelta().has_value() && cost.hasLoyaltyX() && cost.mana.xCount() == 0;
@@ -9391,6 +9428,30 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.repeatedCostCharged) {
         spell->setTimesCostRepeated(result.repeatedCostValue);
         record.kickRecorded = true; // undone with the kick count
+    }
+    if (millAmount > 0) {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
+        Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Mill;
+        step.playerId = player->getPlayerId();
+        for (int i = 0; deck && grave && i < millAmount && !deck->getCards().isEmpty(); ++i) {
+            Server_Card *milled = deck->getCards().at(0);
+            CardToMove top;
+            top.set_card_id(0); // the library is addressed by position, not card id
+            if (mutators::moveCard(player, *ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                break;
+            }
+            step.milledCardIds.append(milled->getId());
+        }
+        if (!step.milledCardIds.isEmpty()) {
+            if (!record.riderRecord) {
+                record.riderRecord = std::make_shared<ResolveRecord>();
+                record.riderRecord->noSpell = true;
+                record.riderRecord->casterPlayerId = player->getPlayerId();
+            }
+            record.riderRecord->steps.append(step);
+        }
     }
     if (loyaltySource) {
         const int loyaltyId = loyaltySource->counterIdForType(QStringLiteral("loyalty"));

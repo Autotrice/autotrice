@@ -421,6 +421,35 @@ EventGateResult eventGate(Server_Game *game,
                           const QString &gapSite = QStringLiteral("resolve"),
                           const Server_Card *cause = nullptr);
 
+/// B3: the refusal for the link being planned when a face-up replacement the server can't apply changes @p event
+/// (a rules::ReplacementSpec::EventKind). Records the gap as eventGate does, under @p api. Empty when nothing blocks.
+inline QString replacementRefusal(const EffectPlanContext &ctx,
+                                  int event,
+                                  const QString &api = {},
+                                  const QString &site = QStringLiteral("resolve"))
+{
+    if (!ctx.library) {
+        return {};
+    }
+    const EventGateResult gate = eventGate(ctx.game, *ctx.library, ctx.players, event, nullptr, {}, {}, false, false,
+                                           effecthandlers::nameOf(ctx.spell), api, site);
+    return gate.allowed() ? QString() : gate.reason;
+}
+
+/// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
+/// changes @p event for @p card (null = any card). @p closing is the ending of the sentence ("send the damage by
+/// hand"). Records no gap: the caller does. Empty when nothing blocks.
+inline QString replacementRefusal(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  int event,
+                                  const Server_Card *card,
+                                  const QString &closing)
+{
+    const Server_Card *replacer = blockingReplacer(library, players, event, card);
+    return replacer ? QStringLiteral("%1 changes how this happens; %2").arg(effecthandlers::nameOf(replacer), closing)
+                    : QString();
+}
+
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
 /// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller
@@ -1040,6 +1069,17 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 /// Tests only: treat any parsed `ReplaceWith$ <DB$>` body as supported, since the production allow-list is empty
 /// until an enabling slice adds APIs to it.
 void setDrawBodiesTrustedForTest(bool trusted);
+
+/// B1: asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
+/// return an empty string, as for ask(). Otherwise true for `yes`, false for any other answer.
+inline std::optional<bool> askYesNo(const EffectPlanContext &ctx, const PromptSpec &spec)
+{
+    QStringList keys;
+    if (!ctx.ask(spec, keys)) {
+        return std::nullopt;
+    }
+    return keys.value(0) == QLatin1String("yes");
+}
 
 } // namespace effectsupport
 

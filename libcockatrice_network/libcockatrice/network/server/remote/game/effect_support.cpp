@@ -684,6 +684,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
+        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+            // CR 903.8: the cast commander's own tax counter, not the sum over a partner pair.
+            const Server_Card *cast = ctx.spell->getOfferedEvent().spellPtr();
+            if (cast && ctx.caster->ownsCommander(cast)) {
+                if (const Server_Counter *tax =
+                        ctx.caster->getCounters().value(ctx.caster->getCommanderTaxCounterId(cast), nullptr)) {
+                    board.triggeredCommanderCasts = tax->getCount() / Server_Player::COMMANDER_TAX_PER_CAST;
+                }
+            }
+        }
         if (ctx.game->getAutomateCardEffects()) {
             board.turnHistory = serverrules::turnHistoryFor(ctx.game);
             board.viewerId = ctx.caster->getPlayerId();
@@ -807,7 +817,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             for (const Server_Card *card : grave) {
                 // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
                 // 400.7).
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
+                // t8-933: the source rides along so `CanEnchantEquippedBy` reads the source's host.
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, mine, card == triggerSource, false, source);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
@@ -5414,7 +5426,12 @@ DamageBodyHit damageBody(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureReplacementIndex(*cache);
-        if ((cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
+        // t8-960: a line an Animate granted lives on the buff, not on any printed face the index reads.
+        bool granted = false;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            granted = granted || !buff.addDamageLines.isEmpty();
+        }
+        if (!granted && (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
             return out;
         }
     }
@@ -5457,6 +5474,42 @@ DamageBodyHit damageBody(Server_Game *game,
                 out.spec = spec;
                 out.effectId = -1;
             }
+        }
+    }
+    // t8-960: a DamageBodyLine an Animate granted until end of turn (Sokrates): judged like the permanent's own line,
+    // read from the animating card's face where its SVars live.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty()) {
+            continue;
+        }
+        auto *holderPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *holder = table ? table->getCard(buff.targetCardId) : nullptr;
+        const auto lookup = library.find(buff.sourceName);
+        if (!holder || holder->getFaceDown() || !serverrules::exists(holder) || !lookup) {
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff.sourceName);
+        const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : buff.addDamageLines) {
+            if (!grantor.svars.contains(name)) {
+                continue;
+            }
+            const rules::ReplacementSpec spec =
+                rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
+            if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
+                !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            ++hits;
+            out.holder = holder;
+            out.holderController = holderPlayer;
+            out.body = spec.damageBody;
+            out.spec = spec;
+            out.effectId = -1;
         }
     }
     // S5b: a resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
@@ -7185,3 +7238,51 @@ bool budgetPromptByManaValue(PromptSpec &prompt,
 }
 
 } // namespace effectsupport
+
+namespace effecthandlers
+{
+
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps)
+{
+    if (delta <= 0) {
+        return;
+    }
+    // A face-up counter replacement line the server can't read could change how many land: refuse to automate (the
+    // counters are then put by hand) instead of silently applying them. Readable lines were applied by the caller.
+    if (Server_Game *game = controller->getGame()) {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (library && !effectsupport::eventGate(game, *library, serverrules::livePlayers(game),
+                                                 rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                                                 card->getName(), {}, QStringLiteral("enter"))
+                            .allowed()) {
+            return;
+        }
+    }
+    const int before = card->getCounter(card->counterIdForType(counterType));
+    bool changed = false;
+    if (undoSteps) {
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        changed = mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
+                                                 before + delta, &step);
+        if (changed) {
+            undoSteps->append(step);
+        }
+    } else {
+        changed =
+            mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta);
+    }
+    if (changed && controller->getGame()) {
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+    }
+}
+
+} // namespace effecthandlers

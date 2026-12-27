@@ -124,6 +124,21 @@ const char *kScripts[][2] = {
      "Name:Test Scry Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBVote\nSVar:DBVote:DB$ "
      "Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | "
      "SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"digvote",
+     "Name:Test Dig Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 2 | ChangeNum$ 1 | "
+     "ChangeValid$ Card | DestinationZone$ Hand | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | "
+     "Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ "
+     "Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"unlessvote",
+     "Name:Test Unless Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | "
+     "UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ "
+     "DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
+     "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"gainvote",
+     "Name:Test Gain Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | "
+     "SubAbility$ DBSpace\nSVar:DBSpace:DB$ BlankLine | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | "
+     "Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ "
+     "Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
     {"poll", "Name:Test Poll\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
              "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
@@ -139,6 +154,9 @@ std::string makeDeck()
     deck.addCard("Test Two Votes", "main");
     deck.addCard("Test Discard Vote", "main");
     deck.addCard("Test Scry Vote", "main");
+    deck.addCard("Test Dig Vote", "main");
+    deck.addCard("Test Unless Vote", "main");
+    deck.addCard("Test Gain Vote", "main");
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -415,6 +433,46 @@ TEST_F(T8995bVoteChainOrderTest, AScryIsAskedBeforeTheVote)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(isVote(game->getPendingResolve())) << "the scry comes first, in text order (CR 608.2c)";
+}
+
+TEST_F(T8995bVoteChainOrderTest, ADigPickIsAskedBeforeTheVote)
+{
+    startGame();
+    CAST(spell, "Test Dig Vote", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the Dig pick comes first, in text order (CR 608.2c)";
+}
+
+TEST_F(T8995bVoteChainOrderTest, AnUnlessCostQuestionIsAskedBeforeTheVote)
+{
+    startGame();
+    CAST(spell, "Test Unless Vote", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    if (game->getPendingResolve() != nullptr) {
+        EXPECT_FALSE(isVote(game->getPendingResolve())) << "the unless question comes first (CR 608.2c)";
+    }
+}
+
+TEST_F(T8995bVoteChainOrderTest, AVoteAfterOnlyNeutralLinksIsStillAskedWhilePlanning)
+{
+    startGame();
+    CAST(spell, "Test Gain Vote", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(isVote(game->getPendingResolve()));
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "nothing is written while the vote is asked";
+    GameEventStorage v0, v1, v2;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, v0), Response::RespOk);
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {1}, v1), Response::RespOk);
+    ASSERT_EQ(answer(players[2], game->getPendingResolve()->promptId, {0}, v2), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 39);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 TEST_F(T8995bVoteChainOrderTest, AVoteThatCannotWaitForTheSearchIsRefusedNotAskedFirst)

@@ -146,20 +146,21 @@ struct CountExpr::Node
         ManaPoolAmount,             ///< Count$ManaPool:All / Count$ManaPool:<color>: mana in your pool
         TeamworkPaid,               ///< Count$Teamwork.<if cast with teamwork>.<if not>
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
-        CastFromHand,      ///< Count$wasCastFromYourHandByYou.A.B
-        CastFromGraveyard, ///< Count$wasCastFromGraveyard.A.B
-        CastFromExile,     ///< Count$wasCastFromExile.A.B
-        CastFromLibrary,   ///< Count$wasCastFromYourLibrary.A.B
-        CastOwnMainPhase,  ///< Count$IfCastInOwnMainPhase.A.B
-        CommanderCasts,    ///< Count$TotalCommanderCastFromCommandZone
-        YouCastThisGame,   ///< Count$YouCastThisGame
-        HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
-        HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
-        HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
-        HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
-        HistoryExplored,   ///< PlayerCountPropertyYou$ExploredThisTurn: times your permanents explored this turn
-        HistoryPlayerSum,  ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
-                           ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
+        CastFromHand,            ///< Count$wasCastFromYourHandByYou.A.B
+        CastFromGraveyard,       ///< Count$wasCastFromGraveyard.A.B
+        CastFromExile,           ///< Count$wasCastFromExile.A.B
+        CastFromLibrary,         ///< Count$wasCastFromYourLibrary.A.B
+        CastOwnMainPhase,        ///< Count$IfCastInOwnMainPhase.A.B
+        CommanderCasts,          ///< Count$TotalCommanderCastFromCommandZone
+        TriggeredCommanderCasts, ///< TriggeredCard$CommanderCastFromCommandZone: the cast commander's own count
+        YouCastThisGame,         ///< Count$YouCastThisGame
+        HistoryRevolt,           ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
+        HistoryVoid,      ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
+        HistoryLeftGrave, ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
+        HistoryLifeLost,  ///< Count$LifeYouLostThisTurn
+        HistoryExplored,  ///< PlayerCountPropertyYou$ExploredThisTurn: times your permanents explored this turn
+        HistoryPlayerSum, ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
+                          ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
         HistoryCounters,        ///< Count$CountersAddedThisTurn <listProp> <listName> <selector>
         HistoryRemovedCounters, ///< Count$CountersRemovedThisTurn <kind> <player>: counters taken off players
@@ -3029,6 +3030,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::CommanderCasts:
             value = board.commanderCasts;
             break;
+        case Node::TriggeredCommanderCasts:
+            value = board.triggeredCommanderCasts;
+            break;
         case Node::YouCastThisGame:
             value = board.spellsCastThisGame;
             break;
@@ -4522,6 +4526,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                 reasons.append(sub);
                 return nullptr;
             }
+            return node;
+        }
+        if (prop == QLatin1String("CommanderCastFromCommandZone")) {
+            // How often the commander that set a SpellCast trigger off was cast from the command zone this game (CR
+            // 903.8), read from that commander's own tax counter (this cast is already counted: the tax is raised as
+            // the spell goes onto the stack). Unknown unless the trigger names the cast commander.
+            node->kind = Node::TriggeredCommanderCasts;
             return node;
         }
         if (prop == QLatin1String("CastTotalManaSpent")) {

@@ -11,8 +11,9 @@ issue should carry exactly one of them, plus a type label.
 | `p1:high` | Most manually filed work and ad-hoc requests, unless the request says otherwise | Takes it before any `p2` or `p3`. |
 | `p2:medium` | Most roadmap work and general bug reports, including the automated ones (`player-report`, `gap-report`) | The default queue. |
 | `p3:low` | Very low impact: cosmetic bugs, very specific cases, high cost for little gain | Only when nothing higher is open. |
+| `p4:lowest` | Found by reading code only, and nobody has a scenario that reproduces it. Always together with `theoretical` | Not picked up on its own. Raise it once a real scenario turns up. |
 
-- **Pick work in priority order**: `p0`, then `p1`, `p2`, `p3`; within a tier, oldest first unless a maintainer says
+- **Pick work in priority order**: `p0`, then `p1`, `p2`, `p3`, `p4`; within a tier, oldest first unless a maintainer says
   otherwise. Check for new `p0` issues between tasks, not only when starting a session.
 - A `p0` issue preempts work in progress: commit or push what you have to its branch, then switch.
 - `triage_issues.py` and `triage_gaps.py` file their issues as `p2:medium`. Raise or lower it when triaging.
@@ -27,6 +28,19 @@ issue should carry exactly one of them, plus a type label.
 
 Other labels (`player-report`, `gap-report`, `needs-triage`, `unautomated`, `web-ui`, `accessibility`, …) describe
 where an issue came from or what it touches, and sit alongside these.
+
+## Needs a person
+
+Add `manual review requested` when a person has to decide or answer something: an unclear rule, an odd interaction, or a
+question only a player can answer. The label pings on-call in Discord. Say in a comment what exactly you need to know,
+and remove the label once it is answered.
+
+## Before filing an issue
+
+- Trace the problem through the code and try to refute it first. Describe a scenario: cards, steps, wrong result.
+- No scenario, only code that looks wrong: `p4:lowest` and `theoretical`, plus the usual labels.
+- Card information that shows up because a player did something by hand to keep the game going is usually not a bug.
+- Be careful with findings about manual steps mixed with undo. They are easy to get wrong.
 
 ## Found in feature or Forge implementation work
 
@@ -55,6 +69,6 @@ A maintainer's label always wins: don't change a priority a person set, but comm
 
 ```
 gh issue list --state open --search 'no:label'                                   # nothing at all
-gh issue list --state open --search '-label:p0:urgent -label:p1:high -label:p2:medium -label:p3:low'
+gh issue list --state open --search '-label:p0:urgent -label:p1:high -label:p2:medium -label:p3:low -label:p4:lowest'
 gh issue edit <n> --add-label bug,p2:medium --remove-label needs-triage
 ```
