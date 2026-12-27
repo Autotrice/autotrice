@@ -939,6 +939,8 @@ bool spentTriggerRunnable(const CardFace &face, const QString &svar)
             return false;
         }
     }
+    // An absent ValidActivatingPlayer is accepted as "You": offers only come from a host on the caster's own
+    // TABLE (server_trigger_offers.cpp), so an opponent's cast can never reach this line.
     const QString player = line.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
     if (!player.isEmpty() && player != QLatin1String("You")) {
         return false;
