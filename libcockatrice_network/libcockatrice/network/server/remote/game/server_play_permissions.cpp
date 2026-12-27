@@ -5,6 +5,7 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_options.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -135,6 +136,9 @@ QString zoneNameFor(const QString &affectedZone)
     if (affectedZone == QLatin1String("Sideboard")) {
         return ZoneNames::SIDEBOARD; // "outside the game"
     }
+    if (affectedZone == QLatin1String("Hand")) {
+        return ZoneNames::HAND;
+    }
     return ZoneNames::DECK;
 }
 
@@ -152,6 +156,9 @@ bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString
     }
     if (zoneName == ZoneNames::SIDEBOARD) {
         return spec.coversZone(QStringLiteral("Sideboard"));
+    }
+    if (zoneName == ZoneNames::HAND) {
+        return spec.coversZone(QStringLiteral("Hand"));
     }
     return false;
 }
@@ -1578,6 +1585,316 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         price.altMana = game->getPlayBook().castAltManaOf(casterId, spell);
     }
     return price;
+}
+
+QList<CastOption> castPermissionOptions(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Player *caster,
+                                        const Server_Card *card,
+                                        const QString &zone)
+{
+    QList<CastOption> result;
+    if (!game || !game->getAutomateCardEffects() || !caster || !card || card->getFaceDown() ||
+        card->isOfferedAbility() || card->isOfferedTrigger()) {
+        return result;
+    }
+    QString from = zone;
+    if (from.isEmpty() && card->getZone()) {
+        from = card->getZone()->getName();
+    }
+    if (from == QLatin1String(ZoneNames::STACK) && !card->getCastFromZone().isEmpty()) {
+        from = card->getCastFromZone();
+    }
+    if (from == QLatin1String(ZoneNames::STACK)) {
+        from = QLatin1String(ZoneNames::HAND);
+    }
+    const int casterId = caster->getPlayerId();
+    const QList<Server_Player *> players = livePlayers(game);
+    Server_Player *pricedCaster = nullptr;
+    for (Server_Player *p : players) {
+        if (p->getPlayerId() == casterId) {
+            pricedCaster = p;
+        }
+    }
+    if (!pricedCaster) {
+        return result;
+    }
+    if (from == QLatin1String(ZoneNames::DECK)) {
+        const Server_CardZone *fromDeck = pricedCaster->getZones().value(ZoneNames::DECK, nullptr);
+        if (!fromDeck || !(fromDeck->getAlwaysRevealTopCard() || fromDeck->getAlwaysLookAtTopCard())) {
+            return result;
+        }
+    }
+    auto addPermission = [&](const QString &key, const rules::PlayPermissionStatic &spec, int sourcePlayerId,
+                             int sourceCardId, const QString &sourceZone, bool exileAfter) {
+        CastOption opt;
+        opt.kind = CastOptionKind::Permission;
+        opt.key = key;
+        opt.zone = from;
+        opt.sourcePlayerId = sourcePlayerId;
+        opt.sourceCardId = sourceCardId;
+        opt.sourceZone = sourceZone;
+        opt.castMode = spec.castMode;
+        opt.exileAfter = exileAfter || spec.exileAfter;
+        opt.text = spec.withoutManaCost      ? QStringLiteral("Cast without paying its mana cost")
+                   : !spec.altCost.isEmpty() ? QStringLiteral("Cast for the alternative mana cost %1").arg(spec.altCost)
+                   : !spec.castMode.isEmpty() ? QStringLiteral("Cast with the %1 mode").arg(spec.castMode)
+                                              : QStringLiteral("Cast from %1").arg(from);
+        if (spec.withoutManaCost) {
+            opt.free = true;
+            opt.costText = QStringLiteral("0");
+        } else if (!spec.altCost.isEmpty()) {
+            const rules::ManaCost alt = rules::ManaCost::parse(spec.altCost);
+            if (alt.valid && !alt.noCost && !alt.isEmpty() && alt.xCount() == 0) {
+                opt.altMana = spec.altCost;
+                opt.costText = spec.altCost;
+            } else {
+                opt.automated = false;
+                opt.available = false;
+                opt.reason = QStringLiteral("an alternative mana cost the server cannot read (%1)").arg(spec.altCost);
+            }
+        } else {
+            opt.plainPermission = true;
+            opt.costText = card->getFaceDown() ? QString() : QString();
+        }
+        if (opt.exileAfter) {
+            opt.exilesOnLeave = true;
+            opt.leaveReason = QStringLiteral("permission");
+        }
+        result.append(opt);
+    };
+    // The static MayPlay lines: every host card and Effect line, judged for this card as if it sat in @p from.
+    for (Server_Player *host : players) {
+        for (const QString &hostZoneName : {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE),
+                                            QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
+            const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
+            if (!hostZone) {
+                continue;
+            }
+            QList<Server_Card *> hosts = hostZone->getCards();
+            if (hostZoneName == ZoneNames::DECK) {
+                if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
+                    continue;
+                }
+                hosts = {hosts.first()};
+            }
+            for (const Server_Card *source : hosts) {
+                if (hostZoneName == ZoneNames::TABLE && (!exists(source) || source->getPhasedOut())) {
+                    continue;
+                }
+                if (source->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFace *printed = printedFaceOf(library, source);
+                if (!printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                const rules::CardFace *face = faceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                for (int si = 0; si < face->statics.size(); ++si) {
+                    const rules::ScriptAbility &ability = face->statics.at(si);
+                    if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("MayPlay"))) {
+                        continue;
+                    }
+                    const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+                    if (!spec.present || !spec.reasons.isEmpty() || (!spec.costOnly && !spec.isSupported()) ||
+                        (!spec.withoutManaCost && spec.altCost.isEmpty() && spec.castMode.isEmpty() &&
+                         !spec.isSupported())) {
+                        continue;
+                    }
+                    if (spec.costOnly && !spec.withoutManaCost && spec.altCost.isEmpty()) {
+                        continue;
+                    }
+                    if (!hostZoneMatches(spec.effectZone, hostZoneName) || !permissionCoversZone(spec, from) ||
+                        permittedPlayerOf(game, spec, host, pricedCaster, casterId) != casterId) {
+                        continue;
+                    }
+                    rules::PlayPermissionStatic judge = spec;
+                    const std::shared_ptr<const rules::BoardView> board =
+                        buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
+                    if (judge.affected.usesX()) {
+                        const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
+                        const std::optional<int> x = expr.isSupported() ? expr.evaluate(*board) : std::nullopt;
+                        if (!x) {
+                            continue;
+                        }
+                        judge.affected.bindX(*x);
+                    }
+                    if (judge.condition.conditional &&
+                        judge.condition.evaluate(judge.condition.measure(*board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
+                    rules::CardFacts facts = factsOf(library, card, true, card == source, false, source);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    facts.offBattlefield = true;
+                    if (judge.affected.matches(facts) != rules::Match::Yes) {
+                        continue;
+                    }
+                    const QString key = QStringLiteral("perm:%1:%2:%3:%4:%5")
+                                            .arg(host->getPlayerId())
+                                            .arg(source->getId())
+                                            .arg(from)
+                                            .arg(si)
+                                            .arg(spec.withoutManaCost      ? QStringLiteral("free")
+                                                 : !spec.altCost.isEmpty() ? QStringLiteral("alt")
+                                                                           : QStringLiteral("plain"));
+                    addPermission(key, judge, host->getPlayerId(), source->getId(), hostZoneName, false);
+                }
+            }
+        }
+    }
+    // An Effect's own MayPlay static (the cards it exiled, a whole zone this turn).
+    for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
+        if (!effect.controller || !effect.card || !effect.face || !effect.ability.has(QStringLiteral("MayPlay"))) {
+            continue;
+        }
+        const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(effect.ability);
+        if (!spec.present || !spec.reasons.isEmpty() || (!spec.costOnly && !spec.isSupported()) ||
+            (spec.costOnly && !spec.withoutManaCost && spec.altCost.isEmpty())) {
+            continue;
+        }
+        const Server_CardZone *sourceZone = effect.card->getZone();
+        const QString sourceZoneName = sourceZone ? sourceZone->getName() : QString();
+        if (!permissionCoversZone(spec, from) ||
+            permittedPlayerOf(game, spec, effect.controller, pricedCaster, casterId) != casterId) {
+            continue;
+        }
+        rules::PlayPermissionStatic judge = spec;
+        const std::shared_ptr<const rules::BoardView> board =
+            buildBoardShared(players, library, effect.controller, effect.card, anyTypeChangingStatic(players, library));
+        if (judge.affected.usesX()) {
+            const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), effect.face->svars);
+            const std::optional<int> x = expr.isSupported() ? expr.evaluate(*board) : std::nullopt;
+            if (!x) {
+                continue;
+            }
+            judge.affected.bindX(*x);
+        }
+        if (judge.condition.conditional &&
+            judge.condition.evaluate(judge.condition.measure(*board, effect.face->svars)) != rules::Match::Yes) {
+            continue;
+        }
+        rules::CardFacts facts = factsOf(library, card, true, false, false, effect.card);
+        facts.ownerKnown = true;
+        facts.youOwn = true;
+        facts.offBattlefield = true;
+        markRemembered(facts, effect, card);
+        if (judge.affected.matches(facts) != rules::Match::Yes) {
+            continue;
+        }
+        const QString key = QStringLiteral("perm:%1:%2:%3:fx:%4")
+                                .arg(effect.controller->getPlayerId())
+                                .arg(effect.card->getId())
+                                .arg(from)
+                                .arg(spec.withoutManaCost      ? QStringLiteral("free")
+                                     : !spec.altCost.isEmpty() ? QStringLiteral("alt")
+                                                               : QStringLiteral("plain"));
+        addPermission(key, judge, effect.controller->getPlayerId(), effect.card->getId(), sourceZoneName, false);
+    }
+    // Stored grants and the cast notes (an effect that lets the card be played from a zone).
+    QSet<QString> seen;
+    for (const CastOption &opt : result) {
+        seen.insert(QStringLiteral("%1:%2:%3:%4:%5")
+                        .arg(opt.sourcePlayerId)
+                        .arg(opt.sourceCardId)
+                        .arg(opt.free)
+                        .arg(opt.altMana)
+                        .arg(opt.castMode));
+    }
+    for (const PlayPermission &p : playPermissionsOf(game, library, casterId)) {
+        if (p.cardId != card->getId() || p.zone != from) {
+            continue;
+        }
+        CastOption opt;
+        opt.kind = CastOptionKind::Permission;
+        opt.zone = from;
+        opt.sourcePlayerId = p.sourcePlayerId;
+        opt.sourceCardId = p.sourceCardId;
+        opt.sourceZone = p.sourceZone;
+        opt.castMode = p.castMode;
+        opt.exileAfter = p.exileAfter;
+        opt.free = p.withoutManaCost;
+        opt.altMana = p.altManaCost;
+        opt.plainPermission = !opt.free && opt.altMana.isEmpty() && opt.castMode.isEmpty();
+        if (!opt.free && !opt.altMana.isEmpty()) {
+            const rules::ManaCost alt = rules::ManaCost::parse(opt.altMana);
+            if (!alt.valid || alt.noCost || alt.isEmpty() || alt.xCount() > 0) {
+                opt.automated = false;
+                opt.available = false;
+                opt.reason = QStringLiteral("an alternative mana cost the server cannot read (%1)").arg(opt.altMana);
+            }
+        }
+        const QString priceKind = opt.free                 ? QStringLiteral("free")
+                                  : !opt.altMana.isEmpty() ? QStringLiteral("alt")
+                                                           : QStringLiteral("plain");
+        const QString tuple = QStringLiteral("%1:%2:%3:%4:%5")
+                                  .arg(opt.sourcePlayerId)
+                                  .arg(opt.sourceCardId)
+                                  .arg(opt.free)
+                                  .arg(opt.altMana)
+                                  .arg(opt.castMode);
+        if (seen.contains(tuple)) {
+            continue;
+        }
+        seen.insert(tuple);
+        opt.key = QStringLiteral("perm:%1:%2:%3:%4:%5")
+                      .arg(p.sourcePlayerId)
+                      .arg(p.sourceCardId)
+                      .arg(from)
+                      .arg(priceKind)
+                      .arg(p.castMode);
+        opt.text = opt.free                  ? QStringLiteral("Cast without paying its mana cost")
+                   : !opt.altMana.isEmpty()  ? QStringLiteral("Cast for the alternative mana cost %1").arg(opt.altMana)
+                   : !opt.castMode.isEmpty() ? QStringLiteral("Cast with the %1 mode").arg(opt.castMode)
+                                             : QStringLiteral("Cast from %1").arg(from);
+        opt.costText = opt.free ? QStringLiteral("0") : opt.altMana;
+        if (opt.exileAfter) {
+            opt.exilesOnLeave = true;
+            opt.leaveReason = QStringLiteral("permission");
+        }
+        result.append(opt);
+    }
+    // A cast already noted by the play book (the spell is on the stack after using a permission).
+    const QString castAlt = game->getPlayBook().castAltManaOf(casterId, card);
+    const QString castMode = game->getPlayBook().castModeOf(casterId, card);
+    const bool castPermitted = game->getPlayBook().castPermittedOf(casterId, card);
+    if (!castAlt.isEmpty() || !castMode.isEmpty() || castPermitted) {
+        const QString priceKind = !castAlt.isEmpty()    ? QStringLiteral("alt")
+                                  : !castMode.isEmpty() ? QStringLiteral("mode")
+                                                        : QStringLiteral("plain");
+        const QString tuple = QStringLiteral("cast:%1:%2").arg(priceKind, castAlt.isEmpty() ? castMode : castAlt);
+        bool duplicate = false;
+        for (const CastOption &opt : result) {
+            if ((opt.free && priceKind == QLatin1String("free")) ||
+                (!opt.altMana.isEmpty() && opt.altMana == castAlt) ||
+                (!opt.castMode.isEmpty() && opt.castMode == castMode && castAlt.isEmpty())) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            CastOption opt;
+            opt.kind = CastOptionKind::Permission;
+            opt.zone = from;
+            opt.key = QStringLiteral("perm:cast:%1:%2").arg(priceKind, castAlt.isEmpty() ? castMode : castAlt);
+            opt.sourcePlayerId = casterId;
+            opt.sourceCardId = -1;
+            opt.castMode = castMode;
+            opt.altMana = castAlt;
+            opt.plainPermission = priceKind == QLatin1String("plain");
+            opt.text = priceKind == QLatin1String("alt")
+                           ? QStringLiteral("Cast for the alternative mana cost %1").arg(castAlt)
+                       : priceKind == QLatin1String("mode") ? QStringLiteral("Cast with the %1 mode").arg(castMode)
+                                                            : QStringLiteral("Cast from %1").arg(from);
+            opt.costText = castAlt;
+            result.append(opt);
+        }
+        Q_UNUSED(tuple);
+    }
+    return result;
 }
 
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props)

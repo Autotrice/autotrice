@@ -36,26 +36,30 @@ message Response_PayCost {
     }
 
     optional Status status = 1;
-    optional bool paid = 2;                   // this call spent mana / tapped sources
-    optional string cost = 3;                 // the effective cost, commander tax included (`3 W U`)
-    optional sint32 commander_tax = 4;        // generic mana added for casting from the command zone
-    optional ServerInfo_ManaPool pool = 5;    // the pool the plan was made from (after the requested taps)
-    optional ServerInfo_ManaPool spend = 6;   // what is (or was) taken from the pool
-    optional sint32 life = 7;                 // life the cost takes
-    optional sint32 shortfall = 8;            // INSUFFICIENT: mana missing
-    repeated string reasons = 9;              // planner codes (`cost:X`, `short:W`, ...)
-    repeated string issues = 10;              // advisory problems, in words; never a refusal
-    repeated Source sources = 11;             // untapped sources the sender could tap
-    optional bool needs_tap = 12;             // the cost includes {T}
-    optional string base_cost = 13;           // the cost before cost modifiers (commander tax included), set when `adjustments` is not empty
-    repeated Adjustment adjustments = 14;     // modifiers applied to get `cost`, in board order
-    optional sint32 kicks_paid = 16;          // the kicks charged in `cost`; a Paid response recorded them on the spell
-    optional bool buyback_paid = 17;          // the Buyback cost is in `cost`; the spell returns to hand when it resolves
-    optional bool alt_cost_paid = 18;         // `cost` is the spell's alternative cost, not its mana cost
-    optional sint32 x_paid = 15;              // the X charged in `cost` (set when the request carried x and the cost has X); a Paid response recorded it on the spell
+    optional bool paid = 2;                 // this call spent mana / tapped sources
+    optional string cost = 3;               // the effective cost, commander tax included (`3 W U`)
+    optional sint32 commander_tax = 4;      // generic mana added for casting from the command zone
+    optional ServerInfo_ManaPool pool = 5;  // the pool the plan was made from (after the requested taps)
+    optional ServerInfo_ManaPool spend = 6; // what is (or was) taken from the pool
+    optional sint32 life = 7;               // life the cost takes
+    optional sint32 shortfall = 8;          // INSUFFICIENT: mana missing
+    repeated string reasons = 9;            // planner codes (`cost:X`, `short:W`, ...)
+    repeated string issues = 10;            // advisory problems, in words; never a refusal
+    repeated Source sources = 11;           // untapped sources the sender could tap
+    optional bool needs_tap = 12;           // the cost includes {T}
+    optional string base_cost =
+        13; // the cost before cost modifiers (commander tax included), set when `adjustments` is not empty
+    repeated Adjustment adjustments = 14; // modifiers applied to get `cost`, in board order
+    optional sint32 kicks_paid = 16;      // the kicks charged in `cost`; a Paid response recorded them on the spell
+    optional bool buyback_paid = 17;      // the Buyback cost is in `cost`; the spell returns to hand when it resolves
+    optional bool alt_cost_paid = 18;     // `cost` is the spell's alternative cost, not its mana cost
+    optional sint32 x_paid = 15; // the X charged in `cost` (set when the request carried x and the cost has X); a Paid
+                                 // response recorded it on the spell
     // Only sent to a client that set understands_restriction_refusal. One line per lot of restricted mana that is in
     // the way ("2 G from Ancient Ziggurat pay only for creature spells"). A refusal is paid = false with these set.
     repeated string restriction_refusals = 19;
     // Floating mana left out of the payable pool because its restriction forbids this payment.
     optional ServerInfo_ManaPool restricted_pool = 20;
+    // CAST-OPTION: the option key the server priced (the request's, or the only possible one it chose).
+    optional string cast_option = 21;
 }

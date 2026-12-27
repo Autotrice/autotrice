@@ -162,6 +162,7 @@ public:
         const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
         Server_Card *copy = caster->createTokenCard(stack, {name, noted ? notedProviderId : card->getProviderId()},
                                                     stack->getCards().size(), 0, annotation, true, ges);
+        copy->setCastOption(QStringLiteral("play:copy"));
         copy->setCopyOf(name);
         if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
@@ -287,6 +288,11 @@ public:
                     remembered->cards.append(dropped);
                 }
             }
+        }
+        if (casted && card && card->getZone() == stack && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
+            // CAST-OPTION: a Play effect stores its own cast option (free or paid by hand); its ReplaceGraveyard$ Exile
+            // mark below stays the separate stack-leave record.
+            card->setCastOption(free ? QStringLiteral("play:free") : QStringLiteral("play:cast"), false, QString());
         }
         if (casted && remembered && imprintPlayed) {
             if (!remembered->imprinted.contains(card)) {

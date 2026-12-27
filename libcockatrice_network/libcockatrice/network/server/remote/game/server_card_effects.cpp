@@ -4973,33 +4973,11 @@ void moveSpellOffStack(Server_Game *game,
     }
     if (flashbackExile) {
         const QString name = nameOf(card);
-        // The notice names the keyword that exiled it: Harmonize or Jump-start when the card has one (printed or
-        // granted to it in the graveyard) and no Flashback. Read before the move: a granted keyword is tied to the
-        // card as the cast left it, and the exile is a new object.
-        QString reason = QStringLiteral("flashback");
-        const rules::CardFace *exiledFace = serverrules::faceOf(library, card);
-        if (!exiledFace || rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Flashback).kind ==
-                               rules::AltCastSpec::None) {
-            const bool harmonize =
-                (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Harmonize).kind !=
-                                   rules::AltCastSpec::None) ||
-                grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
-                    rules::AltCastSpec::None;
-            const bool jumpStart =
-                (exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::JumpStart).kind !=
-                                   rules::AltCastSpec::None) ||
-                grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
-                    rules::AltCastSpec::None;
-            const bool aftermath =
-                exiledFace && rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Aftermath).kind !=
-                                  rules::AltCastSpec::None;
-            if (aftermath) {
-                reason = QStringLiteral("aftermath");
-            } else if (harmonize) {
-                reason = QStringLiteral("harmonize");
-            } else if (jumpStart) {
-                reason = QStringLiteral("jump-start");
-            }
+        // The notice names the stored cast option's leave reason (Flashback, Harmonize, Jump-start, Aftermath, Beam me
+        // up, or the permission). Read before the move: the exile is a new object and clears it.
+        QString reason = card->getCastOptionLeaveReason();
+        if (reason.isEmpty()) {
+            reason = QStringLiteral("flashback");
         }
         moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::EXILE), 0);
         const int spellId = card->getId();
@@ -16623,29 +16601,10 @@ QString runResolveSegment(SegmentContext &seg,
                                               : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
-        // ALT-S2: a spell cast from the graveyard with Flashback or Harmonize is exiled instead of going to the
-        // graveyard. A redirect to exile that already applies stays the one that is announced.
-        // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
-        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start the card was granted in the graveyard counts too.
-        // Yixlid Jailer: a card that had no abilities in the graveyard was not cast with its printed ones.
-        const bool printedLostInGrave = card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
-                                        game->getAutomateCardEffects() &&
-                                        abilityLossInGraveyardOf(game, library, card).kind == AbilityLossKind::Lost;
-        const bool graveyardKeywordCast =
-            card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
-            (!printedLostInGrave && (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind !=
-                                         rules::AltCastSpec::None ||
-                                     rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind !=
-                                         rules::AltCastSpec::None ||
-                                     rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::JumpStart).kind !=
-                                         rules::AltCastSpec::None ||
-                                     rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Aftermath).kind !=
-                                         rules::AltCastSpec::None) ||
-             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize).kind !=
-                 rules::AltCastSpec::None ||
-             grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::JumpStart).kind !=
-                 rules::AltCastSpec::None);
-        if (!spellPlaced && (graveyardKeywordCast || card->getExileInsteadOfGrave()) &&
+        // CAST-OPTION: a spell whose chosen option exiles it as it leaves the stack (Flashback, Harmonize, Jump-start,
+        // Aftermath, Beam me up), or one a Play marked ReplaceGraveyard$ Exile, is exiled instead of going to the
+        // graveyard. The record on the spell decides; the card's keywords are not read here.
+        if (!spellPlaced && (card->getCastOptionExilesOnLeave() || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
@@ -18062,25 +18021,9 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"),
             fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
             planSpellFollowUp);
-        // GRAVEYARD-KEYWORDS: a Harmonize or Jump-start granted to the card in the graveyard exiles it too.
-        const bool printedLostInGrave =
-            spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && game->getAutomateCardEffects() &&
-            abilityLossInGraveyardOf(game, *libraryPtr, spell).kind == AbilityLossKind::Lost;
-        const bool graveyardKeywordCast =
-            st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !spell->getFaceDown() &&
-            (!printedLostInGrave && (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
-                                         rules::AltCastSpec::None ||
-                                     rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
-                                         rules::AltCastSpec::None ||
-                                     rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::JumpStart).kind !=
-                                         rules::AltCastSpec::None ||
-                                     rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Aftermath).kind !=
-                                         rules::AltCastSpec::None) ||
-             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::Harmonize).kind !=
-                 rules::AltCastSpec::None ||
-             grantedGraveyardAltOf(game, *libraryPtr, spell, rules::AltCastSpec::JumpStart).kind !=
-                 rules::AltCastSpec::None);
-        if ((graveyardKeywordCast || spell->getExileInsteadOfGrave()) &&
+        // CAST-OPTION: the spell's stored cast option (or a Play's ReplaceGraveyard$ Exile mark) decides whether it
+        // exiles instead of going to the graveyard; the card's keywords are not read here.
+        if ((spell->getCastOptionExilesOnLeave() || spell->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
