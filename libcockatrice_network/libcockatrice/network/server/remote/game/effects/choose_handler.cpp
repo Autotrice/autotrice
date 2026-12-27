@@ -85,6 +85,7 @@ const QString kNumber = QStringLiteral("number"); // -1: no number was chosen be
 const QString kNumberSecret = QStringLiteral("numberSecret");
 const QString kNumberAfter = QStringLiteral("numberAfter"); // a secret number is not in the summary
 const QString kParity = QStringLiteral("parity");
+const QString kMode = QStringLiteral("mode");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
 QString annotationWith(const QString &annotation, const QString &summary)
@@ -798,6 +799,10 @@ public:
         }
         if (step.data.contains(kParity)) {
             card->setChosenParity(step.data.value(kParity).toString());
+            serverrules::invalidateActiveEvalCache(game);
+        }
+        if (step.data.contains(kMode)) {
+            card->setChosenMode(step.data.value(kMode).toString());
             serverrules::invalidateActiveEvalCache(game);
         }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
@@ -2198,6 +2203,52 @@ void effecthandlers::applyChosenParity(Server_Card *card,
     serverrules::invalidateActiveEvalCache(controller->getGame());
     step.data.insert(kAfter, card->chosenSummary());
     undoSteps.append(step);
+}
+
+void effecthandlers::applyChosenMode(Server_Card *card,
+                                     Server_Player *controller,
+                                     const QString &mode,
+                                     GameEventStorage &ges,
+                                     QList<ResolveUndoStep> &undoSteps)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = controller->getPlayerId();
+    step.cardId = card->getId();
+    step.data.insert(kType, card->getChosenType());
+    step.data.insert(kColor, card->getChosenColor());
+    step.data.insert(kName, card->getChosenName());
+    step.data.insert(kNames, card->getChosenNames());
+    step.data.insert(kBeforeNote, card->getAnnotation());
+    step.data.insert(kMode, card->getChosenMode());
+    card->setChosenMode(mode);
+    controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                  annotationWith(card->getAnnotation(), card->chosenSummary()));
+    serverrules::invalidateActiveEvalCache(controller->getGame());
+    step.data.insert(kAfter, card->chosenSummary());
+    undoSteps.append(step);
+}
+
+PromptSpec effecthandlers::enterModePrompt(const rules::EtbChooseSpec &spec,
+                                           const rules::CardFace &face,
+                                           int responderId,
+                                           const QString &cardName)
+{
+    PromptSpec prompt;
+    prompt.responderId = responderId;
+    prompt.kind = PromptSpec::PickMode;
+    prompt.min = 1;
+    prompt.max = 1;
+    prompt.text = spec.link.param(QStringLiteral("ChoicePrompt")).trimmed();
+    if (prompt.text.isEmpty()) {
+        prompt.text = QStringLiteral("Choose a mode for %1").arg(cardName);
+    }
+    for (const QString &name : spec.modeSvars) {
+        const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(name));
+        prompt.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+    }
+    return prompt;
 }
 
 PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &cardName)

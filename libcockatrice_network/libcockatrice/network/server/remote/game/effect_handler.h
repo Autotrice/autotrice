@@ -624,6 +624,18 @@ void applyChosenParity(Server_Card *card,
                        const QString &parity,
                        GameEventStorage &ges,
                        QList<ResolveUndoStep> &undoSteps);
+/// Stores the named mode chosen as @p card entered (`ChosenMode<Name>`), shows it in the annotation like the other
+/// choices and appends the undo step.
+void applyChosenMode(Server_Card *card,
+                     Server_Player *controller,
+                     const QString &mode,
+                     GameEventStorage &ges,
+                     QList<ResolveUndoStep> &undoSteps);
+/// "As it enters, choose <one of these names>": the answer's key is the name (EtbChooseSpec::modeSvars).
+PromptSpec enterModePrompt(const rules::EtbChooseSpec &spec,
+                           const rules::CardFace &face,
+                           int responderId,
+                           const QString &cardName);
 /// t8-765: the odd-or-even question asked as a permanent enters; the answer's key is "Odd" or "Even".
 PromptSpec enterEvenOddPrompt(int responderId, const QString &cardName);
 /// "As it enters, choose left or right": keys "Left" / "Right"; the permanent keeps it (applyChosenParity's slot).

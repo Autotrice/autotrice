@@ -391,7 +391,8 @@ struct CardRulesState
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
     /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
     std::optional<int> pendingEnterDraw;
-    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
+    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
+    /// (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
     /// E3: Soulbond pair state: the creature this one is paired with (identity record, so a partner that left is
