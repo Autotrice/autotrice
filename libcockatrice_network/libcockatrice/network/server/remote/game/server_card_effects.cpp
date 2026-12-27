@@ -13,6 +13,7 @@
 #include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
 #include "effects/late_repeat.h"
+#include "effects/leave_planner.h"
 #include "effects/life_replace.h"
 #include "effects/link_condition_gate.h"
 #include "effects/link_expand.h"
@@ -10770,13 +10771,15 @@ QString runResolveSegment(SegmentContext &seg,
     };
 
     QList<Step> steps;
-    QSet<const Server_Card *> leaving;             // a card can only leave the battlefield once
-    QSet<const Server_Card *> exiledFromGrave;     // cards a link exiles from a graveyard: no evidence any more
-    QHash<const Server_Card *, QString> leavingTo; // and where the first planned move sends it
+    QSet<const Server_Card *> exiledFromGrave; // cards a link exiles from a graveyard: no evidence any more
+    leaveplanner::LeavePlanner leavePlanner(game, library, players, steps, ask);
+    auto &leaving = leavePlanner.leaving;     // a card can only leave the battlefield once
+    auto &leavingTo = leavePlanner.leavingTo; // and where the first planned move sends it
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     damageplanner::DamagePlanner damage(game, library, players, caster, card, sourcePermanent, face, spellAscends,
                                         steps, leaving, ask);
     auto &plannedDamage = damage.plannedDamage;
+    leavePlanner.bindPlannedDamage(&plannedDamage);
     auto &plannedMaxSingle = damage.plannedMaxSingle;
     auto &plannedPrevented = damage.plannedPrevented;
     auto &plannedPlayerPrevented = damage.plannedPlayerPrevented;
@@ -10806,71 +10809,14 @@ QString runResolveSegment(SegmentContext &seg,
     auto &effectDamageSource = damage.effectDamageSource;
     auto &effectDamageSourceController = damage.effectDamageSourceController;
     auto linkRetired = [&damage]() { return damage.linkRetired(); };
-    bool lethalPhase = false;
-    QSet<const Server_Card *> regenerating;              // cards a shield saves in this resolve (once each)
-    QList<Step> regenerateSteps;                         // run after the lethal pass
-    QMap<std::pair<QString, int>, Step> redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
-    // F2-5: with @p mayAsk, a move that two replacement lines change in different ways asks the permanent's controller
-    // which applies (before anything changes). Not when an earlier step of this resolve has already changed the board:
-    // the lines judged now may not be the ones in force then, so it stays manual.
+    bool &lethalPhase = leavePlanner.lethalPhase;
+    auto &regenerating = leavePlanner.regenerating;       // cards a shield saves in this resolve (once each)
+    QList<Step> regenerateSteps;                          // run after the lethal pass
+    auto &redirectedSteps = leavePlanner.redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
+    // F2-5: LeavePlanner::leave(); with @p mayAsk, a move that two replacement lines change in different ways asks the
+    // permanent's controller which applies (before anything changes).
     auto leaveStep = [&](Server_Card *permanent, Server_Player *battlefield, Step &step, bool mayAsk) {
-        if (leaving.contains(permanent)) {
-            return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(permanent));
-        }
-        if (!lethalPhase && plannedDamage.contains(permanent)) {
-            return QStringLiteral("%1 is damaged and would also leave the battlefield; resolve it by hand")
-                .arg(nameOf(permanent));
-        }
-        Server_Player *owner = nullptr;
-        const QString reason = findOwner(game, permanent, battlefield, owner);
-        QList<std::shared_ptr<PlannedEffect>> followUp;
-        const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
-            return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, battlefield, owner,
-                                                        followUp);
-        };
-        effectsupport::MoveVerdict verdict =
-            moveVerdict(library, players, permanent, battlefield, owner, QStringLiteral("Battlefield"),
-                        forgeZone(step.destination), effectsupport::DiscardCause::Unknown, false, planFollowUp);
-        if (verdict.blocker && mayAsk && reason.isEmpty() && steps.isEmpty() && !verdict.choices.isEmpty() &&
-            step.destination == QLatin1String(ZoneNames::GRAVE)) {
-            if (!effectsupport::askMoveChoice(verdict, permanent, battlefield->getPlayerId(), false, ask)) {
-                return QStringLiteral("asking");
-            }
-            effectsupport::planMoveFollowUp(verdict, planFollowUp);
-        }
-        if (verdict.blocker) {
-            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker));
-        }
-        if (reason.isEmpty()) {
-            leaving.insert(permanent);
-            leavingTo.insert(permanent, verdict.redirector ? verdict.zone : step.destination);
-            if (verdict.redirector) {
-                // An automated move to a graveyard that a replacement sends elsewhere: its own step per
-                // destination, so the notice and the undo name where the cards actually went.
-                const std::pair<QString, int> key{verdict.zone, verdict.libraryPosition};
-                auto it = redirectedSteps.find(key);
-                if (it == redirectedSteps.end()) {
-                    Step redirected{Step::LeaveBattlefield, {}, 0};
-                    redirected.destination = verdict.zone;
-                    redirected.x = verdict.libraryPosition;
-                    redirected.shuffle = verdict.shuffle;
-                    redirected.redirector = verdict.redirector;
-                    redirected.sacrificed = step.sacrificed;
-                    redirected.destroyed = step.destroyed;
-                    redirected.causerId = step.causerId;
-                    redirected.exploiter = step.exploiter;
-                    it = redirectedSteps.insert(key, redirected);
-                } else {
-                    it->sacrificed = it->sacrificed || step.sacrificed;
-                    it->destroyed = it->destroyed || step.destroyed;
-                }
-                it->cards[{battlefield, owner}].append(permanent);
-                it->followUps.append(followUp);
-            } else {
-                step.cards[{battlefield, owner}].append(permanent);
-            }
-        }
-        return reason;
+        return leavePlanner.leave(permanent, battlefield, step, mayAsk);
     };
     auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
         return leaveStep(permanent, battlefield, step, false);

@@ -305,7 +305,7 @@ public:
             return refuse(QStringLiteral("a fight needs exactly two creatures; resolve it by hand"));
         }
         const EffectTarget &target = named.first();
-        if (ctx.isLeaving(target.card)) {
+        if (ctx.leaving(target.card)) {
             return refuse(QStringLiteral("%1 would fight after leaving the battlefield; resolve it by hand")
                               .arg(nameOf(target.card)));
         }
@@ -445,7 +445,7 @@ public:
         bool withers[2] = {false, false}; // Wither or Infect: its damage to a creature is -1/-1 counters
         for (int i = 0; i < 2; ++i) {
             const EffectTarget &target = fighterTargets[i];
-            if (!target.controller || ctx.isLeaving(target.card)) {
+            if (!target.controller || ctx.leaving(target.card)) {
                 return QStringLiteral("%1 would fight after leaving the battlefield; resolve it by hand")
                     .arg(nameOf(target.card));
             }
