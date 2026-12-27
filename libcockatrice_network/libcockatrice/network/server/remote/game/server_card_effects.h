@@ -585,8 +585,9 @@ struct ResolveRecord
     OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
-    bool spellBestowed = false;   ///< KW-BESTOW: the spell was bestowed; undo marks it again
-    QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
+    QList<VanishedTarget> spellVanishedFacts; ///< what each of them was, put back with the count
+    bool spellBestowed = false;               ///< KW-BESTOW: the spell was bestowed; undo marks it again
+    QList<ResolveArrowSnapshot> spellArrows;  ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
     /// own undo steps are in `steps`).
@@ -748,6 +749,29 @@ struct Damaged
 
 /// The creature's toughness from its displayed P/T, else its script; false when unknown.
 bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness);
+
+/// Whether @p damage is lethal to a creature with @p toughness (CR 704.5g): needs a positive toughness (a creature
+/// with none is the zero-toughness pass's) and damage that reaches it. The SBA finder uses this alone.
+bool lethalDamageReached(int damage, int toughness);
+
+/// What the lethal-damage decision says about one creature.
+enum class LethalVerdict
+{
+    Survives,         ///< the damage is not lethal
+    Lethal,           ///< the creature is destroyed by it
+    SingleSourceShort ///< lethal in total, but a creature that needs one source's lethal damage got less from any one
+};
+
+/// The one lethal-damage decision of the resolver ladder and applyLethal: lethal when @p deathtouch damage was dealt
+/// (CR 702.2b, even as -1/-1 counters), else when @p damage reaches @p toughness. A creature that can't be destroyed
+/// by lethal damage unless a single source marked it is SingleSourceShort when @p largestSingle (the most one source
+/// marked) is below @p toughness; what to do about damage of unknown source is left to the caller.
+LethalVerdict lethalVerdict(const rules::CardScriptLibrary &library,
+                            const Server_Card *creature,
+                            int damage,
+                            int toughness,
+                            int largestSingle,
+                            bool deathtouch);
 
 /// The lethal-damage pass. Creatures whose marked damage reaches their toughness, or that took deathtouch
 /// damage, go to their owners' graveyards as one LeaveBattlefield step appended to @p record; the others get a

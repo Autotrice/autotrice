@@ -4,7 +4,9 @@
  *  @ingroup Tests
  */
 
+#include <cstdint>
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -478,6 +480,22 @@ TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
     EffectPlanContext marked;
     marked.isLeaving = [](const Server_Card *c) { return c == nullptr; };
     EXPECT_TRUE(marked.leaving(nullptr));
+}
+
+TEST(FightPlanContext, LiveSubjectsKeepsEveryCardWhenTheContextHasNoIsLeaving)
+{
+    // A card is never dereferenced under Skip, so a stand-in address is enough to prove the empty callback isn't called.
+    auto *fake = reinterpret_cast<Server_Card *>(static_cast<std::uintptr_t>(0x10));
+    EffectTarget target;
+    target.card = fake;
+    EffectPlanContext bare;
+    QList<EffectTarget> kept;
+    EXPECT_TRUE(effectsupport::liveSubjects(bare, {target}, effectsupport::LeavingPolicy::Skip, "x", kept).isEmpty());
+    EXPECT_EQ(kept.size(), 1);
+    EffectPlanContext marked;
+    marked.isLeaving = [fake](const Server_Card *c) { return c == fake; };
+    EXPECT_TRUE(effectsupport::liveSubjects(marked, {target}, effectsupport::LeavingPolicy::Skip, "x", kept).isEmpty());
+    EXPECT_EQ(kept.size(), 0);
 }
 
 } // namespace

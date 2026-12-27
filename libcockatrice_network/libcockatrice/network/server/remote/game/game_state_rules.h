@@ -8,11 +8,11 @@
 /// sagaLoreWatchOpen alone) is apart from the effects and the moments: undoing one that left those alone, such as an
 /// arrow, must not put back what they were then. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
-///   nextMomentId, lastCombatSerial, nextTimestamp (what a rewind leaves alone, such as a kept mana record or a control
-///   effect an undo made again, has its number, so a number must not come twice),
-///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
-///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
-///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
+///   nextMomentId, lastCombatSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such as a kept mana
+///   record or a control effect an undo made again, has its number, so a number must not come twice), gapRecorderPtr,
+///   gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo), resolveDepth,
+///   commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor, leavingPlayer
+///   (live only inside a command), turnHooks (callbacks registered once in the constructor).
 /// Equality (rsame) is exact for every captured field except in four types nobody can compare field by field: a
 /// pending prompt, a held trigger event and a spell's facts compare by their identifying fields (see their rsame), and
 /// the enter-prompt queue counts as equal only while it has no entries. Shared pointers (the turn histories, the combat
@@ -303,7 +303,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.tappedForTeamwork == b.tappedForTeamwork && a.attachedTo == b.attachedTo &&
            a.attachedToZoneChanges == b.attachedToZoneChanges && a.attachedToControllerId == b.attachedToControllerId &&
            a.damageToPlayer == b.damageToPlayer && a.damagedPlayerId == b.damagedPlayerId &&
-           a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage &&
+           a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage && a.excessDamage == b.excessDamage &&
            a.damageSourceZoneChanges == b.damageSourceZoneChanges && a.damagedZoneChanges == b.damagedZoneChanges &&
            a.counterPutter == b.counterPutter && a.subjectKey == b.subjectKey && a.damagedBy == b.damagedBy &&
            a.damageBatch == b.damageBatch && a.tokenBatch == b.tokenBatch && a.firstTokenBatch == b.firstTokenBatch &&

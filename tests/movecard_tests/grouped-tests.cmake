@@ -165,9 +165,11 @@ set(MOVECARD_GROUPED_TESTS
     draw_numcards_test
     defender_hand_draw_test
     draw_params_test
+    draw_handler_test
     draw_then_land_test
     duration_effects_test
     duration_host_leaves_test
+    t8_1018_convoke_colorless_pip_test
     t8_212_random_and_secret_choices_test
     t8_624_effect_ateot_duty_test
     t8_dice_cost_roll_x_p2_test
@@ -444,6 +446,7 @@ set(MOVECARD_GROUPED_TESTS
     t8_1014_unless_paylife_life_lock_test
     t8_1037_waterbend_unless_cost_test
     t8_1038_multiversal_passage_test
+    t8_1048_excess_damage_trigger_test
     t8_672_replicating_terror_test
     t8_677_coin_and_dice_effects_test
     t8_798_triggered_defender_damage_test

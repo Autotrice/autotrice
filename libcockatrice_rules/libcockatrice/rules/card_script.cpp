@@ -50,6 +50,19 @@ QString ScriptAbility::param(const QString &key, const QString &fallback) const
     return fallback;
 }
 
+bool ScriptAbility::flag(const QString &key, Qt::CaseSensitivity cs) const
+{
+    return param(key).trimmed().compare(QLatin1String("True"), cs) == 0;
+}
+
+ScriptAbility::FlagState ScriptAbility::flagState(const QString &key, Qt::CaseSensitivity cs) const
+{
+    if (!has(key)) {
+        return FlagState::Absent;
+    }
+    return flag(key, cs) ? FlagState::True : FlagState::Other;
+}
+
 namespace
 {
 /// SUPPORT-N (CR 701.41): "support N" puts a +1/+1 counter on each of up to N other target creatures ("other" is the

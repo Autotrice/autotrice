@@ -140,6 +140,7 @@ set(RULES_GROUPED_TESTS
     repeat_each_history_amount_test
     repeat_each_token_owner_test
     repeat_each_choose_controlledby_test
+    repeat_each_pass_remembers_players_test
     count_expr_card_trigger_test
     count_expr_damage_test
     count_expr_exile_math_test

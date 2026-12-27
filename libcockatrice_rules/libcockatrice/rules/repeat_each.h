@@ -207,6 +207,9 @@ struct RepeatEachPlan
     /// `RepeatPlayers$ Player.NotedFor<name>`: the players the chain's Bookkeeping links noted. Those links are
     /// planned before the marker, so the resolver splices one pass per noted player where it reaches the marker.
     bool fromNoted = false;
+    /// `RepeatPlayers$ ImprintedOwner`: the distinct owners of the cards the chain's earlier links imprint. Those
+    /// links are planned before the marker, so the resolver splices one pass per owner where it reaches the marker.
+    bool fromImprintedOwners = false;
     /// `RepeatCards$ Card.IsImprinted` after a `DigUntil | ImprintFound`: the cards this resolve imprinted. The
     /// resolver pauses before the marker, so the cards are where they landed, and splices one pass per card there.
     /// Set by the parser only when rules::imprintedPoolSplicable holds for the links before the marker.
@@ -223,6 +226,10 @@ struct RepeatEachPlan
     /// `ClearRemembered$ True` on a loop that is not over the remembered set: the set is cleared once before the
     /// first pass, so the chain's own Remember writes accumulate across the passes (Starlight Spectacular).
     bool clearRememberedBeforePasses = false;
+    /// `ClearRememberedBeforeLoop$ True`, read once here. On a loop over noted players whose body remembers the
+    /// caster, each pass starts and ends with its own players only (Master of Ceremonies); the resolver reads this
+    /// field to mark the pass group, and the support check above reads it to judge the body.
+    bool clearRememberedBeforeLoop = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
     QList<Amount> amounts;
     /// The SVars the count amounts were read with, chain-state operands rewritten to their per-iteration

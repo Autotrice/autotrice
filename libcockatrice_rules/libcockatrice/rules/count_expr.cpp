@@ -311,6 +311,9 @@ struct CountExpr::Node
     /// ListProp `Valid`: `SharesColorWithOther Remembered` (Grindstone): a card counts only when another card of the
     /// same list shares a colour with it.
     bool sharesColorWithOther = false;
+    /// ListProp `Valid`: `.sharesControllerWith Imprinted|Remembered` (Goblin Welder): the other list whose cards'
+    /// holders a card must share. Empty when the selector has no such test.
+    QString sharesControllerList;
     /// ListProp: `Count$RememberedSize` counts the remembered players too (Forge keeps them in the set; Mind Bomb's
     /// `Minus.1` takes the iteration player off). `Remembered$Amount` stays cards-only (Dark Deal's script says so).
     bool countsRememberedPlayers = false;
@@ -356,7 +359,8 @@ const QStringList &cardTypeWords();
 /// One value of a card, summed over a list the way Forge adds up `Remembered$CardPower` and its kin.
 int devotionSymbols(const QString &manaCost, const QString &colors);
 
-std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
+std::optional<int>
+listProp(const QList<CardFacts> &allCards, const Node &node, const QList<CardFacts> *otherList = nullptr)
 {
     // A list's Defined form may filter it (`Remembered.Creature$CardPower`): only the matching cards count.
     QList<CardFacts> matching;
@@ -538,6 +542,21 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             if (m == Match::Unknown) {
                 return std::nullopt;
             }
+            if (m == Match::Yes && !node.sharesControllerList.isEmpty()) {
+                // The card's holder must be the holder of some card of the other list; any holder not read is unknown.
+                if (!otherList || card.holderId < 0) {
+                    return std::nullopt;
+                }
+                bool shares = false;
+                for (const CardFacts &other : *otherList) {
+                    if (other.holderId < 0) {
+                        return std::nullopt;
+                    }
+                    shares = shares || other.holderId == card.holderId;
+                }
+                total += shares ? 1 : 0;
+                continue;
+            }
             if (m == Match::Yes && node.sharesColorWithOther) {
                 // another card of the list (not this one) must share a colour; every card's colours must be known
                 if (!card.colorsKnown) {
@@ -702,6 +721,18 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 seen.attackingYouIsDirect = true;
                 seen.controlledByTriggeredAttacker =
                     board.battlefieldControllers[i] == *board.triggeredAttackerControllerId;
+            }
+            if (!offField && board.triggeredAttackers && seen.identity != 0 && !seen.combat.triggeredAttackersKnown) {
+                // `TriggeredAttackers`: the declaration's attackers the trigger offer recorded, matched by card.
+                seen.combat.triggeredAttackersKnown = true;
+                seen.combat.isTriggeredAttacker = false;
+                for (const CardFacts &attacker : *board.triggeredAttackers) {
+                    seen.combat.isTriggeredAttacker =
+                        seen.combat.isTriggeredAttacker || attacker.identity == seen.identity;
+                }
+            }
+            if (node.selector.usesX() && node.selector.xVar == QLatin1String("ChosenNumber") && board.chosenNumber) {
+                seen.xValue.reset(); // a battlefield card's own X is not the chosen number the selector is bound to
             }
             const Match m = node.selector.matches(seen);
             if (m == Match::Unknown) {
@@ -2207,7 +2238,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = node.number;
             break;
         case Node::Cards:
-            value = countCards(node, board);
+            if (node.selector.usesX() && node.selector.xVar == QLatin1String("ChosenNumber") && board.chosenNumber) {
+                // `powerEQChosen` in a Count$Valid selector: the number the source kept as it entered.
+                Node bound = node;
+                bound.selector.bindX(*board.chosenNumber);
+                value = countCards(bound, board);
+            } else {
+                value = countCards(node, board);
+            }
             break;
         case Node::Devotion:
             value = countDevotion(node, board);
@@ -2306,7 +2344,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 } else if (node.listProp == QLatin1String("Number")) {
                     // nothing recorded: unknown
                 } else if (board.remembered) {
-                    value = listProp(*board.remembered, node);
+                    value = listProp(*board.remembered, node, board.imprinted ? &*board.imprinted : nullptr);
                     // Forge keeps remembered players in the same set as the cards, and `Count$RememberedSize`
                     // counts both (Mind Bomb writes `Minus.1` for the iteration player). `Remembered$Amount` is
                     // cards-only, as Dark Deal's script notes.
@@ -2328,7 +2366,19 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             } else if (node.listName == QLatin1String("Imprinted")) {
                 // The cards imprinted on the source; an empty list is a real zero, an unset one stays manual.
                 if (board.imprinted) {
-                    value = listProp(*board.imprinted, node);
+                    if (node.hasListFilter && board.targetPlayerId.has_value()) {
+                        // `Imprinted$Valid Card.OwnedBy Targeted$CardManaCost`: a pass's player stands in for the
+                        // targeted one, so the filter's `OwnedBy Targeted` reads that player's id against each card's
+                        // owner.
+                        QList<CardFacts> read = *board.imprinted;
+                        for (CardFacts &facts : read) {
+                            facts.ownedBy.targeted = *board.targetPlayerId;
+                            facts.ownerKnown = facts.ownerKnown || facts.ownerId >= 0;
+                        }
+                        value = listProp(read, node, board.remembered ? &*board.remembered : nullptr);
+                    } else {
+                        value = listProp(*board.imprinted, node, board.remembered ? &*board.remembered : nullptr);
+                    }
                 }
             } else if (node.listName == QLatin1String("ExiledWith")) {
                 // The cards exiled with the source; unset when the server has no record, so the count stays manual.
@@ -3954,9 +4004,29 @@ bool parseCardProp(const QString &prop,
                 node.sharesColorWithOther = true;
             }
         }
+        if (node.listName == QLatin1String("Remembered") || node.listName == QLatin1String("Imprinted")) {
+            // `sharesControllerWith <the other list>` compares the card's holder with the other list's cards, which a
+            // selector can't see: it is read here, after the rest of the selector.
+            static const QRegularExpression sharesController(
+                QStringLiteral("\\.sharesControllerWith (Imprinted|Remembered)$"));
+            const QRegularExpressionMatch m = sharesController.match(selector);
+            if (m.hasMatch()) {
+                const QString other = m.captured(1);
+                if (other == node.listName) {
+                    reasons.append(QStringLiteral("count:%1$Valid").arg(node.listName));
+                    return false;
+                }
+                selector.truncate(m.capturedStart());
+                node.sharesControllerList = other;
+            }
+        }
         QStringList sub;
         if (!parseCountSelector(selector, false, node, sub, svars, depth)) {
             reasons.append(sub);
+            return false;
+        }
+        if (!trailing.isEmpty() && !node.sharesControllerList.isEmpty()) {
+            reasons.append(QStringLiteral("count:%1$Valid").arg(node.listName));
             return false;
         }
         if (!trailing.isEmpty()) {
@@ -4203,11 +4273,10 @@ bool parsePlayerCountTest(const QString &test,
         node.listProp = test;
         return true;
     }
-    static const QRegularExpression lifeForm{QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(\\S+)$")};
-    if (const auto life = lifeForm.match(test); life.hasMatch()) {
+    if (const std::optional<LifeComparison> life = LifeComparison::parse(test)) {
         node.listProp = QStringLiteral("life");
-        node.cmpOp = life.captured(1);
-        return playerCountOperand(life.captured(2), svars, depth, node, reasons);
+        node.cmpOp = life->op;
+        return playerCountOperand(life->operand, svars, depth, node, reasons);
     }
     static const QRegularExpression damagedForm{QStringLiteral("^wasDealtCombatDamageThisTurnBy (.+) GE(\\d+)$")};
     if (const auto damaged = damagedForm.match(test); damaged.hasMatch()) {
@@ -7388,6 +7457,21 @@ std::optional<int> CountExpr::evaluate(const BoardView &board) const
         return evaluateNode(*root, withSpell);
     }
     return evaluateNode(*root, board);
+}
+
+std::optional<LifeComparison> LifeComparison::parse(const QString &prop)
+{
+    static const QRegularExpression form{QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(\\S+)$")};
+    const QRegularExpressionMatch m = form.match(prop);
+    if (!m.hasMatch()) {
+        return std::nullopt;
+    }
+    return LifeComparison{m.captured(1), m.captured(2)};
+}
+
+bool LifeComparison::holds(int life, int against) const
+{
+    return passes(op, life, against);
 }
 
 } // namespace rules

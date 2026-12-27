@@ -738,7 +738,7 @@ TEST(ForgeCoverage, Report)
         QFile mdFile(mdPath);
         ASSERT_TRUE(mdFile.open(QIODevice::WriteOnly | QIODevice::Text));
         QTextStream f(&mdFile);
-        f << "Generated " << QDate::currentDate().toString(Qt::ISODate) << " from commander-rules "
+        f << "Generated " << QDate::currentDate().toString(Qt::ISODate) << " from develop "
           << qEnvironmentVariable("FORGE_COVERAGE_SHA", QStringLiteral("unknown")) << " (FORGE_COVERAGE_SHA)"
           << " against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and"
           << " FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.\n\n"
@@ -773,7 +773,7 @@ TEST(ForgeCoverage, Report)
         ASSERT_TRUE(topFile.open(QIODevice::WriteOnly | QIODevice::Text));
         QTextStream t(&topFile);
         t << "# Coverage blockers: top 25 refusal reasons by card face\n\n"
-          << "Generated " << QDate::currentDate().toString(Qt::ISODate) << " from commander-rules "
+          << "Generated " << QDate::currentDate().toString(Qt::ISODate) << " from develop "
           << qEnvironmentVariable("FORGE_COVERAGE_SHA", QStringLiteral("unknown")) << "\n\n"
           << topList;
     }

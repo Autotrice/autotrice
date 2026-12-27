@@ -64,7 +64,19 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
         targetCard = allTargets.first().card;
     }
     const QString valid = link.param(QStringLiteral("ValidCards"));
-    rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, true, true);
+    // "Destroy target nonland permanent and all other permanents with the same name" (Maelstrom Pulse, Echoing Ruin):
+    // a TargetOnly link ahead of this one holds the target. With several targets there is no single name to compare
+    // with, so the sweep still refuses.
+    if (!targeted && handlerContext.targets.size() == 1 && valid.contains(QLatin1String("sharesNameWith Targeted"))) {
+        targetCard = handlerContext.targetCard;
+    }
+    const rules::CardFacts::NameRef targetedNames =
+        targetCard ? effectsupport::nameRefOf(library, {targetCard}, true) : rules::CardFacts::NameRef();
+    // `TargetedCard.Self` is the target itself, not the source: the selector spells that `Targeted`.
+    QString selectorText = valid;
+    selectorText.replace(QLatin1String("TargetedCard.Self"), QLatin1String("Targeted"));
+    selectorText.replace(QLatin1String("Targeted.Self"), QLatin1String("Targeted"));
+    rules::ValidSelector selector = rules::ValidSelector::parse(selectorText, true, true, true, true);
     if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
         return why;
     }
@@ -97,6 +109,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
             rules::CardFacts facts =
                 factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
                         sourcePermanent, true, card->isOfferedTrigger() ? card->getOfferedSourceZoneChanges() : -1);
+            effectsupport::applyCurrentName(facts, library, permanent);
             if (onlyPlayer) {
                 facts.targetPlayerKnown = true;
                 facts.controlledByTarget = true;
@@ -106,6 +119,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 // `AttachedTo Targeted` answers Yes for the target's attachments and No for the rest.
                 facts.targetedCardKnown = true;
                 facts.isTargetedCard = permanent == targetCard;
+                facts.targetedNames = targetedNames;
                 if (facts.attachedToFacts) {
                     auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
                     host->targetedCardKnown = true;
@@ -143,7 +157,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                                 (sourcePermanent && sourcePermanent->getImprintedCards().contains(permanent));
             const rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
-                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                return effectsupport::sweepUnknownReason(permanent, valid);
             }
             if (m == rules::Match::Yes && !deps.indestructible(permanent)) {
                 if (umbrasUsed.contains(permanent)) {

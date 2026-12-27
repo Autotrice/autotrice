@@ -21,6 +21,7 @@
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
 #include "exiled_with.h"
+#include "library_moves.h"
 #include "server_response_containers.h"
 
 #include <QHash>
@@ -44,6 +45,15 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
+using librarymoves::arrangeTop;
+using librarymoves::chooseAttackDefender;
+using librarymoves::fromVariants;
+using librarymoves::libraryIds;
+using librarymoves::moveFromLibrary;
+using librarymoves::moveToLibrary;
+using librarymoves::positionOf;
+using librarymoves::toVariants;
+
 namespace
 {
 
@@ -55,89 +65,6 @@ constexpr int kMaxLook = 20;
 QString keyOf(const Server_Card *card)
 {
     return QStringLiteral("c%1").arg(card->getId());
-}
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> libraryIds(const Server_CardZone *deck)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards()) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-/// The library is addressed by position, so a card is found by its id.
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-/// Moves the library card with @p cardId to @p target at @p x (the library's own bottom is size - 1).
-bool moveFromLibrary(Server_Player *player,
-                     GameEventStorage &ges,
-                     int cardId,
-                     Server_CardZone *target,
-                     int x,
-                     bool faceDown = false)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return false;
-    }
-    CardToMove move;
-    move.set_card_id(pos);
-    if (faceDown) {
-        move.set_face_down(true);
-    }
-    return mutators::moveCard(player, ges, deck, {&move}, target, x,
-                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
-           Response::RespOk;
-}
-
-/// Moves a card from a graveyard or hand back into the library at @p x.
-bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    CardToMove move;
-    move.set_card_id(cardId);
-    return mutators::moveCard(player, ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
-}
-
-/// Puts @p ids at the top of the library in the order given, first on top.
-void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    if (libraryIds(deck).mid(0, ids.size()) == ids) {
-        return;
-    }
-    for (int i = ids.size() - 1; i >= 0; --i) {
-        moveFromLibrary(player, ges, ids[i], deck, 0);
-    }
 }
 
 /// Puts @p ids at the bottom of the library in the order given, the first of them the highest.
@@ -582,49 +509,6 @@ QString digChooser(const rules::ScriptAbility &link,
     return effecthandlers::chooserOrAsk(asChooser, ctx, owner, out, pending);
 }
 
-/// Mirrors zone_handler.cpp chooseAttackDefender: picks who a creature entering via Attacking$ attacks (CR 508.4).
-/// Stays -1 with no reason when owner is not the active player (CR 506.3b). Sets pending when unanswered.
-QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
-{
-    defenderPlayerId = -1;
-    pending = false;
-    if (!ctx.game || !ctx.game->getCombat().isActive()) {
-        return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
-    }
-    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
-        return {};
-    }
-    QList<Server_Player *> opponents;
-    for (Server_Player *p : ctx.players) {
-        if (p != owner) {
-            opponents.append(p);
-        }
-    }
-    if (opponents.size() == 1) {
-        defenderPlayerId = opponents.first()->getPlayerId();
-    } else if (opponents.size() > 1) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickPlayer;
-        spec.text = QStringLiteral("Choose the player this creature attacks");
-        if (owner != ctx.caster) {
-            spec.responderId = owner->getPlayerId();
-        }
-        for (Server_Player *p : opponents) {
-            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
-                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
-        }
-        QStringList keys;
-        if (!ctx.ask(spec, keys)) {
-            pending = true;
-            return {};
-        }
-        if (!keys.isEmpty()) {
-            defenderPlayerId = keys.first().mid(1).toInt();
-        }
-    }
-    return {};
-}
-
 class LibraryLookHandler : public EffectHandler
 {
 public:
@@ -837,8 +721,7 @@ public:
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
         // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
         const bool attackingDefender =
-            isDig && link.param(QStringLiteral("Attacking")).trimmed() ==
-                         QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer");
+            isDig && link.param(QStringLiteral("Attacking")).trimmed() == rules::attackingDefenderOrPlaneswalkerForm();
         const bool attacking =
             attackingDefender || (isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True"));
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {

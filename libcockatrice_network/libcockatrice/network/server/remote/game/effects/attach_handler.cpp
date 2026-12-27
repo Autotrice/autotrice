@@ -76,7 +76,9 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+        // RespOk is also what a refused enter answers (the card stays), so the card must really have left the stack.
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+            stack->getCard(auraId) == aura) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -141,7 +143,9 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+        // RespOk is also what a refused enter answers (the card stays), so the card must really have left the stack.
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+            stack->getCard(auraId) == aura) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -207,7 +211,9 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+        // RespOk is also what a refused enter answers (the card stays), so the card must really have left the stack.
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+            stack->getCard(auraId) == aura) {
             return;
         }
         ResolveUndoStep undoStep;

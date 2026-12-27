@@ -101,7 +101,6 @@ public:
     }
 };
 
-
 /// The real script of @p file ("d/devoted_druid.txt"), or an empty string.
 QString realScript(const QString &file)
 {
@@ -124,7 +123,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Instant Alpha", "Test Creature Charlie", "Test Bolt", "Test Watcher", "Test Shuffle",
-                             "Test Shuffle", "Test Search", "Test Tuck"}) {
+                             "Test Shuffle", "Test Search", "Test Tuck", "Test Search Vote", "Test Scry Flash"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -164,6 +163,26 @@ protected:
         server.library.addScript("search",
                                  "Name:Test Search\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                                  "Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | Shuffle$ True\n");
+        // review-G6: a search, then a vote that waits for it (a late-expanded choice: the plan pauses at the vote and
+        // the resume expands it).
+        server.library.addScript("searchvote",
+                                 "Name:Test Search Vote\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ "
+                                 "Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | Shuffle$ True | "
+                                 "SubAbility$ DBVote\n"
+                                 "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBUp,DBDown\n"
+                                 "SVar:DBUp:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Up\n"
+                                 "SVar:DBDown:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Down\n");
+        // review-G6-L4: a scry that pauses before a late unless (it prices the creature the first link put onto the
+        // battlefield): the resume carries the late unless and asks it after the scry.
+        server.library.addScript(
+            "scryflash", "Name:Test Scry Flash\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | "
+                         "Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Hidden$ True | Mandatory$ "
+                         "True | RememberChanged$ True | SubAbility$ DBDraw\n"
+                         "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBScry\n"
+                         "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBLife\n"
+                         "SVar:DBLife:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered | "
+                         "UnlessPayer$ You | SubAbility$ DBCleanup\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n");
         server.library.addScript(
             "tuck", "Name:Test Tuck\nManaCost:1 U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ "
                     "Battlefield | Destination$ Library | Shuffle$ True\n");
@@ -416,7 +435,8 @@ TEST_F(UndoFidelityTest, UndoGivesAResolvedOfferedTriggerItsOriginalCardId)
     mc->set_y(0);
     GameEventStorage cast;
     ResponseContainer moveRc(0);
-    ASSERT_EQ(players[0]->processGameCommand(moveCommand, moveRc, cast), Response::RespOk); // its enters trigger is offered
+    ASSERT_EQ(players[0]->processGameCommand(moveCommand, moveRc, cast),
+              Response::RespOk); // its enters trigger is offered
     const QList<Server_Card *> offered = stackTokens(players[0]);
     ASSERT_EQ(offered.size(), 1);
     const int tokenId = offered.first()->getId();
@@ -631,6 +651,105 @@ TEST_F(UndoFidelityTest, TwoShufflesUndoInReverseOrder)
     expected.removeAll(firstId);
     expected.removeAll(secondId); // both spells are on the stack again
     EXPECT_EQ(libraryIds(p), expected);
+}
+
+/// review-G6: undo of a resolve whose vote was expanded late (after the search it waits for, across a pause) puts the
+/// library back in its exact order (the search's shuffle), takes the found card out of the hand, gives back the life
+/// the vote's choice moved, and puts the spell back on the stack, once, for both segments.
+TEST_F(UndoFidelityTest, UndoOfALateExpandedVoteUndoesTheSearchAndTheVote)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Search Vote", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int spellId = spell->getId();
+    const QList<int> before = libraryIds(p);
+    const int handBefore = zoneOf(p, ZoneNames::HAND)->getCards().size();
+    const int lifeBefore[2] = {life(players[0]), life(players[1])};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage searched;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, searched), Response::RespOk)
+        << refusalOf(searched).toStdString();
+    ASSERT_EQ(zoneOf(p, ZoneNames::HAND)->getCards().size(), handBefore + 1) << "the search ran before the vote";
+    for (int voter = 0; voter < 2; ++voter) {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << "voter " << voter;
+        Server_Player *responder = pending->responderId == players[1]->getPlayerId() ? players[1] : players[0];
+        EXPECT_EQ(responder, players[voter]);
+        GameEventStorage voted;
+        ASSERT_EQ(answer(responder, pending->promptId, {0}, voted), Response::RespOk) << refusalOf(voted).toStdString();
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(life(players[0]), lifeBefore[0] + 3) << "Up won the vote";
+    ASSERT_NE(libraryIds(p), before);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), before) << "the found card is back at its slot and the order is exact";
+    EXPECT_EQ(zoneOf(p, ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(life(players[0]), lifeBefore[0]);
+    EXPECT_EQ(life(players[1]), lifeBefore[1]);
+    ASSERT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack, once";
+    EXPECT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().first()->getId(), spellId);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+QList<int> idsIn(Server_Player *player, const char *zone)
+{
+    QList<int> ids;
+    for (const Server_Card *card : zoneOf(player, zone)->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
+/// review-G6-L4: undo of a resolve that paused at a scry and then asked a late unless in the resumed segment puts the
+/// creature back in the hand, the drawn card and the scried card back in their library slots, takes back the life the
+/// declined unless gave, and puts the spell back on the stack, once, for both segments.
+TEST_F(UndoFidelityTest, UndoOfAPauseBeforeALateUnlessUndoesBothSegments)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Creature Bravo", ZoneNames::HAND), nullptr);
+    Server_Card *spell = put(p, "Test Scry Flash", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int spellId = spell->getId();
+    const QList<int> library = libraryIds(p);
+    const QList<int> hand = idsIn(p, ZoneNames::HAND);
+    const QList<int> table = idsIn(p, ZoneNames::TABLE);
+    const int lifeBefore = life(p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    bool sawScry = false;
+    for (int guard = 0;
+         guard < 4 && game->getPendingResolve() && game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
+         ++guard) {
+        // the creature pick (when the hand holds several), then the scry: keep the top card on top
+        sawScry = sawScry || idsIn(p, ZoneNames::TABLE).size() > table.size();
+        GameEventStorage answered;
+        ASSERT_EQ(answer(p, game->getPendingResolve()->promptId, {0}, answered), Response::RespOk)
+            << refusalOf(answered).toStdString();
+    }
+    EXPECT_TRUE(sawScry) << "the creature entered before the scry was asked";
+    const PendingResolve *unless = game->getPendingResolve();
+    ASSERT_NE(unless, nullptr);
+    ASSERT_EQ(unless->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage declined;
+    ASSERT_EQ(answer(p, unless->promptId, {1}, declined), Response::RespOk) << refusalOf(declined).toStdString();
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(life(p), lifeBefore + 2) << "declined: the effect happened";
+    ASSERT_NE(libraryIds(p), library);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(libraryIds(p), library) << "the drawn card and the scried card are back in their slots";
+    EXPECT_EQ(idsIn(p, ZoneNames::HAND), hand);
+    EXPECT_EQ(idsIn(p, ZoneNames::TABLE), table);
+    EXPECT_EQ(life(p), lifeBefore);
+    ASSERT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack, once";
+    EXPECT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().first()->getId(), spellId);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace

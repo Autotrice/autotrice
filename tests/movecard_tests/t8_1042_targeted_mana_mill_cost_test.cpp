@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mill_cost.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -25,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -33,6 +35,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -93,6 +96,15 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"triad", "Name:Test Triad\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T Mill<1> | Defined$ Targeted | ValidTgts$ Player | Produced$ G\n"},
+    {"triad2", "Name:Test Deep Triad\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Mana | Cost$ T Mill<2> | Defined$ Targeted | ValidTgts$ Player | Produced$ G\n"},
+    {"triadx", "Name:Test Wide Triad\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Mana | Cost$ T Mill<X> | Defined$ Targeted | ValidTgts$ Player | Produced$ G | "
+               "SVar$ X:Count$xPaid\n"},
+    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | "
+                  "Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -102,6 +114,9 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Triad", "main");
+    deck.addCard("Test Deep Triad", "main");
+    deck.addCard("Test Wide Triad", "main");
+    deck.addCard("Test Voidstone", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -219,6 +234,48 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static QList<int> topIds(Server_Player *player, int n)
+    {
+        QList<int> ids;
+        const QList<Server_Card *> cards = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < n && i < cards.size(); ++i) {
+            ids.append(cards[i]->getId());
+        }
+        return ids;
+    }
+
+    static bool abilityOnStack(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedAbility()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The reason of a RESOLVE_REFUSED notice in @p ges, empty when the activation was not refused.
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    return QString::fromStdString(notice.reason());
+                }
+            }
+        }
+        return {};
+    }
 };
 
 Response::ResponseCode activate(Server_Player *player, Server_Card *source, GameEventStorage &ges)
@@ -292,8 +349,105 @@ TEST_F(T81042TargetedManaMillCostTest, EmptyLibraryRefusesTheActivation)
         ASSERT_EQ(players[0]->moveCard(g, deck, {&move}, zone(players[0], ZoneNames::EXILE), 0, 0), Response::RespOk);
     }
     GameEventStorage ges;
-    EXPECT_NE(activate(players[0], triad, ges), Response::RespOk);
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("fewer than 1 cards to mill"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
+}
+
+// Pin (review-G5): the stack path pays Mill<2> with the top two cards, in order, and undoing the payment puts both
+// back on top in the same order.
+TEST_F(T81042TargetedManaMillCostTest, MillTwoTakesTheTopTwoAndUndoingThePaymentPutsThemBack)
+{
+    startGame();
+    Server_Card *triad = put(players[0], "Test Deep Triad");
+    ASSERT_NE(triad, nullptr);
+    const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const QList<int> top = topIds(players[0], 2);
+    ASSERT_EQ(top.size(), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], triad, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library - 2);
+    Server_CardZone *grave = zone(players[0], ZoneNames::GRAVE);
+    EXPECT_NE(grave->getCard(top[0]), nullptr);
+    EXPECT_NE(grave->getCard(top[1]), nullptr);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_EQ(topIds(players[0], 2), top) << "the milled cards are back on top, in order";
+}
+
+// Pin (review-G5): a short library refuses a Mill<2> activation and nothing changes.
+TEST_F(T81042TargetedManaMillCostTest, ALibraryShortOfTheMillRefusesAndNothingChanges)
+{
+    startGame();
+    Server_Card *triad = put(players[0], "Test Deep Triad");
+    ASSERT_NE(triad, nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    while (deck->getCards().size() > 1) {
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage g;
+        ASSERT_EQ(players[0]->moveCard(g, deck, {&move}, zone(players[0], ZoneNames::EXILE), 0, 0), Response::RespOk);
+    }
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("fewer than 2 cards to mill"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(deck->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
+    EXPECT_FALSE(triad->getTapped());
+    EXPECT_FALSE(abilityOnStack(players[0]));
+}
+
+// Pin (review-G5): a replacement that sends the milled cards elsewhere (a graveyard-to-exile line) leaves the
+// stack-path cost to the player: the ability goes on the stack unpaid and nothing is milled, exiled or tapped.
+TEST_F(T81042TargetedManaMillCostTest, AReplacementOnTheMilledCardsLeavesTheCostUnpaid)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Voidstone"), nullptr);
+    Server_Card *triad = put(players[0], "Test Triad");
+    ASSERT_NE(triad, nullptr);
+    const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    const int exile = zone(players[0], ZoneNames::EXILE)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), exile);
+    EXPECT_FALSE(triad->getTapped());
+    EXPECT_TRUE(abilityOnStack(players[0])) << "the ability waits for the player to pay by hand";
+}
+
+// Pin (review-G5): a `Mill<X>` cost is never a fixed mill cost: the shared reader skips it, so no path pays it.
+TEST(MillCostReaderTest, MillXIsNotAFixedMillCost)
+{
+    const rules::Cost cost = rules::Cost::parse(QStringLiteral("T Mill<X>"));
+    EXPECT_EQ(serverrules::millCostOf(cost), 0);
+    for (const rules::CostPart &part : cost.parts) {
+        EXPECT_FALSE(serverrules::isMillCostPart(part)) << part.kind.toStdString();
+    }
+    EXPECT_EQ(serverrules::millCostOf(rules::Cost::parse(QStringLiteral("T Mill<2>"))), 2);
+}
+
+// Pin (review-G5): an ability whose cost is `Mill<X>` is refused as not automated yet (the mana-cost reader has no
+// fixed mill to pay), so nothing is milled, tapped or put on the stack; the player plays it by hand.
+TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsRefusedAndNothingIsMilled)
+{
+    startGame();
+    Server_Card *triad = put(players[0], "Test Wide Triad");
+    ASSERT_NE(triad, nullptr);
+    const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespFunctionNotAllowed) << "an unsupported shape";
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("mana-cost:Mill<X>"))) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(abilityOnStack(players[0]));
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
+    EXPECT_FALSE(triad->getTapped()) << "a refusal changes nothing";
 }
 
 } // namespace

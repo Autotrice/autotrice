@@ -147,6 +147,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenNumber.reset();
         chosenNumberSecret = false;
         chosenParity.clear();
+        chosenParitySequence = 0;
         chosenMode.clear();
         chosenPlayerId = -1;
     }
@@ -221,6 +222,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        vanishedFacts.clear();
         exiledByPlayerId = -1; // EXILED-BY-YOU: a new object was exiled by nobody yet
         surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
@@ -285,6 +287,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -344,6 +347,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
