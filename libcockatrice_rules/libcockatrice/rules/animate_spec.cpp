@@ -14,6 +14,7 @@
 #include "land_play_static.h"
 #include "mana_ability.h"
 #include "play_permission_static.h"
+#include "replacement_spec.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -786,6 +787,30 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
             untap.value(QStringLiteral("ValidStepTurnToController")) == QLatin1String("You") &&
             untap.value(QStringLiteral("Layer")) == QLatin1String("CantHappen")) {
             spec.untapHeldCounter = m.captured(1);
+            return;
+        }
+    }
+    // "If this creature would deal combat damage to a player, prevent that damage" and run a body in its place
+    // (Sokrates: its controller and that player each draw half that many cards). The line is the creature's own
+    // (`ValidSource$ Card.Self`), read by the same DamageDone body reader a printed line goes through; the server holds
+    // it on the buff and offers it as the creature's line until the buff ends.
+    {
+        const QMap<QString, QString> damage = lineParams(svars, name, "Event", "DamageDone");
+        if (!damage.isEmpty()) {
+            CardFace face;
+            face.svars = svars;
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            const ReplacementSpec read = ReplacementSpec::parse(face, line);
+            if (damage.value(QStringLiteral("ValidSource")) == QLatin1String("Card.Self") &&
+                damage.value(QStringLiteral("ValidTarget")) == QLatin1String("Player") &&
+                damage.value(QStringLiteral("IsCombat")) == QLatin1String("True") &&
+                damage.value(QStringLiteral("Prevent")) == QLatin1String("True") &&
+                read.kind == ReplacementSpec::DamageBodyLine &&
+                read.damageBody.api == ReplacementSpec::DamageBody::Chain && read.bodySupported(face)) {
+                spec.damageDrawReplacements.append(name);
+            } else {
+                refuse(spec, QStringLiteral("grants:Replacements"));
+            }
             return;
         }
     }

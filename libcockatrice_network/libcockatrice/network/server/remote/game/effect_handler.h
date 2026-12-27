@@ -1,6 +1,7 @@
 #ifndef SERVER_EFFECT_HANDLER_H
 #define SERVER_EFFECT_HANDLER_H
 
+#include "effects/resolve_step.h"
 #include "server_card_effects.h"
 #include "server_prompt.h"
 
@@ -396,6 +397,10 @@ public:
 struct EffectPlan
 {
     QList<std::shared_ptr<PlannedEffect>> effects;
+    /// Shared step kinds (Draw, Life, Mill, NamedCounter, ...) the handler plans instead of an effect. The resolver
+    /// appends them after `effects` and gives them the link's guard and, where the link's amount counts what an earlier
+    /// link changes, its late amount, as it does for a built-in step. Planned like a built-in step: as if it runs.
+    QList<resolvearms::Step> steps;
     /// Whether the link counts as a supported effect (a resolve with none is refused as "not automated").
     bool counts = true;
     /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither
@@ -843,6 +848,19 @@ void completeDungeonIfDone(Server_Game *game,
                            const QString &tokenScript,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
+
+/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
+/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
+/// this does not check them, but refuses (records a gap, puts nothing) when `blockingReplacer` finds an unreadable
+/// counter replacement line that could apply. Nothing happens for @p delta <= 0. A change is recorded as one
+/// CardCounter step in @p undoSteps when given.
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps = nullptr);
 } // namespace effecthandlers
 
 #endif

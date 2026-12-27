@@ -350,16 +350,20 @@ public:
                          Server_Player *_controller,
                          Server_Card *_card,
                          QString _counterType,
-                         int _amount)
+                         int _amount,
+                         bool _movedCard = false)
         : game(_game), library(_library), controller(_controller), card(_card), counterType(std::move(_counterType)),
-          amount(_amount)
+          amount(_amount), movedCard(_movedCard)
     {
     }
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
         auto *battlefield = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!battlefield || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        // A Moved body's follow-up names the card that moved ("exile it instead and put a counter on it"): the card
+        // is already where the move sent it, and a counter on a card in exile stays while the card does.
+        const bool inMovedZone = movedCard && zone && zone->getName() == QLatin1String(ZoneNames::EXILE);
+        if (!battlefield || (zone->getName() != QLatin1String(ZoneNames::TABLE) && !inMovedZone)) {
             return;
         }
         const QString kind = Server_Card::normalizeCounterType(counterType);
@@ -388,6 +392,9 @@ public:
         step.playerId = battlefield->getPlayerId();
         if (mutators::setCardCounterByType(ges, battlefield->getPlayerId(), zone, card, kind, before + landing,
                                            &step)) {
+            if (inMovedZone) {
+                step.counterZone = zone->getName();
+            }
             undoSteps.append(step);
         }
     }
@@ -399,6 +406,7 @@ private:
     Server_Card *card;
     QString counterType;
     int amount;
+    bool movedCard;
 };
 
 /// t5b: a RemoveCounter link of a DamageDone replacement body. It takes counters off @p card through the ordinary
@@ -990,6 +998,9 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             return QStringLiteral("this counter has no type; put it on by hand");
         }
         Server_Card *const placed = cards.first().card;
+        // The follow-up of a Moved body (no allow list, no line of its own) puts counters on the card it moved.
+        const bool movedBody = !request.enforceAllowList && request.lineIndex < 0 &&
+                               request.seededRemembered.contains(placed) && who == QLatin1String("Remembered");
         if (ctx.library) {
             // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
             // counter line the server can't apply refuses the resolve; the caller records the gap.
@@ -1000,9 +1011,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 return gate.reason;
             }
         }
-        out.append(std::make_shared<BodyEffect>(
-            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
-                                                                       request.controller, placed, type, amount)));
+        out.append(std::make_shared<BodyEffect>(request.outer.game,
+                                                std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                                       request.controller, placed, type,
+                                                                                       amount, movedBody)));
         return {};
     }
     if (link.api == QLatin1String("DealDamage")) {
@@ -1363,10 +1375,10 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // function returns, so it must not refer to the local ctx).
     Server_Game *const game = outer.game;
     Server_Card *const source = request.source;
-    ctx.definedPlayers = [controller, replaced, sourceControllerId, players, game, source,
-                          remembered](const QString &defined) {
+    const auto definedOne = [controller, replaced, sourceControllerId, players, game, source,
+                             remembered](const QString &defined) {
         QList<Server_Player *> result;
-        if (defined == QLatin1String("You")) {
+        if (defined == QLatin1String("You") || defined == QLatin1String("CardController")) {
             result.append(controller);
             return result;
         }
@@ -1396,6 +1408,21 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         lookup.remembered = remembered.get();
         if (!definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), lookup, result).isEmpty()) {
             result.clear();
+        }
+        return result;
+    };
+    // `Defined$ CardController & ReplacedTarget`: each player word is read alone and the players are joined once each.
+    ctx.definedPlayers = [definedOne](const QString &defined) {
+        if (!defined.contains(QLatin1Char('&'))) {
+            return definedOne(defined);
+        }
+        QList<Server_Player *> result;
+        for (const QString &part : defined.split(QLatin1Char('&'))) {
+            for (Server_Player *player : definedOne(part.trimmed())) {
+                if (!result.contains(player)) {
+                    result.append(player);
+                }
+            }
         }
         return result;
     };
@@ -2266,6 +2293,24 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     std::optional<rules::ReplacementSpec> spec = hit.effectId >= 0 ? std::optional<rules::ReplacementSpec>(hit.spec)
                                                  : face            ? redirectSpecOf(*face, hit.body)
                                                                    : std::nullopt;
+    // t8-960: a line an Animate granted until end of turn lives on the animating card's face (its SVars are there).
+    if (!spec && hit.effectId < 0) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty() ||
+                buff.targetCardId != hit.holder->getId() ||
+                buff.targetPlayerId != hit.holderController->getPlayerId()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            face = &lookup.script->faces[index >= 0 ? index : lookup.face];
+            spec = hit.spec;
+            break;
+        }
+    }
     if (!spec || !face) {
         return refuse(QStringLiteral("%1 changes this damage in a way the server can't read; deal it by hand")
                           .arg(nameOf(hit.holder)));

@@ -2,6 +2,7 @@
 
 #include "server_etb_counters.h"
 
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -297,14 +298,8 @@ void applyEtbCounters(Server_Game *game,
                                                        paid, controller, enteringSet);
         }
         if (paid > 0) {
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(card->getId());
-            cmd.set_counter_type("P1P1");
-            cmd.set_counter_value(card->getCounter(card->counterIdForType(QStringLiteral("P1P1"))) + paid);
-            ResponseContainer rc(0);
-            controller->cmdSetCardCounter(cmd, rc, ges);
-            serverrules::invalidateActiveEvalCache(game);
+            effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                        QStringLiteral("P1P1"), paid);
         }
     }
     for (const QString &keyword : face.keywords) {
@@ -374,15 +369,8 @@ void applyEtbCounters(Server_Game *game,
         // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
         amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount,
                                                      controller, enteringSet);
-        const int counterId = card->counterIdForType(etb.type);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(etb.type.toStdString());
-        cmd.set_counter_value(card->getCounter(counterId) + amount);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        serverrules::invalidateActiveEvalCache(game);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
+                                    amount);
     }
     // "As this enters, choose a creature type ... it enters with a counter for each creature you control of that type"
     // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
@@ -420,14 +408,8 @@ void applyEtbCounters(Server_Game *game,
         const QString type = repl.enterPrompt.chooseCounterType;
         amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, type, amount, controller,
                                                      enteringSet);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(type.toStdString());
-        cmd.set_counter_value(card->getCounter(card->counterIdForType(type)) + amount);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        serverrules::invalidateActiveEvalCache(game);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
+                                    amount);
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
@@ -456,15 +438,8 @@ void applyEtbCounters(Server_Game *game,
                 if (amount <= 0) {
                     continue;
                 }
-                const int counterId = card->counterIdForType(other.type);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(card->getId());
-                cmd.set_counter_type(other.type.toStdString());
-                cmd.set_counter_value(card->getCounter(counterId) + amount);
-                ResponseContainer rc(0);
-                controller->cmdSetCardCounter(cmd, rc, ges);
-                serverrules::invalidateActiveEvalCache(game);
+                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                            other.type, amount);
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -542,12 +517,5 @@ void applyBackupCounters(Server_Game *game,
     if (amount <= 0) {
         return;
     }
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::CardCounter;
-    step.playerId = targetController->getPlayerId();
-    const int before = target->getCounter(target->counterIdForType(type));
-    if (mutators::setCardCounterByType(ges, targetController->getPlayerId(), table, target, type, before + amount,
-                                       &step)) {
-        record.steps.append(step);
-    }
+    effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps);
 }

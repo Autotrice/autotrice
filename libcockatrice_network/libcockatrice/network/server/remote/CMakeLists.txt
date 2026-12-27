@@ -96,6 +96,7 @@ add_library(
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
   game/effects/counter_defined_handler.cpp
+  game/effects/counter_spell_handler.cpp
   game/effects/multiply_counter_handler.cpp
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp
@@ -170,6 +171,7 @@ add_library(
   game/effects/discard_sacrifice_arm.cpp
   game/resolve_pause.cpp
   game/effects/damage_counter_removal.cpp
+  game/effects/damage_planner.cpp
   game/effects/pump_arm.cpp
   game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp

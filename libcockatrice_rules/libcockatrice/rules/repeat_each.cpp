@@ -954,6 +954,34 @@ linkfacts::Facts historyFacts(const RepeatEachPlan::Amount &amount)
     return facts;
 }
 
+/// T8-991: a Draw of the iteration player's own with a count the plan knows (a number, or the remembered amount) is
+/// a draw the resolver adds to the turn history it reads for that player (`drawnThisTurnDelta`), so it does not make a
+/// `CardsDrawn` count stale (Molten Psyche's damage after each player's draw).
+bool drawKeepsHistoryCount(const ScriptAbility &sub, const QMap<QString, QString> &svars)
+{
+    if (sub.api != QLatin1String("Draw") ||
+        sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String(kRememberedPlayer)) {
+        return false;
+    }
+    bool counted = false;
+    for (const auto &[key, value] : sub.params) {
+        if (isIgnoredParam(key) || key == QLatin1String("Defined") || key == QLatin1String("SubAbility")) {
+            continue;
+        }
+        if (key != QLatin1String("NumCards")) {
+            return false;
+        }
+        bool number = false;
+        const QString text = value.trimmed();
+        text.toInt(&number);
+        counted = number || (svars.contains(text) && svars.value(text).trimmed() == QLatin1String("Remembered$Amount"));
+        if (!counted) {
+            return false;
+        }
+    }
+    return counted;
+}
+
 linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount, bool earlierLinks = false)
 {
     linkfacts::Reads reads;
@@ -2029,6 +2057,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     amount.link = linkIndex;
                     amount.key = key;
                     amount.condition = condition;
+                    if (amount.count && !condition && amount.round.isEmpty() && amount.key == QLatin1String("NumDmg") &&
+                        sub.api == QLatin1String("DealDamage") &&
+                        amount.stat == QLatin1String("TargetedPlayer$CardsDrawn")) {
+                        for (const ScriptAbility &earlier : std::as_const(plan.chain)) {
+                            amount.afterPassDraw = amount.afterPassDraw || drawKeepsHistoryCount(earlier, svars);
+                        }
+                    }
                     if (amount.count) {
                         // The resolver evaluates this count with the same rewritten operands the check above
                         // used (countSvars), not the card's original chain state.
@@ -2138,6 +2173,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         const linkfacts::Reads reads = deferredRead ? deferredCountReads(amount) : countReads(amount);
         linkfacts::Writes iteration;
         linkfacts::Writes beforeAmount;
+        // T8-991: every link that could write the draw history other than the pass's own draw (any position).
+        linkfacts::Writes drawHistoryWriters;
         // REPEAT-SCOPED: a count of the iteration player's own board survives the pass's own writes when every
         // writing link acts on that same player (each pass is planned before it runs, and another pass touches only
         // the other players' cards). Only links at or after the count's own link qualify: the count is read before
@@ -2170,22 +2207,33 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         scopedWrites = false;
                     }
                 }
-                if (i < amount.link) {
+                // Only a draw writes the draws counted this turn: the pass's own Draw is read by the resolver, and a
+                // plain move between hand and library (the shuffle that gives the draw its count) writes nothing of it.
+                const bool noDrawHistory = amount.afterPassDraw && (drawKeepsHistoryCount(sub, svars) ||
+                                                                    sub.api == QLatin1String("ChangeZoneAll"));
+                if (i < amount.link && !noDrawHistory) {
                     beforeAmount.add(sub);
+                }
+                if (!noDrawHistory) {
+                    drawHistoryWriters.add(sub);
                 }
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
         // A remembered last-known list is materialized when the pass is planned: a link that changes the cards does
         // not change what it records, so only the turn-history check below applies to it.
-        if (!amount.lastKnownList && linkfacts::conflicts(reads, iteration) && !scopedWrites) {
+        // T8-991: a draw count read when its link is planned sees the pass's own draw, so only the history check
+        // below judges it.
+        // Any other writer of the draw history (a Draw of another player, a replacement) is still judged.
+        if (!amount.lastKnownList &&
+            linkfacts::conflicts(reads, amount.afterPassDraw ? drawHistoryWriters : iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes
         // the counted history makes it stale as well (countReads leaves those facts out of the check above).
         linkfacts::Reads history;
         history.facts = historyFacts(amount);
-        if (linkfacts::conflicts(history, beforeAmount)) {
+        if (linkfacts::conflicts(history, amount.afterPassDraw ? drawHistoryWriters : beforeAmount)) {
             r << where + QStringLiteral(".after-iteration");
         }
         // The links before the loop: a count left to the resolver is read after they are planned, as any later
@@ -2304,6 +2352,10 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
         ScriptAbility &sub = out[amount.link];
         for (auto &pair : sub.params) {
             if (pair.first == amount.key) {
+                if (amount.afterPassDraw && playerId >= 0) {
+                    pair.second = amount.stat; // read when the link is planned, after this pass's draw
+                    continue;
+                }
                 const QString value = QString::number(rounded(playerId >= 0 ? stat(amount.stat) : 1, amount.round));
                 // A gate's SVar is read by the link's own check as an amount: write the number as one.
                 pair.second = amount.condition ? QStringLiteral("Number$%1").arg(value) : value;

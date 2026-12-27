@@ -2702,15 +2702,20 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!automateCardEffects || !c || !library || c->isOfferedTrigger() || c->getFaceDown()) {
+    if (!automateCardEffects || !c || !library || c->isOfferedTrigger()) {
         return;
     }
+    // CR 708.2: a face-down permanent is sacrificed all the same ("whenever a player sacrifices a permanent" fires),
+    // but it carries no name or printed identity into the event.
+    const bool faceDown = c->getFaceDown();
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::Sacrificed;
     event.subject = card;
-    event.name = c->getName();
-    event.activeFace = c->getActiveFace();
-    event.providerId = c->getProviderId();
+    if (!faceDown) {
+        event.name = c->getName();
+        event.activeFace = c->getActiveFace();
+        event.providerId = c->getProviderId();
+    }
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = controllerId; // the sacrificer, who controls it
     event.ownerId = -1;

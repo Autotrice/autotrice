@@ -178,6 +178,8 @@ struct BoardView
     /// How often the controller has cast their commanders from the command zone this game
     /// (`Count$TotalCommanderCastFromCommandZone`), read from the commander tax counters; unset when one is missing.
     std::optional<int> commanderCasts;
+    /// `TriggeredCard$CommanderCastFromCommandZone`: the casts of the one commander a SpellCast trigger is about.
+    std::optional<int> triggeredCommanderCasts;
     /// `Count$YouCastThisGame`: the spells the viewer has cast this game, this one excluded; unset when unknown.
     std::optional<int> spellsCastThisGame;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).

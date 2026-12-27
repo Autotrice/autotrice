@@ -189,6 +189,19 @@ const char *kScripts[][2] = {
                "SVar:TrigCopyMain:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n"},
     {"filter", "Name:Test Filter\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 | Produced$ G\n"},
+    // t8-1004: the Animate (Andrios) and Token (The Unluckiest Planeswalker) spent-mana bodies.
+    {"spentanimate", "Name:Test Spent Animate\nManaCost:2 G\nTypes:Legendary Artifact Creature Wizard\nPT:4/3\n"
+                     "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigChange\n"
+                     "SVar:TrigChange:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | "
+                     "Execute$ TrigAnimate\n"
+                     "SVar:TrigAnimate:DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ 4 | "
+                     "Toughness$ 3\n"},
+    {"spenttoken", "Name:Test Spent Token\nManaCost:2 R\nTypes:Legendary Planeswalker\nLoyalty:4\n"
+                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigToken\n"
+                   "SVar:TrigToken:Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigTokenMain\n"
+                   "SVar:TrigTokenMain:DB$ Token | TokenScript$ r_1_1_gremlin | TokenOwner$ You\n"},
+    {"auraspell", "Name:Test Aura Spell\nManaCost:1 G\nTypes:Enchantment Aura\nK:Enchant creature\n"
+                  "A:SP$ Attach | Cost$ 1 G | ValidTgts$ Creature | AILogic$ Pump\n"},
     {"bigspell", "Name:Test Big Spell\nManaCost:5 G\nTypes:Sorcery\n"},
     {"midspell", "Name:Test Mid Spell\nManaCost:4 G\nTypes:Sorcery\n"},
     {"dragon", "Name:Test Dragon\nManaCost:1 G\nTypes:Creature Dragon\nPT:2/2\n"},
@@ -260,6 +273,9 @@ std::string makeDeck()
                              "Test Spent Draw",
                              "Test Spent Life",
                              "Test Spent Scry",
+                             "Test Spent Animate",
+                             "Test Spent Token",
+                             "Test Aura Spell",
                              "Test Big Spell",
                              "Test Mid Spell",
                              "Test Palace",
@@ -322,6 +338,8 @@ protected:
             haveDecimator = true;
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
+        server.library.addTokenScript("r_1_1_gremlin", "Name:Gremlin Token\nManaCost:no cost\nColors:red\n"
+                                                       "Types:Creature Gremlin\nPT:1/1\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -1257,4 +1275,90 @@ TEST(SpentTriggerCoverage, SunkenPalaceNoLongerReportsTheSpentTriggerTag)
         out << a.reasons;
     }
     EXPECT_FALSE(out.contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+}
+
+// ---- t8-1004: the spent-mana trigger's Animate and Token bodies ----
+
+TEST_F(SpellCastTriggersTest, SpentManaOnACreatureSpellAnimatesItToABase4By3)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase
+    Server_Card *source = place(players[0], "Test Spent Animate", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    Server_Card *spell = castAndPay("Test Bear", source, 1);
+    ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr) << "the spell resolved onto the battlefield";
+    EXPECT_EQ(bear->getPT(), "4/3");
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOnANoncreatureSpellOffersNoAnimate)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *source = place(players[0], "Test Spent Animate", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Rock", source, 1), nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOnAnAuraSpellCreatesAGremlinAndANonAuraOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *source = place(players[0], "Test Spent Token", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Aura Spell", source, 1), nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    int gremlins = 0;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Gremlin Token")) {
+            ++gremlins;
+            EXPECT_EQ(card->getPT(), "1/1");
+        }
+    }
+    EXPECT_EQ(gremlins, 1);
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOnANonAuraSpellOffersNoGremlin)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *source = place(players[0], "Test Spent Token", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Bear", source, 1), nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Bear is not an Aura";
+}
+
+TEST(SpentTriggerCoverage, AnimateAndTokenBodiesAreRunnableOnlyInTheirNarrowShapes)
+{
+    const auto vetoed = [](const char *trigger, const char *body) {
+        const QString text =
+            QStringLiteral("Name:T\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+                           "TrigSpent\nSVar:TrigSpent:%1\nSVar:TrigBody:%2\n")
+                .arg(QString::fromLatin1(trigger), QString::fromLatin1(body));
+        const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        QStringList out = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            out << a.reasons;
+        }
+        return out.contains(QStringLiteral("param:Mana.TriggersWhenSpent"));
+    };
+    const char *creature = "Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | Execute$ TrigBody";
+    EXPECT_FALSE(
+        vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
+    EXPECT_TRUE(vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Power$ 4 | Toughness$ 3"));
+    EXPECT_TRUE(vetoed(creature, "DB$ Animate | Defined$ Self | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
+    EXPECT_FALSE(vetoed("Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigBody",
+                        "DB$ Token | TokenScript$ r_1_1_gremlin | TokenOwner$ You"));
+    EXPECT_TRUE(vetoed("Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigBody",
+                       "DB$ Token | TokenScript$ r_1_1_gremlin | TokenOwner$ Opponent"));
 }

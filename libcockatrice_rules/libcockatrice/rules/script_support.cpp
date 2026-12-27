@@ -1717,6 +1717,22 @@ static bool armGuardableForm(const ScriptAbility &link)
     return false;
 }
 
+/// t8-1007: the links after a Branch along its SubAbility$ (the parser's side of the resolver's pausableChain walk).
+static QList<ScriptAbility> branchLinksAfter(const CardFace &face, const ScriptAbility &branch)
+{
+    QList<ScriptAbility> out;
+    QString next = branch.param(QStringLiteral("SubAbility")).trimmed();
+    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+        const ScriptAbility later = ScriptAbility::parse(face.svars.value(next));
+        if (!later.isValid()) {
+            break;
+        }
+        out.append(later);
+        next = later.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return out;
+}
+
 /// F1-5: true when the resolver can measure the condition of a `DB$ Branch` when its first step is reached, although an
 /// earlier link may have changed what it counts: the count is one the planner can re-read (no remembered, chosen or
 /// targeted cards, which an earlier link may have moved), every link of both arms is a guardable built-in form, and
@@ -1982,6 +1998,12 @@ bool amountIsComputable(const ScriptAbility &ability,
     }
     if (!keyIsAmount && !readsComputedAmount(ability, key)) {
         return false;
+    }
+    // T8-991: a RepeatEach pass's damage that reads the pass player's own `CardsDrawn` (the plan keeps the stat as text
+    // for the resolver, which adds the draws planned earlier in the pass).
+    if (ability.api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg") &&
+        value.trimmed() == QLatin1String("TargetedPlayer$CardsDrawn")) {
+        return true;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
     if (!expr.isSupported()) {
@@ -4559,6 +4581,9 @@ struct ChainFlow
     bool parentTargets = false;    ///< an earlier link of the chain has its own ValidTgts$ (ParentTarget names it)
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool parentRadiant = false;    ///< ... and that link carries `Radiance$ True` (its targets are already spread)
+    /// The API of an earlier link that asks its question when it resolves (a library search): a vote after it is asked
+    /// while the chain is planned, ahead of that question (CR 608.2c), so the chain refuses (slice 995b orders them).
+    QString askedApi;
     /// t8-796a: who picked the number of an earlier single-chooser ChooseNumber link of this chain (`You` when the
     /// script names no one); empty when none did. An UnlessCost$ that reads `Count$ChosenNumber` is asked when the plan
     /// reaches its link, and only that chooser, paying, is read.
@@ -4613,7 +4638,8 @@ struct ChainFlow
     /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
     /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
     bool branchRoot = false;
-    linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
+    linkfacts::Writes writes;   ///< what the earlier links write; a condition that reads none of it stands
+    QList<ScriptAbility> links; ///< the earlier links themselves (t8-1007: branchPausable reads them)
     /// T8-643: what the earlier links write apart from a Destroy of the chain's own target, and how many such
     /// Destroys ran. A gate on the target is planned before the Destroy runs, so it reads the target as it was.
     linkfacts::Writes writesBesideDestroy;
@@ -5599,7 +5625,9 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty() &&
         linkfacts::conflicts(linkfacts::branchReads(ability, chainSvars), flow.writes) &&
         !branchGuardable(face, ability, chainSvars,
-                         flow.rememberedPlanned && !flow.rememberedPending && !flow.rememberedTargetsMoved)) {
+                         flow.rememberedPlanned && !flow.rememberedPending && !flow.rememberedTargetsMoved) &&
+        // t8-1007: or the resolver pauses before the first arm link and plans each arm's own gate afterwards
+        !(flow.plain && branchPausable(ability, flow.links, chainSvars, branchLinksAfter(face, ability)))) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     flow.untalliedDamage = flow.untalliedDamage || linkfacts::dealsUntalliedDamage(ability);
@@ -5633,6 +5661,7 @@ void checkChain(const CardFace &face,
             });
     }
     flow.writes.add(ability);
+    flow.links.append(ability);
     if (isRecordedChosenMove(ability)) {
         flow.chosenMoved = true;
     }
@@ -5918,6 +5947,9 @@ void checkChain(const CardFace &face,
             flow.writes.merge(subFlow.writes);
             flow.writesBesideChosenMove.merge(subFlow.writes);
         }
+    }
+    if (ability.api == QLatin1String("Vote") && !flow.askedApi.isEmpty()) {
+        reasons.append(QStringLiteral("vote:after-asked-") + flow.askedApi);
     }
     if (ability.api == QLatin1String("Vote")) {
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
@@ -6773,6 +6805,10 @@ void checkChain(const CardFace &face,
     // A RepeatEach whose trailing SubAbility$ is its own RepeatSubAbility$ ends with the loop (checked as its body).
     const QString sub = trailingSubAbilityIsLoopBody(ability) ? QString() : ability.param(QStringLiteral("SubAbility"));
     flow.branchRoot = false; // a following link has this one before it too
+    if (ability.api == QLatin1String("ChangeZone") && ability.has(QStringLiteral("ChangeType")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        flow.askedApi = ability.api; // the zone handler asks which cards to take when the link resolves
+    }
     noteNumberChooser(flow, ability, &face.svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.
