@@ -726,6 +726,7 @@ TEST_F(ClashTopTest, AClashAfterADiscardReadsTheLibraryTheDiscardLeft)
 {
     startGame();
     hold(players[0], "Test Bear");
+    hold(players[0], "Test Goat"); // a second card, so the discard is a choice
     stackTop(players[0], {"Forest"});
     stackTop(players[1], {"Test Goat"});
     ASSERT_NE(put(players[0], "Test Leng", ZoneNames::TABLE), nullptr);
