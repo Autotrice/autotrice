@@ -10,7 +10,7 @@ one priority label and one type label.
 | `p0:urgent` | Critical bugs (games broken, crashes, data loss, security) and anything a maintainer fast-tracks | Drops what it is doing (parks the work on its branch) and starts on it at once. |
 | `p1:high` | Most manually filed work and ad-hoc requests, unless the request says otherwise | Takes it before any `p2` or `p3`. |
 | `p2:medium` | Most roadmap work and general bug reports, including the automated ones (`player-report`, `gap-report`) | The default queue. |
-| `p3:low` | Very low impact: cosmetic bugs, very specific cases, high cost for little gain | Only when nothing higher is open. |
+| `p3:low` | Very low impact: cosmetic bugs, narrow cases that only a few cards reach, high cost for little gain | Only when nothing higher is open. |
 | `p4:lowest` | Found by reading code only, with no scenario that reproduces it. Always with `theoretical` | Not picked up on its own. Raise it once a real scenario turns up. |
 
 - Pick work in order `p0`, `p1`, `p2`, `p3`, `p4`; within a tier, oldest first unless a maintainer says otherwise.
@@ -37,10 +37,14 @@ know, and remove the label once it is answered.
 
 ## Before filing an issue
 
-See [writing-issues.md](writing-issues.md) for how to write one.
+Write it as [writing-issues.md](writing-issues.md) says: one issue per general case, titled after the shared code
+path or rule, not the card.
 
-- Trace the problem through the code and try to refute it first. Describe a scenario: cards, steps, wrong result.
-- No scenario, only code that looks wrong: `p4:lowest` and `theoretical`, plus the usual labels.
+- Trace the problem through the code and try to refute it first.
+- Back it with a scenario: cards, steps, wrong result. The scenario is evidence and goes under Example. List every
+  card you found on the same path; the title and Problem stay general.
+- A general case with at least one card that reproduces it is not theoretical. `p4:lowest` and `theoretical` are
+  only for code that looks wrong with no scenario at all.
 - Card information that shows up because a player did something by hand to keep the game going is usually not a bug.
 - Findings about manual steps mixed with undo are easy to get wrong. Check them twice.
 
