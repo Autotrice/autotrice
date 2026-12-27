@@ -304,7 +304,8 @@ TEST(T81033SoulfireEruptionSupport, RealScriptOnlyLacksDigImprintRevealed)
     if (text.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    EXPECT_EQ(reasonsOf(text), QStringList{QStringLiteral("param:Dig.ImprintRevealed")});
+    // t8-1044: Dig ImprintRevealed$ is read now, so no reason is left.
+    EXPECT_TRUE(reasonsOf(text).isEmpty()) << reasonsOf(text).join(",").toStdString();
 }
 
 // Verdict on a MODIFIED script (ImprintRevealed$ -> Imprint$, Effect kept): it only shows the mixed-target loop adds

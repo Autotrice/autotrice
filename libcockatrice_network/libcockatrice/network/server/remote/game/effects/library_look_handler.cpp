@@ -751,7 +751,10 @@ public:
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
-        const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+        // ImprintRevealed$ is only supported when every looked card is picked (the support check), so it keeps the
+        // same cards Imprint$ does.
+        const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True") ||
+                             link.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
         // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
         // `ImprintRest$ True` keeps the unpicked ones for it.
