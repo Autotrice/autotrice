@@ -95,6 +95,11 @@ const char *kScripts[][2] = {
     {"pair_tapper",
      "Name:Pair Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
      "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TgtPrompt$ Select two creatures\n"},
+    // Two links: exactly three creatures, then up to two artifacts. A relic arrow can only ever fit the second link.
+    {"trio_tapper",
+     "Name:Trio Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+     "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 3 | TargetMax$ 3 | SubAbility$ DBTapRelic\n"
+     "SVar:DBTapRelic:DB$ Tap | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ 2\n"},
 };
 
 std::string makeDeck()
@@ -102,6 +107,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Pair Tapper", "main");
+        deck.addCard("Trio Tapper", "main");
         deck.addCard("Test Relic", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bear", "main");
@@ -305,6 +311,9 @@ TEST_F(VanishedShortfallSingleLinkTest, AllTargetsGoneFizzlesWithoutRefusing)
     toGraveyard(b);
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_FALSE(contains(players[0], ZoneNames::TABLE, a)); // nothing was touched: both are still in the graveyard
+    EXPECT_TRUE(contains(players[0], ZoneNames::GRAVE, a));
+    EXPECT_TRUE(contains(players[0], ZoneNames::GRAVE, b));
 }
 
 TEST_F(VanishedShortfallSingleLinkTest, AMissingArrowThatNeverVanishedStaysRefused)
@@ -318,6 +327,54 @@ TEST_F(VanishedShortfallSingleLinkTest, AMissingArrowThatNeverVanishedStaysRefus
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
     EXPECT_FALSE(a->getTapped());
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token)); // a refusal leaves the spell on the stack
+}
+
+// Two links, the only arrow left fits only the second: the first link (3 creatures, all gone) must not take it.
+TEST_F(VanishedShortfallSingleLinkTest, MultiLinkShortfallNeverGivesALinkAnArrowThatOnlyFitsAnother)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Trio Tapper");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *c = put(players[0], "Test Bear");
+    Server_Card *relic = put(players[0], "Test Relic");
+    ASSERT_TRUE(source && a && b && c && relic);
+    Server_Card *token = activate(source, {a, b, c, relic});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(a);
+    toGraveyard(b);
+    toGraveyard(c);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_TRUE(relic->getTapped()); // the artifact link got its own arrow; the creature link did nothing
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(relic->getTapped());
+}
+
+// The same spell with one creature left: each link keeps the arrow that fits it.
+TEST_F(VanishedShortfallSingleLinkTest, MultiLinkShortfallKeepsEachArrowOnItsOwnLink)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Trio Tapper");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *c = put(players[0], "Test Bear");
+    Server_Card *relic = put(players[0], "Test Relic");
+    ASSERT_TRUE(source && a && b && c && relic);
+    Server_Card *token = activate(source, {a, b, c, relic});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(b);
+    toGraveyard(c);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_TRUE(a->getTapped());
+    EXPECT_TRUE(relic->getTapped());
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(a->getTapped());
+    EXPECT_FALSE(relic->getTapped());
 }
 
 } // namespace

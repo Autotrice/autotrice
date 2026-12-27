@@ -10319,6 +10319,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     const bool shortfallIsVanished = vanishedCoversShortfall(card, sumMin, arrows.size());
                     int vanishedLeft = shortfallIsVanished ? sumMin - int(arrows.size()) : 0; // minimums that may go unmet
+                    int vanishedBudget = card->getVanishedTargets(); // targets gone: what may be left unmet in all
                     if ((arrows.size() < sumMin && !shortfallIsVanished) || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
@@ -10404,6 +10405,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             // Some targets already left: the link takes the arrows the matching gave it, and only
                             // the vanished shortfall may leave its minimum unmet (it does nothing, CR 608.2b).
                             hi = qMin(range.max, qMax(int(matchedTo.at(i).size()), range.min - vanishedLeft));
+                            // It can only take what really is here for it: its own matched arrows and arrows that
+                            // fit no link, never one matched to (or only fitting) another link.
+                            int available = 0;
+                            for (const Server_Arrow *arrow : std::as_const(rest)) {
+                                const int a = arrows.indexOf(arrow);
+                                available += (a < 0 || !arrowMatched.at(a) || matchedTo.at(i).contains(a)) ? 1 : 0;
+                            }
+                            hi = qMin(hi, available);
+                            // A minimum left unmet beyond the targets that vanished is a missing arrow.
+                            vanishedBudget -= qMax(0, range.min - hi);
+                            if (vanishedBudget < 0) {
+                                return QStringLiteral("this spell needs %1 targets across its effects, but has %2 "
+                                                      "usable arrows; draw or remove arrows")
+                                    .arg(sumMin)
+                                    .arg(arrows.size());
+                            }
                             vanishedLeft -= qMax(0, range.min - hi);
                             lo = hi;
                         }
@@ -10429,8 +10446,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 if (fits.size() >= hi) {
                                     break;
                                 }
-                                if (!fits.contains(arrow)) {
-                                    fits.append(arrow); // nothing fits anywhere: drawn order decides
+                                const int a = arrows.indexOf(arrow);
+                                // Nothing fits anywhere: drawn order decides. Never an arrow another link matched
+                                // when some targets vanished: the link just takes fewer (it was capped above).
+                                if (!fits.contains(arrow) && !(shortfallIsVanished && a >= 0 && arrowMatched.at(a))) {
+                                    fits.append(arrow);
                                 }
                             }
                             QList<Server_Arrow *> took;
@@ -13485,7 +13505,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             // "This and up to one target": with no target chosen, the link still acts on its own permanent. Not when
             // every target the resolve had became illegal or left (CR 608.2b), nor when a paid unless cost emptied the
-            // link.
+            // link. Any vanished target counts here, unlike vanishedCoversShortfall (a shortfall against a minimum):
+            // this link names no targets of its own, so a vanished one means it must not act alone.
             const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
                                                        [](const QList<Target> &each) { return !each.isEmpty(); });
             const bool actsWithoutTargets =
