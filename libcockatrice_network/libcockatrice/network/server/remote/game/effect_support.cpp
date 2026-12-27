@@ -1249,9 +1249,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     rules::CardFacts &facts = (*board.imprinted)[i];
                     const Server_Card *card = imprintSource->getImprintedCards().at(i);
                     if (facts.ownerId < 0 && card) {
-                        if (const Server_Player *owner = cardOwner(
-                                ctx.game, card,
-                                qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                        if (const Server_Player *owner =
+                                cardOwner(ctx.game, card,
+                                          qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer()
+                                                                                        : nullptr))) {
                             facts.ownerId = owner->getPlayerId();
                         }
                     }
@@ -7497,3 +7498,17 @@ void addCounters(GameEventStorage &ges,
 }
 
 } // namespace effecthandlers
+
+namespace effectsupport
+{
+Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
+                                Server_CardZone *stack,
+                                const TokenCardRef &ref,
+                                const QString &annotation,
+                                const AbilityTokenMark &mark,
+                                GameEventStorage &ges)
+{
+    return player->createTokenCard(stack, ref, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
+                                   QString(), mark);
+}
+} // namespace effectsupport

@@ -3269,29 +3269,24 @@ QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, Prompt
             continue;
         }
         const QString id = QStringLiteral(":%1:%2").arg(pid).arg(card->getId());
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickMode;
-        spec.responderId = pid;
+        PromptSpec spec =
+            twoOptionPrompt(PromptSpec::PickMode, pid,
+                            QStringLiteral("Assign %1's combat damage as though it weren't blocked?").arg(nameOf(card)),
+                            QStringLiteral("unblocked") + id, QStringLiteral("blocked") + id,
+                            QStringLiteral("Assign it as though %1 weren't blocked").arg(nameOf(card)),
+                            QStringLiteral("Assign it among its blockers as usual"));
         spec.min = 1;
         spec.max = 1;
-        spec.text = QStringLiteral("Assign %1's combat damage as though it weren't blocked?").arg(nameOf(card));
-        PromptOption yes;
-        yes.key = QStringLiteral("unblocked") + id;
-        yes.label = QStringLiteral("Assign it as though %1 weren't blocked").arg(nameOf(card));
-        PromptOption no;
-        no.key = QStringLiteral("blocked") + id;
-        no.label = QStringLiteral("Assign it among its blockers as usual");
-        for (PromptOption *option : {&yes, &no}) {
-            option->playerId = pid;
-            option->zoneName = ZoneNames::TABLE;
-            option->cardId = card->getId();
-            spec.options.append(*option);
+        for (PromptOption &option : spec.options) {
+            option.playerId = pid;
+            option.zoneName = ZoneNames::TABLE;
+            option.cardId = card->getId();
         }
         QStringList keys;
         if (!cursor.ask(spec, keys)) {
             return cursor.needed.valid ? QString() : cursor.refusal;
         }
-        if (keys.value(0) == yes.key) {
+        if (keys.value(0) == spec.options.first().key) {
             unblockedChosen.insert({pid, card->getId()});
         }
     }
@@ -3958,10 +3953,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                                                  "send the damage by hand")
                                       .arg(hit.holder->getName()));
                 }
-                EffectPlanContext outer;
-                outer.game = game;
-                outer.library = &library;
-                outer.players = players;
+                EffectPlanContext outer =
+                    effectsupport::makePlanContext(game, library, nullptr, nullptr, nullptr, nullptr, players);
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
                 effecthandlers::DamageRedirectBodyPlan planned = effecthandlers::planDamageRedirectBody(
                     game, library, players, outer, hit.holder, controller->getPlayerId(), victim, victimCard,

@@ -615,10 +615,10 @@ void offerSpentManaTriggers(Server_Game *game,
                 continue;
             }
             for (int n = 0; n < source.low; ++n) {
-                Server_Card *offer = caster->createTokenCard(
-                    stack, {host->getName(), host->getProviderId()}, stack->getCards().size(), 0,
-                    annotationFor(line, host->getName(), rules::TriggerSpec::Event::SpellCast), true, ges, false,
-                    QString(), QString(), AbilityTokenMark{host, -1, rules::kGrantedTriggerOffer});
+                Server_Card *offer = effectsupport::createAbilityOffer(
+                    caster, stack, {host->getName(), host->getProviderId()},
+                    annotationFor(line, host->getName(), rules::TriggerSpec::Event::SpellCast),
+                    AbilityTokenMark{host, -1, rules::kGrantedTriggerOffer}, ges);
                 if (!host->getActiveFace().isEmpty()) {
                     offer->setActiveFace(host->getActiveFace());
                 }
@@ -3729,9 +3729,9 @@ void offerTriggers(Server_Game *game,
                     "countered. Move it away to decline.")
                     .arg(watcher.name)
                     .left(MAX_TEXT_LENGTH);
-            Server_Card *offer = controller->createTokenCard(
-                stack, {watcher.name, watcher.providerId}, stack->getCards().size(), 0, text, true, ges, false,
-                QString(), QString(), AbilityTokenMark{watcher.card.data(), -1, rules::kWardOfferBase + c.ward});
+            Server_Card *offer = effectsupport::createAbilityOffer(
+                controller, stack, {watcher.name, watcher.providerId}, text,
+                AbilityTokenMark{watcher.card.data(), -1, rules::kWardOfferBase + c.ward}, ges);
             offer->setOfferedEvent(wardEventRecordFor(event));
             ++created;
             if (createdOut) {
@@ -3766,15 +3766,15 @@ void offerTriggers(Server_Game *game,
                               : rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true))
             : granted  ? grantedTriggerLineOf(*face, grantSvar)
                        : face->triggers[c.trigger];
-        Server_Card *offer = controller->createTokenCard(
-            stack,
+        Server_Card *offer = effectsupport::createAbilityOffer(
+            controller, stack,
             granted ? CardRef{watcher.grantName, watcher.grantProviderId} : CardRef{watcher.name, watcher.providerId},
-            stack->getCards().size(), 0, annotationFor(line, textNameOf(watcher, face), event.kind), true, ges, false,
-            QString(), QString(),
+            annotationFor(line, textNameOf(watcher, face), event.kind),
             AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
                              : granted  ? rules::kGrantedTriggerOffer
-                                        : c.trigger});
+                                        : c.trigger},
+            ges);
         // The token keeps the card's name (clients look it up by that), so carry the face that was up with it: the
         // resolver reads the trigger line by the token's name and would otherwise take the front face's line at the
         // same index (a transformed permanent's back-face trigger running the front face's effect, #1762). A granted
@@ -3947,9 +3947,9 @@ void offerAttackCosts(Server_Game *game,
                           "Enlist: %1 Resolve to tap a creature and add its power, or move it away to decline.")
                     : QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.");
             text = what.arg(text).left(MAX_TEXT_LENGTH);
-            Server_Card *offer = controller->createTokenCard(
-                stack, {card->getName(), card->getProviderId()}, stack->getCards().size(), 0, text, true, ges, false,
-                QString(), QString(), AbilityTokenMark{card, -1, rules::kAttackCostOffer});
+            Server_Card *offer =
+                effectsupport::createAbilityOffer(controller, stack, {card->getName(), card->getProviderId()}, text,
+                                                  AbilityTokenMark{card, -1, rules::kAttackCostOffer}, ges);
             offer->setOfferedTriggerSvar(cost.triggerSvar);
             offer->setOfferedEvent(eventRecordFor(event));
             if (createdOut) {
