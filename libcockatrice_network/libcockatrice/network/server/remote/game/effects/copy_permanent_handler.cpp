@@ -504,6 +504,12 @@ public:
         return made;
     }
 
+    /// `ImprintTokens$ True`: the new tokens join @p source's imprinted set (it must be on the battlefield).
+    void armImprint(Server_Card *source)
+    {
+        imprintSource = source;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
@@ -595,6 +601,7 @@ public:
                 combat::offerBlockTriggers(game, *library, ges, blockChanges, &undoStep.blockOffers);
             }
         }
+        imprintMade(undoStep);
         undoSteps.append(undoStep);
         if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
             resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
@@ -614,6 +621,45 @@ public:
     }
 
 private:
+    /// IMPRINT-TOKENS: adds the tokens this execute() made to the source's imprinted set. The undo data uses the
+    /// keys the CreateTokens undo reads, so undoing the resolve takes them off again and restores the earlier set.
+    /// A RepeatEach pass adds to the set (every pass's tokens are the source's imprinted cards).
+    void imprintMade(ResolveUndoStep &undoStep) const
+    {
+        if (!imprintSource || undoStep.createdTokenIds.isEmpty() || !imprintSource->getZone() ||
+            imprintSource->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+            !imprintSource->getZone()->getPlayer()) {
+            return;
+        }
+        const QList<Server_Card *> earlier = imprintSource->getImprintedCards();
+        QList<Server_Card *> imprinted = earlier;
+        QVariantList earlierPlayerIds;
+        QVariantList earlierCardIds;
+        for (Server_Card *each : earlier) {
+            if (each->getZone() && each->getZone()->getPlayer()) {
+                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
+                earlierCardIds.append(each->getId());
+            }
+        }
+        QVariantList imprintedIds;
+        for (Server_Card *token : made) {
+            if (undoStep.createdTokenIds.contains(token->getId()) && !imprinted.contains(token)) {
+                imprinted.append(token);
+                imprintedIds.append(token->getId());
+            }
+        }
+        if (imprintedIds.isEmpty()) {
+            return;
+        }
+        imprintSource->setImprintedCards(imprinted);
+        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
+        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
+        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
+                             imprintSource->getZone()->getPlayer()->getPlayerId());
+        undoStep.data.insert(QStringLiteral("imprintSourceId"), imprintSource->getId());
+        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
+    }
+
     Server_Player *caster;
     QString name;
     QString providerId;
@@ -626,6 +672,7 @@ private:
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
     CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
+    Server_Card *imprintSource = nullptr; ///< armImprint: the permanent the new tokens are imprinted on
     QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
@@ -1063,6 +1110,9 @@ void appendTokens(const rules::CopySpec &spec,
         effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
     }
     effect->armEndStep(ctx.game, spec.atEot, source, spec.atEotCondition, ctx.sourcePermanent);
+    if (spec.imprintTokens) {
+        effect->armImprint(ctx.sourcePermanent);
+    }
     if (spec.mustAttackPlayerId >= 0) {
         effect->armMustAttack(ctx.game, spec.mustAttackPlayerId);
     }
@@ -2405,6 +2455,16 @@ public:
                     return reason;
                 }
                 lastKnown = true;
+            }
+        } else if (spec.api == rules::CopySpec::Api::CopyPermanent &&
+                   rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::TriggeredAttacker) {
+            // `Defined$ TriggeredAttackerLKICopy`: the creature whose attack set the trigger off, read from the
+            // offer's event record. Still on the battlefield, it is copied as it is now (CR 707.2); once it has gone
+            // its last-known copiable values are not kept for an attacker, so the copy stays manual.
+            copied = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr;
+            if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
+                (ctx.isLeaving && ctx.isLeaving(copied))) {
+                return QStringLiteral("the attacker to copy has left the battlefield; copy it by hand");
             }
         } else if (spec.clonesDefinedCard()) {
             // Q5a: the permanent the ability names becomes what the source copies.

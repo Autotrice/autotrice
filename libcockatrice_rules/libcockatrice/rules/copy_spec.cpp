@@ -137,6 +137,7 @@ struct Parser
                                                 "RemoveCardTypes",
                                                 "RemoveSubTypes",
                                                 "RememberTokens",
+                                                "ImprintTokens",
                                                 "TgtZone",
                                                 "NewName",
                                                 "Choices",
@@ -819,6 +820,8 @@ struct Parser
             // the stack objects it copies (copy_spell_handler); the line's own resolve is unchanged.
             bool flag = false;
             boolFlag(key, value, flag);
+        } else if (key == QLatin1String("ImprintTokens")) {
+            boolFlag(key, value, spec.imprintTokens);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
         } else if (key == QLatin1String("RememberNewCard")) {
