@@ -147,7 +147,8 @@ QString enterImmediateTriggerReason(const ScriptAbility &link, const QMap<QStrin
 /// pinned, so the chain stays manual). An `Execute$` link is the reflexive trigger's own resolve, not a body link: it
 /// is not held to @p apis, but every link of that chain (over SubAbility$ too) passes checkAbilityLink, so a link
 /// the trigger's resolve could not run refuses the enter here, before the card enters with its counters
-/// (`enterFollowUp.ImmediateTrigger.Execute(<api>:<link reasons>)`).
+/// (`enterFollowUp.ImmediateTrigger.Execute.<api>(<link reasons>)`, the shape of a body link's `followUp.<api>(...)`),
+/// and a link SVar missing anywhere in that chain refuses it as a missing body link does (`followUp.<SVar>`).
 QString bodyFollowUpReason(const QMap<QString, QString> &svars,
                            const QString &first,
                            const QSet<QString> &apis,
@@ -178,9 +179,7 @@ QString bodyFollowUpReason(const QMap<QString, QString> &svars,
         }
         const ScriptAbility link = ScriptAbility::parse(svars.value(next));
         if (!link.isValid()) {
-            if (inExecute) {
-                continue; // checkAbilityLink judged the Execute$ SVar on the trigger's own link
-            }
+            // A missing or unparsable SVar, in the body or anywhere in an Execute$ chain (a SubAbility$ there too).
             return QStringLiteral("followUp.") + next;
         }
         const bool reflexive = entering && link.api == QLatin1String("ImmediateTrigger");
@@ -192,7 +191,7 @@ QString bodyFollowUpReason(const QMap<QString, QString> &svars,
             // objects the trigger carries (RememberObjects$) are judged by checkImmediateTrigger.
             const QStringList why = checkAbilityLink(link, false, &svars);
             if (!why.isEmpty()) {
-                return QStringLiteral("enterFollowUp.ImmediateTrigger.Execute(") + link.api + QLatin1Char(':') +
+                return QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.") + link.api + QLatin1Char('(') +
                        why.join(QLatin1Char(';')) + QLatin1Char(')');
             }
         } else {

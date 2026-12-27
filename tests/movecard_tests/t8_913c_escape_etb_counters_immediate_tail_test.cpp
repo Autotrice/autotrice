@@ -133,6 +133,17 @@ const char *kScripts[][2] = {
      "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ DBSac\n"
      "SVar:DBSac:DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonGorgon | SubAbility$ DBDrain\n"
      "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1 | NotARealKey$ True\n"},
+    // The reflexive trigger carries the entering card: its chain drains by the carried card's power, then the carried
+    // card's controller draws (Viviens Invocation's `TriggerRemembered$CardPower`, `Defined$ RememberedController`).
+    {"carryspawn",
+     "Name:Test Carry Spawn\nManaCost:2 B\nTypes:Creature Gorgon\nPT:0/0\nK:Escape:B\n"
+     "R:Event$ Moved | ValidCard$ Card.Self+escaped | Destination$ Battlefield | ReplaceWith$ ETBCounters\n"
+     "SVar:ETBCounters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | CounterNum$ 2 | "
+     "SubAbility$ DBTrigger\n"
+     "SVar:DBTrigger:DB$ ImmediateTrigger | Execute$ DBDrain | RememberObjects$ Remembered\n"
+     "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ RememberedController | NumCards$ 1\n"
+     "SVar:X:TriggerRemembered$CardPower\n"},
 };
 
 std::string makeDeck()
@@ -148,6 +159,7 @@ std::string makeDeck()
     deck.addCard("Test Count Spawn", "main");
     deck.addCard("Test Deep Spawn", "main");
     deck.addCard("Test Deep Bad Spawn", "main");
+    deck.addCard("Test Carry Spawn", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -599,3 +611,60 @@ TEST_F(T8913cEscapeEtbCountersImmediateTailTest, DeepExecuteChainResolvesAndUndo
 }
 
 } // namespace
+
+// The chain reads the card the trigger carries (its power, its controller); it resolves and undoes as one unit each.
+TEST_F(T8913cEscapeEtbCountersImmediateTailTest, CarriedCardChainResolvesAndUndoesSymmetrically)
+{
+    startGame();
+    const int life1 = players[1]->getLifeTotal();
+    const int life2 = players[2]->getLifeTotal();
+    const int life0 = players[0]->getLifeTotal();
+    Server_Card *spawn = put(players[0], "Test Carry Spawn", ZoneNames::GRAVE);
+    ASSERT_NE(spawn, nullptr);
+    CardToMove move;
+    move.set_card_id(spawn->getId());
+    GameEventStorage cast;
+    ASSERT_EQ(players[0]->moveCard(cast, zone(players[0], ZoneNames::GRAVE), {&move},
+                                   zone(players[0], ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    Server_Card *onStack = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], onStack, ges), Response::RespOk);
+    ASSERT_EQ(bodies(players[0], "Test Carry Spawn"), 1) << noticeText(ges).toStdString();
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << noticeText(ges).toStdString();
+    const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().last(), ges2), Response::RespOk)
+        << noticeText(ges2).toStdString();
+    EXPECT_EQ(players[1]->getLifeTotal(), life1 - 2) << "the carried card's power, with its two counters";
+    EXPECT_EQ(players[2]->getLifeTotal(), life2 - 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), life0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0 + 1) << "the carried card's controller draws";
+
+    GameEventStorage undo1;
+    ASSERT_EQ(undoResolve(players[0], undo1), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life1);
+    EXPECT_EQ(players[2]->getLifeTotal(), life2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the trigger is back on the stack";
+    Server_Card *entered = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Test Carry Spawn") {
+            entered = card;
+        }
+    }
+    ASSERT_NE(entered, nullptr);
+    EXPECT_EQ(countersOf(entered), 2);
+
+    GameEventStorage undo2;
+    ASSERT_EQ(undoResolve(players[0], undo2), Response::RespOk);
+    EXPECT_EQ(bodies(players[0], "Test Carry Spawn"), 0);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    EXPECT_EQ(stack.last()->getName(), QString("Test Carry Spawn")) << "the reflexive trigger's offer is gone";
+    EXPECT_EQ(countersOf(stack.last()), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), life1);
+    EXPECT_EQ(players[2]->getLifeTotal(), life2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+}
