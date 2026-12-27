@@ -148,7 +148,7 @@ public:
 
         QList<Subject> subjects;
         if (ctx.targeted) {
-            QList<EffectTarget> named = effectsupport::linkTargets(ctx);
+            QList<EffectTarget> named = effectsupport::linkTargets(ctx, true);
             for (const EffectTarget &each : named) {
                 if (!each.card || !each.controller) {
                     return QStringLiteral("this effect targets a player, not a permanent");

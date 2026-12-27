@@ -1147,11 +1147,12 @@ randomSubset(Server_Card *spell, const QList<Server_Card *> &candidates, int cou
 }
 
 /// The targets a link reads: `ctx.targets`, else the single `targetCard` / `targetPlayer` for a context built without
-/// the list. Empty when the link has no target.
-inline QList<EffectTarget> linkTargets(const EffectPlanContext &ctx)
+/// the list. Empty when the link has no target. @p cardOnly keeps the older gate of a site that only ever read a
+/// single `targetCard` (a player-only single target then adds nothing).
+inline QList<EffectTarget> linkTargets(const EffectPlanContext &ctx, bool cardOnly = false)
 {
     QList<EffectTarget> named = ctx.targets;
-    if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+    if (named.isEmpty() && (ctx.targetCard || (!cardOnly && ctx.targetPlayer))) {
         named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
     }
     return named;

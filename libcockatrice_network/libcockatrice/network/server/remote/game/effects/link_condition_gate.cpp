@@ -435,7 +435,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         }
         if (destroys == 1 && targeting == 1 && !rules::linkfacts::conflicts(gate.reads, beside)) {
-            QList<EffectTarget> named = effectsupport::linkTargets(ctx);
+            QList<EffectTarget> named = effectsupport::linkTargets(ctx, true);
             for (const EffectTarget &each : named) {
                 auto *holder = each.card && each.card->getZone()
                                    ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
