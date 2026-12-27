@@ -4279,9 +4279,16 @@ Response::ResponseCode AbstractServerSocketInterface::cmdForgotPasswordRequest(c
         return Response::RespFunctionNotAllowed;
     }
 
+    if (servatrice->getEnableForgotPasswordChallenge()) {
+        Response_ForgotPasswordRequest *re = new Response_ForgotPasswordRequest;
+        re->set_challenge_email(true);
+        rc.setResponseExtension(re);
+        return Response::RespOk;
+    }
+
     const bool userExists = databaseInterface->userExists(userName);
     const QString storedEmail = userExists ? databaseInterface->getUserEmail(userName) : QString();
-    switch (forgotpassword::planRequest(servatrice->getEnableForgotPasswordChallenge(), userExists, storedEmail)) {
+    switch (forgotpassword::planRequest(false, userExists, storedEmail)) {
         case forgotpassword::RequestOutcome::ChallengeEmail: {
             Response_ForgotPasswordRequest *re = new Response_ForgotPasswordRequest;
             re->set_challenge_email(true);
@@ -4457,7 +4464,9 @@ AbstractServerSocketInterface::cmdForgotPasswordChallenge(const Command_ForgotPa
             databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
                                               "PASSWORD_RESET_CHALLENGE", "Account has no email address", false);
         }
-        return Response::RespAccountHasNoEmail;
+        // With the email challenge on, unknown names, wrong emails and accounts without an email all answer the
+        // same, so a stranger cannot learn that an account exists and has no email.
+        return Response::RespFunctionNotAllowed;
     }
 
     const auto parsedEmailAddress = EmailParser::getParsedEmailAddress(nameFromStdString(cmd.email()));
