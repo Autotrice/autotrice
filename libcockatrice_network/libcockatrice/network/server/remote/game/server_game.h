@@ -274,6 +274,7 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
+    bool resolvingTriggered = false; ///< the effect resolving now is a triggered ability's
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -817,6 +818,15 @@ public:
     void setResolvingControllerId(int playerId)
     {
         resolvingControllerId = playerId;
+    }
+    /// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: true while a triggered ability's effect resolves.
+    bool isResolvingTriggered() const
+    {
+        return resolvingTriggered;
+    }
+    void setResolvingTriggered(bool triggered)
+    {
+        resolvingTriggered = triggered;
     }
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()

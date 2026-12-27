@@ -303,7 +303,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.tappedForTeamwork == b.tappedForTeamwork && a.attachedTo == b.attachedTo &&
            a.attachedToZoneChanges == b.attachedToZoneChanges && a.attachedToControllerId == b.attachedToControllerId &&
            a.damageToPlayer == b.damageToPlayer && a.damagedPlayerId == b.damagedPlayerId &&
-           a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage &&
+           a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage && a.excessDamage == b.excessDamage &&
            a.damageSourceZoneChanges == b.damageSourceZoneChanges && a.damagedZoneChanges == b.damagedZoneChanges &&
            a.counterPutter == b.counterPutter && a.subjectKey == b.subjectKey && a.damagedBy == b.damagedBy &&
            a.damageBatch == b.damageBatch && a.tokenBatch == b.tokenBatch && a.firstTokenBatch == b.firstTokenBatch &&

@@ -92,9 +92,9 @@ TEST(T8_282TriggerMatchingSmallSingleEffectPiecesP2, UnreadModesStayRefused)
          "Renegade Krasis, Watchful Radstag"},
         {"Mode$ Enlisted | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X", "Enlisted",
          "Benalish Knight-Counselor, Goblin Morale Sergeant, Guardian of New Benalia"},
-        {"Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl | CombatDamage$ False | TriggerZones$ Battlefield | "
+        {"Mode$ ExcessDamageAll | ValidTarget$ Creature.OppCtrl | CombatDamage$ False | TriggerZones$ Battlefield | "
          "Execute$ X",
-         "ExcessDamage", "Aegar, the Freezing Flame, Fall of Cair Andros, Toralf, God of Fury"},
+         "ExcessDamageAll", "Magmatic Galleon"},
     };
     for (const Case &each : cases) {
         const TriggerSpec spec = specOf(QString::fromLatin1(each.line));
