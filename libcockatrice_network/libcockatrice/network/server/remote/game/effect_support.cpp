@@ -6014,8 +6014,17 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
     for (const TriggerEvent &event : events) {
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
-        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || !event.damagedFacts.powerKnown ||
-            event.excessDamage) {
+        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || event.excessDamage) {
+            continue;
+        }
+        if (!event.damagedFacts.powerKnown) {
+            // The excess can't be judged without the toughness, so an ExcessDamage watcher would silently miss it:
+            // report it (the planner refuses the same case with "resolve it by hand").
+            gaplog::recordGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
+                              QStringLiteral("ExcessDamage"),
+                              QStringLiteral("the toughness of %1 is not known; resolve it by hand")
+                                  .arg(victim->getName()),
+                              QStringLiteral("offerDamage"));
             continue;
         }
         const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);

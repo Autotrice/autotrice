@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -98,6 +99,7 @@ const char *kScripts[][2] = {
                 "T:Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl | CombatDamage$ False | "
                 "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ Excess noncombat damage.\n"
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerCount$DamageAmount\n"},
+    {"star", "Name:Test Star\nManaCost:2\nTypes:Creature Elemental\nPT:*/*\n"},
     {"brute", "Name:Test Brute\nManaCost:4 G\nTypes:Creature Beast\nPT:6/6\n"},
     {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/3\n"},
     {"fiveblast",
@@ -118,7 +120,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Twoblast", "main");
     for (const char *name : {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast",
-                             "Test Twoblast", "Test Gone"}) {
+                             "Test Twoblast", "Test Gone", "Test Star"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -335,6 +337,21 @@ TEST_F(T81048ExcessDamageTriggerTest, PlaneswalkerTargetTermIsRefused)
     EXPECT_FALSE(spec("Creature.OppCtrl,Planeswalker.OppCtrl").unsupported.isEmpty());
     EXPECT_FALSE(spec("Planeswalker.OppCtrl").unsupported.isEmpty());
     EXPECT_FALSE(spec("Card.OppCtrl").unsupported.isEmpty());
+}
+
+TEST_F(T81048ExcessDamageTriggerTest, UnknownToughnessIsRecordedAsARefusalNotDropped)
+{
+    startGame();
+    put(players[0], "Test Furnace");
+    Server_Card *star = put(players[1], "Test Star");
+    GameEventStorage ges;
+    CAST_AT("Test Fiveblast", star, ges);
+    EXPECT_TRUE(offersOf(players[0]).isEmpty());
+    bool recorded = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        recorded = recorded || gap.code.contains(QStringLiteral("excess"));
+    }
+    EXPECT_TRUE(recorded) << "an ExcessDamage watcher that cannot be judged must be reported, not silently skipped";
 }
 
 TEST_F(T81048ExcessDamageTriggerTest, UnsupportedParamStaysManual)
