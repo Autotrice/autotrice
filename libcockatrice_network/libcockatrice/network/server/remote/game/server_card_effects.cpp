@@ -14791,20 +14791,6 @@ QString runResolveSegment(SegmentContext &seg,
                 steps.append(imprintStep);
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("BecomeMonarch") || api == QLatin1String("TakeInitiative")) {
-            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, takes the designation.
-            QList<Server_Player *> holders;
-            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, holders); !why.isEmpty()) {
-                return why;
-            }
-            if (holders.size() != 1) {
-                return QStringLiteral("%1 must name exactly one player; resolve it by hand").arg(api);
-            }
-            Step step{Step::Designation, holders, 0};
-            step.designation = api == QLatin1String("BecomeMonarch") ? int(Command_SetDesignation::MONARCH)
-                                                                     : int(Command_SetDesignation::INITIATIVE);
-            steps.append(step);
-            ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             resolvearms::ArmOutcome outcome;
             const QString armReason =
@@ -17009,28 +16995,6 @@ QString runResolveSegment(SegmentContext &seg,
                 } else if (step.card) {
                     // The damage this resolve marked was just healed, so the ledger the leave steps read follows.
                     dealt[step.card] -= qMax(0, before - step.card->getDamage());
-                }
-                break;
-            }
-            case Step::Designation: {
-                Server_Player *holder = step.players.first();
-                const int previous = game->getDesignationHolder(step.designation);
-                if (step.designation == int(Command_SetDesignation::MONARCH) &&
-                    !serverrules::canBecomeMonarch(holder)) {
-                    break; // a CantBecomeMonarch static names them: the designation stays where it is
-                }
-                if (previous != holder->getPlayerId()) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Designation;
-                    undoStep.playerId = holder->getPlayerId();
-                    undoStep.designation = step.designation;
-                    undoStep.previousHolder = previous;
-                    game->setDesignationHolder(step.designation, holder->getPlayerId(), ges);
-                    if (step.designation == int(Command_SetDesignation::MONARCH)) {
-                        // P5d: Mode$ BecomeMonarch triggers see the new monarch.
-                        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, holder->getPlayerId());
-                    }
-                    record.steps.append(undoStep);
                 }
                 break;
             }
