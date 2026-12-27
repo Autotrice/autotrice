@@ -470,4 +470,14 @@ TEST_F(FightTest, PlannedCounterAndPumpAreCountedOnceInTheDamage)
     }
 }
 
+TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
+{
+    // A4: a context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
+    EffectPlanContext bare;
+    EXPECT_FALSE(bare.leaving(nullptr));
+    EffectPlanContext marked;
+    marked.isLeaving = [](const Server_Card *c) { return c == nullptr; };
+    EXPECT_TRUE(marked.leaving(nullptr));
+}
+
 } // namespace
