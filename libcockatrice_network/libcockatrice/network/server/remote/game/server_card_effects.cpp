@@ -10517,7 +10517,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!plan.deferred) {
             continue;
         }
-        if (plan.fromNoted) {
+        if (plan.fromNoted || plan.fromImprintedOwners) {
             // Spliced in the planning loop, where the earlier Bookkeeping notes are planned; the pass chain is judged
             // here once, as for the other deferred loops.
             for (const rules::ScriptAbility &eachLink : plan.instantiate(-1, std::function<int(const QString &)>())) {
@@ -12417,20 +12417,47 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach") &&
-            rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars).fromNoted) {
+            (rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars).fromNoted ||
+             rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars).fromImprintedOwners)) {
             // NOTED-LOOP: `RepeatPlayers$ Player.NotedFor<name>` was left as a marker; the Bookkeeping links (and the
             // GenericChoice branches spliced before this point) that noted the players are planned now, so the
             // planned notes are read: one pass per noted player, in turn order. Nobody noted: no pass, and the
             // marker's own SubAbility still runs.
             const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars);
-            const rules::PlayerSpec notedSpec = rules::PlayerSpec::parse(plan.playersForm);
-            QSet<int> notedIds = remembered.notedPlanned.contains(notedSpec.notedName)
-                                     ? remembered.notedPlanned.value(notedSpec.notedName)
-                                     : game->notedPlayers(notedSpec.notedName);
             QList<Server_Player *> named;
-            for (Server_Player *p : players) {
-                if (notedIds.contains(p->getPlayerId()) && !p->getConceded()) {
-                    named.append(p);
+            if (plan.fromImprintedOwners) {
+                // `RepeatPlayers$ ImprintedOwner`: one pass per distinct owner of the imprinted cards. A card an
+                // earlier planned step moves (a cast) is only where it lands once that step has run, so the resolve
+                // pauses at the marker and the resumed segment reads the source's own imprint.
+                if (!steps.isEmpty()) {
+                    if (!allowPause) {
+                        gaplog::recordGap(
+                            game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("RepeatEach"),
+                            QStringLiteral("repeat:RepeatEach.imprinted-no-pause"), QStringLiteral("resolve"));
+                        return QStringLiteral("the cards this effect repeats for can't be worked out before the "
+                                              "earlier effects run, and the server can't stop here; resolve it by "
+                                              "hand");
+                    }
+                    pausedAtLink = linkIndex;
+                    pauseApiName = QStringLiteral("RepeatEach");
+                    break;
+                }
+                QList<Server_Player *> owners;
+                (void)definedresolver::resolveImprintedHolders(true, handlerContext, owners); // none imprinted: no pass
+                for (Server_Player *p : players) {
+                    if (owners.contains(p) && !p->getConceded()) {
+                        named.append(p);
+                    }
+                }
+            } else {
+                const rules::PlayerSpec notedSpec = rules::PlayerSpec::parse(plan.playersForm);
+                QSet<int> notedIds = remembered.notedPlanned.contains(notedSpec.notedName)
+                                         ? remembered.notedPlanned.value(notedSpec.notedName)
+                                         : game->notedPlayers(notedSpec.notedName);
+                for (Server_Player *p : players) {
+                    if (notedIds.contains(p->getPlayerId()) && !p->getConceded()) {
+                        named.append(p);
+                    }
                 }
             }
             if (!plan.startingWith.isEmpty()) {
@@ -12461,6 +12488,7 @@ QString runResolveSegment(SegmentContext &seg,
                     countContext.players = players;
                     countContext.plannedAscend = spellAscends;
                     countContext.targetPlayer = p;
+                    countContext.remembered = &remembered;
                     rules::ScriptAbility counted;
                     counted.params.append({QStringLiteral("Amount"), name});
                     if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {

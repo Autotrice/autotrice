@@ -1755,6 +1755,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (facts.ownerId < 0) {
+                // A spell on the stack has no owner zone: read the owner the card carries (`OwnedBy` over the cards
+                // an earlier link imprinted, as a cast puts them there).
+                if (const Server_Player *owner = cardOwner(
+                        ctx.game, card,
+                        qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                    facts.ownerId = owner->getPlayerId();
+                }
+            }
             // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
             applyRememberedRef(facts, ctx.remembered);
             list.append(facts);

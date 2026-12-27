@@ -53,6 +53,11 @@ QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
 /// the parser does not know: an unknown form never means "every opponent".
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
 
+/// The distinct controllers (or, with @p owner, owners) of the cards the source imprinted, each once, in the order
+/// the cards were imprinted: what an earlier link of this resolve imprinted, what the permanent kept, or what it had
+/// as it left. Returns a refusal (a `%1` format of the Defined form) when nothing is imprinted.
+QString resolveImprintedHolders(bool owner, const EffectPlanContext &ctx, QList<Server_Player *> &out);
+
 /// B3: the players @p link acts on: the targeted players when the link has `ValidTgts$` (a card among the targets is
 /// a refusal), else the `Defined$` players (`ParentTarget` read as `Targeted` for a player-valued API), else the caster
 /// (`Defined$` absent reads as `You`). Returns a refusal reason, with @p out as far as it got, or an empty string.
