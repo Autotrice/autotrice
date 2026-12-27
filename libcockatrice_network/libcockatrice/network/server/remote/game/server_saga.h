@@ -89,7 +89,7 @@ void offerSagaEntry(Server_Game *game,
 /// F1-6: offers what @p held kept, to the players still in the game. @p made as for offerSagaEntry.
 void offerHeldSagas(Server_Game *game, const HeldSagas &held, GameEventStorage &ges, QList<QPair<int, int>> *made);
 
-/// Puts a lore counter on each Saga @p turnPlayerId controls, as their precombat main phase begins (rule 714.3b: a
+/// Puts a lore counter on each Saga @p turnPlayerId controls, as their precombat main phase begins (rule 714.3c: a
 /// turn-based action, no stack), and offers the chapters that reaches (through the open command's SagaLoreWatch
 /// when there is one, else here).
 void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ges);

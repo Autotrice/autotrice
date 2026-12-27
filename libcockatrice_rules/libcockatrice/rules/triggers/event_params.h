@@ -526,6 +526,20 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
     return selector;
 }
 
+/// The shared shape of an event about a card that only takes ValidCard$: sets the event, checks the common parameters,
+/// records `Card.Self` and reads the selector. OptionalDecider$ is checked but left for the event's caller.
+inline void simpleCardEvent(const ScriptAbility &trigger,
+                            TriggerSpec &spec,
+                            TriggerSpec::Event event,
+                            const QString &mode)
+{
+    spec.event = event;
+    checkParams(trigger, spec, mode, {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
 /// Forge zone name to the server's zone name; empty for a zone the server has no representation for.
 inline QString serverZone(const QString &forge)
 {

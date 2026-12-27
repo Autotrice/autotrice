@@ -1,5 +1,7 @@
 #include "proxy_art.h"
 
+#include "image_magic.h"
+
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
@@ -17,12 +19,6 @@ namespace
 
 constexpr int kJpegQuality = 92;
 
-bool looksLikePngOrJpeg(const QByteArray &bytes)
-{
-    static const QByteArray png("\x89PNG\r\n\x1a\n", 8);
-    return bytes.startsWith(png) || bytes.startsWith(QByteArray("\xff\xd8\xff", 3));
-}
-
 } // namespace
 
 Prepared prepare(const QByteArray &upload, const Limits &limits)
@@ -32,7 +28,7 @@ Prepared prepare(const QByteArray &upload, const Limits &limits)
         result.rejection = Rejection::TooLarge;
         return result;
     }
-    if (!looksLikePngOrJpeg(upload)) {
+    if (!servatrice::looksLikePngOrJpeg(upload)) {
         result.rejection = Rejection::NotAnImage;
         return result;
     }

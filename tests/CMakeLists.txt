@@ -499,6 +499,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  forgot_password_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/forgot_password.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/email_parser.cpp
+  forgot_password_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   resend_activation_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/resend_activation.cpp

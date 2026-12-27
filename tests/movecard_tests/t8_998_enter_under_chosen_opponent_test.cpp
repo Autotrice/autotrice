@@ -203,6 +203,8 @@ std::string makeDeck()
     deck.addCard("Test Cloner", "main");
     deck.addCard("Test Separator", "main");
     deck.addCard("Test Humility", "main");
+    deck.addCard("Test Doom", "main");
+    deck.addCard("Test Warp", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -243,6 +245,8 @@ protected:
         server.library.addScript("cloner", kScripts[5][1]);
         server.library.addScript("separator", kScripts[8][1]);
         server.library.addScript("humility", kScripts[7][1]);
+        server.library.addScript("doom", "Name:Test Doom\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n");
+        server.library.addScript("warp", "Name:Test Warp\nManaCost:B\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Library\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -1092,4 +1096,72 @@ TEST_F(EnterUnderChosenTest, WhenTheLineIsLostToAbilityLossTheCardEntersUnderIts
         onStack = onStack || card->getName() == QLatin1String("Test Abby");
     }
     EXPECT_TRUE(onStack);
+}
+
+TEST_F(EnterUnderChosenTest, UndoAfterDestroyRestoresTheCardToTheBattlefield)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    answer(1); // the second opponent
+    Server_Card *abby = onTable(players[2], "Test Abby");
+    ASSERT_NE(abby, nullptr);
+
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_NE(doom, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(doom->getId());
+    arrow.set_target_player_id(players[2]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(abby->getId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(resolve(players[0], doom), Response::RespOk);
+    EXPECT_EQ(onTable(players[2], "Test Abby"), nullptr) << "Abby is destroyed";
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_NE(onTable(players[2], "Test Abby"), nullptr) << "Abby is back on the battlefield";
+}
+
+TEST_F(EnterUnderChosenTest, UndoAfterBounceRestoresTheCardToTheBattlefield)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    answer(1); // the second opponent
+    Server_Card *abby = onTable(players[2], "Test Abby");
+    ASSERT_NE(abby, nullptr);
+
+    Server_Card *warp = put(players[0], "Test Warp", ZoneNames::STACK);
+    ASSERT_NE(warp, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(warp->getId());
+    arrow.set_target_player_id(players[2]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(abby->getId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(resolve(players[0], warp), Response::RespOk);
+    EXPECT_EQ(onTable(players[2], "Test Abby"), nullptr) << "Abby is bounced to the library";
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_NE(onTable(players[2], "Test Abby"), nullptr) << "Abby is back on the battlefield";
 }

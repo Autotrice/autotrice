@@ -2196,20 +2196,6 @@ QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     return {};
 }
 
-/// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's event
-/// or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the chain. A
-/// value of the target needs this link to target a permanent. Keep in step with rules/effects/copy_permanent.cpp.
-bool countIsComputable(const rules::CopySpec &spec)
-{
-    const rules::CountExpr &n = spec.numCopiesExpr;
-    const bool targetsPermanent = !spec.validTgts.isEmpty() && !spec.targetsController();
-    return n.isSupported() && (!n.usesTarget() || targetsPermanent) && !n.usesParentTarget() &&
-           !n.usesTriggerRememberedCmc() && !n.usesTriggerLifeAmount() && !n.usesTriggerDamageAmount() &&
-           !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
-           !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
-           !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
-}
-
 class CopyHandler : public EffectHandler
 {
 public:
@@ -2242,19 +2228,22 @@ public:
         if (reason.isEmpty()) {
             reason = tieSourceCopies(ctx, out, before);
         }
-        if (!reason.isEmpty() || link.param(QStringLiteral("RememberTokens")).trimmed() != QLatin1String("True") ||
-            !ctx.remembered || !ctx.nextTokenGroup) {
+        const bool rememberTokens = link.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True");
+        const bool imprintTokens = link.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True");
+        if (!reason.isEmpty() || (!rememberTokens && !imprintTokens) || !ctx.remembered || !ctx.nextTokenGroup) {
             return reason;
         }
         // Q5b: a later link puts counters on the tokens (CopySpec::tokensReadLater): file them under a token group the
-        // later links find, as a Token link's tokens are. With no such link nothing reads them.
+        // later links find, as a Token link's tokens are. With no such link nothing reads them. An ImprintTokens$ link
+        // files its group too, so a later Imprinted reader waits for the tokens and sees only this resolve's ones.
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) ||
-            !(spec.tokensReadLater || spec.tokensGatedLater)) {
+            !((rememberTokens && (spec.tokensReadLater || spec.tokensGatedLater)) ||
+              (imprintTokens && spec.imprintTokens))) {
             return reason;
         }
         QList<Server_Card *> sources;
@@ -2270,7 +2259,12 @@ public:
         for (qsizetype i = before; i < out.effects.size(); ++i) {
             if (dynamic_cast<CopyTokensEffect *>(out.effects[i].get()) && out.effects[i]->tokenGroup < 0) {
                 out.effects[i]->tokenGroup = (*ctx.nextTokenGroup)++;
-                ctx.remembered->pendingTokenGroups.append(out.effects[i]->tokenGroup);
+                if (spec.imprintTokens) {
+                    ctx.remembered->pendingImprintGroups.append(out.effects[i]->tokenGroup);
+                }
+                if (spec.tokensReadLater || spec.tokensGatedLater) {
+                    ctx.remembered->pendingTokenGroups.append(out.effects[i]->tokenGroup);
+                }
                 if (spec.tokensGatedLater) {
                     ctx.remembered->predictedTokenSources[out.effects[i]->tokenGroup] = sources;
                 }
@@ -2329,7 +2323,7 @@ public:
                 spec.duration == rules::CopySpec::Duration::UntilYourNextTurn ||
                 spec.duration == rules::CopySpec::Duration::UntilUnattached ||
                 spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay))) ||
-            (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
+            (spec.numCopiesIsExpr && !spec.numCopiesComputable()) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (spec.mustAttackPlayer &&

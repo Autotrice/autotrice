@@ -154,6 +154,31 @@ TEST(T5CostUnless, SVarAmountsArePaidWhenCountExprReadsThem)
         << chosen.unsupported.join(",").toStdString();
 }
 
+TEST(T5CostUnless, AnSVarNameCostReadsRememberedAmount)
+{
+    // Scent of Brine: `UnlessCost$ ScentOfBrineX`, `SVar:ScentOfBrineX:Remembered$Amount`.
+    const UnlessSpec spec = specOf(QStringLiteral("ScentOfBrineX"), "SVar:ScentOfBrineX:Remembered$Amount\n",
+                                   QStringLiteral("DB$ Counter | TargetType$ Spell | ValidTgts$ Card"));
+    ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.variable);
+    EXPECT_EQ(spec.amountText, QStringLiteral("ScentOfBrineX"));
+    // The whole Scent of Brine / Brine Seer chain: Reveal remembers the cards, then the late unless reads their count.
+    const QString counter = QStringLiteral(
+        "SVar:DBCounter:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ ScentOfBrineX | "
+        "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:ScentOfBrineX:Remembered$Amount\n");
+    const QStringList scentReasons =
+        faceReasons(QStringLiteral("SP$ Reveal | Defined$ You | RevealValid$ Card.Blue | AnyNumber$ True | "
+                                   "RememberRevealed$ True | SubAbility$ DBCounter"),
+                    counter.toUtf8().constData());
+    EXPECT_TRUE(scentReasons.isEmpty()) << scentReasons.join(", ").toStdString();
+    // Without an earlier link producing the remembered count, the cost stays manual with its own reason.
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
+                                           "UnlessCost$ ScentOfBrineX"),
+                            QStringLiteral("SVar:ScentOfBrineX:Remembered$Amount\n").toUtf8().constData())
+                    .contains(QStringLiteral("unless:cost:EarlierMemory")));
+}
+
 TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
 {
     // Each keeps its own reason instead of running free; they need a payment the unless path does not plan yet.

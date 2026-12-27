@@ -82,6 +82,31 @@ namespace
 
 const QString kFamily = QStringLiteral("GainControl");
 
+/// Tells the players why an exchange that was legal when planned did nothing (CR 701.12b: the targets no longer
+/// share a card type or fail the related-property test). It changes nothing and writes no undo entry.
+class ExchangeMismatchNoticeEffect : public PlannedEffect
+{
+public:
+    ExchangeMismatchNoticeEffect(Server_Game *_game, int _playerId, QString _cardName, QString _reason)
+        : game(_game), playerId(_playerId), cardName(std::move(_cardName)), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, QStringLiteral("ExchangeControl"),
+                          reason, QStringLiteral("resolve"));
+        effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
+                               QStringLiteral("nothing was exchanged: %1").arg(reason));
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    QString cardName;
+    QString reason;
+};
+
 /// The player who takes the card, or null with @p why set when the script's NewController$ can't be read.
 Server_Player *newControllerOf(const QString &who, const EffectPlanContext &ctx, QString &why)
 {
@@ -543,6 +568,18 @@ public:
             first = serverrules::factsOf(*ctx.library, cards[0], holders[0] == ctx.caster);
             second = serverrules::factsOf(*ctx.library, cards[1], holders[1] == ctx.caster);
         }
+        const auto noExchange = [&](const QString &why) -> QString {
+            // RememberExchanged$ still records a known, empty memory when the exchange does not happen, so a later
+            // link reading Card.IsRemembered sees no cards rather than an unknown memory.
+            if (spec.rememberExchanged && ctx.remembered) {
+                ctx.remembered->produced = true;
+            }
+            if (ctx.game && ctx.caster && ctx.spell) {
+                out.effects.append(std::make_shared<ExchangeMismatchNoticeEffect>(ctx.game, ctx.caster->getPlayerId(),
+                                                                                  nameOf(ctx.spell), why));
+            }
+            return {};
+        };
         if (anySharedType) {
             static const QStringList kinds = {QStringLiteral("Artifact"),     QStringLiteral("Creature"),
                                               QStringLiteral("Enchantment"),  QStringLiteral("Land"),
@@ -557,7 +594,8 @@ public:
                 shared = shared || (first.types.contains(kind) && second.types.contains(kind));
             }
             if (!shared) {
-                return QStringLiteral("these permanents must share a card type; exchange them by hand");
+                // CR 701.12b: targets that share no named card type: nothing is exchanged.
+                return noExchange(QStringLiteral("the permanents do not share a card type"));
             }
         }
         if (!spec.relatedProperty.isEmpty()) {
@@ -566,14 +604,12 @@ public:
                     return QStringLiteral("can't compare the permanents' powers; exchange them by hand");
                 }
                 if (second.power > first.power) {
-                    return QStringLiteral("the target's power must be less than or equal to the parent target's; "
-                                          "exchange them by hand");
+                    return noExchange(QStringLiteral("the target's power is greater than the parent target's"));
                 }
             } else if (!first.cmcKnown || !second.cmcKnown) {
                 return QStringLiteral("can't compare the permanents' mana values; exchange them by hand");
             } else if (second.cmc > first.cmc) {
-                return QStringLiteral("the target's mana value must be less than or equal to the parent target's; "
-                                      "exchange them by hand");
+                return noExchange(QStringLiteral("the target's mana value is greater than the parent target's"));
             }
         }
         const QString sourceName = ctx.sourceLabel();
@@ -681,20 +717,29 @@ public:
         if (!massTake && !spec.toOwner && !spec.randomPlayer && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
-        QList<Server_Player *> seats = ctx.players;
-        if (!massTake && !spec.toOwner && !spec.randomPlayer) {
-            seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
-        } else {
-            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
-                return a->getPlayerId() < b->getPlayerId();
-            });
+        const QList<int> seatIds = ctx.game ? ctx.game->liveSeatOrder() : QList<int>();
+        if (seatIds.isEmpty()) {
+            return QStringLiteral("can't read the seat order; change control by hand");
+        }
+        QList<Server_Player *> seats;
+        seats.reserve(seatIds.size());
+        for (int id : seatIds) {
+            for (Server_Player *player : ctx.players) {
+                if (player && player->getPlayerId() == id) {
+                    seats.append(player);
+                    break;
+                }
+            }
         }
         // The taker sits on the side opposite the chosen direction: Left (step +1) takes from the seat before the
         // holder, Right (step -1) from the seat after it (ControlGainVariantEffect). `size - step` is that seat offset.
-        const int towardTaker =
-            massTake || spec.randomPlayer ? 0
-            : !spec.toOwner ? int(seats.size()) - serverrules::chosenDirectionSeatStep(*ctx.remembered->chosenRight)
-                            : int(seats.size()) - 1;
+        int chosenStep = Server_Game::SEAT_STEP_LEFT;
+        if (!massTake && !spec.toOwner && !spec.randomPlayer) {
+            chosenStep = *ctx.remembered->chosenRight ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
+        }
+        const int towardTaker = massTake || spec.randomPlayer ? 0
+                                : !spec.toOwner               ? int(seats.size()) - chosenStep
+                                                              : int(seats.size()) - 1;
         // `ChangeController$ Random`: the draw is among the players still in the game.
         QList<Server_Player *> randomSeats;
         for (Server_Player *seat : seats) {
@@ -955,7 +1000,7 @@ public:
                  .isEmpty()) {
             return QStringLiteral("this change of control is done by hand");
         }
-        const rules::ControlSpec spec = rules::ControlSpec::parse(link);
+        const rules::ControlSpec spec = rules::ControlSpec::parse(link, false, ctx.svars);
         if (!spec.allValid.isEmpty()) {
             return planAll(spec, ctx, out);
         }

@@ -116,7 +116,13 @@ const char *kPlain = "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"
                      "SVar:TrigStore:DB$ Bookkeeping | RememberObjects$ TriggeredSpellAbility>TappedCards\n"
                      "A:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
 
+// The same tap cost with nothing that remembers the tapped cards.
+const char *kForgetful = "Name:Test Forgetful\nManaCost:2\nTypes:Artifact Creature Wall\nPT:0/4\n"
+                         "A:AB$ Pump | Cost$ tapXType<1/Merfolk> | Defined$ Self | NumAtt$ +2 | NumDef$ +1\n";
+
 const char *kScripts[][2] = {
+    {"forgetful", kForgetful},
+    {"gain", "Name:Test Gain\nManaCost:0\nTypes:Sorcery\nA:SP$ GainLife | Cost$ 0 | Defined$ You | LifeAmount$ 3\n"},
     {"tapper", kTapper},
     {"plain", kPlain},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -127,7 +133,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wall", "Test Merfolk", "Test Tapper", "Test Plain"}) {
+    for (const char *name : {"Test Wall", "Test Merfolk", "Test Tapper", "Test Plain", "Test Forgetful", "Test Gain",
+                             "Vodalian War Machine"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -402,11 +409,24 @@ QStringList reasonsOf(const QString &text)
 void answerPick(Server_Game *game, Server_Player *p, const Server_Card *creature)
 {
     ASSERT_NE(game->getPendingResolve(), nullptr);
+    game->markCommandStart(); // what the command runner does at the start of a command
     GameEventStorage answerEvents;
     ASSERT_EQ(
         p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(creature->getId())}, answerEvents),
         Response::RespOk);
     game->runStaticOffers(answerEvents, false); // what the command runner does at the end of a command
+}
+
+/// Why the last undo of mana in @p ges was refused; empty when it was not.
+QString undoRefusal(const GameEventStorage &ges)
+{
+    const auto notices = noticesOf(ges, Event_GameLogNotice::UNDO_MANA_FAILED);
+    return notices.isEmpty() ? QString() : QString::fromStdString(notices.last().reason());
+}
+
+int activationsThisTurn(const Server_Game *game)
+{
+    return int(game->getTurnHistory()->activations.size());
 }
 
 } // namespace
@@ -553,4 +573,132 @@ TEST_F(WarMachineTest, UndoOfThePaymentWaitsForTheRunThatRememberedTheCards)
     ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk);
     EXPECT_FALSE(merfolk->getTapped());
     EXPECT_EQ(wall->getRememberedCards().size(), 0);
+}
+
+// No static line reads the tapped cards here, so a later resolve is no reason to keep the payment.
+TEST_F(WarMachineTest, UndoOfATapCostNothingRemembersWorksAfterAnotherResolve)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *source = put(p, "Test Forgetful");
+    Server_Card *merfolk = put(p, "Test Merfolk");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(merfolk, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, source, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    ASSERT_TRUE(merfolk->getTapped());
+    Server_Card *gain = put(p, "Test Gain", ZoneNames::STACK);
+    game->markCommandStart();
+    GameEventStorage gainEvents;
+    ASSERT_EQ(resolve(p, gain, gainEvents), Response::RespOk);
+    ASSERT_TRUE(game->hasResolveHistory());
+
+    GameEventStorage undoEvents;
+    EXPECT_EQ(undoMana(p, undoEvents), Response::RespOk) << undoRefusal(undoEvents).toStdString();
+    EXPECT_FALSE(merfolk->getTapped());
+    EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().contains(token));
+    EXPECT_EQ(activationsThisTurn(game), 1);
+
+    // Paid again, it is still the one activation.
+    GameEventStorage againEvents;
+    ASSERT_EQ(pay(p, token, againEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    EXPECT_TRUE(merfolk->getTapped());
+    EXPECT_EQ(activationsThisTurn(game), 1);
+}
+
+TEST_F(WarMachineTest, UndoOfATapCostNothingRemembersIsRefusedForItsOwnReason)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *source = put(p, "Test Forgetful");
+    Server_Card *merfolk = put(p, "Test Merfolk");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(merfolk, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, source, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk); // the ability itself
+    GameEventStorage undoEvents;
+    EXPECT_NE(undoMana(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(undoRefusal(undoEvents), QStringLiteral("the spell is no longer on the stack"));
+    EXPECT_TRUE(merfolk->getTapped());
+}
+
+// Another permanent's remembering line does not hold a payment it did not read.
+TEST_F(WarMachineTest, AWallThatDidNotReadThePaymentDoesNotHoldIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Wall"), nullptr);
+    Server_Card *source = put(p, "Test Forgetful");
+    Server_Card *merfolk = put(p, "Test Merfolk");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(merfolk, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, source, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    game->markCommandStart();
+    GameEventStorage gainEvents;
+    ASSERT_EQ(resolve(p, put(p, "Test Gain", ZoneNames::STACK), gainEvents), Response::RespOk);
+    GameEventStorage undoEvents;
+    EXPECT_EQ(undoMana(p, undoEvents), Response::RespOk) << undoRefusal(undoEvents).toStdString();
+    EXPECT_FALSE(merfolk->getTapped());
+}
+
+TEST_F(WarMachineTest, TheRealCardStillHoldsThePaymentItRemembered)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/v/vodalian_war_machine.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript(QStringLiteral("vodalian_war_machine"), QString::fromUtf8(f.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *machine = put(p, "Vodalian War Machine");
+    Server_Card *merfolk = put(p, "Test Merfolk");
+    ASSERT_NE(machine, nullptr);
+    ASSERT_NE(merfolk, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activate(p, machine, -1, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    ASSERT_EQ(machine->getRememberedCards().size(), 1);
+    game->markCommandStart();
+    GameEventStorage gainEvents;
+    ASSERT_EQ(resolve(p, put(p, "Test Gain", ZoneNames::STACK), gainEvents), Response::RespOk);
+    GameEventStorage early;
+    EXPECT_NE(undoMana(p, early), Response::RespOk);
+    EXPECT_TRUE(undoRefusal(early).contains(QStringLiteral("remembered the tapped cards")))
+        << undoRefusal(early).toStdString();
+    EXPECT_TRUE(merfolk->getTapped());
+    EXPECT_EQ(machine->getRememberedCards().size(), 1);
+
+    GameEventStorage gainUndo;
+    ASSERT_EQ(undoResolve(p, gainUndo), Response::RespOk);
+    GameEventStorage memoryUndo;
+    ASSERT_EQ(undoResolve(p, memoryUndo), Response::RespOk);
+    EXPECT_EQ(machine->getRememberedCards().size(), 0);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk) << undoRefusal(undoEvents).toStdString();
+    EXPECT_FALSE(merfolk->getTapped());
+    GameEventStorage againEvents;
+    ASSERT_EQ(pay(p, token, againEvents).code, Response::RespOk);
+    answerPick(game, p, merfolk);
+    EXPECT_EQ(machine->getRememberedCards().size(), 1);
+    EXPECT_EQ(activationsThisTurn(game), 1);
 }

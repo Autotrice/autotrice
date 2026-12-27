@@ -747,8 +747,10 @@ inline QString planTokenArm(PlanArmContext &arm,
         if (ownerHasTokens) {
             ++createStepCount;
             if (imprintTokens) {
-                // A later link reading `Imprinted` is planned after the pause, on the real tokens.
+                // A later link reading `Imprinted` is planned after the pause, on the real tokens. The group makes
+                // them this resolve's imprinted cards, not the source permanent's earlier ones.
                 state.tokenImprintPending = true;
+                remembered.pendingImprintGroups.append(step.tokenGroup);
             }
         }
         steps.append(step);
@@ -5978,6 +5980,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     rules::LateUnless judgedLate = rules::LateUnless::No;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
+         rules::UnlessSpec::parse(link, &linkSvars).readsEarlierMemory ||
          std::any_of(chain.cbegin(), chain.cend(),
                      [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
         // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads the SVar
@@ -8602,16 +8605,18 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
         std::optional<resolvesegment::LateLink::Why> toRunLate;
-        const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                                unless.payer != rules::UnlessSpec::Payer::Targeted &&
-                                (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
+        const bool lateUnless =
+            run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+            (unless.payer != rules::UnlessSpec::Payer::Targeted || unless.readsEarlierMemory) &&
+            (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) &&
+            state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
             // when it reaches this link. The link stays whole, recorded as late; the plan asks the payer then.
             toRunLate = unlessPerPass ? resolvesegment::LateLink::Why::UnlessPerPass
                                       : resolvesegment::LateLink::Why::UnlessReadsPick;
         } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                   unless.payer != rules::UnlessSpec::Payer::Targeted) {
+                   (unless.payer != rules::UnlessSpec::Payer::Targeted || state.lateTargetedPayer)) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
             // happens only if they do). A payer who has left the game never pays.
             toRun = rules::UnlessSpec::stripped(link);
@@ -8619,6 +8624,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (unless.payer == rules::UnlessSpec::Payer::Triggering) {
                 singlePayer =
                     card->getOfferedEventPlayer() >= 0 ? findLivePlayer(game, card->getOfferedEventPlayer()) : nullptr;
+            } else if (unless.payer == rules::UnlessSpec::Payer::Targeted) {
+                singlePayer = state.lateTargetedPayer;
             }
             QList<Server_Player *> payers;
             if (unless.payer == rules::UnlessSpec::Payer::Any || unless.payer == rules::UnlessSpec::Payer::Defined) {
@@ -8627,15 +8634,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // order (Opponent: each opponent in turn until one pays).
                 // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
                 // player who has conceded is skipped, so the next live player in turn order is asked first.
-                QList<int> seats = game->getSeatOrder();
-                if (game->isTurnOrderReversed()) {
-                    std::reverse(seats.begin(), seats.end());
-                }
-                for (Server_Player *p : std::as_const(players)) {
-                    if (!seats.contains(p->getPlayerId())) {
-                        seats.append(p->getPlayerId());
-                    }
-                }
+                const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
                 QList<Server_Player *> named = players;
                 if (unless.payer == rules::UnlessSpec::Payer::Defined) {
                     const QString earlierRefusal = definedRefusal;
@@ -8660,9 +8659,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         return;
                     }
                 }
-                const int start = qMax(0, int(seats.indexOf(game->getActivePlayer())));
-                for (int i = 0; i < seats.size(); ++i) {
-                    const int id = seats.at((start + i) % seats.size());
+                for (int id : seats) {
                     for (Server_Player *p : std::as_const(named)) {
                         if (p->getPlayerId() == id) {
                             payers.append(p);
@@ -8698,6 +8695,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
                 unlessContext.players = players;
                 unlessContext.plannedAscend = spellAscends;
+                if (unless.payer == rules::UnlessSpec::Payer::Targeted) {
+                    unlessContext.targetCard = state.lateTargetedTargetCard;
+                    unlessContext.targetController = state.lateTargetedTargetController;
+                    unlessContext.targetPlayer = state.lateTargetedTargetPlayer;
+                }
                 rules::Cost owedCost;
                 QString costText;
                 bool owedFree = false;
@@ -9045,9 +9047,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 spec.kind = PromptSpec::UnlessPay;
                 spec.responderId = payer->getPlayerId();
                 spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
-                spec.text = unless.switched
-                                ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                if (link.api == QLatin1String("Counter") &&
+                    (state.lateTargetedTargetCard || state.lateTargetedTargetPlayer)) {
+                    // A late counter-unless names the spell whose controller is asked (not the card doing the countering).
+                    const QString what = state.lateTargetedTargetCard
+                                             ? nameOf(state.lateTargetedTargetCard)
+                                             : state.lateTargetedTargetPlayer->getPlayerName();
+                    spec.text =
+                        unless.switched
+                            ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
+                            : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
+                } else {
+                    spec.text = unless.switched
+                                    ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                    : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                }
                 spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                 {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                 if (askedBefore) {
@@ -11511,6 +11525,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
             continue;
         }
+        if (unless.readsEarlierMemory) {
+            continue; // planned late as a marker, once the earlier links have produced the remembered value
+        }
         supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
         QList<Target> found = linkTargets.value(index);
         if (found.isEmpty() && !withUnless.has(QStringLiteral("ValidTgts"))) {
@@ -12418,6 +12435,7 @@ QString runResolveSegment(SegmentContext &seg,
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
+        QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
         effecthandlers::ChainLibraryUse chainUse;
@@ -12438,6 +12456,7 @@ QString runResolveSegment(SegmentContext &seg,
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
+        remembered.pendingImprintGroups = armSnapshot->pendingImprintGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
         libraryShuffled = armSnapshot->libraryShuffled;
         chainUse = armSnapshot->chainUse;
@@ -12944,6 +12963,26 @@ QString runResolveSegment(SegmentContext &seg,
                 seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
+            if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer ==
+                rules::UnlessSpec::Payer::Targeted) {
+                QList<Target> found = linkTargets.value(linkIndex);
+                if (found.isEmpty() && !lateLink.has(QStringLiteral("ValidTgts"))) {
+                    found = latestTargets;
+                }
+                if (found.size() == 1) {
+                    const Target &paidFor = found.first();
+                    lateState.lateTargetedPayer =
+                        paidFor.card ? paidFor.controller : (paidFor.player ? paidFor.player : paidFor.controller);
+                    if (!lateState.lateTargetedPayer) {
+                        return QStringLiteral("can't tell who may pay for this effect; resolve it by hand");
+                    }
+                    lateState.lateTargetedTargetCard = paidFor.card;
+                    lateState.lateTargetedTargetController = paidFor.controller;
+                    lateState.lateTargetedTargetPlayer = paidFor.player;
+                } else if (found.size() > 1) {
+                    return QStringLiteral("each target's controller may pay for this effect; resolve it by hand");
+                }
+            }
             linkexpand::expandLink(lateState, lateLink, 0);
             linkexpand::commitLate(seg, lateState);
             if (lateState.halted) {
@@ -13665,6 +13704,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
+                                              remembered.pendingImprintGroups,
                                               tokenImprintPending,
                                               libraryShuffled,
                                               chainUse,
@@ -13868,8 +13908,10 @@ QString runResolveSegment(SegmentContext &seg,
             // Only the first segment does this; a resumed one reads the board after earlier links ran and keeps
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
-                (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending) &&
-                readsPendingTokenMemory(linkGates.at(linkIndex), tokenImprintPending)) {
+                (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending ||
+                 !remembered.pendingImprintGroups.isEmpty()) &&
+                readsPendingTokenMemory(linkGates.at(linkIndex),
+                                        tokenImprintPending || !remembered.pendingImprintGroups.isEmpty())) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;
@@ -14636,7 +14678,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (tokenImprintPending && readsImprinted(link)) {
+        if ((tokenImprintPending || !remembered.pendingImprintGroups.isEmpty()) && readsImprinted(link)) {
             // IMPRINT-TOKENS: the tokens an earlier Token link imprints exist only once its CreateTokens step runs,
             // and this link is planned before that. The pause above is where they become readable; without one (an
             // ImmediateTrigger offer, a RepeatEach pass, a chain with a Branch) the reader would silently find none
@@ -15692,6 +15734,9 @@ QString runResolveSegment(SegmentContext &seg,
                 // Wither leaves a player's damage alone.
                 QList<Server_Player *> hurtNow;
                 for (Server_Player *p : affected) {
+                    if (const QString refused = damage.hitRefusal(p, nullptr, hurtAmount); !refused.isEmpty()) {
+                        return refused;
+                    }
                     if (bodyFirst) {
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
@@ -15918,6 +15963,10 @@ QString runResolveSegment(SegmentContext &seg,
                     } else if (split[i] > 0) {
                         if (!hit[i].player->hasLifeCounter()) {
                             return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
+                        }
+                        if (const QString refused = damage.hitRefusal(hit[i].player, nullptr, split[i]);
+                            !refused.isEmpty()) {
+                            return refused;
                         }
                         const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
                             game, library, effectDamageSource, effectDamageSourceController, hit[i].player, nullptr,
@@ -17536,6 +17585,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenProduced = remembered.chosenProduced;
         resume->remembered.imprintedProduced = remembered.imprintedProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
+        resume->remembered.pendingImprintGroups = remembered.pendingImprintGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
         resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
         resume->remembered.chosenNumber = remembered.chosenNumber;
@@ -17762,6 +17812,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
     seg.remembered.imprintedProduced = st.remembered.imprintedProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
+    seg.remembered.pendingImprintGroups = st.remembered.pendingImprintGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
     seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
@@ -17818,6 +17869,20 @@ QString resumeSegment(Server_Game *game,
         }
         seg.remembered.pendingTokenGroups.clear();
         seg.remembered.produced = true;
+    }
+    if (!seg.remembered.pendingImprintGroups.isEmpty()) {
+        // IMPRINT-TOKENS: the tokens an earlier Token/CopyPermanent link of this resolve imprinted exist now. A later
+        // link of this resolve reads them as this resolve's imprinted cards, not every card the source kept from
+        // earlier resolves.
+        for (int group : seg.remembered.pendingImprintGroups) {
+            for (Server_Card *token : seg.tokenGroupCards.value(group)) {
+                if (!seg.remembered.imprinted.contains(token)) {
+                    seg.remembered.imprinted.append(token);
+                }
+            }
+        }
+        seg.remembered.pendingImprintGroups.clear();
+        seg.remembered.imprintedProduced = true;
     }
 
     cursor = PromptCursor(answers);
@@ -20304,6 +20369,13 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             {
                 // Back on the slot it had, not the first free slot of its column.
                 Server_CardZone::ExactPlacementScope exact(controllerTable);
+                // An undo restores the old controller; it is not a new enter that picks one (issue #4434).
+                // A library position is in ret.card_id() for the DECK; getCard() reads that position for a hidden zone.
+                const Server_Card *undoneCard = destZone->getCard(ret.card_id());
+                std::optional<Server_AbstractPlayer::EnterControlHonoured> honoured;
+                if (undoneCard) {
+                    honoured.emplace(owner, undoneCard);
+                }
                 mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
             }
             for (Server_Card *c : controllerTable->getCards()) {

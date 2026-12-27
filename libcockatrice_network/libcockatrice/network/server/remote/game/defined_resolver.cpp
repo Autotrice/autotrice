@@ -830,34 +830,28 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.
+            // IMPRINT-TOKENS: this resolve's imprinted set while it has one (the cards it imprinted or the tokens its
+            // ImprintTokens$ link made), else the source permanent's full set, else what a departed source had left.
             const bool chosen = spec.kind == Kind::ChosenCard;
             QList<Server_Card *> cards;
-            if (chosen && ctx.remembered && ctx.remembered->chosenProduced) {
-                cards = ctx.remembered->chosen;
-            } else if (ctx.sourcePermanent) {
-                cards = chosen ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards();
-                if (!chosen && ctx.remembered) {
-                    for (Server_Card *card : ctx.remembered->imprinted) {
-                        if (!cards.contains(card)) {
-                            cards.append(card);
-                        }
-                    }
+            if (chosen) {
+                if (ctx.remembered && ctx.remembered->chosenProduced) {
+                    cards = ctx.remembered->chosen;
+                } else if (ctx.sourcePermanent) {
+                    cards = ctx.sourcePermanent->getChosenCards();
+                } else {
+                    return QStringLiteral("this effect reads the chosen card of a permanent that is not on the "
+                                          "battlefield; resolve it by hand");
                 }
-            } else if (!chosen && ctx.remembered &&
-                       (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
-                // Q2b: a spell imprinted the cards earlier in this resolve; there is no permanent to keep them on.
-                cards = ctx.remembered->imprinted;
-            } else if (const auto departed =
-                           chosen ? std::optional<Server_Card::DepartedView>() : departedMemoryOf(ctx)) {
-                cards = departed->imprinted; // F3-6: what it had imprinted as it left the battlefield
-            } else if (!chosen && ctx.remembered && ctx.spell && !ctx.spell->isOfferedTrigger() &&
-                       ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+            } else if (const auto imprinted = imprintedSet(ctx)) {
+                cards = *imprinted;
+            } else if (ctx.remembered && ctx.spell && !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
+                       ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
                 // t8-988: a spell on the stack is a new object (CR 400.7) and has imprinted nothing before this
                 // resolve: the set is known and empty (Tainted Pact's first pass remembers no earlier card).
             } else {
-                return QStringLiteral("this effect reads the %1 card of a permanent that is not on the battlefield; "
-                                      "resolve it by hand")
-                    .arg(chosen ? QStringLiteral("chosen") : QStringLiteral("imprinted"));
+                return QStringLiteral("this effect reads the imprinted card of a permanent that is not on the "
+                                      "battlefield; resolve it by hand");
             }
             for (Server_Card *card : cards) {
                 if (const QString reason = add(card); !reason.isEmpty()) {
@@ -981,12 +975,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             } else if (ctx.sourcePermanent) {
                 chosen = ctx.sourcePermanent->getChosenCards();
             }
-            std::optional<QList<Server_Card *>> imprinted;
-            if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
-                imprinted = ctx.remembered->imprinted;
-            } else if (ctx.sourcePermanent) {
-                imprinted = ctx.sourcePermanent->getImprintedCards();
-            }
+            const std::optional<QList<Server_Card *>> imprinted = imprintedSet(ctx);
             // Judges one card of one zone; a reason stops the scan, nullopt keeps going.
             const auto scanCard = [&](Server_Player *player, Server_Card *card,
                                       bool battlefield) -> std::optional<QString> {
@@ -1135,18 +1124,31 @@ QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanCon
     return resolveCardsIn(spec, ctx, QString(), true, out);
 }
 
+std::optional<QList<Server_Card *>> imprintedSet(const EffectPlanContext &ctx, Server_Card *fallbackSource)
+{
+    if (ctx.remembered && (ctx.remembered->imprintedProduced || !ctx.remembered->imprinted.isEmpty())) {
+        return ctx.remembered->imprinted;
+    }
+    if (Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : fallbackSource) {
+        return source->getImprintedCards();
+    }
+    if (const auto departed = departedMemoryOf(ctx)) {
+        return departed->imprinted;
+    }
+    return std::nullopt;
+}
+
+bool isImprinted(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    const auto cards = imprintedSet(ctx);
+    return cards && cards->contains(const_cast<Server_Card *>(card));
+}
+
 QString resolveImprintedHolders(bool owner, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
     QList<Server_Card *> cards;
-    if (ctx.sourcePermanent) {
-        cards = ctx.sourcePermanent->getImprintedCards();
-    }
-    if (ctx.remembered) {
-        for (Server_Card *card : ctx.remembered->imprinted) {
-            if (!cards.contains(card)) {
-                cards.append(card);
-            }
-        }
+    if (const auto imprinted = imprintedSet(ctx)) {
+        cards = *imprinted;
     }
     if (cards.isEmpty()) {
         if (const auto departed = departedMemoryOf(ctx); departed && !departed->imprinted.isEmpty()) {
@@ -1831,23 +1833,25 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(ctx.game->getActivePlayer());
             }
             return {};
-        case Kind::NextPlayerToYourRight: {
-            // The turn order passes to the left, so the player to the caster's right is the seat before it. One player
-            // only: the caster must be seated.
-            const QList<Server_Player *> seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
-            const int at = seats.indexOf(ctx.caster);
-            if (at >= 0 && seats.size() > 1) {
-                one(seats[(at + int(seats.size()) - 1) % seats.size()]);
-            }
-            return {};
-        }
+        case Kind::NextPlayerToYourRight:
         case Kind::NextOpponentToYourLeft: {
-            // The turn order passes to the left: the seat after the caster's. The caster is not an opponent of itself,
-            // so a table of one names nobody.
-            const QList<Server_Player *> seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
-            const int at = seats.indexOf(ctx.caster);
-            if (at >= 0 && seats.size() > 1) {
-                one(seats[(at + 1) % seats.size()]);
+            // Left is the next seat in seat order (CR 101.4 / 103.1: turns pass to the left); right is the seat
+            // before it. The caster is not an opponent of itself, so a table of one names nobody. Without a seat
+            // order the neighbour cannot be read: refuse rather than guess by player id.
+            if (!ctx.game || !ctx.caster) {
+                return QStringLiteral("Defined$ %1 needs the seat order; resolve it by hand").arg(spec.form);
+            }
+            const int step = spec.kind == Kind::NextPlayerToYourRight ? Server_Game::SEAT_STEP_RIGHT
+                                                                       : Server_Game::SEAT_STEP_LEFT;
+            const QList<int> seats = ctx.game->seatsFrom(ctx.caster->getPlayerId(), step);
+            if (seats.isEmpty()) {
+                return QStringLiteral("Defined$ %1 can't read where %2 sits; resolve it by hand")
+                    .arg(spec.form, ctx.caster->getPlayerName());
+            }
+            if (seats.first() != ctx.caster->getPlayerId()) {
+                byId(seats.first());
+            } else if (seats.size() > 1) {
+                byId(seats.at(1));
             }
             return {};
         }

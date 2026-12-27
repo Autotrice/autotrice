@@ -3035,6 +3035,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             if (event.spellTargetEvent) {
                 break; // a target chosen for an ability already counted when it was activated
             }
+            if (event.tappedCostPaid) {
+                break; // the second note, made when the cost's tapped cards are known; already counted above
+            }
             rules::TurnActivation activation;
             activation.playerId = event.controllerId;
             activation.fromZone = event.originZone;
@@ -8399,6 +8402,82 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
 }
 } // namespace
 
+namespace
+{
+/// Whether @p id is a player still in the game (not conceded).
+bool livePlayerId(const QMap<int, Server_AbstractPlayer *> &players, int id)
+{
+    const Server_AbstractPlayer *p = players.value(id, nullptr);
+    return p && !p->getConceded();
+}
+} // namespace
+
+QList<int> Server_Game::liveSeatOrder() const
+{
+    if (seatOrder.isEmpty()) {
+        return {};
+    }
+    const QMap<int, Server_AbstractPlayer *> players = getPlayers();
+    QList<int> seats;
+    for (int id : seatOrder) {
+        if (livePlayerId(players, id)) {
+            seats.append(id);
+        }
+    }
+    // A live player without a seat follows the seated ones by id, as nextTurn() does.
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        if (it.value() && !it.value()->getConceded() && !seats.contains(it.key())) {
+            seats.append(it.key());
+        }
+    }
+    return seats;
+}
+
+QList<int> Server_Game::seatsFrom(int fromId, int step) const
+{
+    if (seatOrder.isEmpty() || (step != SEAT_STEP_LEFT && step != SEAT_STEP_RIGHT)) {
+        return {};
+    }
+    const QMap<int, Server_AbstractPlayer *> players = getPlayers();
+    // The seat history still places a player who just left (CR 800.4m); otherwise the seat order does.
+    QList<int> base = seatOrder;
+    if (!base.contains(fromId) && seatHistory.contains(fromId)) {
+        base = seatHistory;
+    }
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        if (it.value() && !it.value()->getConceded() && !base.contains(it.key())) {
+            base.append(it.key());
+        }
+    }
+    const qsizetype count = base.size();
+    const qsizetype anchor = base.indexOf(fromId);
+    if (count == 0 || anchor < 0) {
+        return {};
+    }
+    const bool anchorLive = livePlayerId(players, fromId);
+    QList<int> out;
+    for (qsizetype offset = anchorLive ? 0 : 1; offset < count + (anchorLive ? 0 : 1); ++offset) {
+        const qsizetype at = ((anchor + step * offset) % count + count) % count;
+        const int id = base.at(at);
+        if (livePlayerId(players, id)) {
+            out.append(id);
+        }
+    }
+    return out;
+}
+
+int Server_Game::nextSeatFrom(int fromId, int step) const
+{
+    const QList<int> seats = seatsFrom(fromId, step);
+    if (seats.isEmpty()) {
+        return -1;
+    }
+    if (seats.first() == fromId) {
+        return seats.size() > 1 ? seats.at(1) : -1;
+    }
+    return seats.first();
+}
+
 void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
@@ -8518,22 +8597,21 @@ void Server_Game::nextTurn(bool force)
             keys.append(id);
         }
     }
-    bool beginTurnAllowed = true;
-    if (automateCardEffects && gameStarted) {
-        if (const rules::CardScriptLibrary *library =
-                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            beginTurnAllowed =
-                effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
-                                         rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false, false, {},
-                                         QStringLiteral("BeginTurn"), QStringLiteral("nextTurn"))
-                    .allowed();
-        }
-    }
     const rules::CardScriptLibrary *standingLibrary =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    // Whether an extra or a skipped turn of this player can be handled here: false when a line the server can't apply
+    // may change how their turn begins.
+    const auto turnAllowed = [this, &players, standingLibrary](int playerId) {
+        const effectsupport::EventSubject whose{qobject_cast<Server_Player *>(players.value(playerId)), {}};
+        return !automateCardEffects || !gameStarted || !standingLibrary ||
+               effectsupport::eventGate(this, *standingLibrary, serverrules::livePlayers(this),
+                                        rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false, false, {},
+                                        QStringLiteral("BeginTurn"), QStringLiteral("nextTurn"), nullptr, whose)
+                   .allowed();
+    };
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
-    while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
+    while (!rules->extraTurnQueue.isEmpty() && turnAllowed(rules->extraTurnQueue.constLast().playerId)) {
         const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
         const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
@@ -8588,7 +8666,8 @@ void Server_Game::nextTurn(bool force)
                 listPos = 0;
             }
         }
-    } while (players.value(keys[listPos])->getConceded() || (beginTurnAllowed && takeSkippedTurn(keys[listPos])));
+    } while (players.value(keys[listPos])->getConceded() ||
+             (getTurnsToSkip(keys[listPos]) > 0 && turnAllowed(keys[listPos]) && takeSkippedTurn(keys[listPos])));
 
     // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
     // their turns would have begun: effects waiting for them end there, in turn order.

@@ -775,121 +775,91 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     return event;
 }
 
-/// KW-BLITZ: a spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
-/// (paid by hand, as a granted blitz always is). Its player is told to run the blitz riders if it was blitzed.
-static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+/// Shared body of the KW-* unknown-cost riders: when @p keyword's cost was not seen paid (the spell's @p owned flag
+/// or @p skip says it was, or a copy), tell @p playerId to run the rider by hand if the face prints @p keyword or
+/// @p granted accepts the spell.
+template <typename Granted>
+static void noteUnknownCastRider(Server_Game *game,
+                                 const Server_Card *spell,
+                                 int playerId,
+                                 GameEventStorage &ges,
+                                 const QString &keyword,
+                                 bool alreadyOwned,
+                                 bool skip,
+                                 const QString &noticeReason,
+                                 Granted &&granted)
 {
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
-        spell->isBlitzed() || spell->getAltCostPaid() >= 0) {
+        alreadyOwned || skip || spell->getAltCostPaid() >= 0) {
         return;
     }
     serverrules::BoardEvalScope evalScope(game, *library);
     const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
-    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
-                             return line.startsWith(QLatin1String("Blitz:"));
-                         });
-    if (!printed && !hasGrantedBlitz(game, *library, spell)) {
+    const QString prefix = keyword + QLatin1Char(':');
+    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(),
+                                             [&prefix](const QString &line) { return line.startsWith(prefix); });
+    if (!printed && !granted(game, *library, spell)) {
         return;
     }
-    gaplog::recordGap(game, QStringLiteral("trigger:blitz-unknown"), spell->getName(), {}, {},
-                      QStringLiteral("the server didn't see whether the blitz cost was paid"),
+    const QString lower = keyword.toLower();
+    gaplog::recordGap(game, QStringLiteral("trigger:%1-unknown").arg(lower), spell->getName(), {}, {},
+                      QStringLiteral("the server didn't see whether the %1 cost was paid").arg(lower),
                       QStringLiteral("trigger"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_name(spell->getName().toStdString());
-    notice.set_reason("if it was cast for its blitz cost, by hand: give it haste, sacrifice it at the beginning of the "
-                      "next end step and draw a card when it dies");
+    notice.set_reason(noticeReason.toStdString());
     ges.enqueueGameEvent(notice, playerId);
+}
+
+/// KW-BLITZ: a spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
+/// (paid by hand, as a granted blitz always is). Its player is told to run the blitz riders if it was blitzed.
+static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
+{
+    noteUnknownCastRider(
+        game, spell, playerId, ges, QStringLiteral("Blitz"), spell->isBlitzed(), false,
+        QStringLiteral("if it was cast for its blitz cost, by hand: give it haste, sacrifice it at the beginning of "
+                       "the next end step and draw a card when it dies"),
+        [](Server_Game *g, const rules::CardScriptLibrary &library, const Server_Card *card) {
+            return hasGrantedBlitz(g, library, card);
+        });
 }
 
 /// KW-DASH: a spell with dash is about to enter and the server didn't see what was paid for it (paid by hand).
 /// Its player is told to run the dash riders if it was dashed.
 static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
-    const rules::CardScriptLibrary *library =
-        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
-        spell->isDashed() || spell->getAltCostPaid() >= 0) {
-        return;
-    }
-    serverrules::BoardEvalScope evalScope(game, *library);
-    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
-    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
-                             return line.startsWith(QLatin1String("Dash:"));
-                         });
-    if (!printed) {
-        return;
-    }
-    gaplog::recordGap(game, QStringLiteral("trigger:dash-unknown"), spell->getName(), {}, {},
-                      QStringLiteral("the server didn't see whether the dash cost was paid"),
-                      QStringLiteral("trigger"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(spell->getName().toStdString());
-    notice.set_reason("if it was cast for its dash cost, by hand: give it haste and return it to its owner's hand at "
-                      "the beginning of the next end step");
-    ges.enqueueGameEvent(notice, playerId);
+    noteUnknownCastRider(
+        game, spell, playerId, ges, QStringLiteral("Dash"), spell->isDashed(), false,
+        QStringLiteral("if it was cast for its dash cost, by hand: give it haste and return it to its owner's hand at "
+                       "the beginning of the next end step"),
+        [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
 }
 
 /// KW-WARP: a spell with warp is about to enter and the server didn't see what was paid for it (paid by hand).
 /// Its player is told to exile it at the next end step if it was warped.
 static void noteUnknownWarp(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
-    const rules::CardScriptLibrary *library =
-        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
-        spell->isWarped() || spell->getAltCostPaid() >= 0) {
-        return;
-    }
-    serverrules::BoardEvalScope evalScope(game, *library);
-    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
-    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
-                             return line.startsWith(QLatin1String("Warp:"));
-                         });
-    if (!printed) {
-        return;
-    }
-    gaplog::recordGap(game, QStringLiteral("trigger:warp-unknown"), spell->getName(), {}, {},
-                      QStringLiteral("the server didn't see whether the warp cost was paid"),
-                      QStringLiteral("trigger"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(spell->getName().toStdString());
-    notice.set_reason("if it was cast for its warp cost, by hand: exile it at the beginning of the next end step, "
-                      "then its owner may cast it from exile on a later turn");
-    ges.enqueueGameEvent(notice, playerId);
+    noteUnknownCastRider(
+        game, spell, playerId, ges, QStringLiteral("Warp"), spell->isWarped(), false,
+        QStringLiteral("if it was cast for its warp cost, by hand: exile it at the beginning of the next end step, "
+                       "then its owner may cast it from exile on a later turn"),
+        [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
 }
 
 /// KW-PROTOTYPE: a card with prototype is about to enter and the server didn't see what was paid for it (paid by
 /// hand). It keeps its printed values, so its player is told to correct them if it was cast prototyped.
 static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
-    const rules::CardScriptLibrary *library =
-        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     // A copy token carries the copied spell's prototyped state, so it is never in question.
-    if (!game->getAutomateCardEffects() || !library || spell->isOfferedTrigger() || spell->getFaceDown() ||
-        spell->isPrototyped() || spell->getAltCostPaid() >= 0 || spell->getDestroyOnZoneChange()) {
-        return;
-    }
-    serverrules::BoardEvalScope evalScope(game, *library);
-    const rules::CardFace *face = serverrules::printedFaceOf(*library, spell);
-    const bool printed = face && std::any_of(face->keywords.cbegin(), face->keywords.cend(), [](const QString &line) {
-                             return line.startsWith(QLatin1String("Prototype:"));
-                         });
-    if (!printed) {
-        return;
-    }
-    gaplog::recordGap(game, QStringLiteral("trigger:prototype-unknown"), spell->getName(), {}, {},
-                      QStringLiteral("the server didn't see whether the prototype cost was paid"),
-                      QStringLiteral("trigger"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(spell->getName().toStdString());
-    notice.set_reason("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
-                      "treat it as the prototype colour and mana value");
-    ges.enqueueGameEvent(notice, playerId);
+    noteUnknownCastRider(
+        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->isPrototyped(),
+        spell->getDestroyOnZoneChange(),
+        QStringLiteral("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
+                       "treat it as the prototype colour and mana value"),
+        [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
 }
 
 Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,

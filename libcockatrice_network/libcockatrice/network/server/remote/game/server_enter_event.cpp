@@ -4924,16 +4924,10 @@ bool EnterBatch::planPreMove(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
 
     // CR 616.1: Ask starting with the active player and proceeding in turn order, and within one player in item order.
-    const QList<int> seats =
-        game->getSeatOrder().contains(game->getActivePlayer()) ? game->getSeatOrder() : game->getSeatHistory();
-    const int active = int(seats.indexOf(game->getActivePlayer()));
-    const auto rankOf = [&](const Server_Player *controller) {
-        const int seat = controller ? int(seats.indexOf(controller->getPlayerId())) : -1;
-        if (seat < 0 || active < 0 || seats.isEmpty()) {
-            return 0;
-        }
-        const int count = int(seats.size());
-        return ((game->isTurnOrderReversed() ? active - seat : seat - active) + count) % count;
+    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const auto rankOf = [&seats](const Server_Player *controller) {
+        const qsizetype at = controller ? seats.indexOf(controller->getPlayerId()) : -1;
+        return at < 0 ? 0 : int(at);
     };
     QList<int> order;
     order.reserve(items.size());

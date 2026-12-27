@@ -142,11 +142,30 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 facts.rememberedKnown = true;
                 facts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
             }
-            // T8-820: `Card.IsImprinted` is the cards earlier links of this plan imprinted (a pass's
-            // Bookkeeping ImprintCards$) plus any the source permanent kept.
+            // An attachment selector (`Aura.AttachedTo Card.IsRemembered`, Gauntlets of Chaos) judges the host:
+            // carry the same memory answer onto the host's facts.
+            if (facts.attachedToFacts) {
+                auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+                const Server_Card *hostCard = permanent->getParentCard();
+                if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
+                    host->rememberedKnown = true;
+                    host->isRemembered = remembered.cards.contains(const_cast<Server_Card *>(hostCard));
+                } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                    host->rememberedKnown = true;
+                    host->isRemembered =
+                        sourcePermanent->getRememberedCards().contains(const_cast<Server_Card *>(hostCard));
+                }
+                facts.attachedToFacts = std::move(host);
+            }
+            // T8-820 / IMPRINT-TOKENS: `Card.IsImprinted` is this resolve's imprinted set while it has one (the cards
+            // earlier links imprinted or the tokens their ImprintTokens$ links made), else the cards the source
+            // permanent kept.
+            const QList<Server_Card *> imprinted =
+                remembered.imprintedProduced || !remembered.imprinted.isEmpty()
+                    ? remembered.imprinted
+                    : (sourcePermanent ? sourcePermanent->getImprintedCards() : QList<Server_Card *>());
             facts.imprintedKnown = true;
-            facts.isImprinted = remembered.imprinted.contains(permanent) ||
-                                (sourcePermanent && sourcePermanent->getImprintedCards().contains(permanent));
+            facts.isImprinted = imprinted.contains(permanent);
             const rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 return effectsupport::sweepUnknownReason(permanent, valid);
