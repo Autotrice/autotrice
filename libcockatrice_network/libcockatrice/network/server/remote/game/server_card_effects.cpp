@@ -3921,6 +3921,9 @@ bool pausableChain(const rules::CardFace &face,
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
+                      // t8-995b: the spacer a vote that waits (`__VoteLate`) follows asks nothing and has no effect.
+                      (step.api == QLatin1String("BlankLine") && i + 1 < links.size() &&
+                       links.at(i + 1).has(QStringLiteral("__VoteLate"))) ||
                       (step.api == QLatin1String("PeekAndReveal") && i + 1 < links.size() &&
                        links.at(i + 1).api == QLatin1String("GenericChoice"))) &&
                     std::any_of(links.cbegin() + i + 1, links.cend(), [](const rules::ScriptAbility &after) {
@@ -5073,6 +5076,7 @@ namespace linkexpand
 bool ExpansionState::ask(const PromptSpec &spec, QStringList &keys)
 {
     if (prompts->ask(spec, keys)) {
+        ++answersTaken;
         return true;
     }
     halted = true;
@@ -5220,6 +5224,33 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
         }
     }
     return false;
+}
+
+/// t8-995b (CR 608.2c): true when @p earlier is known to ask nothing when the chain runs: a spacer, a life change, a
+/// draw, a planar die's result or a Cleanup, with no "may" (`Optional$`) and no `UnlessCost$`. Anything else (a Dig or
+/// ChangeZone pick from any zone, a chosen Discard or Sacrifice, Scry, Surveil, GenericChoice, a moved card the player
+/// is asked about, an UnlessCost$ ...) may ask its question at resolve time, so a vote after it waits for it.
+bool neverAsksAtResolveTime(const rules::ScriptAbility &earlier)
+{
+    static const QSet<QString> quiet = {
+        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
+        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
+    return quiet.contains(earlier.api) && !earlier.has(QStringLiteral("Optional")) &&
+           !earlier.has(QStringLiteral("UnlessCost"));
+}
+
+/// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain is not known to be quiet
+/// (neverAsksAtResolveTime), so the vote has to be asked after it, not while the chain is planned. Card and player
+/// votes and EachVote$ passes keep asking at plan time.
+bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
+{
+    if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
+        link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote")) ||
+        link.has(QStringLiteral("__VoteLate"))) {
+        return false;
+    }
+    return std::any_of(chain.cbegin(), chain.cend(),
+                       [](const rules::ScriptAbility &earlier) { return !neverAsksAtResolveTime(earlier); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
@@ -7515,6 +7546,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                minigames::expand(
                    link, face, library, caster, players, chain, ask,
                    [&](const auto &b) { expandLink(state, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
+    } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain)) {
+        // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
+        // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
+        // vote's own sub-links follow it there). Nothing is asked or written now.
+        rules::ScriptAbility late = link;
+        late.params.append({QStringLiteral("__VoteLate"), QStringLiteral("1")});
+        chain.append(late);
+        return;
     } else if (linkCheck.isEmpty() &&
                voteexpand::playerVote(
                    link, face, caster, players, ask, [&](const auto &b) { expandLink(state, b, depth + 1); },
@@ -9807,6 +9846,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (lead.api == QLatin1String("TargetOnly") && lead.has(QStringLiteral("ValidTgts"))) {
                 judged.params.append({QStringLiteral("ValidTgts"), lead.param(QStringLiteral("ValidTgts"))});
             }
+        }
+        if (link.has(QStringLiteral("__VoteLate"))) {
+            judged = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")); // judged when it is expanded
         }
         const QStringList linkReasons =
             rules::checkAbilityLink(judged, playerWasChosen, &chainSvars, triggerScope, !targetedIdx.isEmpty());
@@ -12263,6 +12305,41 @@ QString runResolveSegment(SegmentContext &seg,
                     return why;
                 }
             }
+        }
+        if (supportedLinks.at(linkIndex).has(QStringLiteral("__VoteLate"))) {
+            // t8-995b: a vote that follows a link asking at resolve time. The links before it run first (their
+            // questions come first, CR 608.2c) and the vote is expanded, and asked, when the resolve carries on here.
+            // Where the plan can't stop, asking it now would put it ahead of the earlier question: refused.
+            if (!steps.isEmpty()) {
+                if (!allowPause) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                      QStringLiteral("Vote"), QStringLiteral("vote:late:no-pause"),
+                                      QStringLiteral("resolve"));
+                    return QStringLiteral("this vote can't be asked after the question before it; resolve it by hand");
+                }
+                pausedAtLink = linkIndex;
+                pauseApiName = QStringLiteral("Vote");
+                break;
+            }
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
+            linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
+            lateState.expansionRemembered = remembered;
+            linkexpand::expandLink(lateState, lateLink, 0);
+            seg.answersUsed += lateState.answersTaken; // the votes are answers this segment used
+            if (lateState.halted) {
+                return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
+            }
+            if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
+                !lateState.repeatPass.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Vote"),
+                                  QStringLiteral("vote:late:tables"), QStringLiteral("resolve"));
+                return QStringLiteral("this vote can't be planned after the question before it; resolve it by hand");
+            }
+            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            --linkIndex;
+            continue;
         }
         if (supportedLinks.at(linkIndex).has(QStringLiteral("__UnlessLate"))) {
             // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned

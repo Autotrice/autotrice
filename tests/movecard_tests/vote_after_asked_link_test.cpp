@@ -1,5 +1,5 @@
-// A vote spliced after a link that asks its question at resolve time (a library search) would be asked while the chain
-// is planned, before that question (CR 608.2c), so the cast is refused until slice 995b orders the prompts.
+// A vote spliced after a link that asks its question at resolve time (a library search) is supported: slice 995b
+// pauses the plan before the vote and asks it after that question (CR 608.2c).
 #include <QFile>
 #include <QProcessEnvironment>
 #include <QStringList>
@@ -27,7 +27,7 @@ const char *kVote =
     "SVar:DBChaos:DB$ ChaosEnsues | SpellDescription$ Chaos\n";
 } // namespace
 
-TEST(VoteAfterAskedLinkTest, PathOfTheAnimistRefusesBecauseItsVoteFollowsTheLibrarySearch)
+TEST(VoteAfterAskedLinkTest, PathOfTheAnimistIsSupportedAndItsVoteWaitsForTheLibrarySearch)
 {
     const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
     QFile file(folder + "/p/path_of_the_animist.txt");
@@ -35,10 +35,10 @@ TEST(VoteAfterAskedLinkTest, PathOfTheAnimistRefusesBecauseItsVoteFollowsTheLibr
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     const QStringList reasons = reasonsOf(QString::fromUtf8(file.readAll()));
-    EXPECT_EQ(reasons, QStringList{"vote:after-asked-ChangeZone"});
+    EXPECT_EQ(reasons, QStringList{});
 }
 
-TEST(VoteAfterAskedLinkTest, ALibrarySearchBeforeTheVoteRefusesWhateverTheLinksBetween)
+TEST(VoteAfterAskedLinkTest, ALibrarySearchBeforeTheVoteIsSupportedWhateverTheLinksBetween)
 {
     const QString script =
         QStringLiteral(
@@ -46,7 +46,7 @@ TEST(VoteAfterAskedLinkTest, ALibrarySearchBeforeTheVoteRefusesWhateverTheLinksB
             "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | SubAbility$ DBGain\n"
             "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SubAbility$ DBVote\n") +
         kVote;
-    EXPECT_EQ(reasonsOf(script), QStringList{"vote:after-asked-ChangeZone"});
+    EXPECT_EQ(reasonsOf(script), QStringList{});
 }
 
 TEST(VoteAfterAskedLinkTest, AVoteWithNoEarlierQuestionStaysSupported)
