@@ -1748,9 +1748,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     // what it remembered at its end, so `Remembered` in the body names every player the pass holds (pass player and
     // caster) rather than the pass player alone.
     bool passRemembersPlayers = false;
+    plan.clearRememberedBeforeLoop =
+        link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True");
     // Only the noted splice clears the set around each pass, so any other player pass stays as it was.
-    if (plan.over == Over::Players &&
-        link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True")) {
+    if (plan.over == Over::Players && plan.clearRememberedBeforeLoop) {
         QSet<QString> walked;
         for (QString at = name; !at.isEmpty() && !walked.contains(at) && svars.contains(at);) {
             walked.insert(at);
@@ -1821,8 +1822,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // subject and the parameter stays as written. A trigger's Execute runs later with its own memory:
                 // the trigger family check reads the objects it carries. Any other remembered word keeps the old
                 // refusal below.
-            // t8-978: the pass-remembers-players rules sit ahead of every branch below that accepts a `Remembered`
-            // read (the card and chooser branches), so none of them can plan a read of the pass player-plus-caster set.
+                // t8-978: the pass-remembers-players rules sit ahead of every branch below that accepts a `Remembered`
+                // read (the card and chooser branches), so none of them can plan a read of the pass player-plus-caster
+                // set.
             } else if (passRemembersPlayers &&
                        ((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
@@ -2032,7 +2034,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("RememberChosen")) {
                 // the chosen cards collect across the iterations for the links after the RepeatEach
-            } else if (key == QLatin1String("ConditionDefined") && !passRemembersPlayers &&
+            } else if (key == QLatin1String("ConditionDefined") &&
                        (isRememberedCardForm(value) || readsRealRememberedSet(value))) {
                 // CONDITION-GATE: a player pass frames a player, not a card set, so `ConditionDefined$ Remembered`
                 // counts the chain's own remembered cards (Rootweaver Druid gates its pick on the search's cards).

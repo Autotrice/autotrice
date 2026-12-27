@@ -43,17 +43,18 @@ TEST(RepeatEachPassRemembersPlayers, OtherRememberedPlayerReadsStayRefused)
 
 TEST(RepeatEachPassRemembersPlayers, ChooserAndPickerKeysReadingRememberedStayRefused)
 {
-    // The CHOICES-PLAYER and ChooseCard branches accept `Remembered` for a pass that names one player; here it names the
-    // pass player and the caster, so each stays refused.
+    // The CHOICES-PLAYER and ChooseCard branches accept `Remembered` for a pass that names one player; here it names
+    // the pass player and the caster, so each stays refused.
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChoosePlayer | Choices$ Player.OpponentOf Remembered").isSupported());
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChoosePlayer | Choices$ Player.IsRemembered").isSupported());
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChooseCard | ControlledByPlayer$ Remembered | Choices$ Creature")
                      .isSupported());
-    EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChooseCard | ControlledByPlayer$ Chooser | Defined$ Remembered")
-                     .isSupported());
+    EXPECT_FALSE(
+        planFor(kNotedHead, kNote, "DB$ ChooseCard | ControlledByPlayer$ Chooser | Defined$ Remembered").isSupported());
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChooseCard | Choices$ Creature.RememberedPlayerCtrl").isSupported());
-    EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChooseCard | Choices$ Creature.RememberedPlayerOwn | "
-                                            "ChoiceZone$ Battlefield")
+    EXPECT_FALSE(planFor(kNotedHead, kNote,
+                         "DB$ ChooseCard | Choices$ Creature.RememberedPlayerOwn | "
+                         "ChoiceZone$ Battlefield")
                      .isSupported());
 }
 
@@ -61,6 +62,15 @@ TEST(RepeatEachPassRemembersPlayers, AConditionDefinedRememberedGateStaysRefused
 {
     EXPECT_FALSE(planFor(kNotedHead, kNote,
                          "DB$ Draw | Defined$ Remembered | ConditionDefined$ Remembered | "
+                         "ConditionPresent$ Card | ConditionCompare$ GE1")
+                     .isSupported());
+}
+
+TEST(RepeatEachPassRemembersPlayers, AConditionDefinedGateAloneStaysRefusedByTheGenericRule)
+{
+    // Nothing else in the link reads Remembered, so the generic refusal is the only thing that stops it.
+    EXPECT_FALSE(planFor(kNotedHead, kNote,
+                         "DB$ Draw | Defined$ You | ConditionDefined$ Remembered | "
                          "ConditionPresent$ Card | ConditionCompare$ GE1")
                      .isSupported());
 }
