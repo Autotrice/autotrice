@@ -873,6 +873,24 @@ public:
                 return QStringLiteral("no card script for %1").arg(nameOf(card));
             }
             const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+            const bool flip = spec.mode == rules::SetStateSpec::Flip;
+            if (!flip) {
+                // CR 701.27d: a double-faced permanent does not transform if the face it would turn to is an instant
+                // or sorcery card (a modal double-faced card whose other side is a spell).
+                int current = layout.faceNames.indexOf(card->getActiveFace());
+                if (current < 0) {
+                    current = qMax(0, int(layout.faceNames.indexOf(card->getName())));
+                }
+                const int other = 1 - current;
+                if (other >= 0 && other < lookup.script->faces.size()) {
+                    const QStringList otherTypes =
+                        lookup.script->faces.at(other).types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                    if (otherTypes.contains(QStringLiteral("Instant")) ||
+                        otherTypes.contains(QStringLiteral("Sorcery"))) {
+                        return {};
+                    }
+                }
+            }
             if (turnDown) {
                 if (!card->getCopyOf().isEmpty() && !copyEndsFaceDown(card)) {
                     return QStringLiteral("%1 is a copy; turn it over by hand").arg(nameOf(card));
@@ -888,7 +906,6 @@ public:
             if (spec.mode == rules::SetStateSpec::Specialize) {
                 return planSpecialize(card, controller, *lookup.script, ctx, planned);
             }
-            const bool flip = spec.mode == rules::SetStateSpec::Flip;
             if (flip ? !layout.flip : !layout.doubleFaced) {
                 if (selectorSet) {
                     return {}; // "transform all Humans": a permanent with no other face is not affected (CR 701.28c)
