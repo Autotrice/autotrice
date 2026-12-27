@@ -95,6 +95,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"artifact", "Name:Test Gadget\nManaCost:1\nTypes:Artifact\n"},
+    {"land", "Name:Test Land\nTypes:Basic Land Forest\n"},
     {"lesson", "Name:Test Lesson\nManaCost:3 U\nTypes:Sorcery Lesson\n"
                "A:SP$ Draw | NumCards$ 3 | SubAbility$ DBDiscard\n"
                "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | UnlessCost$ Waterbend<2> | "
@@ -140,6 +141,9 @@ std::string makeDeck()
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Gadget", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Land", "main");
     }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Lesson", "main");
@@ -444,6 +448,18 @@ TEST_F(T81037WaterbendUnlessCostTest, FewerThanTwoPayersOffersOnlyTheDiscard)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(lone->getTapped());
     EXPECT_EQ(handSize(), hand + 2);
+}
+
+TEST_F(T81037WaterbendUnlessCostTest, UntappedLandCanStillPayWithAnEmptyPool)
+{
+    startGame();
+    Server_Card *lone = put(players[0], "Test Bear");
+    Server_Card *land = put(players[0], "Test Land");
+    ASSERT_TRUE(lone && land);
+    GameEventStorage ges;
+    startLesson(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay) << "payer is asked";
 }
 
 TEST_F(T81037WaterbendUnlessCostTest, TappingOneCreatureAndPayingOneManaWhenBothAreAvailable)

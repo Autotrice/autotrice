@@ -8878,9 +8878,25 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             least = taps;
                         }
                     }
+                    // When the pool is short, ask the payer with the same prompt the plain mana-only UnlessCost uses;
+                    // decline without asking only when untapped lands, artifacts and creatures plus the pool cannot cover the cost.
+                    int untappedPayables = 0;
                     if (least < 0) {
-                        keys = QStringList{QStringLiteral("decline")}; // too few payers and too little mana: not asked
+                        const rules::ValidSelector landOrArtifactCreature =
+                            rules::ValidSelector::parse(QStringLiteral("Land,Artifact,Creature"));
+                        for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+                            if (!each->getTapped() &&
+                                landOrArtifactCreature.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                                ++untappedPayables;
+                            }
+                        }
+                    }
+                    if (least < 0 && untappedPayables + pool.total() < unless.waterbend) {
+                        keys = QStringList{QStringLiteral("decline")}; // too few untapped permanents and too little mana to pay: not asked
                     } else {
+                        if (least < 0) {
+                            least = most; // assume we tap all available permanents when asking
+                        }
                         PromptSpec whole;
                         whole.kind = PromptSpec::UnlessPay;
                         whole.responderId = payer->getPlayerId();
