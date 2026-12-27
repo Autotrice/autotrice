@@ -3191,6 +3191,25 @@ int playerPassLinks(const rules::CardFace &face,
     return markerFollows(at + taken) ? taken : 0;
 }
 
+/// t8-1007: whether the Branch @p branch, met after the first @p at of @p links, is one the plan pauses before.
+bool branchPausableAt(const rules::CardFace &face,
+                      const rules::ScriptAbility &branch,
+                      const QList<rules::ScriptAbility> &links,
+                      int at)
+{
+    QList<rules::ScriptAbility> after;
+    QString next = branch.param(QStringLiteral("SubAbility")).trimmed();
+    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+        const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(next));
+        if (!later.isValid()) {
+            break;
+        }
+        after.append(later);
+        next = later.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return rules::branchPausable(branch, links.mid(0, at), face.svars, after);
+}
+
 /// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch).
 bool pausableChain(const rules::CardFace &face,
@@ -3280,6 +3299,23 @@ bool pausableChain(const rules::CardFace &face,
                            : 0;
                    passes > 0) {
             i += passes - 1; // the loop's passes stand where its own link was
+        } else if (step.isValid() && step.api == QLatin1String("Branch") && i > 0 &&
+                   branchPausableAt(face, step, links, i)) {
+            // t8-1007: a Branch the plan pauses before (branchPausable) stands as its expanded arm links, read in turn.
+            const QList<rules::ScriptAbility> arms = rules::BranchPlan::parse(step, face.svars).links;
+            if (i + arms.size() > links.size()) {
+                return false;
+            }
+            for (int k = 0; k < arms.size(); ++k) {
+                if (links.at(i + k).api != arms.at(k).api ||
+                    (!rules::plainBeforePause(arms.at(k).api) &&
+                     std::any_of(links.cbegin() + i + k + 1, links.cend(), [](const rules::ScriptAbility &after) {
+                         return after.api != QLatin1String("Cleanup");
+                     }))) {
+                    return false;
+                }
+            }
+            i += arms.size() - 1;
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
@@ -5686,6 +5722,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
         // neutral (so a skipped arm leaves nothing built on it).
         bool guardedBranch = false;
+        bool pausableBranch = false;
         bool memoryReadable = false;
         QString earlierApi;
         for (const rules::ScriptAbility &earlier : chain) {
@@ -5726,7 +5763,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                                     rules::linkfacts::Writes::isImprintedRest(later));
                 nextName = later.param(QStringLiteral("SubAbility")).trimmed();
             }
+            // t8-1007: or the plan pauses before the first arm link and measures each arm's own gate on the live
+            // board; the arms stay untagged (no BranchGate) and the plan loop does the pausing.
             if (!guardedBranch) {
+                QList<rules::ScriptAbility> after;
+                QString afterName = link.param(QStringLiteral("SubAbility")).trimmed();
+                for (int hops = 0; hops < 16 && !afterName.isEmpty(); ++hops) {
+                    const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(afterName));
+                    if (!later.isValid()) {
+                        break;
+                    }
+                    after.append(later);
+                    afterName = later.param(QStringLiteral("SubAbility")).trimmed();
+                }
+                QList<rules::ScriptAbility> before;
+                for (const rules::ScriptAbility &earlier : chain) {
+                    before.append(earlier);
+                }
+                pausableBranch = rules::branchPausable(link, before, linkSvars, after);
+            }
+            if (!guardedBranch && !pausableBranch) {
                 halted = true;
                 prompts.refusal =
                     QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by hand")
@@ -5744,11 +5800,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             gate->memoryReadable = memoryReadable;
             branchGates.append(gate);
         }
+        // t8-1007b: the arm links of this Branch share one verdict, keyed on where the Branch starts in the chain.
+        const QString pausedBranchId = QString::number(chain.size());
         for (const rules::ScriptAbility &sideLink : branch.links) {
             const int before = int(chain.size());
+            // t8-1008: an arm link's "may" waits until the plan reads the Branch on the live board.
+            const bool lateOptionalBefore = state.lateOptionalArm;
+            state.lateOptionalArm = pausableBranch;
             expandLink(state, sideLink, depth + 1);
+            state.lateOptionalArm = lateOptionalBefore;
             if (halted) {
                 return;
+            }
+            if (pausableBranch) {
+                // t8-1007b: the plan reads this Branch's gate once, at the first arm link it reaches, and keeps that
+                // verdict for the arm's later links (a planned RemoveCounter must not flip the rest of the arm).
+                for (int i = before; i < int(chain.size()); ++i) {
+                    if (!chain[i].has(rules::pausedBranchKey())) {
+                        chain[i].params.append({rules::pausedBranchKey(), pausedBranchId});
+                    }
+                }
             }
             if (gate) {
                 const bool trueArm = sideLink.param(QStringLiteral("ConditionSVarCompare")).trimmed() == trueCompare;
@@ -7268,7 +7339,23 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             rules::optionalHandDiscardEach(link);
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
-        if (linkCheck.isEmpty() &&
+        // t8-1008: an arm link of a Branch planned after a pause asks its plain "may" when the plan reaches it, once
+        // the Branch's gate has been read on the live board (a false Branch asks nothing: CR 608.2c, 608.2d).
+        const bool lateOptional = state.lateOptionalArm && linkCheck.isEmpty() && !askedByHandler &&
+                                  !targetControllerDecides && link.has(rules::BranchPlan::sideKey()) &&
+                                  rules::lateOptionalArmForm(link);
+        if (lateOptional) {
+            // A declined link records its memory as known, as below (a number with no earlier one is a known 0).
+            if (link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True")) {
+                optionalRememberAmount = true;
+            }
+            if (link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True")) {
+                optionalRememberCards = true;
+            }
+        }
+        if (linkCheck.isEmpty() && !lateOptional &&
             (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") || targetControllerDecides) &&
             // G9a: a trigger's own cost is the one question ("you may pay ..."), not asked twice.
             !link.has(QStringLiteral("UnlessTriggerCost")) &&
@@ -7551,6 +7638,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
         }
         rules::ScriptAbility toRun = link;
+        if (lateOptional) {
+            toRun.params.append({QStringLiteral("OptionalLateDescription"), QStringLiteral("1")});
+        }
         if (link.api == QLatin1String("CopySpellAbility") && rememberedCardGate(link)) {
             // DEMONSTRATE: "if you do" the earlier optional copy. The copy is in the chain exactly when it was
             // accepted, so the gate is settled here: the link is left out when it was declined and runs ungated
@@ -11876,6 +11966,9 @@ QString runResolveSegment(SegmentContext &seg,
         return false;
     };
     QList<int> linkStarts; // where each link's steps begin
+    // t8-1007b: the Branch count (BranchSideDescription's count name) -> whether its true side holds, read once at the
+    // first arm link of a Branch planned after a pause.
+    QHash<QString, bool> pausedBranchVerdicts;
     // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
     const bool hasLateUnless = std::any_of(supportedLinks.cbegin(), supportedLinks.cend(),
                                            [](const auto &each) { return each.has(QStringLiteral("__UnlessLate")); });
@@ -13182,6 +13275,40 @@ QString runResolveSegment(SegmentContext &seg,
                       leaving.contains(each)));
             }
         }
+        // t8-1007: the first arm link of a pausable Branch (branchPausable) behind an earlier link of this segment that
+        // changes what the Branch counts. Planned now it would read the count from before that link (a silent wrong
+        // arm, #3941), so the plan pauses here; where it can't (no pausing allowed, a repeat pass, a no-op link), the
+        // Branch stays manual with the old reason.
+        QString branchArmWrittenBy;
+        if (!steps.isEmpty() && link.has(rules::BranchPlan::sideKey()) && !branchTags.contains(linkIndex)) {
+            bool armsBefore = false;
+            rules::linkfacts::Writes written;
+            QString firstWriter;
+            for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
+                const rules::ScriptAbility &before = supportedLinks.at(earlier);
+                armsBefore = armsBefore || (before.has(rules::BranchPlan::sideKey()) && !branchTags.contains(earlier));
+                if (firstWriter.isEmpty() && !rules::linkfacts::Writes::isNeutral(before.api)) {
+                    firstWriter = before.api;
+                }
+                written.add(before);
+            }
+            if (!armsBefore && written.any) {
+                rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
+                probe.params.append({QStringLiteral("BranchConditionSVar"),
+                                     link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
+                if (rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, face.svars), written)) {
+                    branchArmWrittenBy = firstWriter.isEmpty() ? QStringLiteral("effect") : firstWriter;
+                }
+            }
+            if (!branchArmWrittenBy.isEmpty() && (!allowPause || isNoOpLink || seg.repeatPass.contains(linkIndex))) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
+                                  QStringLiteral("branch:after-") + branchArmWrittenBy.toLower(),
+                                  QStringLiteral("resolve"));
+                return QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by "
+                                      "hand")
+                    .arg(branchArmWrittenBy, branchArmWrittenBy.toLower());
+            }
+        }
         // Asked at plan time, the question would name a card no step has shown yet.
         if (!steps.isEmpty() && !allowPause && !isNoOpLink && rules::asksExiledCardMove(link)) {
             gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
@@ -13240,6 +13367,10 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
+            // t8-1007: the first link of a Branch's arms, behind an earlier link of this segment that changes what the
+            // Branch counts (branchPausable): planned in the resumed segment, so each arm's gate reads the live board.
+            // The refusal above this block covers the case where the pause isn't taken.
+            shouldPause = shouldPause || !branchArmWrittenBy.isEmpty();
             shouldPause = shouldPause || rules::asksExiledCardMove(link); // ask once the card is shown
             if (api == QLatin1String("WinsGame") && hasGate) {
                 // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
@@ -13712,6 +13843,38 @@ QString runResolveSegment(SegmentContext &seg,
             }
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
+        // t8-1007b: an arm link of a Branch planned after a pause (rules::branchPausable). The Branch is one condition
+        // (CR 608.2c): it is read once, at the first arm link the plan reaches (on the live board, the pause has run
+        // the earlier links), and that verdict holds for both arms' later links, whatever the arm's planned steps do.
+        bool pausedBranchRead = false;
+        if (link.has(rules::pausedBranchKey()) && link.has(QStringLiteral("ConditionCheckSVar"))) {
+            const QString side = link.param(rules::BranchPlan::sideKey()).trimmed();
+            const bool trueSide = side.startsWith(QLatin1String("true "));
+            // One verdict per Branch (its id in the chain), not per count: two Branches on one count with different
+            // thresholds must not share it.
+            const QString branchId = link.param(rules::pausedBranchKey()).trimmed();
+            bool branchHolds = false;
+            if (const auto found = pausedBranchVerdicts.constFind(branchId); found != pausedBranchVerdicts.constEnd()) {
+                branchHolds = *found;
+            } else {
+                const rules::ScriptAbility branchGate = rules::BranchPlan::withoutArmGate(link);
+                int left = 0;
+                if (!guardedeffect::conditionAmount(branchGate, handlerContext, &left)) {
+                    return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                }
+                const std::optional<bool> holds = guardedeffect::svarGateResult(branchGate, left, handlerContext);
+                if (!holds) {
+                    return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                }
+                branchHolds = trueSide ? *holds : !*holds;
+                pausedBranchVerdicts.insert(branchId, branchHolds);
+            }
+            if (branchHolds != trueSide) {
+                ++supportedEffects;
+                continue;
+            }
+            pausedBranchRead = true;
+        }
         // t8-1006: a Branch arm link's own gate (kept under hidden keys beside the Branch's) must hold too (CR 608.2c).
         if (rules::BranchPlan::hasArmGate(link)) {
             const rules::ScriptAbility own = rules::BranchPlan::armGateAsPlain(link);
@@ -13728,7 +13891,7 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
-        if (link.has(QStringLiteral("ConditionCheckSVar"))) {
+        if (link.has(QStringLiteral("ConditionCheckSVar")) && !pausedBranchRead) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
@@ -13790,6 +13953,38 @@ QString runResolveSegment(SegmentContext &seg,
             guardGate = true;
         } else if (!gate.isEmpty()) {
             return gate;
+        }
+        if (link.has(QStringLiteral("OptionalLateDescription"))) {
+            // t8-1008: the "you may" of an arm link of a Branch planned after a pause (rules::lateOptionalArmForm). Its
+            // gates have held above, on the board the earlier links left (CR 608.2c), so the caster is asked now (CR
+            // 608.2d). No: the link does nothing (a RememberAmount$ link leaves the known 0 the expansion recorded).
+            QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
+            if (desc.isEmpty() && (api == QLatin1String("RemoveCounter") || api == QLatin1String("PutCounter"))) {
+                const QString kind = link.param(QStringLiteral("CounterType")).trimmed().toLower();
+                const QString on = link.param(QStringLiteral("Defined")).trimmed();
+                const QString where = on.isEmpty() || on == QLatin1String("Self") ? nameOf(card) : QStringLiteral("it");
+                desc = api == QLatin1String("RemoveCounter")
+                           ? QStringLiteral("remove the %1 counters from %2").arg(kind, where)
+                           : QStringLiteral("put %1 counters on %2").arg(kind, where);
+            }
+            if (!caster) {
+                return QStringLiteral("no player can answer this \"you may\"; resolve it by hand");
+            }
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = caster->getPlayerId();
+            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc);
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ask(may, mayKeys)) {
+                return prompts.refusal; // the question is open: the resolve is planned again with the answer
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                choiceResolvedToNoOp = true;
+                ++supportedEffects;
+                continue;
+            }
         }
         if (api == QLatin1String("GenericChoice")) {
             // REVEAL-THEN-CHOICE: a GenericChoice that follows a PeekAndReveal was left in the chain. The reveal has
