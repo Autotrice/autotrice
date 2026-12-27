@@ -631,8 +631,10 @@ public:
             }
             int marked = victim.damage;
             if (withers[dealer]) {
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                if (const Server_Card *replacer = effectsupport::counterBlocker(
+                        *ctx.library, ctx.players,
+                        effectsupport::CounterPlacement::onCard(victim.card, victim.controller, kMinusCounter,
+                                                                fighters[dealer].controller, ctx.spell))) {
                     const QString reason = QStringLiteral("%1 changes how counters are put; resolve the fight by hand")
                                                .arg(nameOf(replacer));
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,

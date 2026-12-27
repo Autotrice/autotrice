@@ -1438,10 +1438,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
         if (counterAmount < 0) {
             return manual;
         }
-        if (const Server_Card *replacer = counterAmount > 0
-                                              ? effectsupport::blockingReplacer(*ctx.library, ctx.players,
-                                                                                rules::ReplacementSpec::AddCounterEvent)
-                                              : nullptr) {
+        if (const Server_Card *replacer =
+                counterAmount > 0 ? effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                                  effectsupport::CounterPlacement::onNewPermanent(
+                                                                      nullptr, counterType, nullptr, ctx.spell))
+                                  : nullptr) {
             return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }

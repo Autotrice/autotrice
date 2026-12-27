@@ -2153,7 +2153,10 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
 
 /// `Event$ AddCounter` lines whose ReplaceWith$ SVar is `DB$ ReplaceCounter` with a +1, doubling or -1 amount. Sets
 /// @p out and returns true only when every key on the line and the body is understood.
-bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::CounterAmount &out)
+bool parseCounterAmount(const CardFace &face,
+                        const ScriptAbility &r,
+                        const LineFilters &filters,
+                        ReplacementSpec::CounterAmount &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("AddCounter")) {
         return false;
@@ -2171,18 +2174,12 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     // REPLACE-QW-2: `ValidSource$ You` (Doc Samson, Lae'zel) or `Opponent` (Vorinclex, Halving Season) is the only
     // source filter read: the server passes who puts the counters. `ValidPlayer$ You` (Winding Constrictor) is the only
     // player filter.
-    if (r.has(QStringLiteral("ValidSource"))) {
-        const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
-        if (source == QLatin1String("You")) {
-            out.sourceYou = true;
-        } else if (source == QLatin1String("Opponent")) {
-            out.sourceOpponent = true;
-        } else {
-            return false;
-        }
-    }
-    if (r.has(QStringLiteral("ValidPlayer")) &&
-        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+    const auto isYouOrOpponent = [](const QStringList &words) {
+        return words == QStringList{QStringLiteral("You")} || words == QStringList{QStringLiteral("Opponent")};
+    };
+    if ((r.has(QStringLiteral("ValidSource")) && !isYouOrOpponent(filters.sources)) ||
+        (r.has(QStringLiteral("ValidPlayer")) && filters.players != QStringList{QStringLiteral("You")}) ||
+        filters.players.contains(QStringLiteral("Opponent")) || (filters.cards && !filters.validCard.isSupported())) {
         return false;
     }
     const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
@@ -2221,37 +2218,6 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     } else {
         return false;
     }
-    // The line sits on a battlefield permanent and the server only asks about permanents, so `inZoneBattlefield` is
-    // always true here.
-    out.playerYou = r.has(QStringLiteral("ValidPlayer"));
-    out.cards = !out.playerYou;
-    QString subject =
-        r.param(QString::fromLatin1(r.has(QStringLiteral("ValidObject")) ? "ValidObject" : "ValidCard")).trimmed();
-    if (r.has(QStringLiteral("ValidObject"))) {
-        // A bare `You` alternative is the line's controller as a player, `Player` any player; the rest is a card
-        // selector.
-        QStringList cardParts;
-        for (const QString &part : subject.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (part.trimmed() == QLatin1String("You")) {
-                out.playerYou = true;
-            } else if (part.trimmed() == QLatin1String("Player")) {
-                out.playerAny = true;
-            } else {
-                cardParts.append(part.trimmed());
-            }
-        }
-        subject = cardParts.join(QLatin1Char(','));
-        out.cards = !subject.isEmpty();
-    }
-    subject.remove(QStringLiteral("+inZoneBattlefield"));
-    subject.remove(QStringLiteral(".inZoneBattlefield"));
-    // REPLACE-QW: commander-rules games have no teams, so "your team" is you (Pir, Imaginative Rascal).
-    subject.replace(QStringLiteral("YourTeamCtrl"), QStringLiteral("YouCtrl"));
-    out.validCard = ValidSelector::parse(out.cards ? subject : QString());
-    if (out.cards && !out.validCard.isSupported()) {
-        return false;
-    }
-    out.counterType = r.param(QStringLiteral("ValidCounterType")).trimmed();
     out.effectOnly = effectOnly == QLatin1String("True");
     return true;
 }
@@ -5738,6 +5704,9 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Transform", TransformEvent},
     };
     spec.events = eventBits.value(line.api, 0);
+    if (spec.events & AddCounterEvent) {
+        spec.filters = LineFilters::parse(line);
+    }
 
     const QString subject = line.param(line.api == QLatin1String("DamageDone") ? QStringLiteral("ValidTarget")
                                                                                : QStringLiteral("ValidCard"))
@@ -5846,7 +5815,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (parseCounterAmount(face, line, spec.counterAmount)) {
+    if (parseCounterAmount(face, line, spec.filters, spec.counterAmount)) {
         spec.kind = CounterAmountLine;
         return spec;
     }

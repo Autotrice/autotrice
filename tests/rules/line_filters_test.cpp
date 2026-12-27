@@ -1,0 +1,156 @@
+/** @file line_filters_test.cpp
+ *  @brief #4372: what a counter replacement line's own filters say about one placement.
+ *  @ingroup Tests
+ */
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/line_filters.h>
+
+using namespace rules;
+
+namespace
+{
+LineFilters filtersOf(const char *line)
+{
+    return LineFilters::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+}
+
+CardFacts creatureOf(bool yours)
+{
+    CardFacts facts;
+    facts.typesKnown = true;
+    facts.types = QStringList{QStringLiteral("Creature")};
+    facts.youControl = yours;
+    return facts;
+}
+
+LineEvent plusCounter()
+{
+    LineEvent event;
+    event.counterType = QStringLiteral("+1/+1");
+    event.cause = LineEvent::Cause::NoTrigger;
+    event.sourceIsYou = Match::Yes;
+    return event;
+}
+
+Match onCreature(const LineFilters &filters, bool yours, const LineEvent &event)
+{
+    return filters.matches(QStringLiteral("Battlefield"), event, [yours]() { return creatureOf(yours); });
+}
+
+const char *kYourCreatures = "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
+                             "Creature.YouCtrl+inZoneBattlefield | ValidCounterType$ P1P1";
+} // namespace
+
+TEST(LineFilters, TheCardItsZoneAndTheCounterTypeDecide)
+{
+    const LineFilters filters = filtersOf(kYourCreatures);
+    LineEvent event = plusCounter();
+    EXPECT_EQ(onCreature(filters, true, event), Match::Yes);
+    EXPECT_EQ(onCreature(filters, false, event), Match::No);
+    event.onBattlefield = false;
+    EXPECT_EQ(onCreature(filters, true, event), Match::No); // the same card in exile
+    event.onBattlefield = true;
+    event.counterType = QStringLiteral("CHARGE");
+    EXPECT_EQ(onCreature(filters, true, event), Match::No);
+    event.counterType.clear(); // not known yet
+    EXPECT_EQ(onCreature(filters, true, event), Match::Unknown);
+}
+
+TEST(LineFilters, ACardInAnotherZoneIsOnlyMeantWhenTheZoneIsNamed)
+{
+    LineEvent event = plusCounter();
+    event.onBattlefield = false;
+    // CR 109.2: "creature" alone is a creature on the battlefield.
+    EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter | ValidCard$ Creature.YouCtrl"), true, event), Match::No);
+    const LineFilters exiled = filtersOf("Event$ AddCounter | ValidCard$ Card.inZoneExile");
+    EXPECT_EQ(exiled.matches({}, event,
+                             []() {
+                                 CardFacts facts;
+                                 facts.typesKnown = true;
+                                 facts.zoneName = QStringLiteral("rfg");
+                                 return facts;
+                             }),
+              Match::Yes);
+}
+
+TEST(LineFilters, TheLineOnlyWorksInItsOwnZone)
+{
+    const LineFilters filters = filtersOf("Event$ AddCounter | ActiveZones$ Command | ValidCard$ Creature");
+    const auto card = []() { return creatureOf(true); };
+    EXPECT_EQ(filters.matches(QStringLiteral("Battlefield"), plusCounter(), card), Match::No);
+    EXPECT_EQ(filters.matches(QStringLiteral("Command"), plusCounter(), card), Match::Yes);
+    EXPECT_EQ(filters.matches({}, plusCounter(), card), Match::Yes); // held by an Effect
+}
+
+TEST(LineFilters, PlayersAndWhoPutsTheCounters)
+{
+    const LineFilters mine = filtersOf("Event$ AddCounter | ValidPlayer$ You | ValidCounterType$ POISON");
+    LineEvent event;
+    event.subject = LineEvent::Subject::Player;
+    event.counterType = QStringLiteral("poison");
+    event.subjectIsYours = Match::Yes;
+    EXPECT_EQ(mine.matches({}, event), Match::Yes);
+    event.subjectIsYours = Match::No;
+    EXPECT_EQ(mine.matches({}, event), Match::No);
+    EXPECT_EQ(onCreature(mine, true, plusCounter()), Match::No); // a line about a player is about no card
+    LineEvent rad = event;
+    rad.counterType = QStringLiteral("radiation");
+    EXPECT_EQ(filtersOf("Event$ AddCounter | ValidPlayer$ Opponent | ValidCounterType$ RAD").matches({}, rad),
+              Match::Yes);
+
+    const LineFilters theirs =
+        filtersOf("Event$ AddCounter | ValidSource$ Opponent | ValidObject$ Permanent.inZoneBattlefield,Player");
+    event.sourceIsYou = Match::No;
+    EXPECT_EQ(theirs.matches({}, event), Match::Yes);
+    EXPECT_EQ(onCreature(theirs, true, plusCounter()), Match::No); // you put them
+    event.sourceIsYou = Match::Unknown;
+    EXPECT_EQ(theirs.matches({}, event), Match::Unknown);
+}
+
+TEST(LineFilters, OnlyTheNamedTriggerIsTheCause)
+{
+    const LineFilters filters = filtersOf("Event$ AddCounter | ValidCause$ Triggered.Modular | ValidCard$ Creature");
+    LineEvent event = plusCounter();
+    EXPECT_EQ(onCreature(filters, true, event), Match::No);
+    event.cause = LineEvent::Cause::Trigger;
+    EXPECT_EQ(onCreature(filters, true, event), Match::No);
+    event.triggerKeyword = QStringLiteral("Modular");
+    EXPECT_EQ(onCreature(filters, true, event), Match::Yes);
+    event.cause = LineEvent::Cause::Unknown;
+    EXPECT_EQ(onCreature(filters, true, event), Match::Unknown);
+
+    // The word is read off the trigger the Modular keyword expands to.
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Test Construct\nManaCost:3\nTypes:Artifact Creature\nPT:0/0\nK:Modular:3\n"));
+    ASSERT_FALSE(script.faces.isEmpty());
+    ASSERT_EQ(script.faces[0].triggers.size(), 1);
+    EXPECT_EQ(LineFilters::keywordOfTrigger(script.faces[0].triggers[0]), QStringLiteral("Modular"));
+}
+
+TEST(LineFilters, APermanentNotThereYetIsOnlyRuledOutByWhoControlsIt)
+{
+    const LineFilters filters = filtersOf(kYourCreatures);
+    LineEvent event = plusCounter();
+    event.subject = LineEvent::Subject::NewPermanent;
+    EXPECT_EQ(filters.matches({}, event), Match::Unknown);
+    event.subjectIsYours = Match::Yes;
+    EXPECT_EQ(filters.matches({}, event), Match::Unknown); // it may not be a creature
+    event.subjectIsYours = Match::No;
+    EXPECT_EQ(filters.matches({}, event), Match::No);
+    event.subjectIsYours = Match::Yes;
+    EXPECT_EQ(filtersOf("Event$ AddCounter | ValidCard$ Card.Self").matches({}, event), Match::No);
+}
+
+TEST(LineFilters, AWordTheServerDoesNotKnowAnswersUnknown)
+{
+    const LineEvent event = plusCounter();
+    EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter | ValidCard$ Creature.someNewWord"), true, event),
+              Match::Unknown);
+    EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter | ValidCard$ Creature | ValidSource$ Enchanted"), true, event),
+              Match::Unknown);
+    EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter | ValidCard$ Creature | ValidCause$ Spell.Red"), true, event),
+              Match::Unknown);
+    EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter"), true, event), Match::Yes); // no filter: every card
+}

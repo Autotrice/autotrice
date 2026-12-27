@@ -816,8 +816,10 @@ public:
                 withCountersAmount < 1) {
                 return QStringLiteral("Dig with counters is not supported for this move; resolve it by hand");
             }
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::counterBlocker(
+                    *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onNewPermanent(gainControl ? ctx.caster : nullptr,
+                                                                    withCountersType, ctx.caster, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; resolve it by hand")
                     .arg(nameOf(replacer));
             }

@@ -394,9 +394,9 @@ TEST(DoubleTokenParse, HalfAndOpponentCounterShapesAreApplied)
         parse(line, "DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y", "Y", "ReplaceCount$CounterNum/HalfDown");
     EXPECT_EQ(half.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_EQ(half.counterAmount.mode, ReplacementSpec::CounterAmount::HalfDown);
-    EXPECT_TRUE(half.counterAmount.sourceOpponent);
-    EXPECT_TRUE(half.counterAmount.playerAny);
-    EXPECT_TRUE(half.counterAmount.cards);
+    EXPECT_EQ(half.filters.sources, QStringList{"Opponent"});
+    EXPECT_EQ(half.filters.players, QStringList{"Player"});
+    EXPECT_TRUE(half.filters.cards);
     EXPECT_EQ(half.counterAmount.apply(5), 2); // rounded down
     // A source filter the body repeats must be the line's.
     EXPECT_EQ(

@@ -87,11 +87,8 @@ int addedCounters(const rules::CardScriptLibrary *library,
     if (!library) {
         return 1;
     }
-    QString kind = card->getCounterType(counterId);
-    if (kind.isEmpty()) {
-        kind = Server_Card::canonicalCounterType(counterId);
-    }
-    return effectsupport::replacedCounterCount(*library, players, card, controller, kind, 1, caster);
+    return effectsupport::replacedCounterCount(*library, players, card, controller,
+                                               effectsupport::counterKindOf(card, counterId), 1, caster);
 }
 
 class ProliferateEffect : public PlannedEffect
@@ -278,9 +275,14 @@ public:
                 if (!cardHasCounters(card)) {
                     continue;
                 }
-                if (ctx.library) {
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, card)) {
+                const QMap<int, int> counters = ctx.library ? card->getCounters() : QMap<int, int>();
+                for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+                    const Server_Card *replacer =
+                        it.value() > 0 ? effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                                       effectsupport::CounterPlacement::moreOf(
+                                                                           card, p, it.key(), ctx.caster, ctx.spell))
+                                       : nullptr;
+                    if (replacer) {
                         return QStringLiteral("%1 changes how counters are put on %2; proliferate by hand")
                             .arg(nameOf(replacer), nameOf(card));
                     }
@@ -296,10 +298,17 @@ public:
         }
         for (Server_Player *p : ctx.players) {
             if (playerHasCounters(p)) {
-                if (ctx.library) {
-                    // A line about players can't be told from one about permanents when it can't be read.
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                const QList<Server_Counter *> counters =
+                    ctx.library ? p->getCounters().values() : QList<Server_Counter *>();
+                for (const Server_Counter *counter : counters) {
+                    const Server_Card *replacer =
+                        proliferates(p, counter)
+                            ? effectsupport::counterBlocker(
+                                  *ctx.library, ctx.players,
+                                  effectsupport::CounterPlacement::onPlayer(
+                                      p, rules::playerCounterName(counter->getName()), ctx.caster, ctx.spell))
+                            : nullptr;
+                    if (replacer) {
                         return QStringLiteral("%1 changes how counters are put on players; proliferate by hand")
                             .arg(nameOf(replacer));
                     }

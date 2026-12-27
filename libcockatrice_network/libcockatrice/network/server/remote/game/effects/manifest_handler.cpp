@@ -936,8 +936,9 @@ public:
         }
         if (amount > 0) {
             // The token is not on the board yet, so any counter line the server can't read could apply to it.
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::counterBlocker(
+                    *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onNewPermanent(actor, QStringLiteral("P1P1"), actor, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; incubate by hand")
                     .arg(nameOf(replacer));
             }

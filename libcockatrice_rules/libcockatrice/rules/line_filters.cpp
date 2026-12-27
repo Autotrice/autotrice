@@ -1,0 +1,181 @@
+#include "line_filters.h"
+
+#include "cant_action_static.h"
+#include "card_script.h"
+#include "defined_spec.h"
+
+namespace rules
+{
+
+namespace
+{
+
+Match both(Match a, Match b)
+{
+    if (a == Match::No || b == Match::No) {
+        return Match::No;
+    }
+    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
+}
+
+Match either(Match a, Match b)
+{
+    if (a == Match::Yes || b == Match::Yes) {
+        return Match::Yes;
+    }
+    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::No;
+}
+
+Match opposite(Match m)
+{
+    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
+}
+
+QStringList wordsOf(const QString &text)
+{
+    QStringList words;
+    for (const QString &word : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        words.append(word.trimmed());
+    }
+    return words;
+}
+
+bool isPlayerWord(const QString &word)
+{
+    return word == QLatin1String("You") || word == QLatin1String("Opponent") || word == QLatin1String("Player");
+}
+
+/// Whether one of the player words @p names covers a player who is (or isn't) you.
+Match namesPlayer(const QStringList &names, Match isYou)
+{
+    Match m = Match::No;
+    for (const QString &name : names) {
+        m = either(m, name == QLatin1String("Player")     ? Match::Yes
+                      : name == QLatin1String("You")      ? isYou
+                      : name == QLatin1String("Opponent") ? opposite(isYou)
+                                                          : Match::Unknown);
+    }
+    return m;
+}
+
+/// `ValidCause$ Triggered` or `Triggered.<keyword>`; any other cause can't be answered.
+Match namesCause(const QStringList &causes, const LineEvent &event)
+{
+    Match m = Match::No;
+    for (const QString &cause : causes) {
+        const QString base = cause.section(QLatin1Char('.'), 0, 0);
+        const QString keyword = cause.section(QLatin1Char('.'), 1);
+        if (base != QLatin1String("Triggered") || event.cause == LineEvent::Cause::Unknown) {
+            return Match::Unknown;
+        }
+        const bool named =
+            event.cause == LineEvent::Cause::Trigger && (keyword.isEmpty() || keyword == event.triggerKeyword);
+        m = either(m, named ? Match::Yes : Match::No);
+    }
+    return m;
+}
+
+} // namespace
+
+LineFilters LineFilters::parse(const ScriptAbility &line)
+{
+    LineFilters out;
+    out.zones = wordsOf(line.param(QStringLiteral("ActiveZones")));
+    out.sources = wordsOf(line.param(QStringLiteral("ValidSource")));
+    out.causes = wordsOf(line.param(QStringLiteral("ValidCause")));
+    out.counterType = line.param(QStringLiteral("ValidCounterType")).trimmed();
+
+    QStringList cardWords = wordsOf(line.param(QStringLiteral("ValidCard")));
+    out.players = wordsOf(line.param(QStringLiteral("ValidPlayer")));
+    for (const QString &word : wordsOf(line.param(QStringLiteral("ValidObject")))) {
+        (isPlayerWord(word) ? out.players : cardWords).append(word);
+    }
+    if (cardWords.isEmpty() && out.players.isEmpty()) {
+        out.anyCard = true; // no subject named: every card and every player
+        out.players.append(QStringLiteral("Player"));
+    }
+    out.cards = out.anyCard || !cardWords.isEmpty();
+    // Commander games have no teams, so "your team" is you (Pir, Imaginative Rascal).
+    const QString text =
+        cardWords.join(QLatin1Char(',')).replace(QLatin1String("YourTeamCtrl"), QLatin1String("YouCtrl"));
+    out.validCard = ValidSelector::parse(text);
+    out.selfOnly = text == QLatin1String("Card.Self") || text.startsWith(QLatin1String("Card.Self+"));
+    QString otherZones = text;
+    otherZones.remove(QLatin1String("inZoneBattlefield"));
+    out.namesOtherZone =
+        otherZones.contains(QLatin1String("inZone")) || otherZones.contains(QLatin1String("inRealZone"));
+    return out;
+}
+
+Match LineFilters::matches(const QString &holderZone,
+                           const LineEvent &event,
+                           const std::function<CardFacts()> &card) const
+{
+    Match m = zones.isEmpty() || holderZone.isEmpty() || zones.contains(holderZone) ? Match::Yes : Match::No;
+    if (!counterType.isEmpty()) {
+        m = both(m, event.unnamedCounter                                       ? Match::No
+                    : event.counterType.isEmpty()                              ? Match::Unknown
+                    : counterKey(event.counterType) == counterKey(counterType) ? Match::Yes
+                                                                               : Match::No);
+    }
+    if (!sources.isEmpty()) {
+        m = both(m, namesPlayer(sources, event.sourceIsYou));
+    }
+    if (!causes.isEmpty()) {
+        m = both(m, namesCause(causes, event));
+    }
+    return m == Match::No ? m : both(m, matchesSubject(event, card));
+}
+
+Match LineFilters::matchesSubject(const LineEvent &event, const std::function<CardFacts()> &card) const
+{
+    if (event.subject == LineEvent::Subject::Player) {
+        return namesPlayer(players, event.subjectIsYours);
+    }
+    if (!cards || anyCard) {
+        return cards ? Match::Yes : Match::No;
+    }
+    if (event.subject == LineEvent::Subject::NewPermanent) {
+        if (selfOnly) {
+            return Match::No; // the holder is there already
+        }
+        if (event.subjectIsYours != Match::Unknown && validCard.isSupported()) {
+            // Nothing but the controller is known, so only a selector the controller alone decides is a sure No.
+            CardFacts mine;
+            mine.youControl = true;
+            CardFacts theirs;
+            const bool yours = event.subjectIsYours == Match::Yes;
+            if (validCard.matches(yours ? mine : theirs) == Match::No &&
+                validCard.matches(yours ? theirs : mine) != Match::No) {
+                return Match::No;
+            }
+        }
+        return Match::Unknown;
+    }
+    // "Creature" on a card means a creature on the battlefield (CR 109.2), so a card in another zone is only meant by
+    // a selector that names one.
+    if (!event.onBattlefield && !namesOtherZone) {
+        return Match::No;
+    }
+    if (!card || !validCard.isSupported()) {
+        return Match::Unknown;
+    }
+    CardFacts facts = card();
+    facts.offBattlefield = !event.onBattlefield;
+    facts.onStackZone = false;
+    return validCard.matches(facts);
+}
+
+QString LineFilters::keywordOfTrigger(const ScriptAbility &trigger)
+{
+    // The body the Modular keyword expands to (see CardScript's keyword triggers).
+    return trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String("ModularPut") ? QStringLiteral("Modular")
+                                                                                             : QString();
+}
+
+QString LineFilters::counterKey(const QString &type)
+{
+    return playerCounterKey(normalizedCounterName(type));
+}
+
+} // namespace rules

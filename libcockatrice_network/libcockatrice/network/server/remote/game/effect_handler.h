@@ -939,8 +939,10 @@ void completeDungeonIfDone(Server_Game *game,
 
 /// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
 /// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
-/// this does not check them, but refuses (records a gap, puts nothing) when `blockingReplacer` finds an unreadable
-/// counter replacement line that could apply. Nothing happens for @p delta <= 0. A change is recorded as one
+/// this does not check them, but puts nothing, records a gap and tells the players what to put by hand when
+/// effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player who puts
+/// them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply yet (CR
+/// 614.12); false for a permanent that is already there. Nothing happens for @p delta <= 0. A change is recorded as one
 /// CardCounter step in @p undoSteps when given.
 void addCounters(GameEventStorage &ges,
                  Server_Player *controller,
@@ -948,7 +950,9 @@ void addCounters(GameEventStorage &ges,
                  Server_Card *card,
                  const QString &counterType,
                  int delta,
-                 QList<ResolveUndoStep> *undoSteps = nullptr);
+                 QList<ResolveUndoStep> *undoSteps = nullptr,
+                 const Server_Player *source = nullptr,
+                 bool asItEnters = true);
 } // namespace effecthandlers
 
 #endif

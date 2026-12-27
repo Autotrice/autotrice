@@ -26,6 +26,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QList>
+#include <QMap>
+#include <QRegularExpression>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -706,38 +708,131 @@ TEST_F(ReplacementGateRetireTest, BattlefieldCounterAmountEffectAppliesAndUndoes
     game->removeEffectStaticById(effectId);
 }
 
-TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
+/// The calls that work out how many counters land without a gate of their own, per function ("file|function"). A gate
+/// is counterBlocker, counterGate, one of the two helpers around them, or addCounters, which asks before it puts them;
+/// each one answers for one call in its function.
+QMap<QString, int> ungatedCounterCalls(const QString &name, const QStringList &lines)
 {
-    // S1-I source guard: any handler under effects/ that applies replacedCounterCount or
-    // replacedPlayerCounterCount must also consult the replacement gate (blockingReplacer / eventGate)
-    // for AddCounterEvent, and mana_handler.cpp must consult producingReplacer.
-    const QDir effectsDir(
-        QDir(repoRoot())
-            .filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects")));
-    QDirIterator it(effectsDir.absolutePath(), QStringList() << QStringLiteral("*.cpp"), QDir::Files);
-    QStringList scanned;
-    QStringList missing;
-    while (it.hasNext()) {
-        const QString path = it.next();
-        scanned << path;
-        QFile f(path);
-        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << path.toStdString();
-        const QString text = QString::fromUtf8(f.readAll());
-        const QString name = QFileInfo(path).fileName();
-        if (text.contains(QLatin1String("replacedCounterCount(")) ||
-            text.contains(QLatin1String("replacedPlayerCounterCount("))) {
-            const bool hasGate =
-                (text.contains(QLatin1String("blockingReplacer(")) || text.contains(QLatin1String("eventGate("))) &&
-                text.contains(QLatin1String("AddCounterEvent"));
-            if (!hasGate) {
-                missing << name + QStringLiteral(" (AddCounterEvent gate missing)");
+    static const QRegularExpression count(QStringLiteral("\\breplaced(Player)?CounterCount\\("));
+    static const QRegularExpression gate(QStringLiteral(
+        "\\b(counterBlocker|counterGate|combatCounterRefusal|counterRefusal|effecthandlers::addCounters)\\("));
+    static const QRegularExpression functionName(QStringLiteral("([\\w:~]+)\\s*\\("));
+    const auto endsStatement = [](const QString &line) {
+        return line.endsWith(QLatin1Char(';')) || line.endsWith(QLatin1Char('}')) || line.endsWith(QLatin1Char('{'));
+    };
+    QMap<QString, int> out;
+    QString function;
+    int counts = 0;
+    int gates = 0;
+    const auto close = [&]() {
+        if (counts > gates) {
+            out[name + QLatin1Char('|') + function] += counts - gates;
+        }
+        counts = gates = 0;
+    };
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString &line = lines[i];
+        // A function's body opens on a line of its own, below its signature.
+        if ((line == QLatin1String("{") || line == QLatin1String("    {")) && i > 0 && !endsStatement(lines[i - 1])) {
+            int first = i - 1;
+            while (first > 0 && !lines[first - 1].trimmed().isEmpty() && !endsStatement(lines[first - 1]) &&
+                   !lines[first - 1].endsWith(QLatin1Char(':')) &&
+                   !lines[first - 1].trimmed().startsWith(QLatin1String("//"))) {
+                --first;
+            }
+            const auto named = functionName.match(lines.mid(first, i - first).join(QLatin1Char(' ')));
+            if (named.hasMatch()) {
+                close();
+                function = named.captured(1);
             }
         }
-        if (name == QLatin1String("mana_handler.cpp") && !text.contains(QLatin1String("producingReplacer"))) {
+        if (line.startsWith(QLatin1String("int ")) || line.trimmed().startsWith(QLatin1String("//"))) {
+            continue; // the definition itself, or a comment
+        }
+        counts += line.count(count);
+        gates += line.count(gate);
+    }
+    close();
+    return out;
+}
+
+TEST_F(ReplacementGateRetireTest, EveryCounterCallNeedsItsOwnGate)
+{
+    const QString text =
+        QStringLiteral("void Handler::execute()\n{\n    if (counterBlocker(a)) {\n        return;\n    }\n"
+                       "    n = replacedCounterCount(a);\n%1}\n");
+    EXPECT_TRUE(ungatedCounterCalls(QStringLiteral("x.cpp"), text.arg(QString()).split(QLatin1Char('\n'))).isEmpty());
+    const QMap<QString, int> second =
+        ungatedCounterCalls(QStringLiteral("x.cpp"),
+                            text.arg(QStringLiteral("    m = replacedCounterCount(b);\n")).split(QLatin1Char('\n')));
+    EXPECT_EQ(second, (QMap<QString, int>{{QStringLiteral("x.cpp|Handler::execute"), 1}}));
+}
+
+TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
+{
+    // S1-I source guard, #4372: one function answers which counter lines touch a placement. Every call that works out
+    // how many counters land has a gate in its own function, or is listed here with the place that asks for it. Nothing
+    // but effect_support.cpp asks the general gate about counters or reads a counter line itself.
+    // mana_handler.cpp must consult producingReplacer.
+    struct Exception
+    {
+        int calls;
+        const char *reason;
+    };
+    const QMap<QString, Exception> exceptions = {
+        {"effect_support.cpp|turnFaceUpCounters", {1, "applyTurnFaceUpCounters puts them with addCounters"}},
+        {"amass_handler.cpp|execute", {2, "plan() asks for the new and for the picked Army"}},
+        {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
+        {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
+        {"copy_permanent_handler.cpp|execute", {1, "plan() asks"}},
+        {"damage_planner.cpp|DamagePlanner::applyCombatAssignment", {2, "CombatResolver::plan() asks"}},
+        {"each_damage_handler.cpp|plan", {1, "one gate asks for the creature or for the player"}},
+        {"empower_handler.cpp|execute", {1, "plan() asks"}},
+        {"library_look_handler.cpp|execute", {1, "plan() asks"}},
+        {"manifest_handler.cpp|execute", {1, "plan() asks"}},
+        {"multiply_counter_handler.cpp|execute", {1, "plan() asks for every kind"}},
+        {"proliferate_handler.cpp|addedCounters", {1, "plan() asks for every counter"}},
+        {"proliferate_handler.cpp|execute", {1, "plan() asks for every player counter"}},
+        {"replacement_body.cpp|execute", {2, "counterRefusal() asks when the damage is planned"}},
+        {"zone_handler.cpp|effecthandlers::enterCounterCount", {1, "enterCountersRefusal() asks at plan time"}},
+        {"server_card_effects.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
+        {"server_card_effects.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
+        {"server_combat.cpp|CombatResolver::deal", {2, "plan() and planCombatCountersInstead() ask for each hit"}},
+    };
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    int scanned = 0;
+    QStringList missing;
+    QMap<QString, int> ungated;
+    while (it.hasNext()) {
+        QFile f(it.next());
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << f.fileName().toStdString();
+        const QString text = QString::fromUtf8(f.readAll());
+        const QString name = QFileInfo(f.fileName()).fileName();
+        ++scanned;
+        const auto uses = [&text](const char *what) { return text.contains(QLatin1String(what)); };
+        ungated.insert(ungatedCounterCalls(name, text.split(QLatin1Char('\n'))));
+        if (name != QLatin1String("effect_support.cpp") && (uses("AddCounterEvent") || uses("CounterAmountLine"))) {
+            missing << name + QStringLiteral(": reads counter lines itself instead of counterBlocker");
+        }
+        if (name == QLatin1String("mana_handler.cpp") && !uses("producingReplacer")) {
             missing << name + QStringLiteral(" (manareplace::producingReplacer gate missing)");
         }
     }
-    EXPECT_FALSE(scanned.isEmpty());
+    for (auto call = ungated.cbegin(); call != ungated.cend(); ++call) {
+        if (call.value() != exceptions.value(call.key(), {0, ""}).calls) {
+            missing << QStringLiteral("%1: %2 call(s) without counterBlocker / counterGate / addCounters")
+                           .arg(call.key())
+                           .arg(call.value());
+        }
+    }
+    for (auto known = exceptions.cbegin(); known != exceptions.cend(); ++known) {
+        if (!ungated.contains(known.key())) {
+            missing << known.key() + QStringLiteral(": listed as an exception, but every call has a gate now");
+        }
+    }
+    EXPECT_GT(scanned, 100);
     EXPECT_TRUE(missing.isEmpty()) << missing.join(QLatin1Char('\n')).toStdString();
 }
 

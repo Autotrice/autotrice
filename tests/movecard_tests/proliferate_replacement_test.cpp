@@ -350,10 +350,20 @@ TEST_F(ProliferateReplacementTest, AnotherPlayersHardenedScalesDoesNothing)
     EXPECT_EQ(plusOnes(third), 3);
 }
 
+TEST_F(ProliferateReplacementTest, UnreadCounterReplacementOfAnotherPlayerIsNotAboutTheseCounters)
+{
+    startGame();
+    put(players[1], "Test Oddity", ZoneNames::TABLE); // `Permanent.YouCtrl`: only players[1]'s permanents
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(bear, "+1/+1", 2);
+    proliferateEverything(players[0], put(players[0], "Test Proliferate", ZoneNames::STACK));
+    EXPECT_EQ(plusOnes(bear), 3);
+}
+
 TEST_F(ProliferateReplacementTest, UnreadCounterReplacementRefusesBeforeAsking)
 {
     startGame();
-    Server_Card *oddity = put(players[1], "Test Oddity", ZoneNames::TABLE);
+    Server_Card *oddity = put(players[0], "Test Oddity", ZoneNames::TABLE);
     ASSERT_NE(oddity, nullptr);
     // No permanent has a counter: the line has nothing to apply to, so the resolve is not refused.
     {

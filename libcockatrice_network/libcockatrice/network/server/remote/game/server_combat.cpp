@@ -2284,6 +2284,16 @@ void fillTotals(Plan &plan, const QMap<int, int> &toxicOwed = {}, const QList<in
     }
 }
 
+/// Why combat damage that would put @p placement is sent by hand: a counter line about it that the server can't apply.
+QString combatCounterRefusal(const rules::CardScriptLibrary &library,
+                             const QList<Server_Player *> &players,
+                             const effectsupport::CounterPlacement &placement)
+{
+    const Server_Card *replacer = effectsupport::counterBlocker(library, players, placement);
+    return replacer ? QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer))
+                    : QString();
+}
+
 /// The name of what an assignment damages.
 QString victimNameOf(Server_Game *game, const CombatAssignment &a)
 {
@@ -2603,9 +2613,10 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // t8-542: Infect and Wither damage to a creature lands as -1/-1 counters; a counter replacement the
         // server can't apply is refused before anything changes, as a fight does.
         if (sourceKeywords.contains(QStringLiteral("Infect")) || sourceKeywords.contains(QStringLiteral("Wither"))) {
-            const QString blocked = effectsupport::replacementRefusal(
-                library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent, nullptr,
-                QStringLiteral("how counters are put"), QStringLiteral("send the damage by hand"));
+            const QString blocked = combatCounterRefusal(
+                library, serverrules::livePlayers(game),
+                effectsupport::CounterPlacement::onCard(target, findLivePlayer(game, targetPid), QStringLiteral("M1M1"),
+                                                        findLivePlayer(game, sourcePid)));
             if (!blocked.isEmpty()) {
                 refuse(blocked, targetPid, target->getId());
                 return false;
@@ -2965,9 +2976,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         // #2992: a counter line the server can't apply to the poison counters keeps the damage by hand.
         if (infect || toxic > 0) {
-            const QString blocked = effectsupport::replacementRefusal(
-                library, serverrules::livePlayers(game), rules::ReplacementSpec::AddCounterEvent, nullptr,
-                QStringLiteral("how counters are put"), QStringLiteral("send the damage by hand"));
+            const QString blocked = combatCounterRefusal(
+                library, serverrules::livePlayers(game),
+                effectsupport::CounterPlacement::onPlayer(victim, QStringLiteral("poison"), findLivePlayer(game, pid)));
             if (!blocked.isEmpty()) {
                 refuse(blocked, pid, cid);
                 continue;
@@ -3883,12 +3894,16 @@ QString CombatResolver::deal(Server_Player *dealer,
                     int toxic = 0;
                     putsCounters = infect || !toxicOf(keywords, toxic) || toxic > 0;
                 }
-                return putsCounters
-                           ? effectsupport::replacementRefusal(library, serverrules::livePlayers(game),
-                                                               rules::ReplacementSpec::AddCounterEvent, redirect.holder,
-                                                               QStringLiteral("how counters are put"),
-                                                               QStringLiteral("send the damage by hand"))
-                           : QString();
+                if (!putsCounters) {
+                    return {};
+                }
+                return combatCounterRefusal(
+                    library, serverrules::livePlayers(game),
+                    redirect.holder
+                        ? effectsupport::CounterPlacement::onCard(redirect.holder, redirect.holderController,
+                                                                  QStringLiteral("M1M1"), hit.controller)
+                        : effectsupport::CounterPlacement::onPlayer(redirect.player, QStringLiteral("poison"),
+                                                                    hit.controller));
             },
             redirects);
         if (!refused.isEmpty()) {
@@ -4080,9 +4095,10 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             for (Server_Player *p : body.targets) {
                 if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
-                    const QString blocked = effectsupport::replacementRefusal(
-                        library, players, rules::ReplacementSpec::AddCounterEvent, hit.holder,
-                        QStringLiteral("how counters are put"), QStringLiteral("send the damage by hand"));
+                    const QString blocked = combatCounterRefusal(
+                        library, players,
+                        effectsupport::CounterPlacement::onCard(hit.holder, hit.holderController, hit.body.counterType,
+                                                                hit.holderController));
                     if (!blocked.isEmpty()) {
                         return refuse(blocked);
                     }
@@ -4625,8 +4641,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                     // 614.5).
                     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
                     // A counter replacement the server can't read: leave the counters and renown to the players.
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            library, livePlayers, rules::ReplacementSpec::AddCounterEvent, hero)) {
+                    if (const Server_Card *replacer = effectsupport::counterBlocker(
+                            library, livePlayers,
+                            effectsupport::CounterPlacement::onCard(hero, controller, kind, controller))) {
                         const QString why =
                             QStringLiteral("%1 changes how counters are put; renown is left to the players")
                                 .arg(nameOf(replacer));

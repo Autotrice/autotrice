@@ -434,7 +434,7 @@ void applyEtbCounters(Server_Game *game,
                     continue;
                 }
                 effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                            other.type, amount);
+                                            other.type, amount, nullptr, holderController);
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -512,7 +512,7 @@ void applyBackupCounters(Server_Game *game,
     if (amount <= 0) {
         return;
     }
-    effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps);
+    effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps, controller);
 }
 
 namespace effecthandlers

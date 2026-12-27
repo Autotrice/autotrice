@@ -326,8 +326,10 @@ public:
             }
             int counters = 0;
             if (!isLand) {
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                if (const Server_Card *replacer =
+                        effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                      effectsupport::CounterPlacement::onCard(
+                                                          subject, controller, kPlusCounter, controller, ctx.spell))) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
                 counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller,
