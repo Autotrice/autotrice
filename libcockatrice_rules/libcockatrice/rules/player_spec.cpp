@@ -387,6 +387,33 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     return true;
 }
 
+/// t8-942: two or more counted board properties joined with `+` (`controlsLegendary.Creature_EQ0+
+/// controlsPlaneswalker_LE0`, Nicol Bolas, Dragon-God's ultimate): the player must satisfy every one. Read only when
+/// every piece is a counted board property the single-property reader knows; the first fills @p spec and the rest go
+/// in `allOf`.
+bool applyCountedProperties(const QString &property, PlayerSpec &spec)
+{
+    using K = PlayerSpec::Kind;
+    const QStringList pieces = property.split(QLatin1Char('+'));
+    if (pieces.size() < 2) {
+        return false;
+    }
+    QList<PlayerSpec> parsed;
+    for (const QString &piece : pieces) {
+        PlayerSpec each;
+        const QString text = piece.trimmed();
+        if (!text.startsWith(QLatin1String("controls")) || !applyPlayerProperty(text, each) ||
+            (each.kind != K::ControlsCreature && each.kind != K::ControlsPermanent)) {
+            return false;
+        }
+        parsed.append(each);
+    }
+    spec = parsed.first();
+    parsed.removeFirst();
+    spec.allOf = parsed;
+    return true;
+}
+
 /// `Player.<property>`, `You.<property>`, `Opponent.<property>` or `Opponent+<property>`: a player base followed by
 /// one property. The base is read first so every spelling of it works, then the property.
 bool parsePropertyForm(const QString &form, PlayerSpec &spec)
@@ -407,10 +434,12 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
             continue;
         }
         PlayerSpec parsed;
-        if (!applyPlayerProperty(form.mid(base.size() + 1), parsed)) {
+        if (!applyCountedProperties(form.mid(base.size() + 1), parsed) &&
+            !applyPlayerProperty(form.mid(base.size() + 1), parsed)) {
             continue; // another reader below may know the whole form
         }
         parsed.base = kind;
+        spec.allOf = parsed.allOf;
         spec.kind = parsed.kind;
         spec.selector = parsed.selector;
         spec.notedName = parsed.notedName;

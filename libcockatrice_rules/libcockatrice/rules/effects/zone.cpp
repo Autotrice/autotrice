@@ -1421,7 +1421,10 @@ checkChangeZoneAcrossBattlefield(const ScriptAbility &ability, bool playerChosen
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    if (ability.has(QStringLiteral("DefinedPlayer")) && who != QLatin1String("You") && who != QLatin1String("Player")) {
+    // t8-942: `Opponent` / `Player.Opponent` (Nicol Bolas, Dragon-God: "each opponent exiles a card from their hand or
+    // a permanent they control"): each opponent in turn order picks one card of their own across both zones.
+    if (ability.has(QStringLiteral("DefinedPlayer")) && who != QLatin1String("You") && who != QLatin1String("Player") &&
+        who != QLatin1String("Opponent") && who != QLatin1String("Player.Opponent")) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     // The pick is forced (nobody may decline) and private, and it only ever goes to exile.
