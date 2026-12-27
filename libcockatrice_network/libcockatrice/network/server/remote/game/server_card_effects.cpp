@@ -4671,7 +4671,8 @@ bool asksAtResolveTime(const rules::ScriptAbility &earlier, const QMap<QString, 
 /// t8-995b (CR 608.2c): @p link is a plain Choices$ vote and an earlier link of @p chain asks its question when the
 /// chain runs, so the vote has to be asked after it, not while the chain is planned. Card and player votes and
 /// EachVote$ passes keep asking at plan time.
-bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain,
+bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link,
+                                 const QList<rules::ScriptAbility> &chain,
                                  const QMap<QString, QString> &svars)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
@@ -4679,9 +4680,8 @@ bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<r
         link.has(QStringLiteral("__VoteLate"))) {
         return false;
     }
-    return std::any_of(chain.cbegin(), chain.cend(), [&](const rules::ScriptAbility &earlier) {
-        return asksAtResolveTime(earlier, svars);
-    });
+    return std::any_of(chain.cbegin(), chain.cend(),
+                       [&](const rules::ScriptAbility &earlier) { return asksAtResolveTime(earlier, svars); });
 }
 
 void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int depth)
