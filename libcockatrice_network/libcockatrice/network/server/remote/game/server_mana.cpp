@@ -4239,7 +4239,9 @@ QString ManaTapper::undo(Server_Game *game,
                 if (record.altCostRecorded) {
                     spell->setAltCostPaid(-1);
                     spell->setCleaveCast(false);
-                    rejudgeArrows(game, player, spell);
+                    if (record.cleaveLine) {
+                        rejudgeArrows(game, player, spell);
+                    }
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -9320,7 +9322,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setCleaveCast(result.cleaveCharged);
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
-        rejudgeArrows(game, player, spell);
+        record.cleaveLine = spellFace && rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
+        if (record.cleaveLine) {
+            rejudgeArrows(game, player, spell);
+        }
         // KW-MAYFLASHSAC: the cast needed flash and the keyword gave it, so a sacrifice is owed once it enters.
         if (library &&
             serverrules::mayFlashSacIsUsed(game, *library, player->getPlayerId(), spell, -1, result.altCharged)) {

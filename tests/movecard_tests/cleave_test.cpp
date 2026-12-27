@@ -119,11 +119,16 @@ const char *const kTargetCleaveScript =
 
 const char *const kBearScript = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 
+const char *const kTappedBoltScript =
+    "Name:Test Tapped Bolt\nManaCost:U\nTypes:Instant\n"
+    "A:SP$ Destroy | ValidTgts$ Creature.tapped | SpellDescription$ Destroy target tapped creature.\n";
+
 const char *kScripts[][2] = {
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"cleave", kCleaveScript},
     {"harmonizecleave", kHarmonizeCleaveScript},
     {"targetcleave", kTargetCleaveScript},
+    {"tappedbolt", kTappedBoltScript},
     {"bear", kBearScript},
 };
 
@@ -134,6 +139,7 @@ std::string makeDeck()
         deck.addCard("Test Cleave", "main");
         deck.addCard("Test Harmonize Cleave", "main");
         deck.addCard("Test Fierce", "main");
+        deck.addCard("Test Tapped Bolt", "main");
         deck.addCard("Test Bear", "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -461,6 +467,32 @@ TEST_F(CleaveTest, PayingTheCleaveCostRejudgesAnArrowLegalAndRunsTheCleaveLine)
     EXPECT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Legal);
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCard(bear->getId()), bear);
+}
+
+TEST_F(CleaveTest, APaymentDoesNotRejudgeTheArrowsOfASpellWithoutACleaveLine)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Tapped Bolt");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(bear, nullptr);
+    bear->setTapped(true);
+    GameEventStorage ges;
+    ASSERT_EQ(arrow(p, spell, players[1], bear, ges), Response::RespOk);
+    Server_Arrow *draw = arrowOf(p, spell);
+    ASSERT_NE(draw, nullptr);
+    ASSERT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Legal);
+    bear->setTapped(false); // the target stops being legal before the cost is paid
+    setPool(p, "u", 1);
+    const Paid paid = pay(p, spell, ges, false);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Legal)
+        << "only a card with a cleave line rejudges its arrows when a cost is paid";
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(spell->getId()), spell);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bear->getId()), bear);
 }
 
 TEST_F(CleaveTest, CardSupportAdvertisesTheCleaveCost)

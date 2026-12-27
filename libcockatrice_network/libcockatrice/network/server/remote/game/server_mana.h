@@ -203,6 +203,7 @@ struct ManaRecord
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
     /// it.
     bool altCostRecorded = false;
+    bool cleaveLine = false; ///< PayCost: the card has a cleave line, so paying either cost rejudges its arrows
     /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
