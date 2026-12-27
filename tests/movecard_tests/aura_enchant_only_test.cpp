@@ -521,6 +521,46 @@ TEST_F(AuraEnchantOnlyTest, TheStateBasedActionBinsAGraveyardHostedAuraWhenItsCa
     EXPECT_EQ(found.first().cardIds, QList<int>{auraId});
 }
 
+TEST_F(AuraEnchantOnlyTest, AnAuraOnAHostThatHasProtectionFromItIsBinnedByTheStateBasedAction)
+{
+    // CR 704.5m / 303.4d: Pacifism on a creature, then the creature gains protection from white.
+    startGame();
+    Server_Card *pro = put(players[1], "Test Pro White Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_NE(pro, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+
+    ASSERT_EQ(attachCard(players[0], aura, pro), Response::RespOk); // the host now has protection from white
+    const QList<SbaFinding> found = sbasOfKind(SbaFinding::UnattachedAura);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_TRUE(found.first().reason.contains(QStringLiteral("protection")));
+
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(pro->getAttachedCards().isEmpty());
+}
+
+TEST_F(AuraEnchantOnlyTest, AnAuraAttachedByHandToAHostItCantEnchantStays)
+{
+    // #4185: the players may treat the land as a creature, so the Aura is only reported.
+    startGame();
+    Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_EQ(attachCard(players[0], aura, forest), Response::RespOk);
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    EXPECT_EQ(aura->getParentCard(), forest);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), aura);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1);
+}
+
 TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)
 {
     // W14-CURSE-ATTACH: `K:Enchant:Player`/`Enchant:Opponent` (a Curse) attaches to a player directly, not a card.

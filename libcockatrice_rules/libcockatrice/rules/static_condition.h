@@ -39,6 +39,9 @@ struct ConditionCompare
     static bool parse(const QString &text, ConditionCompare &out);
 };
 
+/// A literal-only compare (`GE2`, `EQ0`): an operator with a non-negative digit literal, rejecting SVar and Mod forms.
+bool parseLiteralCompare(const QString &text, ConditionCompare &out);
+
 /// What the caller measured for one condition. Anything left empty makes that part Unknown.
 struct StaticConditionCounts
 {

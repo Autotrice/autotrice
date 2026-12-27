@@ -105,6 +105,8 @@ public:
         return player;
     }
     void getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient);
+    /// Whether @p viewer may know which card @p card is, where it lies now.
+    [[nodiscard]] static bool mayKnowCard(const Server_Card *card, const Server_AbstractParticipant *viewer);
 
     /// While set, a card placed on a free (x, y) goes exactly there instead of the first free slot of its column.
     void setExactPlacement(bool exact)

@@ -396,6 +396,8 @@ void addStaticPermissions(Server_Game *game,
                     if (host != forPlayer && !ability.has(QStringLiteral("MayPlayPlayer"))) {
                         return; // another player's static is no business of this one's unless it names a player
                     }
+                    // "You" is the zone holder (the card's owner); the static's "you" is its controller. They coincide
+                    // for a Dig from your own library.
                     rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
                     if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName) ||
                         (host != forPlayer && spec.who == rules::PlayPermissionStatic::Who::You)) {
@@ -449,8 +451,9 @@ void addStaticPermissions(Server_Game *game,
                 for (int si = 0; si < live.size(); ++si) {
                     handleStatic(*face, live[si], si, {});
                 }
-                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one.
-                if (onTable && !playGrants.empty()) {
+                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one, and (t8-1036) the
+                // `staticAbilities$` MayPlay line an Animate gave a card kept in exile (Monk Class).
+                if ((onTable || hostZoneName == ZoneNames::EXILE) && !playGrants.empty()) {
                     for (const GrantedStatic &granted : playGrants.of(source)) {
                         if (!granted.uncertain && granted.face) {
                             handleStatic(*granted.face, granted.ability, -1, granted.svar);
@@ -1213,7 +1216,8 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                               limitedAttacked, mostPermanentsFor(spec))) {
                 continue;
             }
-            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
+            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp, buff.removeAllAbilities) !=
+                GrantedSurvival::Survives) {
                 continue; // lost, or only maybe kept: never grant a land play on a guess
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {

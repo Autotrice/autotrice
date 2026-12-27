@@ -191,7 +191,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
                                  part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
                                  part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw") ||
                                  part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType") ||
-                                 part.kind == QLatin1String("SubCounter");
+                                 part.kind == QLatin1String("SubCounter") ||
+                                 part.kind == QLatin1String("CollectEvidence"); // t8-967: `CollectEvidence<X>`
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
             return false;
@@ -527,6 +528,15 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText + QLatin1Char(':') +
                                     (expr.unsupported.isEmpty() ? QStringLiteral("count") : expr.unsupported.first()));
         }
+    } else if (const QRegularExpressionMatch waterbend =
+                   QRegularExpression(QStringLiteral("^Waterbend<([1-9][0-9]*)>$")).match(costText);
+               waterbend.hasMatch() && !link.has(QStringLiteral("UnlessTriggerCost")) &&
+               !link.has(QStringLiteral("UnlessPerCounter")) && !link.has(QStringLiteral("UnlessSwitched")) &&
+               link.param(QStringLiteral("UnlessPayer")).trimmed() == QLatin1String("You")) {
+        // t8-1037: a literal generic Waterbend cost the caster pays from the resolving link. Any other link (Ward's
+        // probe, a trigger's own cost, another payer) keeps the old refusal.
+        spec.waterbend = waterbend.captured(1).toInt();
+        spec.cost = Cost::parse(waterbend.captured(1));
     } else {
         spec.cost = Cost::parse(costText);
     }

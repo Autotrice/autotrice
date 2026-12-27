@@ -1,5 +1,6 @@
 #include "server_abilities.h"
 
+#include "effect_support.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -13,6 +14,7 @@
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_mana.h"
+#include "server_mill_cost.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -27,6 +29,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -47,28 +50,7 @@ QString annotationFor(const rules::ScriptAbility &ability, const QString &name)
 /// The Forge name of a server zone, or an empty string when it has none.
 QString forgeZoneName(const QString &zoneName)
 {
-    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zoneName == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zoneName == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zoneName == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {};
+    return rules::forgeWordOf(zoneName);
 }
 
 /// Whether an ability that says ActivationZone$ (a comma list of Forge zone names; Battlefield when absent) can be
@@ -832,6 +814,17 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
                        false);
     }
+    {
+        // t8-1042: `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
+        const int millCost = serverrules::millCostOf(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
+        if (millCost > 0 && serverrules::millableCards(player) < millCost) {
+            return refused(result,
+                           QStringLiteral("%1 can't be activated: your library has fewer than %2 cards to mill")
+                               .arg(source->getName())
+                               .arg(millCost),
+                           false);
+        }
+    }
     const int epoch = player->getGame()->getTurnEpoch();
     int activationLimit = restriction.limit;
     if (!restriction.limitText.isEmpty()) {
@@ -935,10 +928,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token =
-        player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
-                                annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
-                                AbilityTokenMark{source, abilityIndex, -1});
+    Server_Card *token = effectsupport::createAbilityOffer(player, stack, {source->getName(), source->getProviderId()},
+                                                           annotationFor(ability, source->getName()),
+                                                           AbilityTokenMark{source, abilityIndex, -1}, ges);
     token->setActiveFace(source->getActiveFace());
     // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
     // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
@@ -1121,10 +1113,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token = player->createTokenCard(
-        stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
-        annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
-        AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)});
+    Server_Card *token = effectsupport::createAbilityOffer(
+        player, stack, {source->getName(), source->getProviderId()}, annotationFor(granted.line, source->getName()),
+        AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)}, ges);
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     // COMBAT-SAC-SOURCE: the same copy as a printed ability, before a cost that may sacrifice the source is paid.

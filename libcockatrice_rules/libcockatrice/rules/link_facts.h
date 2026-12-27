@@ -112,6 +112,9 @@ struct Reads
 {
     Facts facts;
     bool onTargeted = false;
+    /// The condition counts only the source itself (`Card.Self+...`): a permanent another link makes (a Token) can't
+    /// change who it counts. Only the refusal's label reads this: the conflict itself still counts the token.
+    bool selfOnly = false;
 
     static Reads everything()
     {
@@ -126,8 +129,10 @@ inline Facts selectorFacts(const QString &selector);
 /// What the earlier links of a chain write.
 struct Writes
 {
-    Facts general;       ///< disturbs every read
-    Facts others;        ///< disturbs reads of anything but the chain's own targets (they only moved those)
+    Facts general; ///< disturbs every read
+    Facts others;  ///< disturbs reads of anything but the chain's own targets (they only moved those)
+    /// New permanents a Token link puts onto the battlefield. They disturb every read.
+    Facts tokens;
     int targetLinks = 0; ///< links that choose targets: with more than one, "the target" is ambiguous
     bool any = false;    ///< some earlier link did something
     /// CR 608.2h: a link wrote something before any link could take a permanent off the battlefield, so target facts
@@ -277,12 +282,14 @@ struct Writes
         before.add(guarded);
         Facts written = before.general;
         written.add(before.others);
+        written.add(before.tokens);
         // A step also works on what it changes (a Draw takes from the library, a pump needs its creature's power), so
         // what the tail writes counts as read too, the Game flag aside (a WinsGame touches no card).
         Writes touched;
         touched.add(tail);
         read.add(touched.general);
         read.add(touched.others);
+        read.add(touched.tokens);
         read.bits &= ~static_cast<quint32>(Game);
         return !overlaps(read, written);
     }
@@ -336,6 +343,7 @@ struct Writes
     {
         general.add(other.general);
         others.add(other.others);
+        tokens.add(other.tokens);
         targetLinks = qMax(targetLinks, other.targetLinks); // a sub-flow starts as a copy of this one
         any = any || other.any;
         alteredBeforeRemoval = alteredBeforeRemoval || other.alteredBeforeRemoval;
@@ -346,7 +354,7 @@ struct Writes
     /// leave it where it is.
     [[nodiscard]] bool mayRemoveFromBattlefield() const
     {
-        return ((general.bits | others.bits) & static_cast<quint32>(Members)) != 0;
+        return ((general.bits | others.bits | tokens.bits) & static_cast<quint32>(Members)) != 0;
     }
 
     /// The counter kind a PutCounter/RemoveCounter names; empty when it isn't a plain literal.
@@ -422,7 +430,7 @@ struct Writes
         } else if (api == QLatin1String("Token")) {
             // A token entering changes which permanents are on the battlefield and who controls them, and nothing
             // else (its enters triggers wait on the stack).
-            written.bits = Members | Control;
+            tokens.bits |= Members | Control;
         } else if (api == QLatin1String("Amass")) {
             // T8-643: puts +1/+1 counters on an Army the named player controls, making a 0/0 Goblin Army token first.
             // The Army is another permanent, so a read of the chain's own targets only sees the counters; a read of
@@ -514,7 +522,9 @@ struct Writes
     /// battlefield and the stack. A replacement effect can't send such a card to the battlefield.
     static bool movesOffBattlefield(const ScriptAbility &link)
     {
-        if (link.api != QLatin1String("ChangeZone") || link.has(QStringLiteral("GainControl"))) {
+        // T8-991: a ChangeZoneAll between the same plain zones (a hand shuffled into the library) moves just as much.
+        if ((link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) ||
+            link.has(QStringLiteral("GainControl"))) {
             return false;
         }
         static const QStringList plain = {"Hand", "Library", "Graveyard", "Exile"};
@@ -585,11 +595,26 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     }
     // With more than one targeting link, "the target" may be a card another link moved or changed.
     if (reads.onTargeted && writes.targetLinks <= 1) {
-        return overlaps(reads.facts, writes.general);
+        Facts targeted = writes.general;
+        targeted.add(writes.tokens); // a Token link stays a conflict for a "that creature" gate too
+        return overlaps(reads.facts, targeted);
     }
     Facts all = writes.general;
     all.add(writes.others);
+    all.add(writes.tokens); // a Token link may copy the source (legend rule) or join a count
     return overlaps(reads.facts, all);
+}
+
+/// T8-1050: whether @p link's own writes disturb @p reads when the permanents it puts onto the battlefield are left
+/// out. A neutral link (Writes::isNeutral) writes nothing and a Token link writes only new permanents, so neither is
+/// named; every other link is judged by its own writes. Only picks which link a refusal label names: the conflict
+/// itself still counts the tokens (conflicts()).
+inline bool disturbsBesidesTokens(const Reads &reads, const ScriptAbility &link)
+{
+    Writes own;
+    own.add(link);
+    own.tokens = Facts();
+    return conflicts(reads, own);
 }
 
 /// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Types, colours and names add no bits: an effect

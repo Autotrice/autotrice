@@ -128,6 +128,32 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     return reasons;
 }
 
+/// t8-1060 `ManaReflected | Produced$ Combo | ReflectProperty$ Is | ColorOrType$ Color | Valid$ Defined.Imprinted`: the
+/// mana is in any combination of the colours of the imprinted cards (CR 106.1b). Other reflected forms stay manual.
+QStringList checkManaReflected(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Produced", "ReflectProperty", "ColorOrType",  "Valid",
+                                          "Amount",   "Defined",         "RestrictValid"};
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Produced")).trimmed() != QLatin1String("Combo") ||
+        ability.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Is") ||
+        ability.param(QStringLiteral("ColorOrType")).trimmed() != QLatin1String("Color") ||
+        ability.param(QStringLiteral("Valid")).trimmed() != QLatin1String("Defined.Imprinted") ||
+        ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
+        reasons.append(QStringLiteral("api:ManaReflected"));
+    }
+    const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+    bool isInt = false;
+    const int n = amount.toInt(&isInt);
+    if (isInt ? n < 0 : (!svars || !CountExpr::parseAmount(amount, *svars).isSupported())) {
+        reasons.append(QStringLiteral("expr:ManaReflected.Amount"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 } // namespace
 
 void registerManaChecks(EffectRegistry &registry)
@@ -138,6 +164,12 @@ void registerManaChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkMana;
     registry.add(QStringLiteral("Mana"), check);
+    EffectCheck reflected;
+    reflected.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkManaReflected(ability, playerChosen, nullptr);
+    };
+    reflected.checkWithSvars = checkManaReflected;
+    registry.add(QStringLiteral("ManaReflected"), reflected);
 }
 
 } // namespace rules

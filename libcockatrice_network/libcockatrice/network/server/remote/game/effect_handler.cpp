@@ -13,7 +13,7 @@ namespace effecthandlers
 std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 // RING-VENTURE
-std::shared_ptr<const EffectHandler> makeVentureHandler();
+std::shared_ptr<const EffectHandler> makeDesignationHandler();
 // RING-TEMPTS
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 // W11: defined in effects/animate_handler.cpp
@@ -23,6 +23,11 @@ std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
 // STICKERSHEET: defined in effects/put_sticker_handler.cpp
 std::shared_ptr<const EffectHandler> makePutStickerHandler();
 } // namespace effecthandlers
+
+QString EffectPlanContext::sourceLabel() const
+{
+    return spell && !spell->getFaceDown() ? spell->getName() : QString();
+}
 
 QStringList EffectHandler::targetZones() const
 {
@@ -91,7 +96,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeSeekHandler());
-    add(effecthandlers::makeVentureHandler());
+    add(effecthandlers::makeDesignationHandler());
     add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
@@ -123,7 +128,9 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());
-    add(effecthandlers::makeLifeEndHandler());
+    add(effecthandlers::makeDrawHandler());
+    add(effecthandlers::makeGameEndHandler());
+    add(effecthandlers::makeLifeHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeExchangePowerHandler());
     add(effecthandlers::makeFogHandler());
@@ -195,6 +202,28 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId)
 QString nameOf(const Server_Card *card)
 {
     return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+}
+
+ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = family;
+    step.playerId = playerId;
+    step.cardId = cardId;
+    return step;
+}
+
+ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
+                                  const QList<EndOfTurnBuff> &buffs,
+                                  const QString &family,
+                                  QList<ResolveUndoStep> &undoSteps)
+{
+    game->addEotBuffs(buffs);
+    ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
+    step.addedBuffs = buffs;
+    undoSteps.append(step);
+    return undoSteps.last();
 }
 
 } // namespace effecthandlers

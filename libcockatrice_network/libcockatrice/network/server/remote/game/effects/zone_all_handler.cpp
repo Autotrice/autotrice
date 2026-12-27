@@ -7,6 +7,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
@@ -396,24 +397,6 @@ Server_Card *cardIn(const Server_CardZone *zone, int id)
         }
     }
     return nullptr;
-}
-
-/// The names of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative to the base word the
-/// script writes, such as `TargetedCard.sameName`). Known only when every card's name is.
-rules::CardFacts::NameRef nameRefOf(const QList<Server_Card *> &cards, bool known)
-{
-    rules::CardFacts::NameRef ref;
-    ref.known = known;
-    for (const Server_Card *card : cards) {
-        if (!card) {
-            continue;
-        }
-        const QString name = card->getName();
-        if (!name.isEmpty() && !ref.names.contains(name)) {
-            ref.names.append(name);
-        }
-    }
-    return ref;
 }
 
 /// "Shuffle your ... into your library" shuffles even when nothing was there to move: true when every
@@ -858,7 +841,9 @@ public:
         // Q2a: Forge's `<reference>.sameName` compares a candidate with the reference card, not with the candidate's
         // own base: rewrite it to the shares-name test that names that reference.
         QString selectorText = valid.isEmpty() ? QStringLiteral("Card") : valid;
+        // `Self` on a Targeted base is the target itself, not the source: the plain base says so.
         selectorText.replace(QLatin1String("TargetedCard.Self"), QLatin1String("Targeted"));
+        selectorText.replace(QLatin1String("Targeted.Self"), QLatin1String("Targeted"));
         selectorText.replace(QLatin1String("TargetedCard.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
         selectorText.replace(QLatin1String("Targeted.sameName"), QLatin1String("Card.sharesNameWith Targeted"));
         selectorText.replace(QLatin1String("TriggeredCard.sameName"),
@@ -983,10 +968,14 @@ public:
                 }
             }
         }
+        // `sharesNameWith Targeted`: the name of the card an earlier link targeted, the same for every candidate.
+        const rules::CardFacts::NameRef targetedNames = effectsupport::nameRefOf(
+            *ctx.library, ctx.targetCard ? QList<Server_Card *>{ctx.targetCard} : QList<Server_Card *>(), true);
         auto fillCardFacts = [&](Server_Player *holder, Server_Card *card, Server_Player *&cardOwner) {
             rules::CardFacts facts = serverrules::factsOf(
                 *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                 ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+            effectsupport::applyCurrentName(facts, *ctx.library, card);
             effectsupport::applySpellChosenType(facts, ctx.remembered);
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holder);
             // `OwnedBy Player.NotedFor<name>`: the players the game noted under each name, plus those an earlier link
@@ -1055,13 +1044,13 @@ public:
             // Q2a: the card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
             facts.targetedCardKnown = true;
             facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
-            facts.targetedNames =
-                nameRefOf(ctx.targetCard ? QList<Server_Card *>{ctx.targetCard} : QList<Server_Card *>(), true);
+            facts.targetedNames = targetedNames;
             // Forge's `sameName` compares with the base word the script writes, not with the source:
             // `Remembered.sameName` was rewritten to `Card.sameName`, which reads this reference.
             if (valid.contains(QLatin1String("Remembered.sameName"))) {
-                facts.sourceNameRef = nameRefOf(ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>(),
-                                                ctx.remembered && ctx.remembered->produced);
+                facts.sourceNameRef = effectsupport::nameRefOf(
+                    *ctx.library, ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>(),
+                    ctx.remembered && ctx.remembered->produced);
             }
             return facts;
         };
@@ -1082,8 +1071,7 @@ public:
                     for (const SelectorAlt &alt : alts) {
                         const rules::Match selfMatch = alt.selector.matches(facts);
                         if (selfMatch == rules::Match::Unknown) {
-                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                                .arg(nameOf(card), valid);
+                            return effectsupport::sweepUnknownReason(card, valid);
                         }
                         if (selfMatch != rules::Match::Yes) {
                             continue;
@@ -1105,8 +1093,7 @@ public:
                             const rules::CardFacts hostFacts = fillCardFacts(hostPlayer, host, hostOwner);
                             const rules::Match hostMatch = alt.hostSelector.matches(hostFacts);
                             if (hostMatch == rules::Match::Unknown) {
-                                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                                    .arg(nameOf(card), valid);
+                                return effectsupport::sweepUnknownReason(card, valid);
                             }
                             if (hostMatch != rules::Match::Yes) {
                                 continue;
@@ -1129,6 +1116,14 @@ public:
                 }
                 if (m != rules::Match::Yes) {
                     continue;
+                }
+                if (link.api == QLatin1String("SacrificeAll") && fromBattlefield &&
+                    !serverrules::canSacrifice(card, false, ctx.caster)) {
+                    continue; // "can't be sacrificed" (Assault Suit, Sigarda): it stays
+                }
+                if (fromBattlefield && destination == QLatin1String(ZoneNames::EXILE) &&
+                    !serverrules::canExile(card, ctx.caster, ctx.game && ctx.game->isResolvingTriggered())) {
+                    continue; // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability leaves it where it is
                 }
                 if (fromExile && card->getFaceDown()) {
                     return QStringLiteral("a face-down card is among the exiled cards; resolve it by hand");
@@ -1263,7 +1258,7 @@ public:
             }
         }
         if (bottomRandom) {
-            std::shuffle(moves.begin(), moves.end(), *QRandomGenerator::global());
+            effectsupport::shuffleInPlace(moves, *QRandomGenerator::global());
         } else if (orderedLibrary) {
             QList<Server_Player *> orderOwners;
             QHash<Server_Player *, QList<int>> byOwner;
@@ -1351,10 +1346,9 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
-                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
-                                                           libraryX, atEot, exileFaceDown, counterType, counterAmount));
+        out.effects.append(std::make_shared<ZoneAllEffect>(
+            moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
+            ctx.sourceLabel(), tapped, libraryX, atEot, exileFaceDown, counterType, counterAmount));
         // CHANGEZONE-STATIC: after the move, the cards that reached the battlefield get the permanent animation a
         // `StaticEffect$` SVar names. The buff effect sits after the move, so one undo takes back both.
         if (!zoneSpec.staticEffect.isEmpty()) {

@@ -141,8 +141,12 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
  * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality
  * the ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if
  * the permanent has any protection. Always No in a game with automation off.
+ * With @p attached, @p source is already attached to the permanent and the question is whether it falls off: "this
+ * effect doesn't remove ..." then counts (White Ward stays on, another white Aura or a second White Ward doesn't).
  */
-rules::Match
-protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source);
+rules::Match protectedFrom(const rules::CardScriptLibrary &library,
+                           const Server_Card *protectedCard,
+                           const Server_Card *source,
+                           bool attached = false);
 
 #endif

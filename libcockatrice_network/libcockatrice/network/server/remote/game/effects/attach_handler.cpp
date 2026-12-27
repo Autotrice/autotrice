@@ -76,7 +76,9 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+        // RespOk is also what a refused enter answers (the card stays), so the card must really have left the stack.
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+            stack->getCard(auraId) == aura) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -141,7 +143,9 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+        // RespOk is also what a refused enter answers (the card stays), so the card must really have left the stack.
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+            stack->getCard(auraId) == aura) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -207,7 +211,9 @@ public:
 
         CardToMove move;
         move.set_card_id(auraId);
-        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+        // RespOk is also what a refused enter answers (the card stays), so the card must really have left the stack.
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+            stack->getCard(auraId) == aura) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -337,6 +343,11 @@ public:
         undoStep.data.insert(QStringLiteral("hostPlayer"), hostController->getPlayerId());
         undoStep.data.insert(QStringLiteral("hostCard"), host->getId());
         undoStep.data.insert(QStringLiteral("timestampBefore"), source->getTimestamp());
+        if (!before && source->getEnchantedGraveCardId() >= 0) {
+            // GRAVE-HOST: an Aura attached to a graveyard card moves to a real host; undo puts the graveyard host back.
+            undoStep.data.insert(QStringLiteral("graveCard"), source->getEnchantedGraveCardId());
+            undoStep.data.insert(QStringLiteral("graveOwner"), source->getEnchantedGraveOwnerId());
+        }
         if (before && before->getZone() && before->getZone()->getPlayer()) {
             undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
             undoStep.data.insert(QStringLiteral("beforeCard"), before->getId());
@@ -352,6 +363,7 @@ public:
         if (controller->cmdAttachCard(cmd, rc, ges) != Response::RespOk) {
             return; // stays where it was for the players to attach by hand
         }
+        source->setEnchantedGraveHost(-1, -1); // a real host now (a no-op for any other source)
         undoSteps.append(undoStep);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
@@ -567,14 +579,20 @@ QString attachRefusal(const Server_Game *game,
                       bool hostYours,
                       bool *unsure = nullptr,
                       const QStringList &plannedTypes = {},
-                      const QStringList &plannedEnchant = {})
+                      const QStringList &plannedEnchant = {},
+                      const QList<Server_Card *> *remembered = nullptr)
 {
     const rules::CardFace *face = serverrules::faceOf(library, attacher);
     // The current types, not the printed ones: an animation can turn a creature into an Aura (a Licid). An earlier
     // Animate link of this same resolve has not run yet, so its planned result is passed in.
     const QStringList types =
         plannedTypes.isEmpty() ? serverrules::factsOf(library, attacher, true).types : plannedTypes;
-    const rules::CardFacts facts = serverrules::factsOf(library, host, hostYours);
+    rules::CardFacts facts = serverrules::factsOf(library, host, hostYours);
+    if (remembered) {
+        // An Enchant that names what an earlier link remembered (Animate Dead: `Creature.IsRemembered`).
+        facts.rememberedKnown = true;
+        facts.isRemembered = remembered->contains(const_cast<Server_Card *>(host));
+    }
     auto is = [&](const QString &selector) { return rules::ValidSelector::parse(selector).matches(facts); };
     rules::Match match = rules::Match::Unknown;
     if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
@@ -933,8 +951,10 @@ public:
                                  bool &unsure)
     {
         unsure = false;
-        if (const QString reason = attachRefusal(ctx.game, *ctx.library, attacher, host, hostYours, &unsure,
-                                                 plannedTypesOf(ctx, attacher), plannedEnchantOf(ctx, attacher));
+        if (const QString reason =
+                attachRefusal(ctx.game, *ctx.library, attacher, host, hostYours, &unsure, plannedTypesOf(ctx, attacher),
+                              plannedEnchantOf(ctx, attacher),
+                              ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1565,8 +1585,10 @@ public:
             if (card->getFaceDown() || card->isOfferedTrigger()) {
                 return QStringLiteral("a face-down permanent is attached by hand");
             }
-            if (const QString reason = attachRefusal(ctx.game, *ctx.library, card, host, hostYours, nullptr,
-                                                     plannedTypesOf(ctx, card), plannedEnchantOf(ctx, card));
+            if (const QString reason =
+                    attachRefusal(ctx.game, *ctx.library, card, host, hostYours, nullptr, plannedTypesOf(ctx, card),
+                                  plannedEnchantOf(ctx, card),
+                                  ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -1871,6 +1893,13 @@ public:
             }
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);
+            if (step.data.contains(QStringLiteral("graveCard"))) {
+                Server_CardZone *auraTable = owner->getZones().value(ZoneNames::TABLE);
+                if (Server_Card *aura = auraTable ? auraTable->getCard(step.cardId) : nullptr) {
+                    aura->setEnchantedGraveHost(step.data.value(QStringLiteral("graveCard")).toInt(),
+                                                step.data.value(QStringLiteral("graveOwner")).toInt());
+                }
+            }
             if (step.data.contains(QStringLiteral("timestampBefore"))) {
                 if (Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE)) {
                     if (Server_Card *source = table->getCard(step.cardId)) {

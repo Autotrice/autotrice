@@ -77,8 +77,8 @@ struct ZoneMoveSpec
     int faceDownPower = 0;
     bool hasFaceDownToughness = false; ///< `FaceDownToughness$` given; always with `FaceDownPower$` (both or neither).
     int faceDownToughness = 0;
-    /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
-    /// `Creature` (a non-creature face-down permanent is not represented).
+    /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Includes
+    /// `Creature`, or `Land` for a face-down land that is no creature (Yedora's `Land & Forest`).
     QStringList faceDownSetType;
     /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
     /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
