@@ -647,6 +647,35 @@ TEST_F(RegisteredConditionTest, TheMonarchsCourtAsksOnlyAboutTheCopy)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
+TEST_F(RegisteredConditionTest, TheMonarchsCourtWithNoTargetCopiesNothing)
+{
+    startGame();
+    ASSERT_NE(watcher("Test Court"), nullptr);
+    ASSERT_NE(watcher("Test Relic"), nullptr);
+    setMonarch(0);
+    Server_Card *offer = upkeepOffer();
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk) << uis[0]->reasons;
+    // Yes to the copy, and no target when asked for one.
+    for (int asked = 0; asked < 3 && game->getPendingResolve(); ++asked) {
+        if (game->getPendingResolve()->spec.kind == PromptSpec::Confirm) {
+            ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+            continue;
+        }
+        ASSERT_EQ(game->getPendingResolve()->spec.min, 0) << question().toStdString();
+        GameCommand command;
+        command.MutableExtension(Command_PromptResponse::ext)->set_prompt_id(game->getPendingResolve()->promptId);
+        ASSERT_EQ(send(players[0], command), Response::RespOk) << uis[0]->reasons;
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    EXPECT_EQ(onTable("Test Relic"), 1);
+    EXPECT_EQ(onTable("Test Court"), 1);
+    EXPECT_TRUE(court()->getCopyOf().isEmpty());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << uis[0]->reasons;
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
 TEST_F(RegisteredConditionTest, WithoutTheCrownTheCourtAsksOnlyAboutBecomingACopy)
 {
     ASSERT_NO_FATAL_FAILURE(courtUpkeep(false));

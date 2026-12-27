@@ -13392,6 +13392,17 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (!link.has(QStringLiteral("ValidTgts"))) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
+            // "Choose up to one target ... create a token that's a copy of it" with no target chosen: nothing to copy.
+            // A chain that never targets anything still reaches the handler, which refuses it.
+            const bool copiesEarlierTarget =
+                (api == QLatin1String("CopyPermanent") || api == QLatin1String("Clone")) &&
+                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted");
+            if (copiesEarlierTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
+                std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
+                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                choiceResolvedToNoOp = true;
+                continue;
+            }
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
