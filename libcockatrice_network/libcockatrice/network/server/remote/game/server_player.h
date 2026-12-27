@@ -77,11 +77,11 @@ private:
     struct DeferredMiracle
     {
         int cardId;
-        QString keyword;
+        QString keyword; ///< empty: only the notice that the server can't tell (tellUnsureMiracle)
     };
     QList<DeferredMiracle> deferredMiracles;
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
-    /// is set when a grant the server can't decide might give it one.
+    /// is set when it has one whose cost the server can't read, or a grant it can't decide might give it one.
     QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
@@ -408,7 +408,10 @@ public:
     /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
     /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
     bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
-    /// KW-MIRACLE: keeps an offer for the drawn card until the current resolve or question is done.
+    /// KW-MIRACLE: tells this player, and nobody else, that the card they drew may have miracle, to cast by hand.
+    void tellUnsureMiracle(const Server_Card *card, GameEventStorage &ges) const;
+    /// KW-MIRACLE: keeps an offer (or, without a @p keyword, the notice above) for the drawn card until the current
+    /// resolve or question is done.
     void deferMiracle(Server_Card *card, const QString &keyword);
     /// KW-MIRACLE: opens the oldest deferred offer when nothing else is pending.
     void openDeferredMiraclePrompt(GameEventStorage &ges);

@@ -1141,6 +1141,7 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
         }
         if (match == rules::Match::Unknown) {
             result.unknown = true;
+            result.uncertainKeywords.append(grant.keywords);
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
                 if (!result.keywords.contains(keyword)) {

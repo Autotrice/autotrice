@@ -18,6 +18,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -62,6 +63,7 @@ public:
     {
         setUserInfo(_userInfo);
     }
+    QStringList received; ///< every game event this player was sent
     int getLastCommandTime() const override
     {
         return 0;
@@ -76,8 +78,11 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &item) override
     {
+        for (const GameEvent &event : item.event_list()) {
+            received << QString::fromStdString(event.DebugString());
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -101,6 +106,13 @@ const char *kScripts[][2] = {
     {"historian", "Name:Test Historian\nManaCost:3 R W\nTypes:Creature Dragon\nPT:5/5\n"
                   "S:Mode$ Continuous | Affected$ Card.Instant+YouOwn,Card.Sorcery+YouOwn | AffectedZone$ Hand | "
                   "AddKeyword$ Miracle:2 | Description$ Each instant and sorcery card in your hand has miracle {2}.\n"},
+    {"piercer", "Name:Test Piercer\nManaCost:1 W U B\nTypes:Creature Wizard\nPT:2/4\n"
+                "S:Mode$ Continuous | Affected$ Card.Enchantment+YouOwn | AffectedZone$ Hand | "
+                "AddKeyword$ Miracle:ManaCost:4 | Description$ Each enchantment card in your hand has miracle.\n"},
+    {"rack", "Name:Test Rack\nManaCost:2\nTypes:Artifact\n"
+             "S:Mode$ Continuous | Affected$ Card.Instant+YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | "
+             "Description$ Each instant card in your hand has cycling {2}.\n"},
+    {"shrine", "Name:Test Shrine\nManaCost:5 W\nTypes:Enchantment\n"},
     {"call", "Name:Test Call\nManaCost:4 W W W\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\nAlternateMode:Modal\n\n"
              "ALTERNATE\n\nName:Test Skyclave\nManaCost:no cost\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"},
     {"split", "Name:Test Fire\nManaCost:1 R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\nAlternateMode:Split\n\n"
@@ -120,6 +132,10 @@ std::string makeDeck()
     deck.addCard("Test Bolt", "main");
     deck.addCard("Test Historian", "main");
     deck.addCard("Test Call", "main");
+    deck.addCard("Test Piercer", "main");
+    deck.addCard("Test Rack", "main");
+    deck.addCard("Test Shrine", "main");
+    deck.addCard("Test Unscripted", "main"); // no script: the server doesn't know its types
     deck.addCard("Test Fire // Test Ice", "main");
     deck.addCard("Test Dusk // Test Dawn", "main");
     return deck.writeToString_Native().toStdString();
@@ -293,6 +309,36 @@ protected:
             }
         }
         return {};
+    }
+
+    /// The notices that name @p card or miracle, and who each is sent to.
+    static QList<const GameEventStorageItem *> miracleNotices(const GameEventStorage &ges, const std::string &card)
+    {
+        QList<const GameEventStorageItem *> found;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (!event.HasExtension(Event_GameLogNotice::ext)) {
+                continue;
+            }
+            const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.card_name() == card || notice.reason().find("miracle") != std::string::npos) {
+                found.append(item);
+            }
+        }
+        return found;
+    }
+
+    /// One notice about @p card, for player 0 only.
+    void expectOnlyTheDrawerIsTold(const GameEventStorage &ges, const std::string &card)
+    {
+        const auto notices = miracleNotices(ges, card);
+        ASSERT_EQ(notices.size(), 1);
+        const auto &notice = notices.first()->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+        EXPECT_EQ(notice.card_name(), card);
+        EXPECT_NE(notice.reason().find("by hand"), std::string::npos);
+        EXPECT_TRUE(notices.first()->getRecipients().testFlag(GameEventStorageItem::SendToPrivate));
+        EXPECT_FALSE(notices.first()->getRecipients().testFlag(GameEventStorageItem::SendToOthers));
+        EXPECT_EQ(notices.first()->getPrivatePlayerId(), players[0]->getPlayerId());
     }
 
     Response::ResponseCode answer(int option)
@@ -667,6 +713,72 @@ TEST_F(MiracleTest, TheTurnDrawOffersASplitCardAndUndoBringsTheQuestionBack)
     Server_Card *spell = find(players[0], ZoneNames::STACK, "Test Fire // Test Ice");
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(spell->getActiveFace(), QStringLiteral("Test Ice"));
+}
+
+// Aminatou, Veil Piercer: the cost is the card's own reduced by {4}, which the server can't read.
+TEST_F(MiracleTest, AGrantedCostTheServerCantReadIsToldToTheDrawerOnly)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Piercer"), nullptr);
+    game->nextTurn();
+    onTop(QStringLiteral("Test Shrine"));
+    uis[1]->received.clear();
+    uis[2]->received.clear();
+    uis[0]->received.clear();
+    GameEventStorage ges;
+    drawEvents(1, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectOnlyTheDrawerIsTold(ges, "Test Shrine");
+    const QString shrineDraw = uis[1]->received.join(QLatin1Char('\n'));
+    EXPECT_TRUE(uis[0]->received.join(QLatin1Char('\n')).contains(QLatin1String("miracle")));
+    EXPECT_FALSE(shrineDraw.contains(QLatin1String("Test Shrine")));
+    // What the others are sent is what they are sent for a card without miracle.
+    game->nextTurn();
+    onTop(QStringLiteral("Test Bear"));
+    uis[1]->received.clear();
+    GameEventStorage plain;
+    drawEvents(1, plain);
+    EXPECT_TRUE(miracleNotices(plain, "Test Bear").isEmpty());
+    EXPECT_EQ(shrineDraw, uis[1]->received.join(QLatin1Char('\n')));
+    EXPECT_FALSE(shrineDraw.isEmpty());
+}
+
+TEST_F(MiracleTest, ACardTheServerDoesntKnowIsToldToTheDrawerOnly)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Historian"), nullptr);
+    game->nextTurn();
+    onTop(QStringLiteral("Test Unscripted"));
+    GameEventStorage ges;
+    drawEvents(1, ges);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    expectOnlyTheDrawerIsTold(ges, "Test Unscripted");
+}
+
+// An undecided grant of another keyword doesn't make it a miracle.
+TEST_F(MiracleTest, AnUndecidedCyclingGrantSaysNothingAboutMiracle)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Rack"), nullptr);
+    game->nextTurn();
+    onTop(QStringLiteral("Test Unscripted"));
+    GameEventStorage ges;
+    drawEvents(1, ges);
+    EXPECT_TRUE(miracleNotices(ges, "Test Unscripted").isEmpty());
+}
+
+TEST_F(MiracleTest, ADrawFromAnEffectTellsTheDrawerAfterTheResolve)
+{
+    startGame();
+    game->nextTurn();
+    ASSERT_NE(put(players[0], "Test Piercer"), nullptr);
+    onTop(QStringLiteral("Test Shrine"));
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk);
+    EXPECT_NE(find(players[0], ZoneNames::HAND, "Test Shrine"), nullptr);
+    expectOnlyTheDrawerIsTold(ges, "Test Shrine");
 }
 
 } // namespace
