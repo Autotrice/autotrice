@@ -28,7 +28,15 @@ bool drawsFromBottom(const Server_Player *player);
 /// True while @p card can't be sacrificed: for a cost (@p forCost) or by an effect. @p causePlayer is the player
 /// whose spell or ability causes the sacrifice (null when unknown); a `ValidCause$ SpellAbility.OppCtrl` static only
 /// stops one they control as an opponent of the static's controller, and an unknown cause is never allowed.
-bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer = nullptr);
+bool canSacrifice(const Server_Card *card,
+                  bool forCost,
+                  Server_Player *causePlayer = nullptr,
+                  bool causeTriggered = false);
+
+/// True while @p card can't be exiled by a spell or ability. @p causeTriggered is true when a triggered ability
+/// causes the exile; a `Mode$ CantExile | ValidCause$ Triggered.YouCtrl` static only stops one its controller controls
+/// (@p causePlayer). Costs are never stopped.
+bool canExile(const Server_Card *card, Server_Player *causePlayer, bool causeTriggered);
 
 /// True while @p card may crew or saddle: no `Mode$ ...CantCrew...` static covers it.
 bool canCrew(const Server_Card *card);

@@ -11300,6 +11300,25 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
     } resolvingScope(game, caster ? caster->getPlayerId() : -1);
+    // CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: whether this effect is a triggered ability's.
+    struct TriggeredScope
+    {
+        Server_Game *game;
+        bool previous;
+        TriggeredScope(Server_Game *_game, bool triggered)
+            : game(_game), previous(_game && _game->isResolvingTriggered())
+        {
+            if (game) {
+                game->setResolvingTriggered(triggered);
+            }
+        }
+        ~TriggeredScope()
+        {
+            if (game) {
+                game->setResolvingTriggered(previous);
+            }
+        }
+    } triggeredScope(game, seg.card && seg.card->isOfferedTrigger() && !seg.card->isOfferedAbility());
     const rules::CardScriptLibrary &library = seg.library;
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
@@ -14057,6 +14076,12 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else {
                 pickPlayers.append(caster->getPlayerId());
+                // A triggered ability can't make its controller sacrifice what a `ValidCause$ Triggered` static covers.
+                if (!serverrules::canSacrifice(sourcePermanent, false, caster,
+                                               /*causeTriggered=*/game->isResolvingTriggered())) {
+                    return QStringLiteral("%1 can't be sacrificed by a triggered ability; resolve it by hand")
+                        .arg(nameOf(sourcePermanent));
+                }
                 // The same refusals a planned sacrifice gives, judged on the board as planning sees it.
                 if (leaving.contains(sourcePermanent) || plannedDamage.contains(sourcePermanent)) {
                     return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand")
@@ -16308,8 +16333,19 @@ QString runResolveSegment(SegmentContext &seg,
         game->setCitysBlessing(caster->getPlayerId(), true, ges);
     }
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
-    *leaveRunner = [&](const Step &step) {
+    *leaveRunner = [&](const Step &plannedLeave) {
         const int before = int(record.steps.size());
+        // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability's effect leaves such a permanent where it is.
+        // Filtered here, before the move and its undo record are made, so undo restores exactly what moved.
+        Step step = plannedLeave;
+        if (game->isResolvingTriggered() && step.destination == QLatin1String(ZoneNames::EXILE)) {
+            for (auto it = step.cards.begin(); it != step.cards.end(); ++it) {
+                it.value().erase(
+                    std::remove_if(it.value().begin(), it.value().end(),
+                                   [&](Server_Card *moved) { return !serverrules::canExile(moved, caster, true); }),
+                    it.value().end());
+            }
+        }
         resolvearms::runLeaveStep(
             game, library, step, nameOf(card), [&](Server_Card *permanent) { return dealt.value(permanent, 0); }, ges,
             record.steps, notices,
