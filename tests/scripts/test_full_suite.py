@@ -34,13 +34,16 @@ class FakeGitHub:
         self.pulls, self.statuses, self.runs, self.checks = {}, {}, [], []
         self.unknown_for = 0  # how many looks at the PRs it takes until GitHub knows whether they merge
         self.changes = []
+        self.on_rerun = lambda: None  # what else happens on GitHub at that moment
 
     def pull(self, number=5, sha=SHA, base="develop", draft=False, mergeable="MERGEABLE", state="open"):
         self.pulls[number] = {"number": number, "state": state, "draft": draft, "base": {"ref": base},
-                              "head": {"sha": sha}, "mergeable": mergeable}  # fmt: skip
+                              "head": {"sha": sha, "ref": f"branch-{number}"}, "mergeable": mergeable}  # fmt: skip
 
-    def run(self, run_id, status="in_progress", number=5, sha=SHA, base="develop", event="pull_request"):
+    def run(self, run_id, status="in_progress", number=5, sha=SHA, base="develop", event="pull_request",
+            attempt=1):  # fmt: skip
         self.runs.append({"id": run_id, "status": status, "event": event, "head_sha": sha, "html_url": f"url/{run_id}",
+                          "run_attempt": attempt, "branch": f"branch-{number}",
                           "display_title": f"#{number} into {base}: a title"})  # fmt: skip
 
     def status(self, state, description, minutes=0, sha=SHA):
@@ -63,15 +66,18 @@ class FakeGitHub:
             self.changes.append((verb, int(run_id)))
             run = next(r for r in self.runs if r["id"] == int(run_id))
             run["status"] = "completed" if verb == "cancel" else "queued"
+            if verb == "rerun":
+                self.on_rerun()
         elif tail.startswith("pulls/"):
             return json.dumps(self.pulls[int(tail.split("/")[1])])
         elif "/check-runs" in tail:
             return json.dumps({"check_runs": self.checks})
         elif "/statuses" in tail:
             return json.dumps(self.statuses.get(tail.split("/")[1], []))
-        elif "/runs?" in tail:
-            query = dict(q.split("=") for q in tail.split("?")[1].split("&"))
-            found = [r for r in self.runs if all(r[k] == query[k] for k in ("head_sha", "status") if k in query)]
+        elif tail.endswith("/runs") or "/runs?" in tail:
+            query = dict(q.split("=") for q in tail.split("?")[1].split("&")) if "?" in tail else fields
+            keys = {"head_sha", "status", "branch"} & set(query)
+            found = [r for r in self.runs if all(r[k] == query[k] for k in keys)]
             return json.dumps({"workflow_runs": found})
         else:
             raise AssertionError(f"unexpected call: {args}")
@@ -155,6 +161,47 @@ class ReleaseTest(Base):
         fs.release(5)
         self.assertEqual(self.hub.changes, [("status", "pending", fs.WAITING)])
 
+    def new_commit(self, status="in_progress", conclusion=None):
+        self.hub.pull(sha="b" * 40)
+        if not any(r["id"] == 9 for r in self.hub.runs):
+            self.hub.run(9, status, sha="b" * 40)
+            self.hub.runs[-1]["conclusion"] = conclusion
+
+    def test_no_restart_when_a_commit_came_in_while_waiting(self):
+        self.hub.pull()
+        self.hub.run(1, "in_progress")
+        self.hub.status("pending", "local tests by me")
+        with mock.patch.object(fs.time, "sleep", lambda _: self.new_commit()):
+            fs.release(5)
+        self.assertEqual(self.hub.changes, [("status", "pending", fs.WAITING)])
+
+    def test_no_restart_when_there_is_a_newer_run(self):
+        self.hub.pull()  # as if GitHub still named the old head
+        self.hub.run(1, "completed")
+        self.hub.run(9, "in_progress", sha="b" * 40)
+        self.assertFalse(fs.restart(SHA, 5))
+        self.assertEqual(self.hub.changes, [])
+
+    def test_commit_during_the_restart_keeps_its_own_run(self):
+        self.hub.pull()
+        self.hub.run(1, "completed")
+        self.hub.on_rerun = self.new_commit
+        self.assertFalse(fs.restart(SHA, 5))
+        self.assertEqual([c for c in self.hub.changes if c[0] != "status"], [("rerun", 1), ("cancel", 1)])
+
+    def test_commit_during_the_restart_gets_its_run_back_if_it_was_cancelled(self):
+        self.hub.pull()
+        self.hub.run(1, "completed")
+        self.hub.on_rerun = lambda: self.new_commit("completed", "cancelled")
+        self.assertFalse(fs.restart(SHA, 5))
+        self.assertEqual([c for c in self.hub.changes if c[0] != "status"], [("rerun", 1), ("cancel", 1), ("rerun", 9)])
+
+    def test_restarts_have_their_own_concurrency_group(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server-tests.yml"
+        group = workflow.read_text().split("concurrency:")[1].split("cancel-in-progress")[0]
+        self.assertIn("github.run_attempt > 1", group)
+        self.assertIn("github.run_id", group)
+
     def test_draft_is_not_restarted(self):
         self.hub.pull(draft=True)
         self.hub.run(1, "completed")
@@ -164,16 +211,25 @@ class ReleaseTest(Base):
 
 
 class GateTest(Base):
-    def gate(self, event="pull_request", base="develop"):
+    def gate(self, event="pull_request", base="develop", attempt=1):
         with tempfile.TemporaryDirectory() as folder:
             output = os.path.join(folder, "output")
             env = {"GITHUB_EVENT_NAME": event, "GITHUB_BASE_REF": base, "GITHUB_SHA": SHA, "HEAD_SHA": SHA,
-                   "GITHUB_OUTPUT": output}  # fmt: skip
+                   "PR_NUMBER": "5", "GITHUB_RUN_ATTEMPT": str(attempt), "GITHUB_OUTPUT": output}  # fmt: skip
             with mock.patch.dict(os.environ, env):
                 fs.gate()
             return Path(output).read_text()
 
+    def test_rerun_of_an_old_commit_is_not_tested(self):
+        self.hub.pull(sha="b" * 40)
+        self.assertEqual(self.gate(attempt=2), "run=false\n")
+        self.assertEqual(self.gate(attempt=2, base="main"), "run=true\n")
+        self.assertEqual(self.gate(), "run=true\n")
+        self.hub.pull()
+        self.assertEqual(self.gate(attempt=2), "run=true\n")
+
     def test_what_skips_the_tests(self):
+        self.hub.pull()
         cases = [
             (None, "true"),
             (("pending", "local tests by me", 89), "false"),
@@ -226,8 +282,10 @@ class ConcludeTest(Base):
     def test_red_when_a_test_is_missing(self):
         self.assertEqual(self.conclude("failure", gate="success", libraries="success", shards="success"), ["failure"])
 
-    def test_cancelled_skipped_or_partial_changes_nothing(self):
-        self.assertEqual(self.conclude("failure", gate="success", libraries="success", shards="cancelled"), [])
+    def test_red_when_a_job_ran_out_of_time(self):
+        self.assertEqual(self.conclude("failure", gate="success", libraries="success", shards="cancelled"), ["failure"])
+
+    def test_skipped_or_partial_changes_nothing(self):
         self.assertEqual(self.conclude("skipped", gate="success", libraries="skipped", shards="skipped"), [])
         self.assertEqual(self.conclude("success", gate="success", libraries="success", shards="skipped"), [])
 
@@ -248,9 +306,20 @@ class SweepTest(Base):
         self.hub.run(3, "in_progress", 3, "c" * 40)
         self.hub.run(4, "in_progress", 4, "d" * 40, base="main")
         self.hub.run(5, "in_progress", 1, event="push")  # a commit on main with a misleading title
-        self.hub.run(6, "queued", 6, "f" * 40)  # the PR has a newer head than this run
+        self.hub.run(6, "queued", 6, "f" * 40)  # the PR has a newer head: the push cancels this one
+        self.hub.run(7, "queued", 6, "f" * 40, attempt=2)  # but not a re-run
         fs.sweep()
-        self.assertCountEqual(self.hub.changes, [("cancel", 1), ("cancel", 2)])
+        self.assertCountEqual(self.hub.changes, [("cancel", 1), ("cancel", 2), ("cancel", 7)])
+
+    def test_reads_the_status_again_before_a_restart(self):
+        self.hub.pull()
+        self.hub.run(1, "completed")
+        self.hub.status("pending", "local tests by me", 91)
+        pulls = fs.open_pulls()
+        self.hub.status("pending", fs.RESTARTED)  # another sweep was faster
+        with mock.patch.object(fs, "open_pulls", lambda: pulls):
+            fs.sweep()
+        self.assertEqual(self.hub.changes, [])
 
     def test_waits_until_github_knows_whether_it_merges(self):
         self.hub.pull(mergeable="CONFLICTING")

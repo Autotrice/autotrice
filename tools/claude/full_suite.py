@@ -39,7 +39,7 @@ RUNS = f"{API}/actions/workflows/server-tests.yml/runs"
 EXPIRES = 90 * 60
 MAX_BASE_AGE = 3 * 60 * 60  # how long ago the develop commit under test may have been replaced by a newer one
 LOCAL = re.compile(r"local tests by ([\w ./-]{1,40}?)(?::|$)")
-WAITING = "GitHub has to start its run again"
+WAITING = "GitHub has to start its run again; if nothing happens, close and reopen the PR"
 RESTARTED = "GitHub started its run again"
 RESULTS = "full-suite.xml"
 
@@ -130,34 +130,65 @@ def cancel_runs(sha, number, why):
             cancel(run, why)
 
 
-def restart(sha, number, tries=13):
-    """Runs the newest run of the commit again. A new run can't be used: one made with GITHUB_TOKEN starts nothing."""
-    for attempt in range(tries):
-        runs = runs_of(sha, number)
-        if not runs or runs[0]["status"] == "completed":
-            break
-        if attempt + 1 < tries:
-            time.sleep(10)  # a cancelled run takes a moment to stop
-    if not runs or runs[0]["status"] != "completed":
-        print(f"::warning::#{number}: no finished run to start again; push a commit or reopen the PR.")
-        return False
+def newest_run(number, branch):
+    found = api(RUNS, "--method", "GET", "-f", "event=pull_request", "-f", f"branch={branch}", "-f", "per_page=100")
+    return max((r for r in found["workflow_runs"] if run_pr(r) == number), key=lambda r: r["id"], default=None)
+
+
+def rerun(run):
     try:
-        gh("api", "-X", "POST", f"{API}/actions/runs/{runs[0]['id']}/rerun")
+        gh("api", "-X", "POST", f"{API}/actions/runs/{run['id']}/rerun")
     except RuntimeError as error:
-        print(f"::warning::#{number}: {error}")
+        print(f"::warning::Run {run['id']} did not start again: {error}")
         return False
-    set_status(sha, "pending", RESTARTED, runs[0]["html_url"])
     return True
 
 
-def give_up(sha, number, draft=False):
+def restart(sha, number, tries=13):
+    """Runs the PR's newest run again, if it is for this commit and the PR still wants it.
+
+    A re-run and not a new run, because it tests the merge with develop, and pull_request runs can't be made by hand.
+    """
+    branch = api(f"pulls/{number}")["head"]["ref"]
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(10)  # a cancelled run takes a moment to stop
+        run = newest_run(number, branch)
+        pr = api(f"pulls/{number}")  # last, so that as little as possible can happen between this and the re-run
+        if pr["state"] != "open" or pr["base"]["ref"] != "develop" or pr["draft"] or pr["head"]["sha"] != sha:
+            print(f"#{number} is closed, a draft or has a newer commit; not starting a run for {sha[:10]}.")
+            return False
+        if not run or run["status"] == "completed" or run["head_sha"] != sha:
+            break
+    if not run or run["status"] != "completed" or run["head_sha"] != sha:
+        print(f"::warning::#{number}: no finished run for {sha[:10]} to start again; close and reopen the PR.")
+        return False
+    if not rerun(run):
+        return False
+    set_status(sha, "pending", RESTARTED, run["html_url"])
+
+    # A commit pushed just now has a run of its own. The re-run is in another concurrency group and its gate stops it,
+    # so it shouldn't do any harm. If the new run was cancelled all the same, nobody else would start it again.
+    pr = api(f"pulls/{number}")
+    if pr["head"]["sha"] == sha:
+        return True
+    cancel(run, f"#{number} has a newer commit")
+    for _ in range(4):
+        time.sleep(10)
+        newer = newest_run(number, branch)
+        if newer["status"] == "completed":
+            break
+    if newer["head_sha"] == pr["head"]["sha"] and newer.get("conclusion") == "cancelled":
+        if pr["state"] == "open" and not pr["draft"] and not statuses(newer["head_sha"]):
+            rerun(newer)
+    return False
+
+
+def give_up(sha, number):
     # First the status: as long as it is an announcement, the new run would skip its tests. If the run can't be
     # started now, the next sweep sees WAITING and tries again.
     set_status(sha, "pending", WAITING)
-    if draft:
-        print("The PR is a draft: GitHub tests it once it's ready for review.")
-    else:
-        restart(sha, number)
+    restart(sha, number)
 
 
 # --- The local run ---------------------------------------------------------------------------------------------
@@ -289,7 +320,7 @@ def release(number):
     pr = pull(number)
     if not announcer(next(iter(statuses(pr["head"]["sha"])), None)):
         raise Refused(f"no local run is announced for the head of #{number}")
-    give_up(pr["head"]["sha"], number, pr["draft"])
+    give_up(pr["head"]["sha"], number)
 
 
 def build_and_test(build_dir, command):
@@ -352,6 +383,10 @@ def needs_tests():
         return (False, "this commit has passed already") if passed else (True, "nightly run")
     if os.environ["GITHUB_EVENT_NAME"] != "pull_request" or os.environ["GITHUB_BASE_REF"] != "develop":
         return True, "only the run on GitHub counts here"
+    if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1:  # a first attempt is for the newest commit, or gets cancelled
+        pr = api(f"pulls/{os.environ['PR_NUMBER']}")
+        if pr["state"] != "open" or pr["head"]["sha"] != os.environ["HEAD_SHA"]:
+            return False, "the PR is closed or has a newer commit"
     last = next(iter(statuses(os.environ["HEAD_SHA"])), None)
     if is_live(last) or (last and last["state"] == "success" and LOCAL.match(last["description"] or "")):
         return False, last["description"]
@@ -369,16 +404,16 @@ def gate():
 
 
 def conclude():
-    """Sets the status after a run on GitHub. A cancelled or partial run leaves it as it is."""
+    """Sets the status after a run on GitHub. The workflow doesn't get here when the run was cancelled."""
     sha, url = os.environ["HEAD_SHA"], os.environ["RUN_URL"]
     results = {job["result"] for job in json.loads(os.environ["NEEDS"]).values()}
     if os.environ["VERIFIED"] == "success" and results == {"success"}:
         set_status(sha, "success", "run on GitHub: every test passed", url)
-    elif "failure" in results and "cancelled" not in results or results == {"success"}:
+    elif results & {"failure", "cancelled"} or results == {"success"}:  # GitHub cancels a job that hits its time limit
         if is_live(next(iter(statuses(sha)), None)):
             print("A local run is announced; it decides.")
         else:
-            set_status(sha, "failure", "run on GitHub: failed", url)
+            set_status(sha, "failure", "run on GitHub: failed or out of time", url)
     else:
         print(f"Not a complete run ({', '.join(sorted(results))}); the status stays as it is.")
 
@@ -397,8 +432,18 @@ def open_pulls():
     return found
 
 
+def left_behind(status):
+    """Whether a local run died without a result, or the run on GitHub could not be started again after one."""
+    if announcer(status):
+        return not is_live(status)
+    return bool(status) and status["state"].lower() == "pending" and status["description"] == WAITING
+
+
 def sweep(tries=7):
-    """After a push to develop: stops runs that can't matter any more and restarts what a dead local run left."""
+    """Stops runs that can't matter any more and restarts what a dead local run left.
+
+    Two sweeps at once do no harm: GitHub refuses to cancel or re-run a run twice, and the status is read again first.
+    """
     # The runs before the PRs: then a PR that isn't among the open ones was closed, not just opened.
     active = {}
     for status in ("queued", "in_progress", "pending", "waiting", "requested"):
@@ -422,15 +467,16 @@ def sweep(tries=7):
             cancel(item, f"#{run_pr(item)} is merged or closed")
         elif pr["mergeable"] == "CONFLICTING" and pr["headRefOid"] == item["head_sha"]:
             cancel(item, f"#{pr['number']} conflicts with develop and needs new commits")
+        elif item["run_attempt"] > 1 and pr["headRefOid"] != item["head_sha"]:  # a push cancels only first attempts
+            cancel(item, f"#{pr['number']} has a newer commit")
 
     for number, pr in pulls.items():
-        status = pr["status"]
-        expired = announcer(status) and not is_live(status)
-        waiting = status and status["state"].lower() == "pending" and status["description"] == WAITING
-        if not (expired or waiting) or pr["isDraft"] or pr["mergeable"] == "CONFLICTING" or number in numbers:
+        if pr["isDraft"] or pr["mergeable"] == "CONFLICTING" or number in numbers or not left_behind(pr["status"]):
             continue
-        print(f"#{number}: {'the local run never reported' if expired else 'its run is still to be restarted'}")
-        give_up(pr["headRefOid"], number)
+        sha = pr["headRefOid"]
+        if left_behind(next(iter(statuses(sha)), None)):
+            print(f"#{number}: the local run never reported, or its run is still to be started again")
+            give_up(sha, number)
 
 
 def main():
