@@ -13,6 +13,7 @@
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_mana.h"
+#include "server_mill_cost.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -814,14 +815,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     {
         // t8-1042: `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
-        int millCost = 0;
-        for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
-            if (part.kind == QLatin1String("Mill") && !part.amountIsX) {
-                millCost += part.amount;
-            }
-        }
-        const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
-        if (millCost > 0 && (!deck || deck->getCards().size() < millCost)) {
+        const int millCost = serverrules::millCostOf(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
+        if (millCost > 0 && serverrules::millableCards(player) < millCost) {
             return refused(result,
                            QStringLiteral("%1 can't be activated: your library has fewer than %2 cards to mill")
                                .arg(source->getName())
