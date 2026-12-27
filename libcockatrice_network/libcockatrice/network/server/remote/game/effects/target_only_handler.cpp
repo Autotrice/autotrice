@@ -174,7 +174,7 @@ public:
                     continue;
                 }
                 EndOfTurnBuff buff;
-                buff.sourceName = ctx.spell->getName();
+                buff.sourceName = ctx.sourceLabel();
                 buff.targetPlayerId = holder->getPlayerId();
                 buff.targetCardId = each.card->getId();
                 buff.addStatics = names;

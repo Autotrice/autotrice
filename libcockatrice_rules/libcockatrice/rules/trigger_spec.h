@@ -427,6 +427,9 @@ struct TriggerSpec
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     /// TapsForMana: `Produced$ Chosen` / `ChosenColor`: the tap must have added the colour the trigger's source chose.
     bool producedChosen = false;
+    /// ManaAdded: `ValidSA$` names the ability that added the mana: 1 a mana ability, -1 `!ManaAbility` (a
+    /// stack-resolved Mana effect), 0 either. TapsForMana is always a mana ability.
+    int manaAbilityFilter = 0;
     /// SpellCast / AbilityActivated triggers: `TargetsValid$`, judged against each target as it is chosen.
     TargetsFilter targetsValid;
     bool hasTargetsValid = false;

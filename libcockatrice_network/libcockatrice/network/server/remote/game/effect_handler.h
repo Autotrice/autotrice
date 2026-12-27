@@ -353,6 +353,10 @@ struct EffectPlanContext
     /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
     /// says "if you can't, you lose the game": declining isn't allowed).
     bool mandatoryGameLoss = false;
+
+    /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
+    /// no spell or it is face down (its real name must not reach other players).
+    QString sourceLabel() const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.

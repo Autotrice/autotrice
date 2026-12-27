@@ -26,6 +26,7 @@
 #include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -248,17 +249,7 @@ public:
             if (!nonland || !table) {
                 return;
             }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CreateTokens;
-            step.playerId = controller->getPlayerId();
-            for (int i = 0; i < tokens; ++i) {
-                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-                Server_Card *token =
-                    controller->createTokenCard(table, {look.name, QString(), kSoldierScript, look.types}, x, look.row,
-                                                look.annotation, true, ges, false, look.color, look.pt);
-                step.createdTokenIds.append(token->getId());
-            }
-            undoSteps.append(step);
+            effecthandlers::createTokens(ges, controller, table, look, kSoldierScript, tokens, &undoSteps);
             return;
         }
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;

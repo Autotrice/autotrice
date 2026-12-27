@@ -422,9 +422,7 @@ public:
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         const bool shuffleOnlyWhenNoneFound =
             link.param(QStringLiteral("ShuffleCondition")).trimmed() == QLatin1String("NoneFound");
-        const auto isTrue = [&link](const char *key) {
-            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
-        };
+        const auto isTrue = [&link](const char *key) { return link.flag(QString::fromLatin1(key)); };
         result.keepRest = isTrue("NoMoveRevealed");
         // Without a FoundDestination$ a NoMoveRevealed$ dig moves nothing at all: the found card stays in the library.
         // NoMoveFound$ keeps the found card in the library while the rest still moves.

@@ -10,6 +10,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -59,16 +60,15 @@ public:
         undoStep.kind = ResolveUndoStep::CreateTokens;
         undoStep.playerId = caster->getPlayerId();
         for (const Batch &batch : batches) {
-            for (int i = 0; i < batch.amount; ++i) {
-                const rules::TokenAppearance &look = batch.look;
-                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-                Server_Card *token =
-                    caster->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
-                                            look.annotation, true, ges, false, look.color, look.pt);
+            QList<ResolveUndoStep> made;
+            for (Server_Card *token :
+                 effecthandlers::createTokens(ges, caster, table, batch.look, batch.script, batch.amount, &made)) {
                 if (tapped) {
                     mutators::setCardTapped(caster, ges, token->getId(), true, false);
                 }
-                undoStep.createdTokenIds.append(token->getId());
+            }
+            for (const ResolveUndoStep &step : made) {
+                undoStep.createdTokenIds.append(step.createdTokenIds);
             }
         }
         if (!undoStep.createdTokenIds.isEmpty()) {

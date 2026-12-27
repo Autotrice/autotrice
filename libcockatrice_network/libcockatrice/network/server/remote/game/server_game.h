@@ -1006,7 +1006,9 @@ public:
     }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
-    void noteTappedForMana(QObject *card, int playerId, const QString &produced);
+    /// @p nonManaAbility: a stack-resolved Mana effect of a non-mana ability added it (ManaAdded `!ManaAbility`); the
+    /// event's letters then end with '*'.
+    void noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility = false);
     /// Remembers that the player @p playerId became the target of a spell or ability @p sourceCard on a stack that
     /// @p sourceControllerId controls (BecomesTarget with `ValidTarget$ You`). Nothing when automation is off.
     void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);

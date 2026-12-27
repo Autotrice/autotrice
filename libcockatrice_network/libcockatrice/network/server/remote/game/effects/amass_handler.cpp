@@ -13,6 +13,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -73,16 +74,9 @@ public:
                 return; // it left since the question was asked: skip, never refuse
             }
         } else {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            army = caster->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
-                                           look.annotation, true, ges, false, look.color, look.pt);
+            army = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);
             created = true;
             made = army;
-            ResolveUndoStep tokenStep;
-            tokenStep.kind = ResolveUndoStep::CreateTokens;
-            tokenStep.playerId = caster->getPlayerId();
-            tokenStep.createdTokenIds.append(army->getId());
-            undoSteps.append(tokenStep);
         }
         const QString type = QStringLiteral("+1/+1");
         const int counterId = army->counterIdForType(type);
