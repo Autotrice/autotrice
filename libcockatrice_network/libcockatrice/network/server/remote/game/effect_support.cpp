@@ -5903,6 +5903,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     if (victimCard) {
         event.damagedCard = victimCard;
         event.damagedZoneChanges = victimCard->getZoneChanges();
+        event.damagedMarkedAtEvent = victimCard->getDamage();
         event.damagedFacts = serverrules::factsOf(library, victimCard, false);
     } else {
         event.damageToPlayer = true;
@@ -5985,8 +5986,86 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
                                                      }));
     };
     events.erase(std::remove_if(events.begin(), events.end(), unnamed), events.end());
+    // CR 120.4a: damage beyond what a creature's toughness takes is excess. The marked damage is on the creature by
+    // now, so what this deal added past its toughness is the excess; a second hit on the same creature in the batch
+    // only counts what the first left over. The excess is its own event (`excessDamage`), seen only by ExcessDamage
+    // watchers and never tallied as damage again.
+    QList<TriggerEvent> excessEvents;
+    const auto hasWatcher = [game]() {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (!library) {
+            return false;
+        }
+        for (Server_Player *owner : serverrules::livePlayers(game)) {
+            const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = serverrules::faceOf(*library, card);
+                if (face &&
+                    std::any_of(face->triggers.cbegin(), face->triggers.cend(),
+                                [](const rules::ScriptAbility &t) { return t.api == QLatin1String("ExcessDamage"); })) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    QHash<const QObject *, int> batchDamage; // per damaged creature: this deal's damage, then what is left to place
+    for (const TriggerEvent &event : events) {
+        if (!event.damageToPlayer && event.damagedCard && event.eventAmount > 0 && event.damagedFacts.powerKnown) {
+            batchDamage[event.damagedCard.data()] += event.eventAmount;
+        }
+    }
+    // The marked damage once this deal is in: the card's own count, unless it died meanwhile (a death clears it),
+    // then the largest count an event saw.
+    QHash<const QObject *, int> marked;
+    for (const TriggerEvent &event : events) {
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.damageToPlayer || !victim) {
+            continue;
+        }
+        int &best = marked[victim];
+        best = qMax(best, event.damagedMarkedAtEvent);
+        if (victim->getZoneChanges() == event.damagedZoneChanges) {
+            best = qMax(best, victim->getDamage());
+        }
+    }
+    QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
+    for (const TriggerEvent &event : events) {
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || event.excessDamage) {
+            continue;
+        }
+        if (!event.damagedFacts.powerKnown) {
+            // The excess can't be judged without the toughness, so an ExcessDamage watcher would silently miss it:
+            // report it, but only when such a watcher is actually in play and the victim is a creature.
+            if (!hasWatcher() || !event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
+                continue;
+            }
+            gaplog::recordGap(
+                game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
+                QStringLiteral("ExcessDamage"),
+                QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(victim->getName()),
+                QStringLiteral("offerDamage"));
+            continue;
+        }
+        const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
+        const int room = qMax(0, event.damagedFacts.toughness - before);
+        placed[victim] += event.eventAmount;
+        const int excess = event.eventAmount - qMin(event.eventAmount, room);
+        if (excess > 0) {
+            TriggerEvent extra = event;
+            extra.excessDamage = true;
+            extra.eventAmount = excess;
+            excessEvents.append(extra);
+        }
+    }
     for (TriggerEvent &event : events) {
         event.damageBatch = 1; // one simultaneous deal
+    }
+    for (TriggerEvent &event : excessEvents) {
+        event.damageBatch = 1;
+        events.append(event);
     }
     ::offerTriggers(game, events, ges, &created);
     return created;
