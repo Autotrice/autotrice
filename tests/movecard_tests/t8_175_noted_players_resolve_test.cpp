@@ -546,6 +546,13 @@ TEST_F(NotedPlayersResolveTest, CeremonyBothMoneyGivesEachPickerOneTreasureAndTh
         << "one per pass; a pass does not inherit the previous pass's players";
     EXPECT_EQ(countNamed(players[1], "Treasure"), 1);
     EXPECT_EQ(countNamed(players[2], "Treasure"), 1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    for (Server_Player *player : players) {
+        EXPECT_EQ(countNamed(player, "Treasure"), 0) << "undo takes back every pass's token";
+    }
+    EXPECT_TRUE(noted("Money").isEmpty());
 }
 
 TEST_F(NotedPlayersResolveTest, CeremonySecretsDrawsForTheCasterAndThePicker)
@@ -580,6 +587,14 @@ TEST_F(NotedPlayersResolveTest, CeremonyNobodyPicksANameAndNothingHappens)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Player *player : players) {
+        EXPECT_EQ(countNamed(player, "Treasure"), 0);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand0);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     for (Server_Player *player : players) {
         EXPECT_EQ(countNamed(player, "Treasure"), 0);
     }

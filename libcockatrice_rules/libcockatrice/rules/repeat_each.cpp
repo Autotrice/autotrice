@@ -1612,8 +1612,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
                  .arg(players.isEmpty() ? QStringLiteral("missing") : players);
     }
+    // The one read of the raw `ClearRememberedBeforeLoop` string: the checks below and the resolver use the field.
+    plan.clearRememberedBeforeLoop =
+        link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True");
     if (link.has(QStringLiteral("ClearRememberedBeforeLoop")) &&
-        (link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() != QLatin1String("True") ||
+        (!plan.clearRememberedBeforeLoop ||
          plan.over != Over::Players ||
          (link.kind == QLatin1String("DB") && !plan.fromNoted && !plan.fromImprintedOwners) ||
          (!plan.fromNoted && !plan.fromImprintedOwners && players != QLatin1String("Player") &&
@@ -1748,8 +1751,6 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     // what it remembered at its end, so `Remembered` in the body names every player the pass holds (pass player and
     // caster) rather than the pass player alone.
     bool passRemembersPlayers = false;
-    plan.clearRememberedBeforeLoop =
-        link.param(QStringLiteral("ClearRememberedBeforeLoop")).trimmed() == QLatin1String("True");
     // Only the noted splice clears the set around each pass, so any other player pass stays as it was.
     if (plan.over == Over::Players && plan.clearRememberedBeforeLoop) {
         QSet<QString> walked;
@@ -1822,13 +1823,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // subject and the parameter stays as written. A trigger's Execute runs later with its own memory:
                 // the trigger family check reads the objects it carries. Any other remembered word keeps the old
                 // refusal below.
-                // t8-978: the pass-remembers-players rules sit ahead of every branch below that accepts a `Remembered`
-                // read (the card and chooser branches), so none of them can plan a read of the pass player-plus-caster
-                // set.
             } else if (passRemembersPlayers &&
                        ((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
                         (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
                        value.trimmed() == QLatin1String("Remembered")) {
+                // t8-978: this and the passRemembersPlayers rules below sit ahead of every branch after them that accepts
+                // a `Remembered` read (the card and chooser branches), so none of them can plan a read of the pass
+                // player-plus-caster set.
                 // t8-978: left as written: the resolver reads every player the pass remembered (see above).
             } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
                        key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {

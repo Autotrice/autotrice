@@ -12111,6 +12111,9 @@ QString runResolveSegment(SegmentContext &seg,
         QList<Server_Card *> savedChosen;
         bool chosenNarrowed = false;
         bool savedProduced = false;
+        /// The remembered amount a player pass cleared (`clearSaved`), put back when the pass ends.
+        std::optional<int> savedAmount;
+        bool amountCleared = false;
         /// The loop had `ClearRemembered$ True`: the subject list was taken, so the pass starts from an empty memory
         /// and puts an empty one back afterwards.
         bool clearSaved = false;
@@ -12204,8 +12207,13 @@ QString runResolveSegment(SegmentContext &seg,
                     // A RememberAll that found nothing still produced a known (empty) set: keep that knowledge.
                     remembered.produced = savedProduced || remembered.producedExplicitly;
                 }
+                if (amountCleared) {
+                    remembered.amount = savedAmount;
+                }
                 savedPlayers.clear();
             }
+            amountCleared = false;
+            savedAmount.reset();
             playerSubject = nullptr;
             playerAdded = false;
         }
@@ -12245,6 +12253,8 @@ QString runResolveSegment(SegmentContext &seg,
             savedCards = clearSaved ? QList<Server_Card *>() : remembered.cards;
             savedProduced = clearSaved ? false : remembered.produced;
             if (clearSaved) {
+                savedAmount = remembered.amount;
+                amountCleared = true;
                 remembered.amount.reset();
             }
             savedPlayers = remembered.players;
@@ -12611,7 +12621,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!spliced.isEmpty()) {
                 seg.repeatPassPlayers[group] = passPlayers;
-                if (plan.clearRememberedBeforeLoop) {
+                if (plan.fromNoted && plan.clearRememberedBeforeLoop) {
                     seg.repeatPassClear.insert(group); // each pass starts and ends with its own players only
                 }
             } else {
