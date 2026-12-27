@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cost_modifier.h"
 
+#include "line_filters.h"
+
 #include <QSet>
 
 namespace rules
@@ -315,8 +317,11 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // `ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource` (Elite Spellbinder, Zero): the spell is the remembered
     // card, cast through a play permission. The permission half is a fact of the cast, so it is read as the spell
     // selector `Spell.MayPlaySource` the pricing seam already answers; the card half stays in ValidCard.
-    QString validCardParam =
-        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    // `Affected$ Card.Self` without a ValidCard$ says the same (Hurkyl's Final Meditation).
+    QString validCardParam = LineFilters::cardsNamed(ability);
+    if (validCardParam.isEmpty()) {
+        validCardParam = QStringLiteral("Card");
+    }
     {
         static const QString permission = QStringLiteral("CastSa Spell.MayPlaySource");
         if (!validCardParam.contains(QLatin1Char(',')) && validCardParam.contains(permission)) {
