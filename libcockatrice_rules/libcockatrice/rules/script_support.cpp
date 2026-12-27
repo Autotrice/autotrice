@@ -5787,8 +5787,7 @@ void checkChain(const CardFace &face,
             !flow.insideSpellCast &&
             // The dying card is judged in the zone it ends in when the effect applies, by the zone `ForgetOnMoved$`
             // watches: a dies trigger whose effect does not watch exile has nothing to keep it to.
-            !(flow.insideDies &&
-              ability.param(QStringLiteral("ForgetOnMoved")).trimmed() == QLatin1String("Exile"))) {
+            !(flow.insideDies && ability.param(QStringLiteral("ForgetOnMoved")).trimmed() == QLatin1String("Exile"))) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
         // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.

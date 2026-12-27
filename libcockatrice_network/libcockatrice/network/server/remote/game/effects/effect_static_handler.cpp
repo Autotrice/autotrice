@@ -1332,8 +1332,7 @@ public:
                     }
                     cards.append(moved);
                 } else {
-                    if (!spell || !spell->getZone() ||
-                        spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                    if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                         return QStringLiteral(
                             "the spell this effect remembers is no longer on the stack; apply it by hand");
                     }

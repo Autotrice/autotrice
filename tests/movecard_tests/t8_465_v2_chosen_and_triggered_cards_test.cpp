@@ -26,11 +26,11 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -372,7 +372,8 @@ TEST_F(ChosenAndTriggeredTest, LuciusExilesItselfAndReturnsWhenTheTargetLeaves)
 
     // The targeted creature leaves the battlefield: Lucius comes back under its owner's control.
     move(players[1], bear, ZoneNames::TABLE, players[1], ZoneNames::GRAVE);
-    // The trigger's controller is the controller of the creature that left (TriggerController$ TriggeredCardController).
+    // The trigger's controller is the controller of the creature that left (TriggerController$
+    // TriggeredCardController).
     offer = offerOn(players[1]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[1], offer), Response::RespOk);
