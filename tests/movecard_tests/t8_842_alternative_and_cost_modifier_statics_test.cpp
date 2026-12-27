@@ -115,6 +115,10 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ CutOne\n"
               "SVar:CutOne:Mode$ ReduceCost | ValidCard$ Instant.YouCtrl | Type$ Spell | Amount$ 1 | "
               "EffectZone$ Battlefield\n"},
+    // Kaervek's Torch shape: while on the stack, spells that target it cost {2} more.
+    {"torch", "Name:Test Torch\nManaCost:X R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"
+              "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Player | Amount$ 2 | EffectZone$ Stack | "
+              "ValidTarget$ Card.Self\n"},
     {"frog", "Name:Test Frog\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Animate | ValidTgts$ Creature | RemoveAllAbilities$ True | Power$ 1 | Toughness$ 1\n"},
 };
@@ -123,7 +127,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You",
-                             "Test Fist", "Test Giver", "Test Frog"}) {
+                             "Test Fist", "Test Giver", "Test Frog", "Test Torch"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -314,6 +318,20 @@ TEST_F(T8842Game, GrantedCostStaticStopsWhenTheReceiverLosesAllAbilities)
     GameEventStorage ges2;
     ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc2, ges2), Response::RespOk);
     EXPECT_EQ(price(players[0], charm), "2 W") << "undo restores the grant";
+}
+
+// Kaervek's Torch: a cost raise on a stack card applies to a spell that targets it, and only while it is on the stack.
+TEST_F(T8842Game, StackCardCostRaiseAppliesToSpellsTargetingIt)
+{
+    startGame();
+    Server_Card *torch = put(players[0], "Test Torch", ZoneNames::STACK);
+    Server_Card *spell = put(players[1], "Test Charm", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(players[1], spell, torch), Response::RespOk);
+    EXPECT_EQ(price(players[1], spell), "5 W");
+    Server_Card *other = put(players[1], "Test Sorcery", ZoneNames::STACK);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_EQ(aimAt(players[1], other, bear), Response::RespOk);
+    EXPECT_EQ(price(players[1], other), "3 W") << "a spell aimed elsewhere is not taxed";
 }
 
 // Battlefield Thaumaturge: only a target that is a creature on the battlefield counts.

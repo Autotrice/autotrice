@@ -5442,11 +5442,13 @@ CostChanges costChanges(Server_Game *game,
         }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND, ZoneNames::STACK}) {
             Server_CardZone *zone = other->getZones().value(zoneName, nullptr);
             if (!zone) {
                 continue;
             }
+            // STACK-COST-STATICS: a spell on the stack carries its statics too (Kaervek's Torch's `EffectZone$ Stack`
+            // raise); each is gated by its own EffectZone, so a battlefield-only line stays quiet there.
             for (const Server_Card *card : zone->getCards()) {
                 if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;

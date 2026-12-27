@@ -2529,7 +2529,7 @@ void checkParams(const ScriptAbility &ability,
                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
                                            loneParentTarget) ||
 
-               // DealDamage also takes the damaged permanent (deal_damage_arm.cpp), not only a damaged player.
+               // DealDamage also takes the damaged permanent (deal_damage_handler.cpp), not only a damaged player.
                (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
                 triggerScope.hasTriggeredTargetCard) ||
                // DRAW-TARGETED-AND-YOU: "you and target opponent each draw"; the targeted player and the caster.
