@@ -462,7 +462,7 @@ TEST_F(DiceCoinsTest, BlankLineIsASupportedLinkWithNoEffectThatKeepsTheChainRunn
         QStringList{});
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ BlankLine | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("BlankLine")), nullptr);
-    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[7][1]).faces.first()).abilities) {
+    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[6][1]).faces.first()).abilities) {
         EXPECT_EQ(ability.reasons, QStringList{});
     }
     startGame();

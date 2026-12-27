@@ -4653,7 +4653,7 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
 }
 
 /// t8-995b (CR 608.2c): @p link asks its question when the chain runs, not while it is planned: a library, hand or
-/// graveyard pick, a chosen Discard or Sacrifice, a GenericChoice or a move the player is asked about once the card is
+/// graveyard pick, a chosen Discard or Sacrifice, a Scry or Surveil, a GenericChoice or a move the player is asked about once the card is
 /// shown.
 bool asksAtResolveTime(const rules::ScriptAbility &earlier, const QMap<QString, QString> &svars)
 {
@@ -4664,7 +4664,8 @@ bool asksAtResolveTime(const rules::ScriptAbility &earlier, const QMap<QString, 
                earlier.has(QStringLiteral("ChangeType")) && !earlier.has(QStringLiteral("Defined")) &&
                !earlier.has(QStringLiteral("ValidTgts"));
     }
-    return rules::pausedPick(earlier, &svars) || earlier.api == QLatin1String("GenericChoice") ||
+    return rules::pausedPick(earlier, &svars) || earlier.api == QLatin1String("Scry") ||
+           earlier.api == QLatin1String("Surveil") || earlier.api == QLatin1String("GenericChoice") ||
            rules::asksExiledCardMove(earlier);
 }
 

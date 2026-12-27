@@ -120,6 +120,10 @@ const char *kScripts[][2] = {
      "TgtChoose | SubAbility$ DBVote\nSVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ "
      "GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | "
      "LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"scryvote",
+     "Name:Test Scry Vote\nManaCost:B\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBVote\nSVar:DBVote:DB$ "
+     "Vote | Defined$ Player | Choices$ DBGain,DBLose\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | "
+     "SpellDescription$ Gain\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
     {"poll", "Name:Test Poll\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBGain,DBLose\n"
              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Gain\nSVar:DBLose:DB$ "
              "LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
@@ -134,6 +138,7 @@ std::string makeDeck()
     deck.addCard("Test Path Grave", "main");
     deck.addCard("Test Two Votes", "main");
     deck.addCard("Test Discard Vote", "main");
+    deck.addCard("Test Scry Vote", "main");
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -400,6 +405,16 @@ TEST_F(T8995bVoteChainOrderTest, ADiscardPickIsAskedBeforeTheVote)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(isVote(game->getPendingResolve()));
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1) << "the discard has run";
+}
+
+TEST_F(T8995bVoteChainOrderTest, AScryIsAskedBeforeTheVote)
+{
+    startGame();
+    CAST(spell, "Test Scry Vote", players[0]);
+    GameEventStorage ges, picked;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(isVote(game->getPendingResolve())) << "the scry comes first, in text order (CR 608.2c)";
 }
 
 TEST_F(T8995bVoteChainOrderTest, AVoteThatCannotWaitForTheSearchIsRefusedNotAskedFirst)
