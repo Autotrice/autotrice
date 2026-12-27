@@ -51,7 +51,7 @@ Clone a shallow sparse checkout (~25 MB, ~34.5k card scripts + 864 token scripts
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git forge-cards
-cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts
+cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts forge-gui/res/editions
 ```
 
 Point Servatrice at those directories in `servatrice.ini` (see [servatrice/servatrice.ini.example](servatrice/servatrice.ini.example)):

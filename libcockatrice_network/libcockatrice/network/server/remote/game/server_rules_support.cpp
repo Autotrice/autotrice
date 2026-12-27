@@ -3435,7 +3435,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.name = effectName;
             } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
                 facts.nameKnown = true;
-                facts.name = card->getName();
+                facts.name = library.realName(card->getName()); // a printing's alternate title is not another card
                 facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
             }
             // The script facts are those of the card's own script: the name an effect gives it is never looked up.

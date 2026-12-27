@@ -443,6 +443,12 @@ forge_cardsfolder=
 ; forge_cardsfolder. Add it to a sparse checkout with: git sparse-checkout add forge-gui/res/tokenscripts
 ;forge_tokenscripts=
 
+; Folder of Forge edition files (forge-gui/res/editions), read the same way for the alternate titles cards were printed
+; with ("Sisters of the Undead" is Olivia, Crimson Bride). Without it a deck card with such a title has no script.
+; Default: the "editions" folder next to forge_cardsfolder. Add it to a sparse checkout with:
+; git sparse-checkout add forge-gui/res/editions
+;forge_editions=
+
 ; Flood caps for offered card triggers in "Automate card effects" games. A command offers at most
 ; trigger_cap_per_command triggers, and a player never has more than trigger_cap_per_player pending offers. Triggers
 ; over the cap are not offered and the game log says how many were left to resolve by hand.

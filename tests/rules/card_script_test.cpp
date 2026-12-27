@@ -2779,6 +2779,41 @@ TEST(CardScriptLibrary, JoinedNameUsesCopyFaceFromForAnUnnamedBackFace)
     EXPECT_EQ(own.script->faces[0].name, "Test Return");
 }
 
+// #4302: a printing's alternate title reaches the card's script.
+TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
+{
+    CardScriptLibrary library;
+    library.addScript("bride", "Name:Test Bride\nManaCost:4 B R\nTypes:Legendary Creature Vampire\nPT:3/4\n");
+    library.addScript("groom", "Name:Test Groom\nManaCost:2 W B\nTypes:Creature Vampire\nPT:4/4\n"
+                               "AlternateMode:DoubleFaced\nALTERNATE\nName:Test Coffin\nTypes:Artifact\n");
+    library.addScript("hunter", "Name:Test Hunter\nVariant:UniversesWithin:FlavorName:Test Stalker\nManaCost:1 B\n"
+                                "Types:Creature Human\nPT:2/2\n");
+    EXPECT_FALSE(library.find("Test Sisters"));
+    library.addEdition("[cards]\n"
+                       "12 R Test Hunter @Some Artist\n"
+                       "343 M Test Bride @Some Artist ${\"flavorName\": \"Test Sisters\"}\n"
+                       "341★ R Test Groom @Some Artist ${\"flavorName\": \"Test Count // Test Casket\"}\n"
+                       "5 C Test Bride @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
+                       "6 C Test Hunter @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
+                       "7 C Test Hunter @Some Artist ${\"flavorName\": \"Test Bride\"}\n"
+                       "8 C Test Missing @Some Artist ${\"flavorName\": \"Test Nobody\"}\n");
+    const auto nameOf = [&library](const char *name) {
+        const auto lookup = library.find(name);
+        return lookup && lookup.face >= 0 ? lookup.script->faces[lookup.face].name : QString();
+    };
+    EXPECT_EQ(nameOf("test sisters"), "Test Bride");
+    EXPECT_EQ(nameOf("Test Stalker"), "Test Hunter"); // from the script's own Variant line
+    EXPECT_EQ(nameOf("Test Count // Test Casket"), "Test Groom");
+    EXPECT_EQ(nameOf("Test Count"), "Test Groom");
+    EXPECT_EQ(nameOf("Test Casket"), "Test Coffin");
+    EXPECT_EQ(nameOf("Test Bride"), "Test Bride"); // a card's own name always wins
+    EXPECT_FALSE(library.find("Test Shared"));     // two cards share it
+    EXPECT_FALSE(library.find("Test Nobody"));
+    EXPECT_EQ(library.realName("Test Sisters"), "Test Bride");
+    EXPECT_EQ(library.realName("Test Bride"), "Test Bride");
+    EXPECT_EQ(library.realName("Test Shared"), "Test Shared");
+}
+
 TEST(CardScriptLibrary, JoinedNameNeverReplacesASplitCardOrAnotherCard)
 {
     CardScriptLibrary library;

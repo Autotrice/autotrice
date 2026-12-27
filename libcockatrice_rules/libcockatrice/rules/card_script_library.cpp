@@ -5,6 +5,8 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutexLocker>
 #include <QRegularExpression>
 #include <algorithm>
@@ -226,7 +228,8 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     QStringList landSubtypes;
     QStringList nonLandSubtypes;
     QString mode;
-    QList<FaceStub> stubs; ///< Q3c: the type line and mana cost of each face
+    QList<QPair<QString, QString>> flavorNames; ///< (face name, alternate name) of each FlavorName variant
+    QList<FaceStub> stubs;                      ///< Q3c: the type line and mana cost of each face
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
         if (line == QLatin1String("ALTERNATE") || line.startsWith(QLatin1String("SPECIALIZE:"))) {
@@ -236,6 +239,13 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
             faceNames.append(names.last());
             faceNamed = true;
             stubs.append(FaceStub{names.last(), {}, {}}); // named: a bare brace list is ambiguous on GCC 16
+        } else if (line.startsWith(QLatin1String("Variant:"))) {
+            // `Variant:UniversesWithin:FlavorName:Brako, Heartless Hunter`: another printed name of this face.
+            static const QLatin1String flavor(":FlavorName:");
+            const int at = int(line.indexOf(flavor));
+            if (at >= 0 && !names.isEmpty()) {
+                flavorNames.append({names.last(), line.mid(at + flavor.size()).trimmed()});
+            }
         } else if (line.startsWith(QLatin1String("CopyFaceFrom:"))) {
             if (!faceNamed) {
                 faceNames.append(line.mid(13).trimmed());
@@ -313,6 +323,99 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
         // replaces a card's own name.
         add(faceNames[0] + QStringLiteral(" // ") + faceNames[1], {path, faceNames[0]}, false);
     }
+    for (const auto &[faceName, flavorName] : flavorNames) {
+        addAlternateName(flavorName, {path, faceName});
+    }
+}
+
+void CardScriptLibrary::addAlternateName(const QString &alternate, const Entry &entry)
+{
+    const QString folded = foldName(alternate);
+    if (folded.isEmpty()) {
+        return;
+    }
+    const auto it = byAlternateName.find(folded);
+    if (it == byAlternateName.end()) {
+        byAlternateName.insert(folded, entry);
+    } else if (it->path != entry.path || it->faceName != entry.faceName) {
+        *it = Entry(); // two cards share it: better unknown than the wrong card
+    }
+}
+
+int CardScriptLibrary::indexEditions(const QString &folder)
+{
+    QDirIterator it(folder, {QStringLiteral("*.txt")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        addEdition(readFile(it.next()));
+    }
+    QMutexLocker locker(&mutex);
+    return static_cast<int>(byAlternateName.size());
+}
+
+void CardScriptLibrary::addEdition(const QString &text)
+{
+    // `<collector number> <rarity> <card name> @<artist> ${<json>}`; the number, rarity and artist may be missing.
+    static const QRegularExpression cardLine(QStringLiteral("^(?:\\S*\\d\\S*\\s+)?(?:[A-Z]\\s+)?(.+?)(?:\\s+@.*)?$"));
+    static const QString joiner = QStringLiteral(" // ");
+    for (const QString &raw : text.split(QLatin1Char('\n'))) {
+        if (!raw.contains(QLatin1String("flavorName"))) {
+            continue;
+        }
+        const int extra = int(raw.indexOf(QLatin1String("${")));
+        if (extra < 0) {
+            continue;
+        }
+        const QString flavorName = QJsonDocument::fromJson(raw.mid(extra + 1).trimmed().toUtf8())
+                                       .object()
+                                       .value(QStringLiteral("flavorName"))
+                                       .toString()
+                                       .trimmed();
+        const auto match = cardLine.match(raw.left(extra).trimmed());
+        if (flavorName.isEmpty() || !match.hasMatch()) {
+            continue;
+        }
+        const QString name = match.captured(1).trimmed();
+        Entry entry;
+        {
+            QMutexLocker locker(&mutex);
+            const auto known = byFoldedName.constFind(foldName(name));
+            if (known == byFoldedName.constEnd()) {
+                continue; // a token, or a card without a script
+            }
+            entry = known.value();
+        }
+        // "Dracula the Voyager // Casket of Native Earth": the joined name, and each face's own.
+        const QStringList halves = flavorName.split(joiner);
+        QStringList faceNames;
+        if (halves.size() == 2) {
+            for (const CardFace &face : load(entry.path)->faces) {
+                faceNames.append(face.name);
+            }
+        }
+        QMutexLocker locker(&mutex);
+        addAlternateName(flavorName, entry);
+        if (faceNames.size() == 2) {
+            addAlternateName(halves[0].trimmed(), {entry.path, faceNames[0]});
+            addAlternateName(halves[1].trimmed(), {entry.path, faceNames[1]});
+        }
+    }
+}
+
+QString CardScriptLibrary::realName(const QString &name) const
+{
+    Entry entry;
+    {
+        QMutexLocker locker(&mutex);
+        if (byAlternateName.isEmpty() || byName.contains(name.toLower())) {
+            return name;
+        }
+        const QString folded = foldName(name);
+        if (byFoldedName.contains(folded)) {
+            return name;
+        }
+        entry = byAlternateName.value(folded);
+    }
+    return entry.faceName.isEmpty() ? name : entry.faceName;
 }
 
 QStringList CardScriptLibrary::namesWhere(const std::function<bool(const FaceStub &)> &keep) const
@@ -525,9 +628,13 @@ CardScriptLibrary::Lookup CardScriptLibrary::find(const QString &cardName) const
         QMutexLocker locker(&mutex);
         auto it = byName.constFind(cardName.toLower());
         if (it == byName.constEnd()) {
-            it = byFoldedName.constFind(foldName(cardName));
+            const QString folded = foldName(cardName);
+            it = byFoldedName.constFind(folded);
             if (it == byFoldedName.constEnd()) {
-                return {};
+                it = byAlternateName.constFind(folded);
+                if (it == byAlternateName.constEnd() || it->path.isEmpty()) {
+                    return {};
+                }
             }
         }
         entry = it.value();
