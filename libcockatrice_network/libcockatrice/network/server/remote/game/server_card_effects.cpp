@@ -1534,7 +1534,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     }
     const bool needKw = !spec.cards.keywordsRead().isEmpty();
     rules::CardFacts facts =
-        factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
+        factsOf(library, card, controller == caster, source && card == source, false, source, needKw);
     if (!onBattlefield) {
         facts.ownerKnown = true; // every non-battlefield zone (graveyard, exile, ...) belongs to its owner
         facts.youOwn = controller == caster;

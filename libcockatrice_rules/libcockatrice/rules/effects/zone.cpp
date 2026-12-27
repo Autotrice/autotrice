@@ -447,8 +447,10 @@ QStringList targetedAttachedToReasons(const ScriptAbility &ability)
         return {};
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    // t8-933: `Valid Creature.EnchantedBy` is the creature the source Aura enchants (Mantle of the Ancients), any
+    // number of targets return attached to it.
     bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget") ||
-               host == QLatin1String("DelayTriggerRememberedLKI") ||
+               host == QLatin1String("DelayTriggerRememberedLKI") || host == QLatin1String("Valid Creature.EnchantedBy") ||
                (isChosenHostSelector(host) &&
                 ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1"))) &&
               ability.has(QStringLiteral("ValidTgts")) &&

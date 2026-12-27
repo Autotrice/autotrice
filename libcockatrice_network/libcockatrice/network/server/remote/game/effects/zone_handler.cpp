@@ -3619,6 +3619,9 @@ public:
                 attachHost = ctx.triggeredCard;
             } else if (spec.attachedTo == QLatin1String("Self")) {
                 attachHost = ctx.sourcePermanent;
+            } else if (spec.attachedTo == QLatin1String("Valid Creature.EnchantedBy")) {
+                // t8-933: the creature the source Aura enchants as the trigger resolves; none leaves it to hand.
+                attachHost = ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr;
             } else if (spec.attachedTo == QLatin1String("ChosenCard")) {
                 QList<EffectTarget> chosen;
                 if (const QString reason =
