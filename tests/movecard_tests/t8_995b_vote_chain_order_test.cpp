@@ -1,6 +1,6 @@
 /** @file t8_995b_vote_chain_order_test.cpp
- *  @brief t8-995b: a vote spliced after a resolve-time question is asked in chain order (CR 608.2c): t8-995b: a vote spliced after a resolve-time question is asked in chain order (CR 608.2c)
- *         Uses made-up scripts only.
+ *  @brief t8-995b: a vote spliced after a resolve-time question is asked in chain order (CR 608.2c): t8-995b: a vote
+ * spliced after a resolve-time question is asked in chain order (CR 608.2c) Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,13 +18,13 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>

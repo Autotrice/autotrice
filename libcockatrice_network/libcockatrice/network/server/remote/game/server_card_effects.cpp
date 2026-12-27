@@ -12304,8 +12304,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
                 !lateState.repeatPass.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
-                                  QStringLiteral("Vote"), QStringLiteral("vote:late:tables"), QStringLiteral("resolve"));
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Vote"),
+                                  QStringLiteral("vote:late:tables"), QStringLiteral("resolve"));
                 return QStringLiteral("this vote can't be planned after the question before it; resolve it by hand");
             }
             choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
