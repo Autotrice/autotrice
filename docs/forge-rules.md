@@ -154,7 +154,8 @@ A server in a container needs a mount for each of the three folders (see the REA
    client sees the open question. `RESOLVE_REFUSED` still carries the reason. One resolve may wait at a time: a new
    `Command_ResolveCard` from its caster supersedes it, another player's is refused. The one opponent a trigger
    offer is about (`serverrules::opponentWhoMayResolve`, sent as `StackEntry.resolver_player_id`) may resolve that offer
-   too: it runs as its controller's own command, except that it never supersedes an open question. Each
+   too: it runs as its controller's own command, except that it never supersedes an open question, and the log and the
+   undo history name who pressed (`resolved_by_player_id`). Each
    question times out after `game/prompt_timeout_seconds` (default 120) in servatrice.ini. An open prompt never blocks
    manual play or
    `Command_UndoResolve`. S1: `Optional$ True` / `OptionalDecider$ You` (yes/no), `Charm` (`Choices$`, `CharmNum$`,

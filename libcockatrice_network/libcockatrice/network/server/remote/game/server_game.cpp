@@ -718,6 +718,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     }
     const PendingResolve pending = *rules->pendingResolve;
     rules->pendingResolve.reset();
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
@@ -1075,6 +1076,9 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
                                  : record.displayName(maySeeHiddenName).toStdString());
         }
         entry->set_controller_player_id(record.casterPlayerId);
+        if (record.resolvedById != -1) {
+            entry->set_resolved_by_player_id(record.resolvedById);
+        }
         entry->set_turn(record.turn);
         entry->set_phase(record.phase);
         entry->set_active_player_id(record.activePlayerId);

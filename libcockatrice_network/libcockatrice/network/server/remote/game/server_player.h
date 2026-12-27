@@ -38,6 +38,7 @@ class Server_Player : public Server_AbstractPlayer
     Q_OBJECT
     friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
+    int resolvePressedBy = -1; ///< see setResolvePressedBy
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
     /// Offers the draw of each card in lastDrawList made, by card id: an undo draw withdraws exactly its card's.
@@ -454,11 +455,13 @@ public:
     void markRiderAsked(int tokenId, bool asked);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
+    /// @p resolvedById: the opponent who pressed Resolve (OPPONENT-RESOLVES), -1 when this player did.
     Response::ResponseCode advanceResolve(Server_Card *card,
                                           Server_CardZone *stack,
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
-                                          const QString &faceName = {});
+                                          const QString &faceName = {},
+                                          int resolvedById = -1);
     /// #1748: merges the other offers of @p card's trigger on this player's stack into its group.
     Response::ResponseCode
     mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges);
@@ -478,6 +481,11 @@ public:
     /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
     Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
+    /// OPPONENT-RESOLVES: the opponent whose click the next cmdResolveCard of this player carries out (-1: their own).
+    void setResolvePressedBy(int id)
+    {
+        resolvePressedBy = id;
+    }
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

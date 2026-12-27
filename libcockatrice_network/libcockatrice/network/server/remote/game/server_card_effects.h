@@ -548,6 +548,7 @@ struct ResolveRecord
     bool step = false;
     int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
+    int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
     int id = -1;    ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
     int turn = 0;   ///< turn number when it resolved
     int phase = -1; ///< phase when it resolved

@@ -69,6 +69,8 @@ private:
     QList<GameEventStorageItem *> gameEventList;
     int privatePlayerId;
     int forcedByJudge = -1;
+    int resolveControllerId = -1; ///< see ResolvedByScope
+    int resolvedById = -1;
     bool overwriteOwnership = false;
 
 public:
@@ -117,6 +119,32 @@ public:
     void flushToGame(Server_Game *game);
     /// Takes the events queued after the first @p count out again: what they tell was put back.
     void dropEventsAfter(int count);
+
+    /// OPPONENT-RESOLVES: while it lives, the notices that say how a resolve of @p controllerId went also say that
+    /// @p resolvedById pressed Resolve (Event_GameLogNotice.resolved_by_player_id). -1: the controller did, and the
+    /// notices stay as they are.
+    class ResolvedByScope
+    {
+    public:
+        ResolvedByScope(GameEventStorage &_ges, int controllerId, int resolvedById)
+            : ges(_ges), oldControllerId(_ges.resolveControllerId), oldResolvedById(_ges.resolvedById)
+        {
+            ges.resolveControllerId = controllerId;
+            ges.resolvedById = resolvedById;
+        }
+        ~ResolvedByScope()
+        {
+            ges.resolveControllerId = oldControllerId;
+            ges.resolvedById = oldResolvedById;
+        }
+        ResolvedByScope(const ResolvedByScope &) = delete;
+        ResolvedByScope &operator=(const ResolvedByScope &) = delete;
+
+    private:
+        GameEventStorage &ges;
+        int oldControllerId;
+        int oldResolvedById;
+    };
 };
 
 class ResponseContainer

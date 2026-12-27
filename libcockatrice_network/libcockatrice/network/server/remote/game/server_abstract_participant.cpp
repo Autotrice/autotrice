@@ -1032,13 +1032,16 @@ Response::ResponseCode Server_AbstractParticipant::resolveForOpponent(const Comm
     if (game->getPendingResolve() || (card->getOfferCount() > 1 && !cmd.has_expected_offer_count())) {
         return Response::RespContextError; // an open question is its players' to answer, never ours to replace
     }
-    // From here it is the controller's resolve in every way: who is asked, what is recorded and who may undo it.
+    // From here it is the controller's resolve: who is asked, what is undone and who may undo it.
     GameCommand theirs;
     Command_ResolveCard *resolve = theirs.MutableExtension(Command_ResolveCard::ext);
     resolve->CopyFrom(cmd);
     resolve->clear_player_id();
     resolve->clear_face_name();
-    return controller->processGameCommand(theirs, rc, ges);
+    controller->setResolvePressedBy(playerId); // what the log and the undo history say (resolved_by_player_id)
+    const Response::ResponseCode result = controller->processGameCommand(theirs, rc, ges);
+    controller->setResolvePressedBy(-1); // when it was refused before it got there
+    return result;
 }
 
 Response::ResponseCode Server_AbstractParticipant::processGameCommand(const GameCommand &original,

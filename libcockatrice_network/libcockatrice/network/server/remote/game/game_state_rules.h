@@ -337,7 +337,7 @@ inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 inline bool rsame(const PendingResolve &a, const PendingResolve &b)
 {
     return a.promptId == b.promptId && a.casterId == b.casterId && a.cardId == b.cardId && a.cardName == b.cardName &&
-           a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
+           a.faceName == b.faceName && a.responderId == b.responderId && a.resolvedById == b.resolvedById && a.answers == b.answers &&
            rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
            a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.optionalUntap == b.optionalUntap &&
            a.openingHand == b.openingHand && a.openingHandExile == b.openingHandExile &&

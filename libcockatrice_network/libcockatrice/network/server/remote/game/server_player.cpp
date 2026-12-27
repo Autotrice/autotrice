@@ -120,6 +120,7 @@
 #include <optional>
 #include <qalgorithms.h>
 #include <string>
+#include <utility>
 
 class Server_AbstractUserInterface;
 
@@ -2742,6 +2743,8 @@ Response::ResponseCode
 Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // CS6: a spell this resolve moved off the stack
+    const int pressedBy = std::exchange(resolvePressedBy, -1);
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, playerId, pressedBy);
     if (!game->getAutomateCardEffects()) {
         return Response::RespFunctionNotAllowed;
     }
@@ -2826,7 +2829,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     const QString faceName = nameFromStdString(cmd.face_name());
     const quint32 count = cmd.has_count() ? cmd.count() : 1;
     if (count == 1) {
-        return advanceResolve(card, stack, {}, ges, faceName);
+        return advanceResolve(card, stack, {}, ges, faceName, pressedBy);
     }
 
     // G1b: resolve N (or every) member of a grouped trigger offer in this one command.
@@ -2865,7 +2868,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             break;
         }
         const int pushedBefore = game->getResolvesRecorded();
-        const Response::ResponseCode result = advanceResolve(token, stack, {}, ges, faceName);
+        const Response::ResponseCode result = advanceResolve(token, stack, {}, ges, faceName, pressedBy);
         if (result != Response::RespOk) {
             stopReason = QStringLiteral("a member was refused");
             if (resolved == 0) {
@@ -3567,6 +3570,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         resolvepause::finishPausedResolve(game, pending, Event_PromptClosed::CANCELLED, why, ges);
         return;
     }
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, playerId, pending.resolvedById);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
@@ -3583,6 +3587,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     if (!reason.isEmpty() || !cursor.truncated) {
         return; // nothing was drawn: the spell waits on the stack as it did
     }
+    record.resolvedById = pending.resolvedById;
     recordPersistentManaFromResolve(game, record, persistence);
     game->pushResolveRecord(record);
     gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why,
@@ -3615,8 +3620,10 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,
                                                      GameEventStorage &ges,
-                                                     const QString &faceName)
+                                                     const QString &faceName,
+                                                     int resolvedById)
 {
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, playerId, resolvedById);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (!library) {
         return Response::RespFunctionNotAllowed;
@@ -3651,6 +3658,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
         return Response::RespContextError;
     }
+    record.resolvedById = resolvedById;
     recordPersistentManaFromResolve(game, record, persistence);
     // Only the answered prompt is closed: a question the resolve itself opened (madness, a shock land that entered)
     // stays open.
@@ -3671,6 +3679,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         PendingResolve pending;
         pending.promptId = game->newPromptId();
         pending.casterId = playerId;
+        pending.resolvedById = resolvedById;
         pending.cardId = card->getId();
         pending.cardName = cardName;
         pending.faceName = faceName;
@@ -3684,6 +3693,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         PendingResolve pending;
         pending.promptId = game->newPromptId();
         pending.casterId = playerId;
+        pending.resolvedById = resolvedById;
         pending.cardId = card->getId();
         pending.cardName = cardName;
         pending.faceName = faceName;
@@ -3888,7 +3898,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     }
     QList<QStringList> answers = pending.answers;
     answers.append(keys);
-    return caster->advanceResolve(card, stack, answers, ges, pending.faceName);
+    return caster->advanceResolve(card, stack, answers, ges, pending.faceName, pending.resolvedById);
 }
 
 Response::ResponseCode

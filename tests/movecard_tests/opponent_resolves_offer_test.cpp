@@ -28,7 +28,9 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -107,7 +109,8 @@ QString upkeep(const char *name, const char *more, const char *effect)
         .arg(QLatin1String(name), QLatin1String(more), QLatin1String(effect));
 }
 
-const char *kWatchers[] = {"Test Minion", "Test Study", "Test Choice", "Test Aim", "Test Sip", "Test Toll"};
+const char *kWatchers[] = {"Test Minion", "Test Study", "Test Choice", "Test Aim",
+                           "Test Sip",    "Test Toll",  "Test Lesson"};
 
 std::string makeDeck()
 {
@@ -153,6 +156,14 @@ protected:
         server.library.addScript("toll", upkeep("Toll", "",
                                                 "DB$ Draw | Defined$ You | NumCards$ 1 | UnlessCost$ 2 | UnlessPayer$ "
                                                 "TriggeredPlayer"));
+        server.library.addTokenScript(
+            "g_1_1_snake_test", "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
+        server.library.addScript(
+            "lesson", upkeep("Lesson", "",
+                             "DB$ LoseLife | Defined$ TriggeredPlayer | LifeAmount$ 1 | SubAbility$ DBMake\n"
+                             "SVar:DBMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ "
+                             "TriggeredPlayer | SubAbility$ DBPick\n"
+                             "SVar:DBPick:DB$ Sacrifice | Defined$ TriggeredPlayer | SacValid$ Creature | Amount$ 1"));
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -322,6 +333,33 @@ protected:
             }
         }
         return told;
+    }
+
+    /// What @p viewer's log says of the newest notice of @p type: {the event's player, who pressed Resolve}.
+    QPair<int, int> logged(int viewer, Event_GameLogNotice::NoticeType type) const
+    {
+        for (auto it = uis[viewer]->sent.crbegin(); it != uis[viewer]->sent.crend(); ++it) {
+            if (it->HasExtension(Event_GameLogNotice::ext) &&
+                it->GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+                return {it->player_id(), it->GetExtension(Event_GameLogNotice::ext).resolved_by_player_id()};
+            }
+        }
+        return {-2, -2};
+    }
+
+    /// The same of the newest entry in the undo history @p viewer was sent.
+    QPair<int, int> newestHistoryEntry(int viewer) const
+    {
+        for (auto it = uis[viewer]->sent.crbegin(); it != uis[viewer]->sent.crend(); ++it) {
+            if (it->HasExtension(Event_ResolveHistoryChanged::ext)) {
+                const auto &entries = it->GetExtension(Event_ResolveHistoryChanged::ext).entries();
+                if (!entries.empty()) {
+                    const auto &last = entries.Get(entries.size() - 1);
+                    return {last.controller_player_id(), last.resolved_by_player_id()};
+                }
+            }
+        }
+        return {-2, -2};
     }
 
     /// The same from the state a reconnecting player gets.
@@ -547,6 +585,88 @@ TEST_F(OpponentResolvesTest, AMergedGroupAboutTwoPlayersIsItsControllersAndOppon
     command.MutableExtension(Command_ResolveCard::ext)->clear_expected_offer_count();
     ASSERT_EQ(run(players[0], command), Response::RespOk);
     EXPECT_EQ(toldResolver(1, made), players[2]->getPlayerId());
+}
+
+TEST_F(OpponentResolvesTest, TheLogAndTheUndoHistoryNameWhoPressedResolve)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *made = upkeepOffer("Test Minion", 1);
+    ASSERT_NE(made, nullptr);
+    const int controller = players[0]->getPlayerId();
+    const int opponent = players[1]->getPlayerId();
+    ASSERT_EQ(run(players[1], resolveCommand(players[0], made)), Response::RespOk);
+    for (int viewer = 0; viewer < 3; ++viewer) {
+        EXPECT_EQ(logged(viewer, Event_GameLogNotice::CARD_RESOLVED), qMakePair(controller, opponent)) << viewer;
+        EXPECT_EQ(newestHistoryEntry(viewer), qMakePair(controller, opponent)) << viewer;
+    }
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(logged(2, Event_GameLogNotice::RESOLVE_UNDONE), qMakePair(controller, -1)) << "the undo is their own";
+    made = offer(players[0]);
+    ASSERT_NE(made, nullptr);
+    ASSERT_EQ(run(players[0], resolveCommand(players[0], made)), Response::RespOk);
+    for (int viewer = 0; viewer < 3; ++viewer) {
+        EXPECT_EQ(logged(viewer, Event_GameLogNotice::CARD_RESOLVED), qMakePair(controller, -1)) << viewer;
+        EXPECT_EQ(newestHistoryEntry(viewer), qMakePair(controller, -1)) << viewer;
+    }
+}
+
+// The question is answered in a later command: whoever answers, the log still names who pressed Resolve.
+TEST_F(OpponentResolvesTest, AnAnsweredOrCancelledQuestionStillNamesWhoPressedResolve)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(upkeepOffer("Test Minion", 1), nullptr);
+    const int controller = players[0]->getPlayerId();
+    const int opponent = players[1]->getPlayerId();
+    for (const bool byOpponent : {true, false}) {
+        SCOPED_TRACE(byOpponent);
+        const int pressedBy = byOpponent ? opponent : -1;
+        Server_Card *made = offer(players[0]);
+        ASSERT_NE(made, nullptr);
+        Server_Player *presser = players[byOpponent ? 1 : 0];
+        ASSERT_EQ(run(presser, resolveCommand(players[0], made)), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        GameCommand cancel;
+        cancel.MutableExtension(Command_PromptResponse::ext)->set_prompt_id(game->getPendingResolve()->promptId);
+        cancel.MutableExtension(Command_PromptResponse::ext)->set_cancel(true);
+        ASSERT_EQ(run(players[1], cancel), Response::RespOk);
+        EXPECT_EQ(logged(2, Event_GameLogNotice::RESOLVE_REFUSED), qMakePair(controller, pressedBy));
+
+        made = offer(players[0]);
+        ASSERT_NE(made, nullptr);
+        ASSERT_EQ(run(presser, resolveCommand(players[0], made)), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        GameCommand answer;
+        answer.MutableExtension(Command_PromptResponse::ext)->set_prompt_id(game->getPendingResolve()->promptId);
+        answer.MutableExtension(Command_PromptResponse::ext)->add_option(0);
+        ASSERT_EQ(run(players[1], answer), Response::RespOk);
+        EXPECT_EQ(logged(2, Event_GameLogNotice::CARD_RESOLVED), qMakePair(controller, pressedBy));
+        EXPECT_EQ(newestHistoryEntry(2), qMakePair(controller, pressedBy));
+        ASSERT_EQ(undo(players[0]), Response::RespOk);
+    }
+}
+
+// A resolve that has run its first part keeps the name through the pause.
+TEST_F(OpponentResolvesTest, AResolveThatPausedHalfwayStillNamesWhoPressedResolve)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *made = upkeepOffer("Test Lesson", 1);
+    ASSERT_NE(made, nullptr);
+    ASSERT_EQ(run(players[1], resolveCommand(players[0], made)), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_NE(game->getPendingResolve()->paused, nullptr) << "the token is there, the sacrifice is asked";
+    GameCommand answer;
+    answer.MutableExtension(Command_PromptResponse::ext)->set_prompt_id(game->getPendingResolve()->promptId);
+    answer.MutableExtension(Command_PromptResponse::ext)->add_option(0);
+    ASSERT_EQ(run(players[1], answer), Response::RespOk);
+    const QPair<int, int> expected(players[0]->getPlayerId(), players[1]->getPlayerId());
+    EXPECT_EQ(logged(2, Event_GameLogNotice::CARD_RESOLVED), expected);
+    EXPECT_EQ(newestHistoryEntry(2), expected);
 }
 
 } // namespace
