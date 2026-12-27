@@ -194,6 +194,7 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
         const rules::ScriptAbility head = rules::ScriptAbility::parse(
             face.svars.value(markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed()));
         linkexpand::expandLink(lateState, head, 0);
+        seg.answersUsed += lateState.answersTaken; // review-G6-L2: the pass's questions are answers this segment used
         if (lateState.halted) {
             return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
         }

@@ -17,8 +17,8 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <QStringList>
 #include <QString>
+#include <QStringList>
 #include <algorithm>
 #include <deque>
 #include <gtest/gtest.h>

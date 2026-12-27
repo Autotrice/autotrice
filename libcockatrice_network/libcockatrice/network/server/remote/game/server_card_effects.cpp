@@ -12359,11 +12359,24 @@ QString runResolveSegment(SegmentContext &seg,
             lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("__VoteLate"); });
             linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
             lateState.expansionRemembered = remembered;
+            // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
+            lateState.rollsPlanned = seg.rollsPlanned;
+            lateState.offersPlanned = seg.offersPlanned;
+            lateState.randomCharmsPlanned = seg.randomCharmsPlanned;
+            lateState.unlessPoolLeft = seg.unlessPoolLeft;
+            lateState.unlessGraveTaken = seg.unlessGraveTaken;
+            lateState.unlessQuestions = seg.unlessQuestions;
             linkexpand::expandLink(lateState, lateLink, 0);
             seg.answersUsed += lateState.answersTaken; // the votes are answers this segment used
             if (lateState.halted) {
                 return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
             }
+            seg.rollsPlanned = lateState.rollsPlanned;
+            seg.offersPlanned = lateState.offersPlanned;
+            seg.randomCharmsPlanned = lateState.randomCharmsPlanned;
+            seg.unlessPoolLeft = lateState.unlessPoolLeft;
+            seg.unlessGraveTaken = lateState.unlessGraveTaken;
+            seg.unlessQuestions = lateState.unlessQuestions;
             if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
                 !lateState.repeatPass.isEmpty()) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Vote"),
