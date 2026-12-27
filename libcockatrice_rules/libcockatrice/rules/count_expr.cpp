@@ -2328,7 +2328,19 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             } else if (node.listName == QLatin1String("Imprinted")) {
                 // The cards imprinted on the source; an empty list is a real zero, an unset one stays manual.
                 if (board.imprinted) {
-                    value = listProp(*board.imprinted, node);
+                    if (node.hasListFilter && board.targetPlayerId.has_value()) {
+                        // `Imprinted$Valid Card.OwnedBy Targeted$CardManaCost`: a pass's player stands in for the
+                        // targeted one, so the filter's `OwnedBy Targeted` reads that player's id against each card's
+                        // owner.
+                        QList<CardFacts> read = *board.imprinted;
+                        for (CardFacts &facts : read) {
+                            facts.ownedBy.targeted = *board.targetPlayerId;
+                            facts.ownerKnown = facts.ownerKnown || facts.ownerId >= 0;
+                        }
+                        value = listProp(read, node);
+                    } else {
+                        value = listProp(*board.imprinted, node);
+                    }
                 }
             } else if (node.listName == QLatin1String("ExiledWith")) {
                 // The cards exiled with the source; unset when the server has no record, so the count stays manual.

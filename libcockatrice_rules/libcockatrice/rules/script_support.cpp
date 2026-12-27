@@ -3,7 +3,6 @@
 #include "script_support.h"
 
 #include "alt_cast_spec.h"
-#include "play_permission_static.h"
 #include "animate_spec.h"
 #include "attach_spec.h"
 #include "begin_phase_skip.h"
@@ -37,6 +36,7 @@
 #include "optional_attack_cost.h"
 #include "panharmonicon_static.h"
 #include "paused_pick.h"
+#include "play_permission_static.h"
 #include "player_spec.h"
 #include "protection_spec.h"
 #include "pt_static.h"
@@ -1501,6 +1501,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    if ((spec.event == TriggerSpec::Event::AttackersDeclared ||
+         spec.event == TriggerSpec::Event::AttackersDeclaredOneTarget) &&
+        spec.attacks.declaredBatch && spec.attacks.unsupported.isEmpty()) {
+        scope.attackedLifeProps = spec.attacks.attacked.lifeProps();
+    }
     // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
     if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
         scope.hasTriggerAmount = true;
@@ -5552,6 +5557,19 @@ void checkChain(const CardFace &face,
             }
         }
         if (!flow.earlier.isEmpty()) {
+            // `PlayerCountDefinedTriggeredAttackedTarget$HasPropertylife<op>X` (Breena): the attacked player is fixed
+            // by the trigger event, but the answer is re-read live at resolution (intervening-if), so it is only
+            // stable when no earlier link writes life; a change made in response is covered by that live re-read.
+            const auto attackedLifeStable = [&flow, &triggerScope](const QString &text) {
+                static const QRegularExpression form(QStringLiteral(
+                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasProperty(life(?:GE|GT|LE|LT)[A-Za-z_]\\w*)$"));
+                linkfacts::Reads lifeRead;
+                lifeRead.facts.bits = linkfacts::Life;
+                // The condition must restate one of this trigger's own AttackedTarget$ life comparisons.
+                const QRegularExpressionMatch m = form.match(text.trimmed());
+                return m.hasMatch() && triggerScope.attackedLifeProps.contains(m.captured(1)) &&
+                       !linkfacts::conflicts(lifeRead, flow.writes);
+            };
             const auto stable = [&](const QString &text) {
                 return onlyLooksEarlier || pausedBefore || text.isEmpty() || isInteger(text) ||
                        (flow.afterAskedMove && linkfacts::svarStableAfter(text, flow.writesSinceAskedMove)) ||
@@ -5560,7 +5578,7 @@ void checkChain(const CardFace &face,
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
                        text.startsWith(QLatin1String("Count$PromisedGift")) || linkfacts::eventFixedCount(text) ||
-                       linkfacts::svarStableAfter(text, flow.writes) ||
+                       linkfacts::svarStableAfter(text, flow.writes) || attackedLifeStable(text) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
             const QString amountKey = ability.api == QLatin1String("Mana")          ? QStringLiteral("Amount")
@@ -7570,6 +7588,19 @@ void checkTrigger(const CardFace &face,
             }
         }
     }
+    // `AttackedTarget$ Opponent.lifeGTX`: the SVar the life is compared with must be one the server can evaluate.
+    for (const QString &prop : spec.attacks.attacked.lifeProps()) {
+        const QString operand = prop.mid(6);
+        bool isNumber = false;
+        operand.toInt(&isNumber);
+        if (!isNumber &&
+            (!face.svars.contains(operand) || !CountExpr::parseAmount(operand, face.svars).unsupported.isEmpty())) {
+            const QString reason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".AttackedTarget");
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
@@ -8487,10 +8518,15 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` on a
         // Dig reads the defending player of the trigger's event, so it stands only in an attack trigger's chain.
         if (ability.api == QLatin1String("Dig") &&
-            ability.param(QStringLiteral("Attacking")).trimmed() ==
-                QLatin1String("DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer") &&
+            ability.param(QStringLiteral("Attacking")).trimmed() == attackingDefenderOrPlaneswalkerForm() &&
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:Dig.Attacking"));
+        }
+        // CHANGEZONE-ATTACKING-DEFENDER: the same form on a ChangeZone (Zara, Renegade Recruiter).
+        if (ability.api == QLatin1String("ChangeZone") &&
+            ability.param(QStringLiteral("Attacking")).trimmed() == attackingDefenderOrPlaneswalkerForm() &&
+            !triggerScope.hasTriggeredDefendingPlayer) {
+            registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
         }
         // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
         // the trigger's event, so it stands only in a trigger chain whose event names one.

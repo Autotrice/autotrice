@@ -1,6 +1,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
@@ -713,4 +714,25 @@ TEST_F(LethalTest, DamagedCreatureDiesOnceItLosesIndestructible)
     removeBanner(players[0], ward);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(LethalTest, LethalVerdictIsTheOneDecisionBehindTheLadderAndTheSbaFinder)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    using creaturedamage::LethalVerdict;
+    const rules::CardScriptLibrary &lib = server.library;
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 3, 3, 3, false), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 2, 3, 2, false), LethalVerdict::Survives);
+    // Deathtouch is lethal with any damage, or none (-1/-1 counters).
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 3, 0, true), LethalVerdict::Lethal);
+    // The verdict keeps develop's `damage >= toughness`: a creature with no toughness and damage is lethal (the
+    // ladder guards "nothing marked" itself; the SBA finder uses lethalDamageReached, which skips toughness <= 0).
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, 0, 1, false), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, -1, 1, false), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 0, 0, false), LethalVerdict::Lethal);
+    EXPECT_TRUE(creaturedamage::lethalDamageReached(3, 3));
+    EXPECT_FALSE(creaturedamage::lethalDamageReached(0, 0));
+    EXPECT_FALSE(creaturedamage::lethalDamageReached(2, 3));
 }

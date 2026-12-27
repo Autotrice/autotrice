@@ -7,6 +7,7 @@
 // that doesn't attack, or that attacks the goader while another opponent could be attacked. Undo removes the buff.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -232,9 +233,14 @@ public:
             if (!each.card || !each.controller) {
                 return QStringLiteral("this effect goads permanents only; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
-            }
+        }
+        QList<EffectTarget> live;
+        if (const QString reason = effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Refuse,
+                                                               QStringLiteral("do it"), live);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : live) {
             if (noLonger) {
                 out.effects.append(std::make_shared<UngoadEffect>(ctx.game, each.card, each.controller));
                 continue;

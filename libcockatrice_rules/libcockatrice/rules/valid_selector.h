@@ -88,12 +88,12 @@ struct CardFacts
     /// the selector. -1 means that player is not known there, so the property answers Unknown, never No.
     struct OwnedByIds
     {
-        int chosen = -1;            ///< the player an earlier ChoosePlayer picked
-        int targeted = -1;          ///< the effect's targeted player
-        int parentTarget = -1;      ///< the player an earlier link targeted
-        int triggered = -1;         ///< the offered trigger's event player
-        int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
-        int triggeredDefender = -1; ///< the player an attacker is attacking
+        int chosen = -1;             ///< the player an earlier ChoosePlayer picked
+        int targeted = -1;           ///< the effect's targeted player
+        int parentTarget = -1;       ///< the player an earlier link targeted
+        int triggered = -1;          ///< the offered trigger's event player
+        int triggeredTarget = -1;    ///< the player a DamageDone trigger's damage went to
+        int triggeredDefender = -1;  ///< the player an attacker is attacking
         int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
         /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
         /// players of the trigger that spawned a reflexive trigger (-1 outside one).
@@ -424,6 +424,9 @@ struct CardFacts
     /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
     bool warpedKnown = false;
     bool warped = false;
+    /// KW-WEBSLINGING: `webSlinged`: the spell was cast for its web-slinging cost; known as evokedKnown is.
+    bool webSlingedKnown = false;
+    bool webSlinged = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).

@@ -1135,6 +1135,41 @@ QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanCon
     return resolveCardsIn(spec, ctx, QString(), true, out);
 }
 
+QString resolveImprintedHolders(bool owner, const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    QList<Server_Card *> cards;
+    if (ctx.sourcePermanent) {
+        cards = ctx.sourcePermanent->getImprintedCards();
+    }
+    if (ctx.remembered) {
+        for (Server_Card *card : ctx.remembered->imprinted) {
+            if (!cards.contains(card)) {
+                cards.append(card);
+            }
+        }
+    }
+    if (cards.isEmpty()) {
+        if (const auto departed = departedMemoryOf(ctx); departed && !departed->imprinted.isEmpty()) {
+            cards = departed->imprinted;
+        }
+    }
+    if (cards.isEmpty()) {
+        return QStringLiteral("Defined$ %1 needs the cards the source imprinted, and it has none; resolve it by hand");
+    }
+    for (Server_Card *card : cards) {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!holder) {
+            continue;
+        }
+        Server_Player *named = owner ? effectsupport::cardOwner(ctx.game, card, holder) : holder;
+        if (named && !out.contains(named)) {
+            out.append(named);
+        }
+    }
+    return {};
+}
+
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
     using Kind = rules::PlayerSpec::Kind;
@@ -1599,42 +1634,16 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::ImprintedOwner: {
             // The controller (or owner) of the cards the source imprinted: what an earlier link of this resolve
             // imprinted, what the permanent kept, or what it had imprinted as it left.
-            const bool owner = spec.kind == Kind::ImprintedOwner;
-            QList<Server_Card *> cards;
-            if (ctx.sourcePermanent) {
-                cards = ctx.sourcePermanent->getImprintedCards();
+            QList<Server_Player *> holders;
+            if (const QString why = resolveImprintedHolders(spec.kind == Kind::ImprintedOwner, ctx, holders);
+                !why.isEmpty()) {
+                return why.arg(spec.form);
             }
-            if (ctx.remembered) {
-                for (Server_Card *card : ctx.remembered->imprinted) {
-                    if (!cards.contains(card)) {
-                        cards.append(card);
-                    }
-                }
-            }
-            if (cards.isEmpty()) {
-                if (const auto departed = departedMemoryOf(ctx); departed && !departed->imprinted.isEmpty()) {
-                    cards = departed->imprinted;
-                }
-            }
-            if (cards.isEmpty()) {
-                return QStringLiteral("Defined$ %1 needs the cards the source imprinted, and it has none; resolve "
-                                      "it by hand")
-                    .arg(spec.form);
-            }
-            QSet<Server_Player *> named;
-            for (Server_Card *card : cards) {
-                Server_CardZone *zone = card ? card->getZone() : nullptr;
-                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-                if (!holder) {
-                    continue;
-                }
-                named.insert(owner ? effectsupport::cardOwner(ctx.game, card, holder) : holder);
-            }
-            if (named.size() != 1) {
+            if (holders.size() != 1) {
                 return QStringLiteral("the cards the source imprinted have more than one %1; resolve it by hand")
-                    .arg(owner ? QStringLiteral("owner") : QStringLiteral("controller"));
+                    .arg(spec.kind == Kind::ImprintedOwner ? QStringLiteral("owner") : QStringLiteral("controller"));
             }
-            one(*named.begin());
+            one(holders.first());
             return {};
         }
         case Kind::ChosenCardController: {
