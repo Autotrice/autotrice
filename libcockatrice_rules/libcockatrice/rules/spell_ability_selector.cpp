@@ -215,6 +215,18 @@ bool SpellAbilitySelector::namesSpecialAction() const
     return false;
 }
 
+bool SpellAbilitySelector::namesCastMode(const QString &mode) const
+{
+    for (const Term &term : terms) {
+        for (const auto &castMode : term.castModes) {
+            if (castMode.first == mode) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 QSet<QString> SpellAbilitySelector::namedActivatedKinds() const
 {
     QSet<QString> out;

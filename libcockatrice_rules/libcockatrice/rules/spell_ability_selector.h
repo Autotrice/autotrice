@@ -94,6 +94,8 @@ public:
     [[nodiscard]] bool namesActivated() const;
     /// Whether a term names a special action (`Static.<word>`).
     [[nodiscard]] bool namesSpecialAction() const;
+    /// Whether a term reads the cast mode `mode` (`Spell.isCastFaceDown`), asked for or ruled out.
+    [[nodiscard]] bool namesCastMode(const QString &mode) const;
     /// The activated-ability kinds a term names, without a leading `!` (`ManaAbility`, `Loyalty`, `hasTapCost`,
     /// `Equip`, `Cycling`). A caller that can read only some of them keeps its reason for the rest instead of
     /// accepting a filter it could not judge.
