@@ -2786,6 +2786,7 @@ TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
     library.addScript("bride", "Name:Test Bride\nManaCost:4 B R\nTypes:Legendary Creature Vampire\nPT:3/4\n");
     library.addScript("groom", "Name:Test Groom\nManaCost:2 W B\nTypes:Creature Vampire\nPT:4/4\n"
                                "AlternateMode:DoubleFaced\nALTERNATE\nName:Test Coffin\nTypes:Artifact\n");
+    library.addScript("a-bride", "Name:A-Test Bride\nManaCost:3 B R\nTypes:Legendary Creature Vampire\nPT:3/3\n");
     library.addScript("hunter", "Name:Test Hunter\nVariant:UniversesWithin:FlavorName:Test Stalker\nManaCost:1 B\n"
                                 "Types:Creature Human\nPT:2/2\n");
     EXPECT_FALSE(library.find("Test Sisters"));
@@ -2796,6 +2797,13 @@ TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
                        "5 C Test Bride @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
                        "6 C Test Hunter @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
                        "7 C Test Hunter @Some Artist ${\"flavorName\": \"Test Bride\"}\n"
+                       "9 M Test Bride @Some Artist ${\"flavorName\": \"Test Normal First\"}\n"
+                       "10 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Normal First\"}\n"
+                       "11 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Alchemy First\"}\n"
+                       "12 M Test Bride @Some Artist ${\"flavorName\": \"Test Alchemy First\"}\n"
+                       "13 M Test Bride @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "14 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "15 M Test Hunter @Some Artist ${\"flavorName\": \"Test Three\"}\n"
                        "8 C Test Missing @Some Artist ${\"flavorName\": \"Test Nobody\"}\n");
     const auto nameOf = [&library](const char *name) {
         const auto lookup = library.find(name);
@@ -2806,8 +2814,11 @@ TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
     EXPECT_EQ(nameOf("Test Count // Test Casket"), "Test Groom");
     EXPECT_EQ(nameOf("Test Count"), "Test Groom");
     EXPECT_EQ(nameOf("Test Casket"), "Test Coffin");
-    EXPECT_EQ(nameOf("Test Bride"), "Test Bride"); // a card's own name always wins
-    EXPECT_FALSE(library.find("Test Shared"));     // two cards share it
+    EXPECT_EQ(nameOf("Test Bride"), "Test Bride");        // a card's own name always wins
+    EXPECT_FALSE(library.find("Test Shared"));            // two cards share it
+    EXPECT_EQ(nameOf("Test Normal First"), "Test Bride"); // shared only with its rebalanced version
+    EXPECT_EQ(nameOf("Test Alchemy First"), "Test Bride");
+    EXPECT_FALSE(library.find("Test Three"));
     EXPECT_FALSE(library.find("Test Nobody"));
     EXPECT_EQ(library.realName("Test Sisters"), "Test Bride");
     EXPECT_EQ(library.realName("Test Bride"), "Test Bride");

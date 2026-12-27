@@ -3558,10 +3558,11 @@ public:
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
                 }
-                if (seenNames.contains(each.card->getName())) {
+                const QString name = ctx.library->realName(each.card->getName());
+                if (seenNames.contains(name)) {
                     return QStringLiteral("targets must have different names; change an arrow");
                 }
-                seenNames.insert(each.card->getName());
+                seenNames.insert(name);
             }
         }
         if (spec.sourceMovesToo) {
@@ -5115,7 +5116,7 @@ private:
         if (revealPick) {
             QSet<QString> distinct;
             for (const Server_Card *each : std::as_const(candidates)) {
-                distinct.insert(each->getName());
+                distinct.insert(ctx.library->realName(each->getName()));
             }
             if (wanted < 2 || int(distinct.size()) < wanted) {
                 forgetOthers(spec, ctx);
@@ -5362,10 +5363,11 @@ private:
         if (spec.differentNames) {
             QSet<QString> names;
             for (const Server_Card *picked : std::as_const(chosen)) {
-                if (names.contains(picked->getName())) {
+                const QString name = ctx.library->realName(picked->getName());
+                if (names.contains(name)) {
                     return QStringLiteral("the chosen cards must all have different names");
                 }
-                names.insert(picked->getName());
+                names.insert(name);
             }
         }
         if (revealPick) {

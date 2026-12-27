@@ -370,7 +370,8 @@ QString lkiSource(const rules::CardScriptLibrary &library, const EffectPlanConte
     }
     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
     auto *card = qobject_cast<Server_Card *>((event.card ? event.card : event.newCard).data());
-    if (!card || !event.cardLki || !event.cardLki->nameKnown || event.cardLki->name != card->getName() ||
+    if (!card || !event.cardLki || !event.cardLki->nameKnown ||
+        event.cardLki->name != library.realName(card->getName()) ||
         (event.cardLki->tokenKnown && event.cardLki->isToken)) {
         return manual;
     }

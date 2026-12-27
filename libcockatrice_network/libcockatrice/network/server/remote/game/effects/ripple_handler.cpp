@@ -314,7 +314,7 @@ public:
             result.revealedNames.append(card->getName());
         }
         for (const Server_Card *card : revealed) {
-            if (card->getName() != spellName) {
+            if (ctx.library->realName(card->getName()) != ctx.library->realName(spellName)) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);

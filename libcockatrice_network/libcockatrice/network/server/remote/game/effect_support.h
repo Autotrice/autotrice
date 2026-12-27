@@ -69,7 +69,9 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
 /// the names of the cards this resolve remembered. Known only once the memory produced something; a face-down card
 /// shares no name and is skipped.
-void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
+void applyRememberedRef(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        const RememberedCards *remembered);
 
 /// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
 /// on a card @p controller controls. Left Unknown when nothing remembered a player.

@@ -1370,7 +1370,9 @@ private:
             // The meld face is not on the resolving source: there is nothing to turn it into.
             return refuse(QStringLiteral("%1 has no meld face %2; meld it by hand").arg(cardName, spec.meldName));
         }
-        const auto folded = [](const QString &name) { return rules::CardScriptLibrary::foldName(name); };
+        const auto folded = [&ctx](const QString &name) {
+            return rules::CardScriptLibrary::foldName(ctx.library->realName(name));
+        };
         const QString sourceName = folded(source->getName());
         QString otherName;
         if (folded(spec.meldPrimary) == sourceName) {

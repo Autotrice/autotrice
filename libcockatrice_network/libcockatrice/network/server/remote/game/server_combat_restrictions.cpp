@@ -554,7 +554,7 @@ bool passesCardTests(Context &ctx,
         bool holds = false;
         switch (test.test) {
             case T::Named:
-                holds = !card->getFaceDown() && card->getName() == test.value;
+                holds = !card->getFaceDown() && ctx.library.realName(card->getName()) == test.value;
                 break;
             case T::Keyword:
                 holds = combatKeywordsOf(ctx.library, card).contains(test.value);

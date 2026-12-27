@@ -129,7 +129,8 @@ private:
     };
     void indexText(const QString &path, const QString &text);
     void indexTokenText(const QString &key, const QString &text);
-    /// Makes @p alternate another name of @p entry. Two cards sharing one leave it unknown. The mutex must be held.
+    /// Makes @p alternate another name of @p entry. Two cards sharing one leave it unknown,
+    /// except that a card wins over its rebalanced "A-" version. The mutex must be held.
     void addAlternateName(const QString &alternate, const Entry &entry);
     static const QSet<QString> &twoFacedModes();
 

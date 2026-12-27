@@ -70,7 +70,9 @@ using serverrules::faceOf;
 namespace effectsupport
 {
 
-void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered)
+void applyRememberedRef(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        const RememberedCards *remembered)
 {
     if (!remembered || !remembered->produced) {
         return; // no memory: sharesNameWith Remembered stays Unknown, never "every card"
@@ -80,7 +82,7 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
         if (!card || card->getFaceDown()) {
             continue; // CR 708.2: a face-down card has no name
         }
-        const QString name = card->getName();
+        const QString name = library.realName(card->getName());
         if (!name.isEmpty() && !facts.rememberedRef.names.names.contains(name)) {
             facts.rememberedRef.names.names.append(name);
         }
@@ -1756,7 +1758,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
             // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
-            applyRememberedRef(facts, ctx.remembered);
+            applyRememberedRef(facts, library, ctx.remembered);
             list.append(facts);
         }
         board.imprinted = list;

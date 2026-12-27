@@ -338,7 +338,14 @@ void CardScriptLibrary::addAlternateName(const QString &alternate, const Entry &
     if (it == byAlternateName.end()) {
         byAlternateName.insert(folded, entry);
     } else if (it->path != entry.path || it->faceName != entry.faceName) {
-        *it = Entry(); // two cards share it: better unknown than the wrong card
+        // A rebalanced Alchemy version ("A-Winota, Joiner of Forces") is listed with the card's own title: the normal
+        // card has it.
+        const QString rebalanced = QStringLiteral("A-");
+        if (entry.faceName == rebalanced + it->faceName) {
+            return;
+        }
+        // Any other two cards: better unknown than the wrong card.
+        *it = it->faceName == rebalanced + entry.faceName ? entry : Entry();
     }
 }
 
