@@ -149,6 +149,14 @@ QString enterImmediateTriggerReason(const ScriptAbility &link, const QMap<QStrin
 /// the trigger's resolve could not run refuses the enter here, before the card enters with its counters
 /// (`enterFollowUp.ImmediateTrigger.Execute.<api>(<link reasons>)`, the shape of a body link's `followUp.<api>(...)`),
 /// and a link SVar missing anywhere in that chain refuses it as a missing body link does (`followUp.<SVar>`).
+/// The last-known-information controller check (`RememberedLKIController`, `ReplacedCardLKIController`) is for body
+/// links only. A body link runs while the replacement is applying, before the card is on the battlefield, so the
+/// controller it would read is the replaced event's; an `Execute$` link runs when the reflexive trigger resolves,
+/// after the card has entered, so there is no last-known state of the replacement to read. An `Execute$` link naming
+/// either form is still refused, by checkAbilityLink, because no resolver reads it
+/// (`enterFollowUp.ImmediateTrigger.Execute.<api>(defined:<api>.RememberedLKIController)`).
+/// The `Execute$` links are judged with no trigger objects in scope, as the reflexive trigger's resolve has none: the
+/// offer the enter makes carries only its players (no event card), so `TriggeredCard` and its LKI copy refuse.
 QString bodyFollowUpReason(const QMap<QString, QString> &svars,
                            const QString &first,
                            const QSet<QString> &apis,
