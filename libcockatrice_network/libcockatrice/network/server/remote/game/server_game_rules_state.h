@@ -141,6 +141,7 @@ struct Server_Game::RulesState
     QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
+    quint64 nextChoiceSequence = 0; ///< Server_Game::nextChoiceSequence(): the order direction choices were made in
     QList<EffectStatic> effectStatics;
     /// T8-834: (player id, card id) of the command-zone card a lasting (not permanent) Effect carries abilities on;
     /// pruneEffectStatics moves it away once the effect is gone.

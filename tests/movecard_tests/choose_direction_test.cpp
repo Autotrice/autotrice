@@ -316,6 +316,47 @@ protected:
         ResponseContainer rc(0);
         return player->cmdPromptResponse(cmd, rc, ges);
     }
+
+    /// Enters a Barrier under @p owner and answers its enters trigger with @p option (0 = left, 1 = right).
+    Server_Card *enterBarrierChoosing(int owner, int option)
+    {
+        Server_Card *barrier = enterBattlefield(players[owner], "Test Barrier");
+        EXPECT_NE(barrier, nullptr);
+        if (!barrier || !resolveOfferOf(owner, barrier, option)) {
+            return nullptr;
+        }
+        return barrier;
+    }
+
+    /// Resolves the trigger offer sourced by @p barrier on @p owner's stack and answers it with @p option.
+    bool resolveOfferOf(int owner, Server_Card *barrier, int option)
+    {
+        Server_Card *offer = nullptr;
+        for (Server_Card *card : players[owner]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && card->getOfferedTriggerSource() == barrier) {
+                offer = card;
+            }
+        }
+        EXPECT_NE(offer, nullptr);
+        if (!offer) {
+            return false;
+        }
+        GameEventStorage trig;
+        EXPECT_EQ(resolve(players[owner], offer, trig), Response::RespOk) << refusalOf(trig).toStdString();
+        GameEventStorage answered;
+        EXPECT_EQ(choose(players[owner], pendingId(), option, answered), Response::RespOk);
+        return true;
+    }
+
+    /// The combat restriction reports for player 0's @p attacker going at @p defender.
+    int attackReports(Server_Card *attacker, int defender)
+    {
+        CombatAttack result;
+        result.attackerPlayerId = 0;
+        result.attackerCardId = attacker->getId();
+        result.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {result}, false).size();
+    }
 };
 
 TEST_F(ChooseDirectionTest, SupportCheck)
@@ -817,6 +858,78 @@ TEST_F(ChooseDirectionTest, ABarrierChoosingLeavesAPramikonsOwnDirectionAlone)
     EXPECT_TRUE(barrier->getChosenParity().isEmpty());
     EXPECT_EQ(pramikon->getChosenParity(), QStringLiteral("Left"));
     EXPECT_EQ(attack(1).size() + attack(3).size(), 1) << "Pramikon alone bars exactly one of the two neighbours";
+}
+
+TEST_F(ChooseDirectionTest, AReChoiceIsTheMostRecentChoiceEvenWhenAnotherBarrierEnteredLater)
+{
+    seats = 4;
+    startGame();
+    Server_Card *a = enterBarrierChoosing(0, 0); // A enters choosing left
+    Server_Card *b = enterBarrierChoosing(1, 1); // B enters choosing right
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(attackReports(bear, 1), 0); // right is the latest choice
+    EXPECT_EQ(attackReports(bear, 3), 1);
+    // A's upkeep trigger chooses left again: that is now the most recent choice, whatever the entry order.
+    game->setActivePhase(kUpkeepPhase);
+    ASSERT_TRUE(resolveOfferOf(0, a, 0));
+    EXPECT_EQ(attackReports(bear, 3), 0);
+    EXPECT_EQ(attackReports(bear, 1), 1);
+    EXPECT_EQ(attackReports(bear, 2), 1);
+}
+
+TEST_F(ChooseDirectionTest, WithTheNewestChoiceGoneTheNextMostRecentChoiceApplies)
+{
+    seats = 4;
+    startGame();
+    Server_Card *a = enterBarrierChoosing(0, 0); // left
+    Server_Card *b = enterBarrierChoosing(1, 1); // right
+    Server_Card *c = enterBarrierChoosing(2, 0); // left: the newest permanent
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    ASSERT_NE(c, nullptr);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    // A chooses right at its controller's upkeep, then B chooses left at its controller's: B holds the latest choice.
+    game->setActivePhase(kUpkeepPhase);
+    ASSERT_TRUE(resolveOfferOf(0, a, 1));
+    game->setActivePlayer(1);
+    game->setActivePhase(0);
+    game->setActivePhase(kUpkeepPhase);
+    ASSERT_TRUE(resolveOfferOf(1, b, 0));
+    EXPECT_EQ(attackReports(bear, 3), 0);
+    EXPECT_EQ(attackReports(bear, 1), 1);
+    // B leaves: A's right is the most recent choice still on the battlefield (C is newer but chose earlier).
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = players[1]->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(b->getId());
+    GameEventStorage gone;
+    ASSERT_EQ(players[1]->moveCard(gone, table, {&move}, grave, 0, 0), Response::RespOk);
+    EXPECT_EQ(attackReports(bear, 1), 0);
+    EXPECT_EQ(attackReports(bear, 3), 1);
+}
+
+TEST_F(ChooseDirectionTest, UndoingAReChoiceRestoresTheEarlierChoiceAndItsPlaceInTheOrder)
+{
+    seats = 4;
+    startGame();
+    Server_Card *a = enterBarrierChoosing(0, 0); // left
+    Server_Card *b = enterBarrierChoosing(1, 1); // right: the latest choice
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kUpkeepPhase);
+    ASSERT_TRUE(resolveOfferOf(0, a, 0)); // A chooses left again
+    EXPECT_EQ(attackReports(bear, 3), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    // A is back to its first choice, which is older than B's: B's right is the effective direction again.
+    EXPECT_EQ(a->getChosenParity(), QStringLiteral("Left"));
+    EXPECT_EQ(attackReports(bear, 1), 0);
+    EXPECT_EQ(attackReports(bear, 3), 1);
+    // The order was restored too: the next choice of A's is again the most recent one.
+    ASSERT_TRUE(resolveOfferOf(0, a, 0));
+    EXPECT_EQ(attackReports(bear, 3), 0);
 }
 
 TEST_F(ChooseDirectionTest, ADirectionNothingReadsStaysManual)

@@ -86,6 +86,7 @@ const QString kNumber = QStringLiteral("number"); // -1: no number was chosen be
 const QString kNumberSecret = QStringLiteral("numberSecret");
 const QString kNumberAfter = QStringLiteral("numberAfter"); // a secret number is not in the summary
 const QString kParity = QStringLiteral("parity");
+const QString kParitySequence = QStringLiteral("paritySequence");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
 QString annotationWith(const QString &annotation, const QString &summary)
@@ -828,6 +829,7 @@ public:
         }
         if (step.data.contains(kParity)) {
             card->setChosenParity(step.data.value(kParity).toString());
+            card->setChosenParitySequence(step.data.value(kParitySequence).toULongLong());
             serverrules::invalidateActiveEvalCache(game);
         }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
@@ -855,13 +857,13 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kDirectionFamily);
-        // The choice is kept only by an offered trigger whose face carries the static that reads it, checked here on
-        // the face itself rather than assumed from the offer.
+        // The choice is kept only by the offered trigger itself being one that keeps it for a static of the face, the
+        // same per-trigger test the support check uses.
         rules::TriggerScope scope;
         const rules::CardFace *face =
             ctx.library && ctx.sourcePermanent ? serverrules::faceOf(*ctx.library, ctx.sourcePermanent) : nullptr;
         scope.keepsDirection = ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger() && face &&
-                               rules::hasChosenDirectionStatic(*face);
+                               rules::offeredTriggerKeepsDirection(*face, ctx.spell->getOfferedTrigger());
         if (!check || !check->checkWithScope || !check->checkWithScope(link, false, ctx.svars, scope).isEmpty() ||
             !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");
@@ -2243,7 +2245,9 @@ void effecthandlers::applyChosenParity(Server_Card *card,
     step.data.insert(kNames, card->getChosenNames());
     step.data.insert(kBeforeNote, card->getAnnotation());
     step.data.insert(kParity, card->getChosenParity());
+    step.data.insert(kParitySequence, QVariant::fromValue<qulonglong>(card->getChosenParitySequence()));
     card->setChosenParity(parity);
+    card->setChosenParitySequence(controller->getGame()->nextChoiceSequence());
     controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                                   annotationWith(card->getAnnotation(), card->chosenSummary()));
     serverrules::invalidateActiveEvalCache(controller->getGame());

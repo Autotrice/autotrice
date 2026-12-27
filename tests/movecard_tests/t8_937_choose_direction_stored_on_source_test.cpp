@@ -45,3 +45,25 @@ TEST(T8937ChooseDirectionStoredOnSource, AGrantedLoneChoiceTriggerIsNotKeptForTh
                             "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n";
     EXPECT_TRUE(reasonsOf(granted).contains("granted:choosedirection:unused"));
 }
+
+TEST(T8937ChooseDirectionStoredOnSource, TheRuntimeAndTheSupportCheckDecidePerTrigger)
+{
+    const QString text = "Name:Test Two Triggers\nTypes:Enchantment\n"
+                         "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ T1\n"
+                         "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                         "Execute$ T1\n"
+                         "SVar:T1:DB$ ChooseDirection\n"
+                         "S:Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True\n";
+    const rules::CardScript script = rules::CardScript::parse(text);
+    ASSERT_FALSE(script.faces.isEmpty());
+    const rules::CardFace &face = script.faces.first();
+    EXPECT_TRUE(rules::offeredTriggerKeepsDirection(face, 0));
+    EXPECT_FALSE(rules::offeredTriggerKeepsDirection(face, 1)); // the face has the static, this trigger cannot keep it
+    EXPECT_FALSE(rules::offeredTriggerKeepsDirection(face, 2));
+    EXPECT_FALSE(rules::offeredTriggerKeepsDirection(face, -1));
+    // The support check agrees: only the dies trigger is refused.
+    const rules::FaceSupport support = rules::checkSupport(face);
+    ASSERT_EQ(support.abilities.size(), 2);
+    EXPECT_FALSE(support.abilities[0].reasons.contains("choosedirection:unused"));
+    EXPECT_TRUE(support.abilities[1].reasons.contains("choosedirection:unused"));
+}

@@ -7541,13 +7541,6 @@ bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigg
            execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
 }
 
-/// Whether @p trigger is such a lone choice and @p face carries a CantAttack static reading the chosen direction
-/// (Mystic Barrier): the permanent keeps the choice for that static.
-bool directionKeptForStatic(const CardFace &face, const ScriptAbility &trigger)
-{
-    return loneDirectionChoiceTrigger(face, trigger) && hasChosenDirectionStatic(face);
-}
-
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
 void checkTriggerImpl(const CardFace &face,
@@ -7872,6 +7865,12 @@ bool hasChosenDirectionStatic(const CardFace &face)
         }
     }
     return false;
+}
+
+bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex)
+{
+    return triggerIndex >= 0 && triggerIndex < face.triggers.size() &&
+           triggerKeepsDirection(face, face.triggers[triggerIndex]) && hasChosenDirectionStatic(face);
 }
 
 bool isNonStackingEffect(const CardFace &face)
@@ -11065,8 +11064,9 @@ FaceSupport checkSupport(const CardFace &face)
         entry.api = face.triggers[i].api;
         checkTrigger(face, face.triggers[i], entry.reasons);
         // Only the face's own trigger keeps its closing direction choice for the face's own static: a granted or
-        // Effect-hosted trigger runs on a permanent whose face need not carry that static.
-        if (directionKeptForStatic(face, face.triggers[i])) {
+        // Effect-hosted trigger runs on a permanent whose face need not carry that static. The server's runtime asks
+        // the same helper about the trigger it resolves.
+        if (offeredTriggerKeepsDirection(face, i)) {
             entry.reasons.removeAll(QStringLiteral("choosedirection:unused"));
         }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;

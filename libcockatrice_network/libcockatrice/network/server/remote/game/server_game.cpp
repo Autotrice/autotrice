@@ -10633,6 +10633,11 @@ quint64 Server_Game::nextTimestamp()
     return ++rules->nextTimestamp;
 }
 
+quint64 Server_Game::nextChoiceSequence()
+{
+    return ++rules->nextChoiceSequence;
+}
+
 const QList<ControlEffect> &Server_Game::getControlEffects() const
 {
     return rules->controlEffects;

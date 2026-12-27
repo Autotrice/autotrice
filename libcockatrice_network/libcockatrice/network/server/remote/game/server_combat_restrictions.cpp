@@ -899,12 +899,14 @@ bool unlessDefenderAllows(Context &ctx,
     return false;
 }
 
-/// The direction @p source's `DefenderNotNearestToYouInChosenDirection` static applies (empty when a newer permanent's
-/// static takes its place, so only one such static bars an attack). Each source's static is its own
+/// The direction @p source's `DefenderNotNearestToYouInChosenDirection` static applies (empty when another
+/// permanent's choice takes its place, so only one such static bars an attack). Each source's static is its own
 /// continuous effect for as long as it is on the battlefield (CR 611.3a); a face marked `NonStackingEffect` (Mystic
-/// Barrier: "the last chosen direction") yields to a newer such permanent still on the battlefield that holds a choice,
-/// the one with the latest timestamp (CR 613.7). Read live, so the older one applies again when the newer one leaves,
-/// and undoing a choice needs nothing extra. A face without the mark (Pramikon) keeps its own direction.
+/// Barrier: "the last chosen direction") yields to the permanent still on the battlefield whose direction was chosen
+/// most recently, by the order the choices were made (a permanent that chose again at its upkeep made the latest
+/// choice, whenever it entered). Read live, so the next most recent choice applies once that permanent leaves, and
+/// undoing a choice restores the direction and its place in the order together. A face without the mark (Pramikon)
+/// keeps its own direction.
 QString effectiveChosenDirection(Context &ctx, const Server_Card *source)
 {
     if (!source) {
@@ -923,7 +925,8 @@ QString effectiveChosenDirection(Context &ctx, const Server_Card *source)
             }
             const rules::CardFace *other = serverrules::faceOf(ctx.library, card);
             if (other && rules::hasChosenDirectionStatic(*other) && rules::isNonStackingEffect(*other) &&
-                (winner->getChosenParity().isEmpty() || card->getTimestamp() > winner->getTimestamp())) {
+                (winner->getChosenParity().isEmpty() ||
+                 card->getChosenParitySequence() > winner->getChosenParitySequence())) {
                 winner = card;
             }
         }

@@ -147,6 +147,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenNumber.reset();
         chosenNumberSecret = false;
         chosenParity.clear();
+        chosenParitySequence = 0;
         chosenMode.clear();
         chosenPlayerId = -1;
     }

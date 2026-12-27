@@ -81,6 +81,12 @@ bool isNonStackingEffect(const CardFace &face);
 /// (Mystic Barrier): the permanent keeps the choice. Dies, leaves and other Modes are not.
 bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger);
 
+/// Whether the trigger at @p triggerIndex of @p face (the index an offered trigger carries) keeps its closing
+/// direction choice for the face's own CantAttack `DefenderNotNearestToYouInChosenDirection` static. Decided per
+/// trigger, so the support check and the server's runtime agree: a face's other trigger ending in a lone
+/// `DB$ ChooseDirection` that is not kept (dies, leaves) stays refused even when the face has the static.
+bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex);
+
 /// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
 /// TRIG-CTX: the rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
 /// fills the record field a Triggered* name reads (player, card controller/owner, card, activator, amount).
