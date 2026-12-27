@@ -1586,8 +1586,7 @@ public:
                 // `IsImprinted`: the cards an earlier link of this resolve imprinted (a PeekAndReveal's
                 // `ImprintRevealed$`), or that the source permanent keeps.
                 facts.imprintedKnown = true;
-                facts.isImprinted = ctx.remembered->imprinted.contains(card) ||
-                                    (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card));
+                facts.isImprinted = definedresolver::isImprinted(ctx, card);
                 if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card

@@ -1001,9 +1001,7 @@ public:
             // cards earlier resolves imprinted, so both are read; the answer is known whenever the resolve has a
             // memory.
             facts.imprintedKnown = ctx.remembered != nullptr;
-            facts.isImprinted = facts.imprintedKnown &&
-                                (ctx.remembered->imprinted.contains(card) ||
-                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
+            facts.isImprinted = facts.imprintedKnown && definedresolver::isImprinted(ctx, card);
             // `Card.nonChosenCard`: a ChooseCard link of this resolve keeps its picks on the plan until the resolve
             // runs (a spell has no permanent to keep them on), so they are read from there, not from the source.
             if (ctx.remembered && ctx.remembered->chosenProduced) {

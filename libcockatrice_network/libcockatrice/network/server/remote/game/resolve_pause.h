@@ -66,6 +66,7 @@ struct SavedRemembered
     QList<SavedCardRef> imprinted;
     bool imprintedProduced = false;
     QList<int> pendingTokenGroups;
+    QList<int> pendingImprintGroups;
     QHash<int, QList<SavedCardRef>> tokenGroups;
     std::optional<bool> chosenRight;
     std::optional<bool> chosenEvenOdd;
