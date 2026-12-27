@@ -499,3 +499,45 @@ TEST_F(T8831Test, ComeuppanceDestroysACreatureWhoseAbilityDamagedAPlaneswalker)
     }
     EXPECT_FALSE(onTable) << "the creature took lethal damage from its own prevented damage";
 }
+
+TEST_F(T8831Test, AShieldCounterSavesTheCreatureComeuppanceDamages)
+{
+    startGame();
+    game->setActivePlayer(players[1]->getPlayerId());
+    Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    Server_Card *walker = put(players[0], "Test Walker");
+    GameEventStorage entered;
+    game->applyEnterReplacements(entered);
+    Server_Card *pinger = put(players[1], "Test Pinger");
+    ASSERT_NE(walker, nullptr);
+    ASSERT_NE(pinger, nullptr);
+    const int pingerId = pinger->getId();
+    ASSERT_TRUE(pinger->setCounterByType(QStringLiteral("shield"), 1));
+    const int loyaltyId = walker->counterIdForType(QStringLiteral("loyalty"));
+    ASSERT_GE(loyaltyId, 0);
+    Command_ActivateAbility activate;
+    activate.set_card_id(pinger->getId());
+    activate.set_ability_index(0);
+    activate.set_pay_cost(false);
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    }
+    Server_CardZone *stack = zone(players[1], ZoneNames::STACK);
+    ASSERT_FALSE(stack->getCards().isEmpty());
+    Server_Card *token = stack->getCards().last();
+    ASSERT_EQ(arrow(players[1], token, walker), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], token, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(walker->getCounter(loyaltyId), 5) << "the damage to the planeswalker is prevented";
+    bool onTable = false;
+    for (const Server_Card *each : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        onTable = onTable || each->getId() == pingerId;
+    }
+    ASSERT_TRUE(onTable) << "the shield counter prevents the damage sent back (CR 122.1c)";
+    EXPECT_EQ(pinger->getDamage(), 0);
+    EXPECT_EQ(pinger->getCounter(pinger->counterIdForType(QStringLiteral("shield"))), 0);
+}

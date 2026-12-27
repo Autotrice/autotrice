@@ -829,6 +829,42 @@ TEST_F(CombatDamageTest, TheAttackingPlayerDividesAMultiBlockerAttack)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
 }
 
+TEST_F(CombatDamageTest, OneShieldCounterPreventsAllTheDamageOfAStep)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *trampler = put(players[1], "Test Trampler");
+    const int ogreId = ogre->getId();
+    const auto shields = [&] { return ogre->getCounter(ogre->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(ogre->setCounterByType(QStringLiteral("shield"), 2));
+    attackAndAdvance({ogre});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(block(players[1], trampler, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage asked;
+    ResponseContainer rc(0);
+    EXPECT_EQ(dealRaw(players[0], asked, rc), Response::RespContextError);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the attacker divides its damage";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(0);
+    GameEventStorage done;
+    ResponseContainer arc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, arc, done), Response::RespOk);
+
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), ogre) << "2 and 4 damage at once, all prevented";
+    EXPECT_EQ(ogre->getDamage(), 0);
+    EXPECT_EQ(shields(), 1) << "one event takes one counter (CR 122.1c)";
+
+    Command_UndoResolve undo;
+    ResponseContainer urc(0);
+    GameEventStorage uges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, uges), Response::RespOk);
+    EXPECT_EQ(shields(), 2);
+}
+
 TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
 {
     startGame();

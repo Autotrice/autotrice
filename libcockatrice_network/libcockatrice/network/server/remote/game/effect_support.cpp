@@ -4755,6 +4755,17 @@ bool damageCantBePrevented(Server_Game *game,
         });
 }
 
+bool shieldCounterPrevents(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *source,
+                           int sourceControllerId,
+                           const Server_Card *victimCard)
+{
+    return game->getAutomateCardEffects() && victimCard &&
+           victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0 &&
+           !damageCantBePrevented(game, library, source, sourceControllerId, false, victimCard);
+}
+
 bool effectPreventsDamage(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *source,

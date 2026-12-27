@@ -108,6 +108,7 @@ public:
         bool removesCounters = false;
         int countersRemoved = 0;
         QString counterType;
+        int shielded = 0; ///< the damage a shield counter prevents: that counter is the one removed
         /// t8-484: the rest of the removal line's body, run after the counters come off.
         QList<std::shared_ptr<PlannedEffect>> followUp;
     };
@@ -139,6 +140,10 @@ public:
         for (const Fighter *fighter : {&first, &second}) {
             if (fighter->removesCounters) {
                 removeCounters(*fighter, ges, undoSteps);
+                if (fighter->shielded > 0) {
+                    effectsupport::noticeEffectPrevented(ges, fighter->controller->getPlayerId(), fighter->card,
+                                                         fighter->shielded, QStringLiteral("shield counter"));
+                }
                 for (const std::shared_ptr<PlannedEffect> &effect : fighter->followUp) {
                     effect->execute(ges, undoSteps);
                 }
@@ -177,6 +182,20 @@ public:
                     undoSteps.append(gain);
                 }
             }
+        }
+    }
+
+    /// CR 122.1c: a shield counter on @p victim prevents the damage @p source deals to it and comes off.
+    static void
+    useShieldCounter(const EffectPlanContext &ctx, const Server_Card *source, int sourceControllerId, Fighter &victim)
+    {
+        if (victim.damage > 0 &&
+            effectsupport::shieldCounterPrevents(ctx.game, *ctx.library, source, sourceControllerId, victim.card)) {
+            victim.removesCounters = true;
+            victim.countersRemoved = 1;
+            victim.counterType = QStringLiteral("shield");
+            victim.shielded = victim.damage;
+            victim.damage = 0;
         }
     }
 
@@ -429,8 +448,9 @@ public:
         mine.card = target.card;
         mine.controller = target.controller;
         mine.damage = tokenPower;
-        if (tokenPower > 0) {
-            ctx.markDamaged(target.card, tokenPower);
+        FightEffect::useShieldCounter(ctx, nullptr, ctx.caster->getPlayerId(), mine);
+        if (mine.damage > 0) {
+            ctx.markDamaged(target.card, mine.damage);
         }
         out.effects.append(std::make_shared<TokenLaterFightEffect>(ctx.game, mine, cardPower));
         return {};
@@ -549,6 +569,10 @@ public:
         }
         fighters[0].damage = powers[1];
         fighters[1].damage = powers[0];
+        for (int i = 0; i < 2; ++i) {
+            const FightEffect::Fighter &dealer = fighters[1 - i];
+            FightEffect::useShieldCounter(ctx, dealer.card, dealer.controller->getPlayerId(), fighters[i]);
+        }
         // PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" is planned like DealDamage's line,
         // once for each fighter's damage event. The fight has no prevention shield (refused above).
         damagecounters::Outcome removals[2];
