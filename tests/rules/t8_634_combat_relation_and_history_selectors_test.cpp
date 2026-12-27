@@ -49,10 +49,13 @@ TEST(T8_634Selectors, GoadedAttackerTriggersAreReadable)
     EXPECT_TRUE(spec("Mode$ Attacks | ValidCard$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
     // AttackersDeclared (Kang, Suspicious Captain, t8-696): each declared attacker's facts carry the goad fill.
     EXPECT_TRUE(spec("Mode$ AttackersDeclared | ValidAttackers$ Creature.IsGoaded | Execute$ X").unsupported.isEmpty());
-    // A trigger on an object that may have left the battlefield keeps the reason: no fact reads a departed card.
-    EXPECT_EQ(spec("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.IsGoaded | "
-                   "Execute$ X")
-                  .unsupported,
+    // A leaver (Dies) is judged from the facts captured before it moved, which carry the goad fill (t8-1058).
+    EXPECT_TRUE(
+        spec("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.IsGoaded | "
+             "Execute$ X")
+            .unsupported.isEmpty());
+    // A trigger on an object that may be anywhere keeps the reason: no fact reads a card elsewhere.
+    EXPECT_EQ(spec("Mode$ ChangesZoneAll | ValidCards$ Creature.IsGoaded | Execute$ X").unsupported,
               QStringList{QStringLiteral("valid:IsGoaded")});
 }
 
