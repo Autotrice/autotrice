@@ -556,7 +556,7 @@ bool passesCardTests(Context &ctx,
         bool holds = false;
         switch (test.test) {
             case T::Named:
-                holds = !card->getFaceDown() && ctx.library.realName(card->getName()) == test.value;
+                holds = effectsupport::currentNameOf(ctx.library, card) == test.value; // empty when face down
                 break;
             case T::Keyword:
                 holds = combatKeywordsOf(ctx.library, card).contains(test.value);

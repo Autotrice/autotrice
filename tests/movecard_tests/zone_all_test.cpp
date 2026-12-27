@@ -30,6 +30,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <tuple>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -300,6 +301,46 @@ TEST_F(ZoneAllTest, SameNameReachesCopiesPrintedUnderAnAlternateTitle)
         EXPECT_TRUE(players[2]->getZones().value(ZoneNames::TABLE)->getCards().contains(other));
     }
 }
+
+/// (title of the card, title of the printing the copy copied, whether the copy is the target)
+class AlternateTitleCopyTest : public ZoneAllTest,
+                               public ::testing::WithParamInterface<std::tuple<const char *, const char *, bool>>
+{
+};
+
+// A copy of a card printed under an alternate title has the real card's name too, as the target and as another card.
+TEST_P(AlternateTitleCopyTest, SharesTheRealCardsName)
+{
+    const auto [title, copiedTitle, targetTheCopy] = GetParam();
+    alternateTitles = true;
+    startGame();
+    Server_Card *card = put(players[1], title, ZoneNames::TABLE);
+    Server_Card *copy = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pulse", ZoneNames::STACK);
+    ASSERT_TRUE(card && copy && bear && spell);
+    copy->setCopyOf(copiedTitle);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[targetTheCopy ? 2 : 1]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(targetTheCopy ? copy->getId() : card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1) << "the copy's own printed name doesn't count";
+}
+
+INSTANTIATE_TEST_SUITE_P(BothDirections,
+                         AlternateTitleCopyTest,
+                         ::testing::Combine(::testing::Values("Test Harmonics", "Test Study"),
+                                            ::testing::Values("Test Harmonics", "Test Study"),
+                                            ::testing::Bool()));
 
 TEST_F(ZoneAllTest, SupportCheck)
 {

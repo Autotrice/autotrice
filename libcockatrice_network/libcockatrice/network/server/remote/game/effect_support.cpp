@@ -149,7 +149,7 @@ void applyRememberedRef(rules::CardFacts &facts,
         if (!card || card->getFaceDown()) {
             continue; // CR 708.2: a face-down card has no name
         }
-        const QString name = library.realName(card->getName());
+        const QString name = currentNameOf(library, card); // a remembered copy has the copied card's name (CR 707.2)
         if (!name.isEmpty() && !facts.rememberedRef.names.names.contains(name)) {
             facts.rememberedRef.names.names.append(name);
         }
@@ -166,7 +166,7 @@ QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card
         return effectName;
     }
     if (!card->getCopyOf().isEmpty()) {
-        return card->getCopyOf();
+        return library.realName(card->getCopyOf()); // the copied printing may carry an alternate title
     }
     if (!card->getActiveFace().isEmpty() && serverrules::onBattlefield(card)) {
         // The face name is client-supplied: only a face of this very script counts. A split card (a Room) keeps its
