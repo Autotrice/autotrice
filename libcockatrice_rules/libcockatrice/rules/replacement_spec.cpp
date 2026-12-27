@@ -37,33 +37,6 @@ bool onlyKeys(const ScriptAbility &a, const QSet<QString> &allowed)
     return true;
 }
 
-bool parseLiteralCompare(const QString &text, ConditionCompare &out)
-{
-    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
-    const QRegularExpressionMatch match = form.match(text.trimmed());
-    if (!match.hasMatch()) {
-        return false;
-    }
-    const QString op = match.captured(1);
-    if (op == QLatin1String("GE")) {
-        out.op = ConditionCompare::GE;
-    } else if (op == QLatin1String("GT")) {
-        out.op = ConditionCompare::GT;
-    } else if (op == QLatin1String("LE")) {
-        out.op = ConditionCompare::LE;
-    } else if (op == QLatin1String("LT")) {
-        out.op = ConditionCompare::LT;
-    } else if (op == QLatin1String("EQ")) {
-        out.op = ConditionCompare::EQ;
-    } else {
-        out.op = ConditionCompare::NE;
-    }
-    bool ok = false;
-    out.value = match.captured(2).toInt(&ok);
-    out.operandSVar.clear();
-    return ok;
-}
-
 /// S2a2: `Count$StartingPlayer.<a>.<b>` (a for the starting player, b for anyone else), alone or added to the
 /// controller's own turn count (`Count$YourTurns/Plus.<expr or n>`): Captivating Crossroads, Desert Cenote.
 bool parseStartingPlayerTurns(const CardFace &face,

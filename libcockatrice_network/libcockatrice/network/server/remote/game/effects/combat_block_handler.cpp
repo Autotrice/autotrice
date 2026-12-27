@@ -39,11 +39,6 @@ namespace
 
 const QString kFamily = QStringLiteral("CombatBlock");
 
-bool onBattlefield(const Server_Card *card)
-{
-    return serverrules::onBattlefield(card);
-}
-
 using AttackerKey = QPair<int, int>; // (player id, card id)
 
 /// One edit of the combat state. Undo puts the snapshot taken in execute() back, so a block, a "becomes blocked"
@@ -263,7 +258,7 @@ private:
                 rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, ZoneNames::TABLE,
                 subjects);
         }
-        if (!onBattlefield(ctx.sourcePermanent)) {
+        if (!serverrules::onBattlefield(ctx.sourcePermanent)) {
             return refuse(ctx, link.api, QStringLiteral("the creature is not on the battlefield; do it by hand"));
         }
         subjects.append(
