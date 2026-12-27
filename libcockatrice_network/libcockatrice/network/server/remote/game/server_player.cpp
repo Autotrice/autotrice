@@ -5,6 +5,7 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/library_ledger.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/deck_list/tree/inner_deck_list_node.h"
@@ -111,6 +112,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -1145,6 +1147,43 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
     return out;
 }
 
+/// PLOT-ZONE (CR 702.170): whether a permanent @p player controls says the top card of their library may be plotted
+/// (`Mode$ PlotZone`, Fblthp) and gives it Plot (`AffectedZone$ Library | AddKeyword$ Plot:CardManaCost`). @p face is
+/// the card's own face: a `nonLand` selector excludes a land.
+bool libraryPlotAllowed(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Player *player,
+                        const rules::CardFace &face)
+{
+    const bool isLand = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Land"));
+    for (const Server_Player *participant : serverrules::livePlayers(game)) {
+        if (participant != player) {
+            continue;
+        }
+        const Server_CardZone *table = participant->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || !serverrules::exists(permanent)) {
+                continue;
+            }
+            const rules::CardFace *host = serverrules::faceOf(library, permanent);
+            if (!host) {
+                continue;
+            }
+            bool zoneStatic = false;
+            bool grant = false;
+            for (const rules::ScriptAbility &st : host->statics) {
+                const rules::PlotZoneStatic plotZone = rules::PlotZoneStatic::parse(st);
+                zoneStatic = zoneStatic || (plotZone.isSupported() && (!plotZone.nonLand || !isLand));
+                grant = grant || rules::LibraryPlotGrant::parse(st).isSupported();
+            }
+            if (zoneStatic && grant) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 PlotStatics plotStaticsFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *player)
 {
     return specialActionStaticsFor(game, library, player, rules::SpellAbilityFacts::SpecialAction::Plot,
@@ -1522,15 +1561,25 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
     // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
     // the cost and returns the card to hand. Any other move of the card ends it.
-    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
+    // PLOT-ZONE: the top card of the library is plotted the same way when a PlotZone static allows it.
+    const bool fromLibraryTop = startzone->getName() == ZoneNames::DECK && cardStruct.position == 0;
+    if (game->getAutomateCardEffects() && (startzone->getName() == ZoneNames::HAND || fromLibraryTop) &&
         targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
         targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
         !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
             if (choice) {
-                const rules::AltCastSpec plot =
+                rules::AltCastSpec plot =
                     rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
+                if (fromLibraryTop) {
+                    const rules::CardFace &face = choice.script->faces[choice.face];
+                    plot = rules::AltCastSpec();
+                    if (!face.manaCost.isEmpty() && libraryPlotAllowed(game, *library, this, face)) {
+                        plot.kind = rules::AltCastSpec::Plot;
+                        plot.cost = rules::Cost::parse(face.manaCost);
+                    }
+                }
                 const int phase = game->getActivePhase(); // the two main phases are 3 and 9
                 if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
                     (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
@@ -1553,6 +1602,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                         record.cardId = card->getId();
                         record.cardName.clear();
                         record.plotRecorded = true;
+                        record.plotFromLibrary = fromLibraryTop;
                         recordManaAction(record);
                         notice.set_notice_type(Event_GameLogNotice::COST_PAID);
                         notice.set_value(paid.spend.spend.total());
@@ -1948,11 +1998,17 @@ QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsur
     const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card);
     for (const QString &line : granted.keywords) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
-        if (spec.kind == rules::AltCastSpec::Miracle && spec.isSupported()) {
-            return line;
+        if (spec.kind == rules::AltCastSpec::Miracle) {
+            if (spec.isSupported()) {
+                return line;
+            }
+            unsure = true; // a granted miracle cost the server can't read (Aminatou, Veil Piercer)
         }
     }
-    unsure = unsure || granted.unknown;
+    // Only an undecided miracle counts: the grant of another keyword says nothing about this one.
+    for (const QString &line : granted.uncertainKeywords) {
+        unsure = unsure || rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Miracle;
+    }
     return {};
 }
 
@@ -1998,23 +2054,35 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     if (keyword.isEmpty() && !unsure) {
         return;
     }
-    QString why;
     if (keyword.isEmpty()) {
-        why = QStringLiteral("a miracle the server can't read or decide: cast it by hand");
+        gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {},
+                          QStringLiteral("a miracle the server can't read or decide: cast it by hand"),
+                          QStringLiteral("noteDrawEvents"));
+        if (miracleGes) {
+            tellUnsureMiracle(first, *miracleGes);
+        } else {
+            deferMiracle(first, keyword);
+        }
     } else if (!miracleGes || !openMiraclePrompt(first, keyword, *miracleGes)) {
         // A draw during a resolve (or another question) can't interrupt it: the offer waits for it to finish.
         deferMiracle(first, keyword);
-        return;
     }
-    if (!why.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {}, why,
-                          QStringLiteral("noteDrawEvents"));
-    }
+}
+
+void Server_Player::tellUnsureMiracle(const Server_Card *card, GameEventStorage &ges) const
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(card->getName().toStdString());
+    notice.set_reason("it may have miracle, but the server can't tell or can't work out the cost; if it does, you may "
+                      "cast it by hand for its miracle cost now");
+    // The drawn card is hidden: the others get nothing, and an aside doesn't change how their own events are split.
+    ges.enqueuePrivateAside(notice, playerId, playerId);
 }
 
 void Server_Player::deferMiracle(Server_Card *card, const QString &keyword)
 {
-    if (card && !keyword.isEmpty()) {
+    if (card) {
         deferredMiracles.append({card->getId(), keyword});
     }
 }
@@ -2029,6 +2097,11 @@ void Server_Player::openDeferredMiraclePrompt(GameEventStorage &ges)
     Server_Card *card = hand ? hand->getCard(next.cardId) : nullptr;
     if (!card) {
         openDeferredMiraclePrompt(ges); // it left the hand meanwhile (discarded, played): the next one
+        return;
+    }
+    if (next.keyword.isEmpty()) {
+        tellUnsureMiracle(card, ges);
+        openDeferredMiraclePrompt(ges); // a notice asks nothing: the next one
         return;
     }
     openMiraclePrompt(card, next.keyword, ges);
@@ -2621,7 +2694,7 @@ int Server_Player::getLifeTotal() const
     return 0;
 }
 
-void Server_Player::changeLife(int delta, GameEventStorage &ges)
+void Server_Player::changeLife(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo)
 {
     for (Server_Counter *c : counters) {
         if (c->getName() != QLatin1String("life")) {
@@ -2629,9 +2702,11 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
         }
         const int oldValue = c->getCount();
         if (c->incrementCount(delta)) {
-            if (c->getCount() < oldValue) {
+            if (undo) {
+                // a revert is neither a loss nor a gain: no event, no history
+            } else if (c->getCount() < oldValue) {
                 noteLifeLost(oldValue - c->getCount(), ges);
-            } else {
+            } else if (recordGainHistory) {
                 game->noteLifeGained(playerId,
                                      c->getCount() - oldValue); // history only: no gain trigger is offered from here
             }
@@ -4108,7 +4183,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
             *library, serverrules::livePlayers(game), card, this, this, QStringLiteral("Hand"),
             QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, /*cycled=*/true);
-        toMadness = !verdict.blocker && verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
+        toMadness = effectsupport::madnessExile(verdict, card, false);
     }
     CardToMove move;
     move.set_card_id(cycledId);
@@ -4143,11 +4218,11 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                     .arg(check.cardType)
                     .left(MAX_TEXT_LENGTH);
             Server_Card *source = grave->getCards().isEmpty() || toMadness ? nullptr : grave->getCards().last();
-            Server_Card *token =
-                createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges,
-                                false, QString(), QString(),
-                                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
-                                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            Server_Card *token = effectsupport::createAbilityOffer(
+                this, stack, {cardName, providerId}, annotation,
+                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                 rules::kTypeCyclingOfferBase + check.searchIndex},
+                ges);
             token->setActiveFace(activeFace);
             token->setOfferedTriggerSvar(check.grantedLine);
         }
@@ -4157,14 +4232,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         if (game->getAutomateCardEffects()) {
             effectsupport::DrawCheckContext dctx;
             dctx.isCycling = true;
-            const effectsupport::DrawReplacementPlan drawPlan =
-                effectsupport::planDrawReplacement(game, *library, this, 1, dctx, effectsupport::DrawBodies::Allow);
-            if (drawPlan.refusedBy) {
-                gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), drawPlan.refusedBy->getName(), {},
-                                  drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("cycling"));
-                issues << drawPlan.refusalReason;
+            const effectsupport::OutsideDraw drawPlan = effectsupport::planDrawOutside(game, *library, this, dctx);
+            if (drawPlan.kind == effectsupport::OutsideDraw::Refused) {
+                gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), drawPlan.cardName, {}, drawPlan.api,
+                                  drawPlan.reason, QStringLiteral("cycling"));
+                issues << drawPlan.reason;
                 draws = 0;
-            } else if (!drawPlan.outcomes.isEmpty()) {
+            } else if (drawPlan.kind == effectsupport::OutsideDraw::OnStack) {
                 // CY1: a replacement body changes this draw, so it waits on the stack as the ability's own effect
                 // (CR 702.29a) and resolves through the ordinary Draw arm, where the body is run and undone.
                 draws = 0;
@@ -4172,9 +4246,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                 if (stack) {
                     const QString annotation =
                         QStringLiteral("Ability: Cycling: draw a card. Resolve to run it, or move it away to decline.");
-                    Server_Card *offer = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
-                                                         annotation, true, ges, false, QString(), QString(),
-                                                         AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+                    Server_Card *offer = effectsupport::createAbilityOffer(
+                        this, stack, {cardName, providerId}, annotation,
+                        AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer}, ges);
                     offer->setOfferedTriggerSvar(effecthandlers::kCyclingDrawSvar);
                     issues << QStringLiteral("the draw is on the stack");
                 } else {

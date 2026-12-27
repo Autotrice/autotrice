@@ -1369,7 +1369,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     }
     if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
         ref = prop.mid(23).trimmed();
-        if (!shareTypeRef(ref, typeRefs)) {
+        if (ref != QLatin1String("Commander") && !shareTypeRef(ref, typeRefs)) {
             return false;
         }
         kind = SharesKind::SharesCreatureType;
@@ -1675,6 +1675,9 @@ QStringList creatureSubtypesOf(const QStringList &types)
 
 const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QString &ref)
 {
+    if (ref == QLatin1String("Commander")) {
+        return &card.commanderTypeRef;
+    }
     if (ref == QLatin1String("Targeted")) {
         return &card.targetedTypeRef;
     }
@@ -2918,7 +2921,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "attacking", "attackingBattle", "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked",
         "DefenderCtrl", "nonToken", "copiedSpell", "nonCopiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep",
         "!token", "token", "kicked", "Kicked", "evoked", "extraCostRepeated", "blitzed", "dashed", "impended", "warped",
-        "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
+        "webSlinged", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
         "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard",
         "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary",
         "wasCastFromCommand", "hasXCost", "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType",
@@ -4717,6 +4720,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.dashedKnown ? Match::Unknown : card.dashed ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("warped")) {
         m = !card.warpedKnown ? Match::Unknown : card.warped ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("webSlinged")) {
+        m = !card.webSlingedKnown ? Match::Unknown : card.webSlinged ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("extraCostRepeated")) {
         m = !card.extraCostRepeatedKnown ? Match::Unknown : card.extraCostRepeated ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("evoked")) {

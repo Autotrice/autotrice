@@ -57,14 +57,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEotBuffs(buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buffs.first().targetPlayerId;
-        undoStep.cardId = buffs.first().targetCardId;
-        undoStep.addedBuffs = buffs;
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
     }
 
 private:

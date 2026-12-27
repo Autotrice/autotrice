@@ -168,11 +168,6 @@ private:
     QList<Hit> hits;
 };
 
-bool onBattlefield(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-}
-
 bool hasType(const rules::CardFace *face, const QString &type)
 {
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
@@ -332,7 +327,7 @@ public:
         QList<Hit> hits;
         for (qsizetype damagerIndex = 0; damagerIndex < damagers.size(); ++damagerIndex) {
             const EffectTarget &damager = damagers.at(damagerIndex);
-            if (!onBattlefield(damager.card) || !damager.controller || ctx.isLeaving(damager.card)) {
+            if (!serverrules::onBattlefield(damager.card) || !damager.controller || ctx.leaving(damager.card)) {
                 return QStringLiteral("a damaging creature is not on the battlefield; do it by hand");
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, damager.card, damager.controller == ctx.caster);
@@ -347,13 +342,10 @@ public:
             if (!facts.keywordsKnown && !damager.card->getFaceDown()) {
                 return QStringLiteral("the keywords of %1 are not known; do it by hand").arg(nameOf(damager.card));
             }
-            for (const QString &keyword : facts.keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                for (const char *banned : {"Lifelink", "Deathtouch"}) {
-                    if (name == QLatin1String(banned)) {
-                        return QStringLiteral("%1 has %2; do it by hand").arg(nameOf(damager.card), name);
-                    }
-                }
+            if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
+                kind.lifelink || kind.deathtouch) {
+                return QStringLiteral("%1 has %2; do it by hand")
+                    .arg(nameOf(damager.card), kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
             }
             QStringList damageKeywords = facts.keywords;
             if (serverrules::witherDamageActive(ctx.game, *ctx.library)) {
@@ -385,7 +377,8 @@ public:
                 toHit = {damagers.at(1 - damagerIndex)};
             }
             for (const EffectTarget &recipient : toHit) {
-                if (!onBattlefield(recipient.card) || !recipient.controller || ctx.isLeaving(recipient.card)) {
+                if (!serverrules::onBattlefield(recipient.card) || !recipient.controller ||
+                    ctx.leaving(recipient.card)) {
                     return QStringLiteral("a creature to be damaged is not on the battlefield; do it by hand");
                 }
                 const rules::CardFacts recipientFacts =

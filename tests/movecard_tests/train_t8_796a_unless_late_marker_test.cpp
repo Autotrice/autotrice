@@ -130,6 +130,7 @@ const char *kScripts[][2] = {
                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | UnlessCost$ PayLife<X> | UnlessPayer$ You | "
                "UnlessSwitched$ True\n"
                "SVar:X:Count$ChosenNumber\n"},
+    {"heal", "Name:Test Heal Three\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     // Well of Lost Dreams (the real script): the bound is the life the trigger event gained.
     {"well", kWell},
 };
@@ -152,7 +153,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Study", "Test Plunge", "Well of Lost Dreams"}) {
+    for (const char *name : {"Test Study", "Test Plunge", "Test Heal Three", "Well of Lost Dreams"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -399,14 +400,17 @@ TEST_F(T8796aGame, WellOfLostDreamsOffersUpToTheLifeGained)
     const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
     ASSERT_GE(colorless, 0);
     ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
-    // Three life gained, as the life counter's own +3 does (the same event a gain spell sends).
-    GameCommand command;
-    auto *inc = command.MutableExtension(Command_IncCounter::ext);
-    inc->set_counter_id(Server_Player::LIFE_COUNTER_ID);
-    inc->set_delta(3);
-    ResponseContainer rc(0);
+    // Three life gained by a resolving GainLife spell.
+    Server_Card *heal = put(players[0], "Test Heal Three", ZoneNames::STACK);
+    ASSERT_NE(heal, nullptr);
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    {
+        // As a client sends it: the command path is what offers the triggers the resolve noted.
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(heal->getId());
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
     ges.sendToGame(game);
     Server_Card *offer = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {

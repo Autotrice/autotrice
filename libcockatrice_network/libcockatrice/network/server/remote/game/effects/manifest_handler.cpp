@@ -27,6 +27,7 @@
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "exiled_with.h"
+#include "library_moves.h"
 #include "token_replace.h"
 
 #include <QHash>
@@ -44,79 +45,14 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using librarymoves::moveLibraryCard;
+using librarymoves::topIds;
 
 namespace
 {
 
 const QString kManifest = QStringLiteral("Manifest");
 const QString kIncubatorScript = QStringLiteral("incubator_c_0_0_a_phyrexian");
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> topIds(const Server_CardZone *deck, int n)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards().mid(0, n)) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-/// Moves the library card @p cardId to @p target (face down on the battlefield). Returns its id there, or -1.
-int moveFromLibrary(Server_Player *player,
-                    GameEventStorage &ges,
-                    int cardId,
-                    Server_CardZone *target,
-                    bool faceDown,
-                    bool tapped = false)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return -1;
-    }
-    Server_Card *card = deck->getCards().at(pos);
-    CardToMove move;
-    move.set_card_id(pos);
-    if (faceDown) {
-        move.set_face_down(true);
-    }
-    const bool table = target->getName() == QLatin1String(ZoneNames::TABLE);
-    if (tapped && table) {
-        move.set_tapped(true);
-    }
-    if (mutators::moveCard(player, ges, deck, {&move}, target, 0, table ? kAutoTableRow : 0) != Response::RespOk) {
-        return -1;
-    }
-    return target->getCard(card->getId()) ? card->getId() : -1;
-}
 
 /// One manifest (or cloak): @p looked is the top of the library when planned (top first); @p manifested and
 /// @p graveyard split it. A cloaked card is also marked as such (ward {2} while face down, CR 701.58).
@@ -149,7 +85,7 @@ public:
             int now = -1;
             QString where;
             if (manifested.contains(id)) {
-                now = moveFromLibrary(player, ges, id, table, true, tapped);
+                moveLibraryCard(player, player, ges, id, table, 0, true, tapped, &now);
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
                     if (Server_Card *card = table->getCard(now)) {
@@ -157,7 +93,7 @@ public:
                     }
                 }
             } else if (graveyard.contains(id)) {
-                now = moveFromLibrary(player, ges, id, grave, false);
+                moveLibraryCard(player, player, ges, id, grave, 0, false, false, &now);
                 where = QStringLiteral("g");
             }
             if (now >= 0) {

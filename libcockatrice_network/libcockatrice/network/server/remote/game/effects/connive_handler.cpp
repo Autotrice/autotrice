@@ -26,6 +26,7 @@
 #include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -33,6 +34,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "library_ledger.h"
 #include "replacement_body.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
@@ -248,17 +250,7 @@ public:
             if (!nonland || !table) {
                 return;
             }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CreateTokens;
-            step.playerId = controller->getPlayerId();
-            for (int i = 0; i < tokens; ++i) {
-                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-                Server_Card *token =
-                    controller->createTokenCard(table, {look.name, QString(), kSoldierScript, look.types}, x, look.row,
-                                                look.annotation, true, ges, false, look.color, look.pt);
-                step.createdTokenIds.append(token->getId());
-            }
-            undoSteps.append(step);
+            effecthandlers::createTokens(ges, controller, table, look, kSoldierScript, tokens, &undoSteps);
             return;
         }
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
@@ -401,7 +393,9 @@ public:
         const int left = qMax(1, link.param(QStringLiteral("ConniveLeft"), QStringLiteral("1")).toInt());
         const int subjectId = link.param(kStageSubject).toInt();
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, left, {}, effectsupport::DrawBodies::Allow);
+            ctx.game, *ctx.library, controller, left,
+            ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
+            effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             return refuse(drawPlan.refusalReason, drawPlan.gapApi);
         }
@@ -660,7 +654,8 @@ public:
         // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
         // outcomes the discard is a continuation link the resolver pauses before. Recruit keeps refusing bodies.
         const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
-            ctx.game, *ctx.library, controller, num + extra, {},
+            ctx.game, *ctx.library, controller, num + extra,
+            ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
             recruit ? effectsupport::DrawBodies::Refuse : effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,

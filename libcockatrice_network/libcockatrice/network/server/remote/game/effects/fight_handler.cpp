@@ -44,6 +44,21 @@ void plannedPt(const EffectPlanContext &ctx, const Server_Card *card, int &power
     }
 }
 
+/// True when an effect prevents @p power damage from @p dealer to @p victimCard (a fight's damage, never combat);
+/// @p by names the effect. Either side may be a card still to be created (null).
+bool fightDamagePrevented(const EffectPlanContext &ctx,
+                          const Server_Card *dealer,
+                          const Server_Player *dealerController,
+                          const Server_Player *victim,
+                          const Server_Card *victimCard,
+                          int power,
+                          QString &by)
+{
+    return power > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, dealer,
+                                                             dealerController->getPlayerId(), victim, victimCard,
+                                                             power, false, &by);
+}
+
 /// Mode$ Fight / FightOnce: each creature that fought gets an event of its own (a fight is mutual, CR 701.12).
 /// FightOnce groups the events of one command into a single offer per watcher.
 void noteFight(Server_Card *card, Server_Player *controller)
@@ -324,7 +339,7 @@ public:
             return refuse(QStringLiteral("a fight needs exactly two creatures; resolve it by hand"));
         }
         const EffectTarget &target = named.first();
-        if (ctx.isLeaving(target.card)) {
+        if (ctx.leaving(target.card)) {
             return refuse(QStringLiteral("%1 would fight after leaving the battlefield; resolve it by hand")
                               .arg(nameOf(target.card)));
         }
@@ -337,13 +352,27 @@ public:
         // The token's power and toughness are read from its script; counters on entering or a power/toughness static
         // on the battlefield would change them.
         bool changesPt = ctx.remembered->tokenGroupsWithCounters.contains(group);
+        QList<QPair<const rules::ScriptAbility *, const Server_Player *>> keywordStatics;
         for (const Server_Player *player : ctx.players) {
             const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness", "AddKeyword"}) {
+                    for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
                         changesPt = changesPt || line.has(QString::fromLatin1(key));
+                    }
+                    if (line.has(QStringLiteral("AddKeyword"))) {
+                        // Evasion and similar keywords do not change what a fight does; anything else may.
+                        static const QStringList harmless{"Flying",   "Reach",        "Vigilance",
+                                                          "Haste",    "Menace",       "Trample",
+                                                          "Defender", "First Strike", "Double Strike"};
+                        for (const QString &word :
+                             line.param(QStringLiteral("AddKeyword")).split(QStringLiteral(" & "))) {
+                            if (!harmless.contains(word.trimmed())) {
+                                keywordStatics.append({&line, player});
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -364,16 +393,27 @@ public:
         if (!facts.powerKnown || !facts.keywordsKnown || !token.powerKnown || !token.keywordsKnown) {
             return refuse(QStringLiteral("the power or keywords of a fighter are not known; resolve it by hand"));
         }
+        // A keyword static only matters when its Affected$ can reach the fighter or the new token; one that cannot
+        // touch either leaves the fight alone. An answer the selector cannot give counts as reaching.
+        for (const auto &entry : keywordStatics) {
+            const rules::ValidSelector affected =
+                rules::ValidSelector::parse(entry.first->param(QStringLiteral("Affected")));
+            rules::CardFacts fighterFacts =
+                serverrules::factsOf(*ctx.library, target.card, target.controller == entry.second);
+            rules::CardFacts tokenFacts = token;
+            tokenFacts.youControl = ctx.caster == entry.second;
+            if (affected.matches(fighterFacts) != rules::Match::No ||
+                affected.matches(tokenFacts) != rules::Match::No) {
+                return refuse(QStringLiteral("a static on the battlefield may give a fighter keywords the fight does "
+                                             "not model, so the keywords would change; resolve the fight by hand"));
+            }
+        }
         // Lifelink, deathtouch, wither and infect change what the damage does; the server fights them only in the
         // ordinary form. A fighter with any keyword by hand keeps the fight by hand.
         for (const QStringList &keywords : {facts.keywords, token.keywords}) {
-            for (const QString &keyword : keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                if (name == QLatin1String("Lifelink") || name == QLatin1String("Deathtouch") ||
-                    name == QLatin1String("Wither") || name == QLatin1String("Infect") ||
-                    name == QLatin1String("Protection")) {
-                    return refuse(QStringLiteral("a fighter's keyword changes its damage; resolve the fight by hand"));
-                }
+            const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(keywords);
+            if (kind.lifelink || kind.deathtouch || kind.minusCounters || kind.protection) {
+                return refuse(QStringLiteral("a fighter's keyword changes its damage; resolve the fight by hand"));
             }
         }
         int plannedPower = 0;
@@ -389,10 +429,15 @@ public:
             return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer)));
         }
         QString preventedBy;
-        if (tokenPower > 0 &&
-            effectsupport::effectPreventsDamage(ctx.game, *ctx.library, nullptr, ctx.caster->getPlayerId(),
-                                                target.controller, target.card, tokenPower, false, &preventedBy)) {
-            return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(preventedBy));
+        if (fightDamagePrevented(ctx, nullptr, ctx.caster, target.controller, target.card, tokenPower, preventedBy)) {
+            return refuse(
+                QStringLiteral("%1 stops the token's damage to the fighter; resolve it by hand").arg(preventedBy));
+        }
+        QString fighterPrevention;
+        if (fightDamagePrevented(ctx, target.card, target.controller, ctx.caster, nullptr, cardPower,
+                                 fighterPrevention)) {
+            return refuse(QStringLiteral("%1 stops the fighter's damage to the token; resolve it by hand")
+                              .arg(fighterPrevention));
         }
         if (ctx.game->preventShieldOf(target.controller->getPlayerId(), target.card->getId()) > 0 ||
             damagecounters::lineActive(*ctx.library, target.card)) {
@@ -465,7 +510,7 @@ public:
         bool withers[2] = {false, false}; // Wither or Infect: its damage to a creature is -1/-1 counters
         for (int i = 0; i < 2; ++i) {
             const EffectTarget &target = fighterTargets[i];
-            if (!target.controller || ctx.isLeaving(target.card)) {
+            if (!target.controller || ctx.leaving(target.card)) {
                 return QStringLiteral("%1 would fight after leaving the battlefield; resolve it by hand")
                     .arg(nameOf(target.card));
             }
@@ -485,12 +530,10 @@ public:
                 return QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(nameOf(target.card));
             }
             // FIGHT-KEYWORDS: printed or granted, as the board's facts list them.
-            for (const QString &keyword : facts.keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                lifelink[i] |= name == QLatin1String("Lifelink");
-                deathtouch[i] |= name == QLatin1String("Deathtouch");
-                withers[i] |= name == QLatin1String("Wither") || name == QLatin1String("Infect");
-            }
+            const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
+            lifelink[i] |= kind.lifelink;
+            deathtouch[i] |= kind.deathtouch;
+            withers[i] |= kind.minusCounters;
             // T8-848: a WitherDamage static makes every damage source wither.
             withers[i] |= serverrules::witherDamageActive(ctx.game, *ctx.library);
             int plannedPower = 0;
@@ -519,9 +562,8 @@ public:
             const FightEffect::Fighter &attacker = fighters[1 - i];
             const FightEffect::Fighter &victim = fighters[i];
             QString byEffect;
-            if (powers[1 - i] > 0 && effectsupport::effectPreventsDamage(
-                                         ctx.game, *ctx.library, attacker.card, attacker.controller->getPlayerId(),
-                                         victim.controller, victim.card, powers[1 - i], false, &byEffect)) {
+            if (fightDamagePrevented(ctx, attacker.card, attacker.controller, victim.controller, victim.card,
+                                     powers[1 - i], byEffect)) {
                 return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(byEffect);
             }
         }

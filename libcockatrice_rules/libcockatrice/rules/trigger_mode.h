@@ -137,6 +137,7 @@ struct TriggerContext
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
     bool attackedIsPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
     bool attackedHasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
+    QStringList attackedLifeHolds;           ///< the `life<op><X>` properties that hold for the attacked player
     bool attackAlone = false;                ///< the attacker is the only creature declared
     bool firstAttack = false;                ///< this is the attacker's first attack this turn (FirstAttack$)
     bool attackDifferentPlayers = false;     ///< another attacker hit a different player (AttackDifferentPlayers$)
@@ -196,6 +197,8 @@ struct TriggerContext
     bool damageTargetAttackedYouLastTurn = false;
     CardFacts damageTarget;    ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false; ///< combat damage
+    /// the damage event is the excess part of one hit (CR 120.4a): what an `ExcessDamage` trigger watches
+    bool damageExcess = false;
     int damageAmount = 0;      ///< how much was dealt (DamageAmount$)
     bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     bool causerKnown = false;  ///< Dies events: the player whose spell or ability destroyed it is known

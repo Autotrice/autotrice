@@ -1,4 +1,6 @@
-// Venture: the resolve side. The support side is libcockatrice/rules/effects/venture.cpp.
+// Designations: Venture, TakeInitiative and BecomeMonarch, the resolve side. Initiative and Monarch are both player
+// designations, and taking the Initiative ventures into Undercity, so the three live together. The support side of
+// Venture is libcockatrice/rules/effects/venture.cpp.
 //
 // Venture into the dungeon (309.5, 701.49): with no dungeon in the caster's command zone the caster picks one of the
 // dungeon token scripts and enters its first room; otherwise the dungeon's marker moves to the next room (a pick when
@@ -10,8 +12,10 @@
 #include "../../server.h"
 #include "../../server_response_containers.h"
 #include "../../server_room.h"
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -40,7 +44,7 @@ using effecthandlers::findLivePlayer;
 namespace
 {
 
-const QString kFamily = QStringLiteral("Venture");
+const QString kFamily = QStringLiteral("Designation");
 const QString kRoomCounter = QStringLiteral("room");
 
 /// A dungeon token script: its rooms (SVar names, in K:Dungeon order), their names and where each leads.
@@ -329,6 +333,39 @@ bool findUndercityDungeon(const rules::CardScriptLibrary &library, DungeonSpec &
     return false;
 }
 
+/// BecomeMonarch: @p holder becomes the monarch unless a CantBecomeMonarch static names them (the designation then
+/// stays where it is). Mode$ BecomeMonarch triggers see the new monarch (P5d).
+class BecomeMonarchEffect : public PlannedEffect
+{
+public:
+    BecomeMonarchEffect(Server_Game *_game, Server_Player *_holder) : game(_game), holder(_holder)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!game || !holder || !serverrules::canBecomeMonarch(holder)) {
+            return;
+        }
+        const int previous = game->getDesignationHolder(Command_SetDesignation::MONARCH);
+        if (previous == holder->getPlayerId()) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Designation;
+        undoStep.playerId = holder->getPlayerId();
+        undoStep.designation = int(Command_SetDesignation::MONARCH);
+        undoStep.previousHolder = previous;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, holder->getPlayerId(), ges);
+        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, holder->getPlayerId());
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *holder;
+};
+
 class TakeInitiativeEffect : public PlannedEffect
 {
 public:
@@ -475,7 +512,7 @@ QString planVentureFor(Server_Player *venturer, const EffectPlanContext &ctx, bo
     return {};
 }
 
-class VentureHandler : public EffectHandler
+class DesignationHandler : public EffectHandler
 {
 public:
     QString family() const override
@@ -485,7 +522,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Venture"), QStringLiteral("TakeInitiative")};
+        return {QStringLiteral("Venture"), QStringLiteral("TakeInitiative"), QStringLiteral("BecomeMonarch")};
     }
 
     bool handles(const rules::ScriptAbility &) const override
@@ -498,6 +535,18 @@ public:
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (!ctx.caster) {
             return QStringLiteral("the caster is unavailable");
+        }
+        if (link.api == QLatin1String("BecomeMonarch")) {
+            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, becomes the monarch.
+            QList<Server_Player *> holders;
+            if (const QString why = definedresolver::affectedPlayers(link, ctx, holders); !why.isEmpty()) {
+                return why;
+            }
+            if (holders.size() != 1 || !holders.first()) {
+                return QStringLiteral("BecomeMonarch must name exactly one player; resolve it by hand");
+            }
+            out.effects.append(std::make_shared<BecomeMonarchEffect>(ctx.game, holders.first()));
+            return {};
         }
         if (link.api == QLatin1String("TakeInitiative")) {
             QList<Server_Player *> holders;
@@ -623,9 +672,9 @@ public:
 namespace effecthandlers
 {
 
-std::shared_ptr<const EffectHandler> makeVentureHandler()
+std::shared_ptr<const EffectHandler> makeDesignationHandler()
 {
-    return std::make_shared<VentureHandler>();
+    return std::make_shared<DesignationHandler>();
 }
 
 namespace

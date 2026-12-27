@@ -127,11 +127,14 @@ public:
                   Server_Card *_chooser = nullptr,
                   int _chosenAmount = 0,
                   std::function<std::optional<int>(const QString &)> _deferredAmount = {},
-                  KeywordRider _keywordRider = {})
+                  KeywordRider _keywordRider = {},
+                  Server_Game *_game = nullptr,
+                  Server_Card *_source = nullptr)
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
           restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
           chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount),
-          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider))
+          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider)), game(_game),
+          source(_source)
     {
     }
 
@@ -246,6 +249,10 @@ public:
             step.data.insert(QStringLiteral("provLots"), provLotList);
         }
         undoSteps.append(step);
+        // A permanent's non-mana ability added the mana (CR 605.1a): note ManaAdded with the ability marked non-mana.
+        if (game && source && source->getZone() && source->getZone()->getName() == ZoneNames::TABLE) {
+            game->noteTappedForMana(source, player->getPlayerId(), letters, true);
+        }
         for (const rules::ManaLot &lot : lots) {
             player->restrictedMana().add(lot);
         }
@@ -281,6 +288,8 @@ private:
     int chosenAmount = 0;
     std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
     KeywordRider keywordRider;                                         ///< MANA-ADDKEYWORDS rider carried in the pool
+    Server_Game *game = nullptr;                                       ///< where a ManaAdded event is noted
+    Server_Card *source = nullptr; ///< the permanent whose non-mana ability resolves
 };
 
 class DrainManaEffect : public PlannedEffect
@@ -450,11 +459,68 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Mana"), QStringLiteral("DrainMana"), QStringLiteral("ActivateAbility")};
+        return {QStringLiteral("Mana"), QStringLiteral("ManaReflected"), QStringLiteral("DrainMana"),
+                QStringLiteral("ActivateAbility")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ManaReflected")) {
+            // t8-1060: `Valid$ Defined.Imprinted` (Omnath, Locus of All): the colours of the cards this resolve (or the
+            // source permanent) imprinted, offered as `Produced$ Combo <colours>`. No coloured card: no mana.
+            if (!ctx.library) {
+                return QStringLiteral("the imprinted colours can't be read here; add the mana by hand");
+            }
+            QList<Server_Card *> cards = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>();
+            if (ctx.sourcePermanent) {
+                for (Server_Card *card : ctx.sourcePermanent->getImprintedCards()) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
+            QString colours;
+            for (const Server_Card *card : cards) {
+                if (!card || card->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+                if (!facts.colorsKnown) {
+                    return QStringLiteral("the colours of the imprinted card can't be read; add the mana by hand");
+                }
+                for (const auto &c : {std::pair<const char *, QChar>{"White", 'W'},
+                                      {"Blue", 'U'},
+                                      {"Black", 'B'},
+                                      {"Red", 'R'},
+                                      {"Green", 'G'}}) {
+                    if (facts.colors.contains(QString::fromLatin1(c.first)) && !colours.contains(c.second)) {
+                        colours.append(c.second);
+                    }
+                }
+            }
+            if (colours.isEmpty()) {
+                return {};
+            }
+            QString ordered;
+            for (const QChar c : QStringLiteral("WUBRG")) {
+                if (colours.contains(c)) {
+                    ordered.append(c);
+                }
+            }
+            rules::ScriptAbility mana;
+            mana.kind = link.kind;
+            mana.api = QStringLiteral("Mana");
+            mana.params = {
+                {QStringLiteral("Produced"),
+                 QStringLiteral("Combo ") + ordered.split(QString(), Qt::SkipEmptyParts).join(QLatin1Char(' '))},
+                {QStringLiteral("Amount"), link.param(QStringLiteral("Amount"), QStringLiteral("1"))}};
+            for (const char *key : {"Defined", "RestrictValid"}) {
+                if (link.has(QString::fromLatin1(key))) {
+                    mana.params.append({QString::fromLatin1(key), link.param(QString::fromLatin1(key))});
+                }
+            }
+            return plan(mana, ctx, out);
+        }
         if (link.api == QLatin1String("ActivateAbility")) {
             if (link.param(QStringLiteral("Type")).trimmed() != QLatin1String("Land") ||
                 link.param(QStringLiteral("ManaAbility")).trimmed() != QLatin1String("True")) {
@@ -695,7 +761,7 @@ public:
         for (Server_Player *receiver : receivers) {
             out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
                                                                chosenColor, chooser, qMax(0, amount), deferredAmount,
-                                                               keywordRider));
+                                                               keywordRider, ctx.game, ctx.sourcePermanent));
         }
         return {};
     }

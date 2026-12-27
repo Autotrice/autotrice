@@ -546,16 +546,19 @@ TEST_F(AuraEnchantOnlyTest, AnAuraOnAHostThatHasProtectionFromItIsBinnedByTheSta
     EXPECT_TRUE(pro->getAttachedCards().isEmpty());
 }
 
-TEST_F(AuraEnchantOnlyTest, AnAuraOnAHostItCantEnchantIsBinnedByTheStateBasedAction)
+TEST_F(AuraEnchantOnlyTest, AnAuraAttachedByHandToAHostItCantEnchantStays)
 {
+    // #4185: the players may treat the land as a creature, so the Aura is only reported.
     startGame();
     Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
     Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
     ASSERT_EQ(attachCard(players[0], aura, forest), Response::RespOk);
     GameEventStorage ges;
     runAdvisorySbas(game, server.library, ges, false);
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), nullptr);
-    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(aura->getParentCard(), forest);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), aura);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1);
 }
 
 TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)
