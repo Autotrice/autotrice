@@ -334,6 +334,10 @@ private:
 /// Records in the turn history that @p controller sacrificed @p card; call before it moves.
 void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card);
 
+/// Notes that @p controller sacrificed @p card, both ways: the trigger event (Mode$ Sacrificed) and the turn history.
+/// Call before the card moves, while it is what it was.
+void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card);
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors. @p sourceZoneChanges is the

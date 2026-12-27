@@ -5873,9 +5873,8 @@ void EnterBatch::commitPreMove(Server_Game *game,
             QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
             for (const QPointer<QObject> &ptr : dev.targets) {
                 if (auto *c = qobject_cast<Server_Card *>(ptr.data()); c && table->getCards().contains(c)) {
-                    game->noteSacrificed(c, controller->getPlayerId());
+                    serverrules::noteSacrifice(game, controller, c);
                     devouredCards.append({c, serverrules::factsOf(library, c, true, false)});
-                    serverrules::noteSacrificeHistory(game, controller, c);
                     leaving.append({controller, c});
                 }
             }

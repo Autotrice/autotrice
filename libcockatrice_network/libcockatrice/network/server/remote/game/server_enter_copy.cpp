@@ -618,8 +618,7 @@ int sacrificeChosen(Server_Game *game,
 {
     QList<QPair<Server_Player *, Server_Card *>> leaving;
     for (Server_Card *c : chosen) {
-        game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
-        serverrules::noteSacrificeHistory(game, controller, c);
+        serverrules::noteSacrifice(game, controller, c); // before the move, while it is what it was
         leaving.append({controller, c});
     }
     int moved = 0;
@@ -820,10 +819,9 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         QList<QPair<Server_Player *, Server_Card *>> leaving;
         QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
         for (Server_Card *c : chosen) {
-            game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
+            serverrules::noteSacrifice(game, controller, c); // before the move, while it is what it was
             // The devoured card as it was: the trigger is judged once it is gone (Mode$ Devoured).
             devouredCards.append({c, serverrules::factsOf(*library, c, true, false)});
-            serverrules::noteSacrificeHistory(game, controller, c);
             leaving.append({controller, c});
         }
         const auto moves =
