@@ -51,7 +51,8 @@ inline QList<Server_Card *> sacrificeCandidates(const rules::CardScriptLibrary &
         rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
         facts.isSource = filter.source && card == filter.source;
         const rules::Match m = selector.matches(facts);
-        if (m == rules::Match::Yes || (filter.unknownCountsWhenTypesKnown && m == rules::Match::Unknown && facts.typesKnown)) {
+        if (m == rules::Match::Yes ||
+            (filter.unknownCountsWhenTypesKnown && m == rules::Match::Unknown && facts.typesKnown)) {
             result.append(card);
         }
     }
