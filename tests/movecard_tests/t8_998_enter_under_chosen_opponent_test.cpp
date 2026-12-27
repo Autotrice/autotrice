@@ -162,6 +162,23 @@ const char *kTranscribedCaptive =
     "AI:RemoveDeck:Random\n"
     "DeckHas:Ability$Token\n";
 
+// Xantcha's own lines (x/xantcha_sleeper_agent.txt) minus the {3} ability, so CI reads its CantAttack owner line.
+const char *kTranscribedXantcha =
+    "Name:Test Transcribed Xantcha\n"
+    "ManaCost:1 B R\n"
+    "Types:Legendary Creature Phyrexian Minion\n"
+    "PT:5/5\n"
+    "S:Mode$ MustAttack | ValidCreature$ Card.Self | Description$ NICKNAME attacks each combat if able.\n"
+    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | Layer$ Control | "
+    "Description$ CARDNAME enters under the control of an opponent of your choice.\n"
+    "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an opponent to "
+    "give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
+    "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+    "GainControl$ ChosenPlayer | SubAbility$ DBCleanup\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearChosenPlayer$ True\n"
+    "S:Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.CardOwner,Planeswalker.ControlledBy Player.CardOwner | "
+    "Description$ NICKNAME can't attack its owner or planeswalkers its owner controls.\n";
+
 /// The Forge script at @p file ("c/captive_audience.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
 QString forgeScript(const QString &file)
 {
@@ -179,6 +196,7 @@ std::string makeDeck()
     deck.addCard("Test Transcribed Captive", "main");
     deck.addCard("Captive Audience", "main");
     deck.addCard("Xantcha, Sleeper Agent", "main");
+    deck.addCard("Test Transcribed Xantcha", "main");
     deck.addCard("Test Clone", "main");
     deck.addCard("Test Revive", "main");
     deck.addCard("Test Human Tutor", "main");
@@ -210,6 +228,7 @@ protected:
         server.library.addScript("captive", QString::fromLatin1(kScripts[1][1]) + QString::fromLatin1(kLine));
         // The cards' own Forge files, for the tests that read them; those tests skip when FORGE_CARDSFOLDER is unset.
         server.library.addScript("transcribedcaptive", QString::fromLatin1(kTranscribedCaptive));
+        server.library.addScript("transcribedxantcha", QString::fromLatin1(kTranscribedXantcha));
         for (const auto &[file, key] : {std::pair{"c/captive_audience.txt", "realcaptive"},
                                         std::pair{"x/xantcha_sleeper_agent.txt", "realxantcha"}}) {
             const QString script = forgeScript(QString::fromLatin1(file));
@@ -561,6 +580,29 @@ TEST_F(EnterUnderChosenTest, TheRealXantchaEntersUnderTheChosenOpponentAndStaysO
     EXPECT_EQ(onTable(players[0], "Xantcha, Sleeper Agent"), nullptr);
     EXPECT_EQ(xantcha->getOwnerPlayerId(), players[0]->getPlayerId());
     // Entered under player 2, owned by player 0: it can't attack its owner but can attack the other opponent.
+    auto attackOn = [&](int defender) {
+        CombatAttack a;
+        a.attackerPlayerId = players[2]->getPlayerId();
+        a.attackerCardId = xantcha->getId();
+        a.defenderPlayerId = defender;
+        return combatRestrictionIssues(game, server.library, {a}, false);
+    };
+    EXPECT_EQ(attackOn(players[0]->getPlayerId()).size(), 1) << "can't attack its owner";
+    EXPECT_TRUE(attackOn(players[1]->getPlayerId()).isEmpty()) << "can still attack another player";
+}
+
+// The same check as the real-file test below, on the transcribed lines, so it runs without FORGE_CARDSFOLDER.
+TEST_F(EnterUnderChosenTest, TheTranscribedXantchaCannotAttackItsOwner)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Transcribed Xantcha", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    answer(1);
+    Server_Card *xantcha = onTable(players[2], "Test Transcribed Xantcha");
+    ASSERT_NE(xantcha, nullptr);
+    EXPECT_EQ(xantcha->getOwnerPlayerId(), players[0]->getPlayerId());
     auto attackOn = [&](int defender) {
         CombatAttack a;
         a.attackerPlayerId = players[2]->getPlayerId();
