@@ -57,12 +57,11 @@ const char *kScripts[][2] = {
      "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBRem\n"
      "SVar:DBRem:DB$ RemoveCounter | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | CounterType$ BLOODLINE | "
      "CounterNum$ All\n"},
-    {"selfgate2",
-     "Name:Test Selfgate Two\nManaCost:no cost\nTypes:Artifact\n"
-     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
-     "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBRem\n"
-     "SVar:DBRem:DB$ Sacrifice | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | ConditionPresent2$ "
-     "Permanent.YouCtrl | ConditionCompare2$ EQ13 | SacValid$ Self | Optional$ True\n"},
+    {"selfgate2", "Name:Test Selfgate Two\nManaCost:no cost\nTypes:Artifact\n"
+                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+                  "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBRem\n"
+                  "SVar:DBRem:DB$ Sacrifice | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | ConditionPresent2$ "
+                  "Permanent.YouCtrl | ConditionCompare2$ EQ13 | SacValid$ Self | Optional$ True\n"},
 };
 
 class T81050ConditionAfterTokenTest : public ::testing::Test
