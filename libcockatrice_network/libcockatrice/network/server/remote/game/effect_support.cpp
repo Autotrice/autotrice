@@ -7529,3 +7529,17 @@ void addCounters(GameEventStorage &ges,
 }
 
 } // namespace effecthandlers
+
+namespace effectsupport
+{
+Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
+                                Server_CardZone *stack,
+                                const TokenCardRef &ref,
+                                const QString &annotation,
+                                const AbilityTokenMark &mark,
+                                GameEventStorage &ges)
+{
+    return player->createTokenCard(stack, ref, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
+                                   QString(), mark);
+}
+} // namespace effectsupport

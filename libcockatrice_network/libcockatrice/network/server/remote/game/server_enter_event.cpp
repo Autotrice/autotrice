@@ -3270,15 +3270,14 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         if (declineRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
             payRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
             !betterTapState(declineRes.state, payRes.state)) {
-            PromptSpec pspec;
-            pspec.kind = PromptSpec::UnlessPay;
-            pspec.responderId = playerId;
+            PromptSpec pspec =
+                twoOptionPrompt(PromptSpec::UnlessPay, playerId,
+                                QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(cardLabel),
+                                QStringLiteral("pay"), QStringLiteral("decline"),
+                                QStringLiteral("Pay %1 life").arg(tapUnlessLife), QStringLiteral("Enter tapped"));
             pspec.min = 1;
             pspec.max = 1;
             pspec.noPromptIfUnanswered = !canPay;
-            pspec.text = QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(cardLabel);
-            pspec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
-                             {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
             QStringList keys;
             if (!ask(pspec, keys)) {
                 return false;
@@ -4071,14 +4070,13 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 pending.cardId = card->getId();
                 pending.cardName = card->getName();
                 pending.enterTapUnlessLife = tapUnlessLife;
-                pending.spec.kind = PromptSpec::UnlessPay;
-                pending.spec.responderId = playerId;
+                pending.spec = twoOptionPrompt(
+                    PromptSpec::UnlessPay, playerId,
+                    QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName()),
+                    QStringLiteral("pay"), QStringLiteral("decline"), QStringLiteral("Pay %1 life").arg(tapUnlessLife),
+                    QStringLiteral("Enter tapped"));
                 pending.spec.min = 1;
                 pending.spec.max = 1;
-                pending.spec.text =
-                    QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName());
-                pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
-                                        {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
                 return pending;
             }
         }
@@ -4417,14 +4415,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     std::optional<int> computed;
                     if (heldByPermanent) {
                         // Read against the board with the entering card as the cast spell (its own mana record).
-                        EffectPlanContext ctx;
-                        ctx.game = game;
-                        ctx.caster = source.controller;
-                        ctx.library = &library;
-                        ctx.spell = card;
-                        ctx.sourcePermanent = const_cast<Server_Card *>(source.card);
-                        ctx.svars = &source.face->svars;
-                        ctx.players = live;
+                        EffectPlanContext ctx = effectsupport::makePlanContext(game, library, source.controller, card,
+                                                                               const_cast<Server_Card *>(source.card),
+                                                                               &source.face->svars, live);
                         ctx.excludeFromBoard = enteringSet;
                         int value = 0;
                         if (effectsupport::evalAmount(read.counterExpr, ctx, &value)) {
@@ -4574,14 +4567,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 // permanent Animate and follow-ups, still applies.
             }
             if (!read.counterExpr.isEmpty()) {
-                EffectPlanContext ctx;
-                ctx.game = game;
-                ctx.caster = controller;
-                ctx.library = &library;
-                ctx.spell = card;
-                ctx.sourcePermanent = card;
-                ctx.svars = &lineFace.svars;
-                ctx.players = live;
+                EffectPlanContext ctx =
+                    effectsupport::makePlanContext(game, library, controller, card, card, &lineFace.svars, live);
                 ctx.excludeFromBoard = enteringSet;
                 if (!effectsupport::evalAmount(read.counterExpr, ctx, &baseAmount)) {
                     plan.manualFallback = true;
@@ -4600,14 +4587,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             if (!read.followUpSvar.isEmpty()) {
                 rules::CardFace bodyFace = lineFace;
                 bodyFace.svars = rules::replacementBodySvars(lineFace.svars);
-                EffectPlanContext outer;
-                outer.game = game;
-                outer.caster = controller;
-                outer.library = &library;
-                outer.spell = card;
-                outer.sourcePermanent = card;
-                outer.svars = &bodyFace.svars;
-                outer.players = live;
+                EffectPlanContext outer =
+                    effectsupport::makePlanContext(game, library, controller, card, card, &bodyFace.svars, live);
                 outer.ask = [](const PromptSpec &, QStringList &) { return false; };
                 rules::ReplacementSpec tailSpec;
                 tailSpec.runChain = rules::ReplacementSpec::RunChain{

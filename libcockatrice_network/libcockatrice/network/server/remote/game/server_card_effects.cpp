@@ -3973,6 +3973,20 @@ bool pausableChain(const rules::CardFace &face,
     }
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
+        if (step.isValid() && step.api == QLatin1String("GenericChoice") &&
+            links.at(i).api != QLatin1String("GenericChoice")) {
+            // t8-1034: the caster's choice was asked while the chain was planned and the branch picked is spliced in
+            // its place; an optional Repeat heading it runs as if it stood in the chain, so the walk goes on there.
+            for (const QString &choice : step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(choice.trimmed()));
+                const rules::ScriptAbility pass = rules::ScriptAbility::parse(
+                    face.svars.value(branch.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+                if (rules::isOptionalRepeat(branch) && pass.isValid() && pass.api == links.at(i).api) {
+                    step = branch;
+                    break;
+                }
+            }
+        }
         bool asksInPass = false; // a stop-checked Repeat whose pass asks: planned and run like an optional one
         if (step.api == QLatin1String("Repeat")) {
             for (QString key = step.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
@@ -4049,6 +4063,10 @@ bool pausableChain(const rules::CardFace &face,
             i += arms.size() - 1;
         } else if (!step.isValid() || step.api != links.at(i).api ||
                    (!rules::plainBeforePause(step.api) &&
+                    // t8-1034: a Shuffle that opens the chain runs in the first part, before the question, like any
+                    // plain link (the choice that follows is asked as the chain is planned).
+                    !(i == 0 && step.api == QLatin1String("Shuffle") &&
+                      rules::opensOptionalRepeatChoice(step, face.svars)) &&
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
@@ -6973,6 +6991,18 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const auto expandBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const TempChooser saved = tempChooser;
             tempChooser = {true, chooser->getPlayerId(), tempRemember};
+            // #4406: a picked branch that is not the optional Repeat, beside a sibling that is, runs without the
+            // loop, so the memory the loop would have written is produced and empty (as a skipped link leaves it):
+            // a later `Defined$ Remembered` link reads that empty set instead of finding no remembering link.
+            if (!rules::isOptionalRepeat(rules::ScriptAbility::parse(expandFace->svars.value(svarName)))) {
+                for (const QString &sibling : choiceNames) {
+                    if (sibling.trimmed() != svarName && rules::isOptionalRepeat(rules::ScriptAbility::parse(
+                                                             expandFace->svars.value(sibling.trimmed())))) {
+                        delayedRemembers = true;
+                        break;
+                    }
+                }
+            }
             expandLink(state, boundBranch(svarName, chooser), depth + 1);
             tempChooser = saved;
         };
