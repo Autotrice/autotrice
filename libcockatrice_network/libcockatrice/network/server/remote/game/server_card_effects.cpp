@@ -4638,7 +4638,8 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         sourcePermanent = startCard->getOfferedTriggerSource();
     } else {
         bool multiple = false;
-        const bool cleave = startCard->getAltCostPaid() > 0 && rules::spellAbilityIndexForCast(face, true) >= 0;
+        const bool hasCleaveLine = rules::spellAbilityIndexForCast(face, true) >= 0;
+        const bool cleave = hasCleaveLine && (startCard->isCleaveCast() || startCard->getAltCostPaid() < 0);
         const int spell = rules::spellAbilityIndexForCast(face, cleave, &multiple);
         if (multiple || (spell < 0 && cleave)) {
             return Drawn::Unknown; // several modes
@@ -9837,7 +9838,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             castRemembersPlayers = true;
         }
         bool multipleSpells = false;
-        const bool cleaveCast = card->getAltCostPaid() > 0 && rules::spellAbilityIndexForCast(face, true) >= 0;
+        const bool cleaveCast = card->isCleaveCast() && rules::spellAbilityIndexForCast(face, true) >= 0;
         const int spell = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
         if (multipleSpells) {
             return QStringLiteral("this spell has several modes; resolve it by hand");
@@ -18056,7 +18057,8 @@ static bool targetedLinks(const rules::CardFace &face,
                           QString &reason)
 {
     bool multipleSpells = false;
-    const bool cleaveCast = spell && spell->getAltCostPaid() > 0 && rules::spellAbilityIndexForCast(face, true) >= 0;
+    const bool hasCleaveLine = rules::spellAbilityIndexForCast(face, true) >= 0;
+    const bool cleaveCast = spell && hasCleaveLine && (spell->isCleaveCast() || spell->getAltCostPaid() < 0);
     const int spellIdx = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
     if (multipleSpells) {
         status = Response_ValidTargets::UNSUPPORTED;

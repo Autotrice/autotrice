@@ -620,6 +620,7 @@ struct CostPayResult
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
+    bool cleaveCharged = false;   ///< altCharged, and the alternative cost is the spell's Cleave line
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption

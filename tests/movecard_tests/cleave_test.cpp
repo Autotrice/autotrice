@@ -95,12 +95,22 @@ const char *const kCleaveScript =
     "ManaCost:1 U\n"
     "Types:Sorcery\n"
     "A:SP$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"
-    "A:SP$ Draw | Cost$ 3 U | NumCards$ 3 | PrecostDesc$ Cleave | CostDesc$ {3}{U}{U} | NonBasicSpell$ True | "
+    "A:SP$ Draw | Cost$ 3 U | NumCards$ 3 | PrecostDesc$ Cleave | CostDesc$ {3}{U} | NonBasicSpell$ True | "
     "SpellDescription$ Draw three cards.\n";
+
+const char *const kHarmonizeCleaveScript =
+    "Name:Test Harmonize Cleave\n"
+    "ManaCost:1 U\n"
+    "Types:Sorcery\n"
+    "K:Harmonize:1 U\n"
+    "A:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+    "A:SP$ GainLife | Cost$ 3 U | Defined$ You | LifeAmount$ 3 | PrecostDesc$ Cleave | CostDesc$ {3}{U} | "
+    "NonBasicSpell$ True | SpellDescription$ Gain 3 life.\n";
 
 const char *kScripts[][2] = {
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"cleave", kCleaveScript},
+    {"harmonizecleave", kHarmonizeCleaveScript},
 };
 
 std::string makeDeck()
@@ -108,6 +118,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Cleave", "main");
+        deck.addCard("Test Harmonize Cleave", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Island", "main");
@@ -211,7 +222,7 @@ protected:
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::STACK)
     {
-        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK, ZoneNames::GRAVE}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() != name) {
@@ -338,13 +349,37 @@ TEST_F(CleaveTest, CleaveCastPaysTheCleaveCostAndRunsTheCleaveLine)
     EXPECT_EQ(handSize(p), hand + 3);
 }
 
+TEST_F(CleaveTest, HarmonizeFromTheGraveyardRunsTheNormalLineNotCleave)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *gone = put(p, "Test Harmonize Cleave", ZoneNames::GRAVE);
+    ASSERT_NE(gone, nullptr);
+    CardToMove back;
+    back.set_card_id(gone->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(p->moveCard(moveGes, zone(p, ZoneNames::GRAVE), {&back}, zone(p, ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(gone->getId());
+    ASSERT_NE(spell, nullptr);
+    setPool(p, "u", 2);
+    const int life = p->getLifeTotal();
+    GameEventStorage ges;
+    const Paid paid = pay(p, spell, ges, true);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_FALSE(spell->isCleaveCast());
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life + 1);
+}
+
 TEST_F(CleaveTest, CardSupportAdvertisesTheCleaveCost)
 {
     startGame();
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Cleave"), QString(), support));
     ASSERT_EQ(support.alt_costs_size(), 1);
-    EXPECT_EQ(support.alt_costs(0).text(), "Cleave {3}{U}{U}");
+    EXPECT_EQ(support.alt_costs(0).text(), "Cleave {3}{U}");
     EXPECT_EQ(support.alt_costs(0).cost(), "3 U");
     EXPECT_TRUE(support.alt_costs(0).automated());
 }

@@ -4245,6 +4245,7 @@ QString ManaTapper::undo(Server_Game *game,
                 }
                 if (record.altCostRecorded) {
                     spell->setAltCostPaid(-1);
+                    spell->setCleaveCast(false);
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -6486,7 +6487,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     costProblems << QStringLiteral("cost:no-ability");
                 }
             } else {
-                cleaveAlt = request.altCost && rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
+                cleaveAlt = request.altCost && spell->getCastFromZone() != ZoneNames::GRAVE &&
+                            rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
                 const int spellIndex = rules::spellAbilityIndexForCast(*spellFace, cleaveAlt);
                 rules::ScriptAbility spellLine;
                 if (spellIndex >= 0) {
@@ -7098,6 +7100,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
         }
         result.altCharged = true;
+        result.cleaveCharged = cleaveAlt;
         if (chosen->manaRestriction.present) {
             altSourceRule = chosen->manaRestriction;
         }
@@ -9320,6 +9323,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
+        spell->setCleaveCast(result.cleaveCharged);
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
         // KW-MAYFLASHSAC: the cast needed flash and the keyword gave it, so a sacrifice is owed once it enters.
