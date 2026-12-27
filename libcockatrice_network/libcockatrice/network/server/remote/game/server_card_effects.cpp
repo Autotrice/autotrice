@@ -9091,6 +9091,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool &wardOffer = expansion.wardOffer;
     bool auraSpell = false; // an Aura with only `K:Enchant:`: with no arrow its target is picked
     QString wardCost;
+    QString wardName;               // the permanent with Ward, as the prompt names it
+    bool wardedGone = false;        // the spell or ability Ward triggered on has left the stack: Ward does nothing
     int resolvedLimitPlayerId = -1; // ResolvedLimit$: identity of the watcher whose count this resolution adds to
     QString resolvedLimitZone;
     int resolvedLimitCardId = -1;
@@ -9138,36 +9140,48 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         wardOffer = true;
         sourcePermanent = card->getOfferedTriggerSource();
         const Server_Card *warded = card->getOfferedEventCard();
-        if (!sourcePermanent || !sourcePermanent->getZone() ||
-            sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-            return QStringLiteral("the permanent with Ward has left the battlefield; move this away");
-        }
-        if (!warded || !warded->getZone() || warded->getZone()->getName() != QLatin1String(ZoneNames::STACK) ||
-            warded->isOfferedTrigger()) {
-            return QStringLiteral("the spell that targeted %1 is no longer on the stack; move this away")
-                .arg(nameOf(sourcePermanent));
-        }
-        int ordinal = card->getOfferedTrigger() - rules::kWardOfferBase;
-        bool found = false;
-        for (const QString &keyword : combatKeywordsOf(library, sourcePermanent)) {
-            QString cost;
-            if (rules::wardCostOf(keyword, cost) && ordinal-- == 0) {
-                wardCost = cost;
-                found = true;
-                break;
+        // The trigger exists apart from its source (CR 113.7a), so it resolves the same when the permanent has left the
+        // battlefield, came back as a new object (CR 400.7) or lost Ward. The offer's own name stands for it then.
+        const bool sourceThere = sourcePermanent && sourcePermanent->getZone() &&
+                                 sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        const bool sameSource =
+            sourceThere && (card->getOfferedSourceZoneChanges() < 0 ||
+                            card->getOfferedSourceZoneChanges() == sourcePermanent->getZoneChanges());
+        wardName = sameSource ? nameOf(sourcePermanent) : nameOf(card);
+        wardedGone = !warded || !warded->getZone() || warded->getZone()->getName() != QLatin1String(ZoneNames::STACK);
+        if (!wardedGone) {
+            if (warded->isOfferedTrigger()) {
+                return QStringLiteral("an ability targeted %1; its controller pays for Ward or it is countered by hand")
+                    .arg(wardName);
             }
-        }
-        if (!found) {
-            return QStringLiteral("this Ward is no longer on the permanent; move it away");
+            // The cost the permanent had when the trigger was put on the stack; an offer without one reads it now.
+            wardCost = card->getOfferedTriggerSvar().trimmed();
+            if (wardCost.isEmpty()) {
+                if (!sameSource) {
+                    return QStringLiteral("the permanent with Ward has left the battlefield; move this away");
+                }
+                int ordinal = card->getOfferedTrigger() - rules::kWardOfferBase;
+                for (const QString &keyword : combatKeywordsOf(library, sourcePermanent)) {
+                    QString cost;
+                    if (rules::wardCostOf(keyword, cost) && ordinal-- == 0) {
+                        wardCost = cost;
+                        break;
+                    }
+                }
+                if (wardCost.isEmpty()) {
+                    return QStringLiteral("this Ward is no longer on the permanent; move it away");
+                }
+            }
         }
         const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
             rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
         // Ward {N} is paid from the mana pool; PayLife, Discard, Sac and Blight go through the ordinary Unless payment
         // links (UnlessSpec::paymentLinks). Anything else, or a cost mixing mana with those, stays by hand.
-        if (!wardSpec.isSupported() || (!wardSpec.manaOnly() && (wardSpec.hasMana || wardSpec.variable))) {
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(sourcePermanent),
-                              QStringLiteral("K:Ward"), QStringLiteral("Ward"),
-                              QStringLiteral("Ward cost %1").arg(wardCost), QStringLiteral("resolve"));
+        if (!wardedGone &&
+            (!wardSpec.isSupported() || (!wardSpec.manaOnly() && (wardSpec.hasMana || wardSpec.variable)))) {
+            gaplog::recordGap(game, QStringLiteral("refused:resolve"), wardName, QStringLiteral("K:Ward"),
+                              QStringLiteral("Ward"), QStringLiteral("Ward cost %1").arg(wardCost),
+                              QStringLiteral("resolve"));
             return QStringLiteral("Ward %1 is not a cost the server pays; the controller of %2 pays it or %2 is "
                                   "countered by hand")
                 .arg(wardCost, nameOf(warded));
@@ -9689,11 +9703,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !grantedLine.face && !wardOffer) {
         firstLink = rules::UnlessSpec::fromTriggerCost(firstLink);
     }
-    Server_Card *wardedSpell = wardOffer ? card->getOfferedEventCard() : nullptr;
+    Server_Card *wardedSpell = wardOffer && !wardedGone ? card->getOfferedEventCard() : nullptr;
     if (wardOffer) {
         Server_Player *payer = findLivePlayer(game, card->getOfferedEventPlayer());
-        if (!payer || cantBeCountered(library, wardedSpell)) {
-            // The payer has left the game, or the spell can't be countered: Ward has nothing to do.
+        if (!payer || !wardedSpell || cantBeCountered(library, wardedSpell)) {
+            // The payer or the spell is gone, or the spell can't be countered: Ward has nothing to do.
             choiceResolvedToNoOp = true;
         } else {
             const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
@@ -9704,7 +9718,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.responderId = payer->getPlayerId();
             const QString costWords = wardSpec.manaOnly() ? wardCost : wardSpec.partText();
             spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
-                            .arg(costWords, nameOf(wardedSpell), nameOf(sourcePermanent));
+                            .arg(costWords, nameOf(wardedSpell), wardName);
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costWords)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             // The payer is the spell's controller: "you" in the cost is them, so their own cards are counted.

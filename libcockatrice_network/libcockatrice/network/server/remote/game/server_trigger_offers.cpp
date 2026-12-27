@@ -3440,6 +3440,7 @@ void offerTriggers(Server_Game *game,
     }
     // Ward (TARGET-KW): a permanent with a Ward keyword, printed or granted, that an opponent's spell now targets. It
     // is a keyword, not a T: line, so it is read from the permanent's effective keywords.
+    QHash<int, QString> wardCosts; // watcher index -> the cost its offer carries
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
@@ -3486,6 +3487,7 @@ void offerTriggers(Server_Game *game,
                              hidden ? QString() : subject->getActiveFace(), owner});
             const int wardOrdinal = ordinal++;
             const int watcherIdx = int(watchers.size()) - 1;
+            wardCosts.insert(watcherIdx, cost);
             candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
             if (!doublers.isEmpty()) {
                 if (wardSubjectFacts.typesKnown) {
@@ -3734,6 +3736,8 @@ void offerTriggers(Server_Game *game,
                 stack, {watcher.name, watcher.providerId}, stack->getCards().size(), 0, text, true, ges, false,
                 QString(), QString(), AbilityTokenMark{watcher.card.data(), -1, rules::kWardOfferBase + c.ward});
             offer->setOfferedEvent(wardEventRecordFor(event));
+            // Kept on the offer: the permanent may have left, or lost Ward, by the time this resolves.
+            offer->setOfferedTriggerSvar(wardCosts.value(c.watcher));
             ++created;
             if (createdOut) {
                 createdOut->append({controller->getPlayerId(), offer->getId()});
