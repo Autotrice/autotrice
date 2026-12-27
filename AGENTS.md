@@ -28,14 +28,16 @@ Fork of Cockatrice. Work here = Forge-script rules automation for Servatrice; th
 Always use the quiet wrapper from the repo root. Raw `cmake`/`ctest` output costs tens of thousands of tokens.
 `build/` is already configured (Ninja, Release, server + tests).
 ```
-tools/claude/check.sh <test_target> [-R 'Suite.*']   # builds the target, runs its tests, prints failures only
+tools/claude/check.sh <test_target> [-R 'Suite.*']   # builds the target, runs its tests, prints failures only;
+                                                     # it is an error if no test runs
 tools/claude/check.sh                                # builds everything, no tests
 ```
 - **While iterating:** run only the target you are changing (e.g. `check.sh card_effects_test -R 'PromptTest.*'`).
 - **Before opening the PR:** run every target you touched, plus `effect_handler_test`, `guarded_effect_test`,
   `resolve_pause_test` and `undo_fidelity_test` if you touched the server game layer. Run `./format.sh` on the
   files you changed (CI checks formatting).
-- **Leave the full suite to CI.** `Server Tests` builds and runs every server test on each PR.
+- **The full suite does not run on GitHub at the moment:** the `Server Tests` workflow is switched off, so green
+  checks don't mean the tests passed. Run the tests your change affects and name them in the PR.
 
 ## Regenerating coverage
 A coverage PR refreshes three things, and its body gives old → new figures for each.
