@@ -374,6 +374,7 @@ set(MOVECARD_GROUPED_TESTS
     suspend_test
     t8_779_changezone_allowlist_singletons_test
     t8_839_trigger_valid_source_and_target_filters_test
+    t8_960_sokrates_granted_damage_replacement_test
     taken_card_enters_test
     tap_anynumber_explore_test
     tap_defined_controller_test
@@ -439,6 +440,11 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_test
     x_paid_undo_redo_test
     zero_amount_looks_test
+    t8_1002_mana_spent_trigger_commander_test
+    t8_1014_unless_paylife_life_lock_test
+    t8_1037_waterbend_unless_cost_test
+    t8_1038_multiversal_passage_test
+    t8_1048_excess_damage_trigger_test
     t8_672_replicating_terror_test
     t8_677_coin_and_dice_effects_test
     t8_798_triggered_defender_damage_test
@@ -630,4 +636,5 @@ set(MOVECARD_GROUPED_TESTS
     zone_all_shuffle_test
     zone_all_test
     t8_841_static_cant_and_must_modes_test
+    t8_950b_animate_remove_enchant_test
 )

@@ -537,6 +537,49 @@ bool exploresMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.anyExplored || (context.exploredKnown && spec.validExplored.matches(context.explored) == Match::Yes);
 }
 
+/// Mode$ Championed (CR 702.72): a permanent exiled a card to pay its champion cost. ValidSource$ judges the champion
+/// (the event's subject), ValidCard$ the exiled card (the `explored` slot, as the watcher's controller sees it).
+void parseChampioned(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Championed;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Championed"),
+                             {"ValidCard", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
+    spec.selfOnly = source == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(source.isEmpty() ? QStringLiteral("Card") : source, spec,
+                                               QStringLiteral("ValidSource"));
+    const QString championed = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    if (!championed.isEmpty()) {
+        spec.anyExplored = false;
+        spec.validExplored = ValidSelector::parse(championed);
+        eventparams::appendSelectorReasons(spec.validExplored, spec.unsupported);
+    }
+}
+
+bool championedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (spec.validCard.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    return spec.anyExplored || (context.exploredKnown && spec.validExplored.matches(context.explored) == Match::Yes);
+}
+
+void registerChampionedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Championed");
+    mode.apis = {QStringLiteral("Championed")};
+    mode.parse = parseChampioned;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Championed;
+    rule.matches = championedMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever a permanent championed a card.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 /// Mode$ Proliferate: a player proliferated. ValidPlayer$ names who.
 void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -949,6 +992,22 @@ void parseShuffled(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("Shuffled"));
 }
 
+/// Mode$ DamagePreventedOnce: damage that would be dealt to a player was prevented (CR 615). ValidTarget$ names the
+/// player (the same words ValidPlayer$ takes); TriggerCount$DamageAmount is the amount prevented. A ValidSource$ is not
+/// judged (the event does not keep the source), so it keeps the trigger manual.
+void parseDamagePrevented(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::DamagePrevented;
+    eventparams::checkParams(trigger, spec, QStringLiteral("DamagePreventedOnce"),
+                             {"ValidTarget", "Execute", "TriggerZones", "OptionalDecider"});
+    if (!trigger.has(QStringLiteral("ValidTarget")) ||
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidTarget")), spec.player, nullptr,
+                                   &spec.playerControls, eventparams::PlayerWords::Event)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:DamagePreventedOnce.ValidTarget"));
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
 /// Mode$ ChangesController: a permanent on a battlefield changed controller. ValidCard$ judges it as the watcher
 /// sees it now (under the new controller). ValidOriginalController$ judges the controller it had before the change:
 /// for the card's own trigger `You` is the controller that lost it (the trigger belongs to them), otherwise it is the
@@ -1154,6 +1213,22 @@ void registerShuffledTrigger(TriggerModeRegistry &registry)
     rule.matches = playerSubjectMatches;
     rule.subjectIsPlayer = true;
     rule.defaultText = QStringLiteral("Whenever a player shuffles their library.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+void registerDamagePreventedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("DamagePreventedOnce");
+    mode.apis = {QStringLiteral("DamagePreventedOnce")};
+    mode.parse = parseDamagePrevented;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::DamagePrevented;
+    rule.matches = playerSubjectMatches;
+    rule.subjectIsPlayer = true;
+    rule.defaultText = QStringLiteral("Whenever damage that would be dealt to a player is prevented.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1636,6 +1711,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerKeywordActionTriggers(*this);
     registerExertedTrigger(*this);
     registerExploresTrigger(*this);
+    registerChampionedTrigger(*this);
     registerProliferateTrigger(*this);
     registerSpellCopyTrigger(*this);
     registerBecomeMonarchTrigger(*this);
@@ -1648,6 +1724,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerForetellTrigger(*this);
     registerCollectEvidenceTrigger(*this);
     registerShuffledTrigger(*this);
+    registerDamagePreventedTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);
     registerVoteTrigger(*this);

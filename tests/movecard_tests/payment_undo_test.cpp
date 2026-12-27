@@ -597,3 +597,34 @@ TEST_F(PaymentUndoTest, AnUnearthPaymentIsUndoneSoItsTriggerIsWithdrawn)
     EXPECT_FALSE(phoenix->isUnearthed());
     EXPECT_EQ(waiting(p, kMourner), 0) << "the trigger of the undone activation is withdrawn";
 }
+
+/// A graveyard card id sent as an ordinary tap source (not a delve pick) for a spell is refused, not dereferenced.
+TEST_F(PaymentUndoTest, AGraveyardCardIdAsATapSourceForANonDelveSpellIsRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, QStringLiteral("Test Cycler"), ZoneNames::STACK);
+    Server_Card *buried = put(p, QStringLiteral("Test Phoenix"), ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(buried, nullptr);
+
+    CostPayRequest request;
+    CostPayRequest::Tap tap;
+    tap.cardId = buried->getId();
+    tap.abilityIndex = 0;
+    request.taps.append(tap);
+
+    const auto poolTotal = [p]() {
+        const rules::ManaPool &m = p->getPersistentMana();
+        return m.w + m.u + m.b + m.r + m.g + m.c;
+    };
+    const int poolBefore = poolTotal();
+
+    GameEventStorage ges;
+    const CostPayResult result = CostPayer(game, p, &server.library).pay(spell, request, {}, &ges);
+    EXPECT_EQ(result.outcome, CostPayResult::Refused);
+    EXPECT_EQ(spell->getZone(), zone(p, ZoneNames::STACK)) << "the spell stays on the stack";
+    EXPECT_EQ(poolTotal(), poolBefore) << "the refusal leaves the mana pool unchanged";
+    EXPECT_TRUE(result.reason.contains(QStringLiteral("graveyard"))) << result.reason.toStdString();
+    EXPECT_EQ(buried->getZone(), zone(p, ZoneNames::GRAVE));
+}

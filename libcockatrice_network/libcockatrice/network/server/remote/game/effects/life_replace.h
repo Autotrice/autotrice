@@ -53,13 +53,14 @@ inline rules::Match lifeReplacementCondition(const rules::StaticCondition &condi
 /// gain with a loss of that much life (Plague Drone, Tainted Remedy); the caller applies the loss's own replacements.
 /// When a line the server can't apply (an unreadable GainLife replacement, or any such line held by an Effect) could
 /// apply, or the order can't be settled, @p amount is returned unchanged and @p unknownReplacer names the card, so the
-/// caller can say so.
+/// caller can say so. A "draw that many cards instead" line makes the result 0 and sets @p drawInstead to the cards.
 inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                             const QList<Server_Player *> &players,
                             int amount,
                             const Server_Player *gainer,
                             const Server_Card **unknownReplacer,
-                            int causeController = -1)
+                            int causeController = -1,
+                            int *drawInstead = nullptr)
 {
     struct Line
     {
@@ -83,6 +84,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     QList<Line> lines;
     const Server_Card *unknown = nullptr;
     bool prevented = false;
+    const Server_Card *drawLine = nullptr; ///< a line that draws that many cards instead (Nefarious Lich)
     for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -120,6 +122,8 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                     } else if (condition == rules::Match::Yes) {
                         if (gain.prevent) {
                             prevented = true;
+                        } else if (gain.drawInstead) {
+                            drawLine = drawLine ? drawLine : permanent;
                         } else {
                             lines.append({gain.add, gain.multiplier, 0,
                                           QStringLiteral("%1%2x%3+%4")
@@ -165,6 +169,18 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     }
     if (prevented) {
         return 0; // "that player gains no life instead"
+    }
+    if (drawLine) {
+        // CR 614.1a: the life is not gained and that many cards are drawn. Another line changing the amount would need
+        // the player's order choice, and a caller that can't draw leaves the gain: both are said like an unread line.
+        if (!lines.isEmpty() || !drawInstead) {
+            if (unknownReplacer) {
+                *unknownReplacer = drawLine;
+            }
+            return amount;
+        }
+        *drawInstead = amount;
+        return 0;
     }
     if (lines.isEmpty()) {
         return amount;

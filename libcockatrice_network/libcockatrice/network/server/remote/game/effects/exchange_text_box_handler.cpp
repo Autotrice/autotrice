@@ -32,7 +32,7 @@ const QString kSwapId = QStringLiteral("swapId");
 
 bool onBattlefield(const Server_Card *card)
 {
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+    return serverrules::onBattlefield(card);
 }
 
 class ExchangeTextBoxEffect : public PlannedEffect

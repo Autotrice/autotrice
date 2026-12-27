@@ -49,7 +49,8 @@
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
       facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
-      parentCard(nullptr), enchantedPlayerId(-1), stashedCard(nullptr)
+      parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1),
+      stashedCard(nullptr)
 {
 }
 
@@ -139,6 +140,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     if (!keepAnnotations) {
         chosenType.clear();
         chosenColor.clear();
+        notedMana.clear();
         chosenName.clear();
         chosenNameSecret = false;
         chosenNames.clear();
@@ -186,6 +188,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOutIndirectly = false;
     phasedOutHeld = false;
     exerted = false;
+    returnAtUntap = false;
     renowned = false;
     enterHaste = false;
     tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
@@ -282,6 +285,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -341,6 +345,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -359,6 +364,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
         phasedOutHeld = false;
+        returnAtUntap = false;
         exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
         renowned = false;    // KW-RENOWN: nor renowned
         enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
@@ -499,6 +505,8 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     // gaining control of the enchanted permanent's controller, keeps the attachment).
     if (fromZone != toZone) {
         enchantedPlayerId = -1;
+        enchantedGraveCardId = -1;
+        enchantedGraveOwnerId = -1;
         hostLeftBattlefield = false;
     }
     // A face is only shown on the stack and the battlefield, and survives a move between them.
@@ -1011,7 +1019,20 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     }
 }
 
-void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
+bool Server_Card::isOfferedSourcePublic() const
+{
+    const Server_Card *source = getOfferedTriggerSource();
+    if (!source || !source->getZone()) {
+        return true;
+    }
+    if (!source->getFaceDown() && source->getZone()->getType() == ServerInfo_Zone::PublicZone) {
+        return true;
+    }
+    // The object that made the ability: everyone saw it turn face down, or it was face down all along.
+    return source->getZoneChanges() == rules.offeredSourceZoneChanges;
+}
+
+void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knowsAbilitySource)
 {
     // DIG-WITHMAYLOOK: a player allowed to look at the face-down card gets its face, as if it were turned up.
     const bool hidden = facedown && !revealFaceDown;
@@ -1049,7 +1070,8 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
     }
     if (isOfferedTrigger()) {
         info->set_ability_token(true);
-        if (const Server_Card *source = getOfferedTriggerSource()) {
+        if (const Server_Card *source = getOfferedTriggerSource();
+            source && (knowsAbilitySource || isOfferedSourcePublic())) {
             info->set_ability_source_id(source->getId());
         }
         if (offeredAbility >= 0) {

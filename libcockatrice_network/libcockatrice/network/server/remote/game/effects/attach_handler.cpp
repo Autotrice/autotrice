@@ -177,6 +177,67 @@ private:
     Server_Player *hostPlayer;
 };
 
+/// GRAVE-HOST: moves an Aura (Animate Dead, Dance of the Dead) from the stack to the battlefield attached to a card in
+/// a graveyard, recorded as ids on the Aura (there is no parent card). Nothing moves when that card has left the
+/// graveyard (the resolver binns the spell, 608.3b). Undo clears the host and puts the Aura back on the stack.
+class AttachToGraveCardEffect : public PlannedEffect
+{
+public:
+    AttachToGraveCardEffect(Server_Game *_game,
+                            Server_Player *_caster,
+                            Server_Card *_aura,
+                            Server_Card *_host,
+                            Server_Player *_hostOwner)
+        : game(_game), caster(_caster), aura(_aura), host(_host), hostOwner(_hostOwner)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *grave = hostOwner->getZones().value(ZoneNames::GRAVE);
+        if (!stack || !table || !grave || stack->getCard(aura->getId()) != aura ||
+            grave->getCard(host->getId()) != host) {
+            return;
+        }
+        const int auraId = aura->getId();
+        const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
+        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+
+        CardToMove move;
+        move.set_card_id(auraId);
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = caster->getPlayerId();
+        undoStep.cardId = auraId;
+        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grave"));
+        undoStep.data.insert(QStringLiteral("stackIndex"), stackIndex);
+        undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
+        undoSteps.append(undoStep);
+
+        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId());
+
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+        notice.set_card_id(auraId);
+        notice.set_card_name(nameOf(aura).toStdString());
+        notice.set_reason(nameOf(host).toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    Server_Card *aura;
+    Server_Card *host;
+    Server_Player *hostOwner;
+};
+
 /// An Aura spell whose target can't be enchanted when it resolves: nothing moves (the resolver binns the spell); it
 /// only says why.
 class AuraFizzleEffect : public PlannedEffect
@@ -276,6 +337,11 @@ public:
         undoStep.data.insert(QStringLiteral("hostPlayer"), hostController->getPlayerId());
         undoStep.data.insert(QStringLiteral("hostCard"), host->getId());
         undoStep.data.insert(QStringLiteral("timestampBefore"), source->getTimestamp());
+        if (!before && source->getEnchantedGraveCardId() >= 0) {
+            // GRAVE-HOST: an Aura attached to a graveyard card moves to a real host; undo puts the graveyard host back.
+            undoStep.data.insert(QStringLiteral("graveCard"), source->getEnchantedGraveCardId());
+            undoStep.data.insert(QStringLiteral("graveOwner"), source->getEnchantedGraveOwnerId());
+        }
         if (before && before->getZone() && before->getZone()->getPlayer()) {
             undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
             undoStep.data.insert(QStringLiteral("beforeCard"), before->getId());
@@ -291,6 +357,7 @@ public:
         if (controller->cmdAttachCard(cmd, rc, ges) != Response::RespOk) {
             return; // stays where it was for the players to attach by hand
         }
+        source->setEnchantedGraveHost(-1, -1); // a real host now (a no-op for any other source)
         undoSteps.append(undoStep);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
@@ -327,23 +394,22 @@ QString appendEquip(const EffectPlanContext &ctx,
         return {}; // nothing is attached, so nothing is chosen
     }
     const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, equip->attacher()) : nullptr;
-    const QString svar = face ? rules::ReplacementSpec::attachedChooseColorSvar(*face) : QString();
-    if (svar.isEmpty()) {
+    const QStringList svars = face ? rules::ReplacementSpec::attachedChooseSvars(*face) : QStringList();
+    if (svars.isEmpty()) {
         return {};
     }
-    const rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
-    const EffectHandler *handler = EffectHandlerRegistry::instance().find(choice.api);
-    if (!handler) {
-        return QStringLiteral("the color choice of %1 can't be planned; attach it by hand")
-            .arg(nameOf(equip->attacher()));
-    }
     EffectPlanContext choiceCtx = ctx;
-    if (paused && ctx.ask) {
-        // An unanswered prompt returns false without a refusal: tell the caller to stop planning further attaches.
-        choiceCtx.ask = [&ctx, paused](const PromptSpec &spec, QStringList &keys) {
+    bool asking = false;
+    if (ctx.ask) {
+        // An unanswered prompt returns false without a refusal: stop planning the later links (the caller's later
+        // attaches too), which are asked once this one is answered.
+        choiceCtx.ask = [&ctx, paused, &asking](const PromptSpec &spec, QStringList &keys) {
             const bool answered = ctx.ask(spec, keys);
             if (!answered) {
-                *paused = true;
+                asking = true;
+                if (paused) {
+                    *paused = true;
+                }
             }
             return answered;
         };
@@ -356,9 +422,22 @@ QString appendEquip(const EffectPlanContext &ctx,
     }
     choiceCtx.sourcePermanent = equip->attacher();
     choiceCtx.svars = &face->svars;
+    // t8-965: each link is planned on its own, in order (its SubAbility$ is the next link, planned here).
     EffectPlan choicePlan;
-    if (const QString reason = handler->plan(choice, choiceCtx, choicePlan); !reason.isEmpty()) {
-        return reason;
+    for (const QString &svar : svars) {
+        rules::ScriptAbility choice = rules::ScriptAbility::parse(face->svars.value(svar));
+        choice.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("SubAbility"); });
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(choice.api);
+        if (!handler) {
+            return QStringLiteral("the choice of %1 can't be planned; attach it by hand")
+                .arg(nameOf(equip->attacher()));
+        }
+        if (const QString reason = handler->plan(choice, choiceCtx, choicePlan); !reason.isEmpty()) {
+            return reason;
+        }
+        if (asking) {
+            break; // an unanswered prompt: the later links are asked once this one is answered
+        }
     }
     equip->setFollowUps(choicePlan.effects);
     return {};
@@ -494,14 +573,20 @@ QString attachRefusal(const Server_Game *game,
                       bool hostYours,
                       bool *unsure = nullptr,
                       const QStringList &plannedTypes = {},
-                      const QStringList &plannedEnchant = {})
+                      const QStringList &plannedEnchant = {},
+                      const QList<Server_Card *> *remembered = nullptr)
 {
     const rules::CardFace *face = serverrules::faceOf(library, attacher);
     // The current types, not the printed ones: an animation can turn a creature into an Aura (a Licid). An earlier
     // Animate link of this same resolve has not run yet, so its planned result is passed in.
     const QStringList types =
         plannedTypes.isEmpty() ? serverrules::factsOf(library, attacher, true).types : plannedTypes;
-    const rules::CardFacts facts = serverrules::factsOf(library, host, hostYours);
+    rules::CardFacts facts = serverrules::factsOf(library, host, hostYours);
+    if (remembered) {
+        // An Enchant that names what an earlier link remembered (Animate Dead: `Creature.IsRemembered`).
+        facts.rememberedKnown = true;
+        facts.isRemembered = remembered->contains(const_cast<Server_Card *>(host));
+    }
     auto is = [&](const QString &selector) { return rules::ValidSelector::parse(selector).matches(facts); };
     rules::Match match = rules::Match::Unknown;
     if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
@@ -513,18 +598,10 @@ QString attachRefusal(const Server_Game *game,
         if (face) {
             spec = rules::AttachSpec::parse(*face);
         }
-        // M5c: an animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), not on its printed
-        // keywords.
-        QStringList enchantKeywords = plannedEnchant;
-        if (game && attacher->getZone() && attacher->getZone()->getPlayer()) {
-            const int holderId = attacher->getZone()->getPlayer()->getPlayerId();
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.targetPlayerId == holderId && buff.targetCardId == attacher->getId()) {
-                    enchantKeywords += buff.enchantKeywords;
-                }
-            }
-        }
-        for (const QString &keyword : enchantKeywords) {
+        // M5c: an animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), and an Animate may
+        // take a printed one away: judge the effective list, not the printed keywords.
+        spec.enchants.clear();
+        for (const QString &keyword : serverrules::effectiveEnchantKeywords(game, attacher, face, plannedEnchant)) {
             rules::AttachSpec::Enchant enchant;
             if (rules::AttachSpec::parseEnchant(keyword, enchant)) {
                 spec.enchants.append(enchant);
@@ -868,8 +945,10 @@ public:
                                  bool &unsure)
     {
         unsure = false;
-        if (const QString reason = attachRefusal(ctx.game, *ctx.library, attacher, host, hostYours, &unsure,
-                                                 plannedTypesOf(ctx, attacher), plannedEnchantOf(ctx, attacher));
+        if (const QString reason =
+                attachRefusal(ctx.game, *ctx.library, attacher, host, hostYours, &unsure, plannedTypesOf(ctx, attacher),
+                              plannedEnchantOf(ctx, attacher),
+                              ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
             !reason.isEmpty()) {
             return reason;
         }
@@ -1393,7 +1472,7 @@ public:
             // (Sanctuary Blade) would be attached with no choice: attach it by hand.
             if (tokenIsHost && ctx.library) {
                 const rules::CardFace *fixedFace = serverrules::faceOf(*ctx.library, fixedCards.first().card);
-                if (fixedFace && !rules::ReplacementSpec::attachedChooseColorSvar(*fixedFace).isEmpty()) {
+                if (fixedFace && !rules::ReplacementSpec::attachedChooseSvars(*fixedFace).isEmpty()) {
                     return QStringLiteral("%1 asks for a choice as it becomes attached; attach it by hand")
                         .arg(nameOf(fixedCards.first().card));
                 }
@@ -1500,8 +1579,10 @@ public:
             if (card->getFaceDown() || card->isOfferedTrigger()) {
                 return QStringLiteral("a face-down permanent is attached by hand");
             }
-            if (const QString reason = attachRefusal(ctx.game, *ctx.library, card, host, hostYours, nullptr,
-                                                     plannedTypesOf(ctx, card), plannedEnchantOf(ctx, card));
+            if (const QString reason =
+                    attachRefusal(ctx.game, *ctx.library, card, host, hostYours, nullptr, plannedTypesOf(ctx, card),
+                                  plannedEnchantOf(ctx, card),
+                                  ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -1527,6 +1608,16 @@ public:
             }
         }
         return {};
+    }
+
+    /// GRAVE-HOST: an Aura whose `Enchant` names a graveyard card (`TgtZone$ Graveyard`) targets there, not on the
+    /// battlefield.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        if (link.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard")) {
+            return {ZoneNames::GRAVE};
+        }
+        return targetZones();
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -1607,6 +1698,15 @@ public:
         }
         if (!ctx.targetCard) {
             return QStringLiteral("this Aura needs a permanent as its target");
+        }
+        if (ctx.targetCard != aura && ctx.targetController && ctx.targetCard->getZone() &&
+            ctx.targetCard->getZone() == ctx.targetController->getZones().value(ZoneNames::GRAVE)) {
+            // GRAVE-HOST: the Aura enters attached to a card in a graveyard.
+            out.effects.append(std::make_shared<AttachToGraveCardEffect>(ctx.game, ctx.caster, aura, ctx.targetCard,
+                                                                         ctx.targetController));
+            out.placesSpell = true;
+            Q_UNUSED(link);
+            return {};
         }
         if (ctx.targetCard == aura || ctx.targetCard->getParentCard()) {
             return QStringLiteral("%1 can't be enchanted by the server; attach it by hand").arg(nameOf(ctx.targetCard));
@@ -1707,7 +1807,9 @@ public:
         if (!table || !table->getCard(step.cardId)) {
             return QStringLiteral("the Aura is no longer on the battlefield");
         }
-        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
+            // the graveyard host is not required to still be there to put the Aura back
+        } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
             if (!findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt())) {
                 return QStringLiteral("the enchanted player is no longer in the game");
             }
@@ -1785,6 +1887,13 @@ public:
             }
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);
+            if (step.data.contains(QStringLiteral("graveCard"))) {
+                Server_CardZone *auraTable = owner->getZones().value(ZoneNames::TABLE);
+                if (Server_Card *aura = auraTable ? auraTable->getCard(step.cardId) : nullptr) {
+                    aura->setEnchantedGraveHost(step.data.value(QStringLiteral("graveCard")).toInt(),
+                                                step.data.value(QStringLiteral("graveOwner")).toInt());
+                }
+            }
             if (step.data.contains(QStringLiteral("timestampBefore"))) {
                 if (Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE)) {
                     if (Server_Card *source = table->getCard(step.cardId)) {
@@ -1798,7 +1907,9 @@ public:
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
         Server_Card *aura = table->getCard(step.cardId);
-        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
+            aura->setEnchantedGraveHost(-1, -1);
+        } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
             if (aura->getEnchantedPlayerId() >= 0) {
                 aura->setEnchantedPlayerId(-1);
                 Event_AttachCard detach;

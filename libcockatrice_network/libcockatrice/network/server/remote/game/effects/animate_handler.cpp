@@ -629,6 +629,7 @@ public:
         buff.addKeywords = spec.keywords;
         buff.controllerTurnKeywords = spec.controllerTurnKeywords;
         buff.enchantKeywords = spec.enchantKeywords;
+        buff.removeEnchantKeywords = spec.removeEnchantKeywords;
         buff.removeKeywords = spec.removeKeywords;
         buff.cantHaveKeywords = spec.cantHaveKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
@@ -751,7 +752,8 @@ public:
             }
             buff.removedAbilityIndex = index;
         }
-        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty()) {
+        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty() ||
+            !spec.damageDrawReplacements.isEmpty()) {
             // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
                 return QStringLiteral(
@@ -760,6 +762,7 @@ public:
             buff.addTriggers = spec.triggers;
             buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.addStatics = spec.statics;     // AG2: StaticGrants::of reads the combat lines from the buff
+            buff.addDamageLines = spec.damageDrawReplacements; // t8-960: effectsupport::damageBody reads them
             buff.grantProviderId = ctx.spell->getProviderId();
         }
         if (spec.hasPower || spec.hasToughness) {
@@ -846,8 +849,13 @@ public:
                 rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
                                        buff.addTypes, buff.removeLandTypes, buff.removeTypes);
                 ctx.remembered->plannedTypes.insert(entry.second, types);
-                if (!buff.enchantKeywords.isEmpty()) {
-                    ctx.remembered->plannedEnchant.insert(entry.second, buff.enchantKeywords);
+                if (!buff.enchantKeywords.isEmpty() || !buff.removeEnchantKeywords.isEmpty()) {
+                    // A removal rides along with a "-" prefix (see serverrules::effectiveEnchantKeywords).
+                    QStringList planned = buff.enchantKeywords;
+                    for (const QString &removed : buff.removeEnchantKeywords) {
+                        planned.append(QLatin1Char('-') + removed);
+                    }
+                    ctx.remembered->plannedEnchant.insert(entry.second, planned);
                 }
             }
         }

@@ -164,6 +164,8 @@ struct EndOfTurnBuff
     QString revertCost;
     /// M5c: an Animate's `Keywords$ Enchant:<selector>`: the enchant restriction the animated Aura attaches by.
     QStringList enchantKeywords;
+    /// An Animate's `RemoveKeywords$ Enchant:<selector>`: printed enchant restrictions the animated Aura loses.
+    QStringList removeEnchantKeywords;
     /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`duration` ends with that player's turn).
@@ -307,6 +309,10 @@ struct EndOfTurnBuff
     /// `sourceName`) of the statics the permanent has until the buff ends. The combat readers take them through
     /// StaticGrants::of, so undoing the resolve (which removes the buff) removes them too.
     QStringList addStatics;
+    /// An Animate's `Replacements$` DamageDone line (Sokrates): the SVars (held by the face named `sourceName`) of the
+    /// "prevent this creature's combat damage to a player and run a body" lines the permanent has until the buff ends.
+    /// effectsupport::damageBody offers each as the permanent's own DamageBodyLine.
+    QStringList addDamageLines;
     QString grantProviderId;
     /// TIMESTAMPS (CR 613.7): game timestamp when this buff was created (excluded from operator== so undo removes
     /// buffs by value).
@@ -337,21 +343,20 @@ struct EndOfTurnBuff
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && controllerTurnKeywords == o.controllerTurnKeywords &&
-               removeKeywords == o.removeKeywords &&
-               cantHaveKeywords == o.cantHaveKeywords && removeAllAbilities == o.removeAllAbilities &&
-               goadedBy == o.goadedBy && detainedBy == o.detainedBy && mustAttackPlayerId == o.mustAttackPlayerId &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
-               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
-               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
-               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
-               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
-               untapHeldCounter == o.untapHeldCounter && cantLoseShield == o.cantLoseShield &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventCombatOnly == o.preventCombatOnly &&
-               preventAnyVictim == o.preventAnyVictim && preventSpent == o.preventSpent &&
-               preventGainLifePlayerId == o.preventGainLifePlayerId && preventReflect == o.preventReflect &&
-               preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
+               removeKeywords == o.removeKeywords && cantHaveKeywords == o.cantHaveKeywords &&
+               removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
+               mustAttackPlayerId == o.mustAttackPlayerId && sameAttackerAs(o) && canBlockAny == o.canBlockAny &&
+               canBlockExtra == o.canBlockExtra && combatFog == o.combatFog && sourceName == o.sourceName &&
+               regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
+               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
+               exileIfLeaves == o.exileIfLeaves && untapHeldCounter == o.untapHeldCounter &&
+               cantLoseShield == o.cantLoseShield && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
+               preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               preventReflect == o.preventReflect && preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
@@ -360,13 +365,14 @@ struct EndOfTurnBuff
                liveAddToughnessExpr == o.liveAddToughnessExpr && livePowerExpr == o.livePowerExpr &&
                liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
                addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
-               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
-               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
-               whileFaceDown == o.whileFaceDown &&
+               addDamageLines == o.addDamageLines && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
+               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
+               enchantKeywords == o.enchantKeywords && removeEnchantKeywords == o.removeEnchantKeywords &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors &&
+               newName == o.newName && whileFaceDown == o.whileFaceDown &&
                // A spell's buff is kept or not as the card moves: the undo step must still name it.
                keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
@@ -621,11 +627,11 @@ struct ResolveRecord
  * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
- * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
- * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one
- * link may have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before
- * anything changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
+ * LoseLife, Mill (fixed count), (BecomeMonarch and TakeInitiative run through the Venture handler family), Tap and
+ * Untap of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or
+ * library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one link may
+ * have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before anything
+ * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
  * primitives (draw, set counter, move card), so clients see normal events.
  */
 class CardEffectResolver
@@ -742,6 +748,29 @@ struct Damaged
 
 /// The creature's toughness from its displayed P/T, else its script; false when unknown.
 bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness);
+
+/// Whether @p damage is lethal to a creature with @p toughness (CR 704.5g): needs a positive toughness (a creature
+/// with none is the zero-toughness pass's) and damage that reaches it. The SBA finder uses this alone.
+bool lethalDamageReached(int damage, int toughness);
+
+/// What the lethal-damage decision says about one creature.
+enum class LethalVerdict
+{
+    Survives,         ///< the damage is not lethal
+    Lethal,           ///< the creature is destroyed by it
+    SingleSourceShort ///< lethal in total, but a creature that needs one source's lethal damage got less from any one
+};
+
+/// The one lethal-damage decision of the resolver ladder and applyLethal: lethal when @p deathtouch damage was dealt
+/// (CR 702.2b, even as -1/-1 counters), else when @p damage reaches @p toughness. A creature that can't be destroyed
+/// by lethal damage unless a single source marked it is SingleSourceShort when @p largestSingle (the most one source
+/// marked) is below @p toughness; what to do about damage of unknown source is left to the caller.
+LethalVerdict lethalVerdict(const rules::CardScriptLibrary &library,
+                            const Server_Card *creature,
+                            int damage,
+                            int toughness,
+                            int largestSingle,
+                            bool deathtouch);
 
 /// The lethal-damage pass. Creatures whose marked damage reaches their toughness, or that took deathtouch
 /// damage, go to their owners' graveyards as one LeaveBattlefield step appended to @p record; the others get a

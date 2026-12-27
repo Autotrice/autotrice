@@ -152,6 +152,10 @@ struct AnimateSpec
     /// M5c: `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
+    /// `RemoveKeywords$ Enchant:<selector>`: a printed enchant restriction the animated Aura loses (Animate Dead swaps
+    /// the graveyard one for `Enchant:Creature.IsRemembered`). Kept apart from removeKeywords, which the keyword walk
+    /// reads.
+    QStringList removeEnchantKeywords;
     Duration duration = EndOfTurn;
     /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
     /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
@@ -198,6 +202,10 @@ struct AnimateSpec
     /// ValidPlayer$ Opponent | Layer$ CantHappen` (The Book of Exalted Deeds): while the permanent stays on the
     /// battlefield its controller can't lose the game and their opponents can't win it.
     bool grantsCantLoseShield = false;
+    /// A `Replacements$` `Event$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | IsCombat$ True |
+    /// Prevent$ True | ReplaceWith$ <chain>` line (Sokrates): the SVar names, held by the buff (EndOfTurnBuff::
+    /// addDamageLines) and offered as the permanent's own DamageDone body line until the buff ends.
+    QStringList damageDrawReplacements;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,

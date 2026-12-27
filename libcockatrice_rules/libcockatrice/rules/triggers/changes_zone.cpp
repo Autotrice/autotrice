@@ -140,7 +140,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.event = TriggerSpec::Event::Dies; // leaves the battlefield for any zone: no zone list
     } else if (origin == QLatin1String("Battlefield")) {
         spec.event = TriggerSpec::Event::Dies;
-        for (const QString &raw : destination.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList rawZones = destination.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        bool otherZone = false;
+        for (const QString &raw : rawZones) {
+            otherZone = otherZone || raw.trimmed() != QLatin1String("Ante");
+        }
+        for (const QString &raw : rawZones) {
+            // No card is ever in or moves to the ante zone, so a raw Ante among other zones can never match.
+            if (otherZone && raw.trimmed() == QLatin1String("Ante")) {
+                continue;
+            }
             const QString zone = leaveZone(raw.trimmed());
             if (zone.isEmpty()) {
                 spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") + raw.trimmed());
@@ -197,7 +206,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // server binds it to the watcher's stat when it judges the event (server_trigger_offers.cpp).
     spec.validCard = ValidSelector::parse(valid, true, true, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
-    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
+    // IsGoaded: a leaver's facts (Dies event) are captured before it moves, while it is still on the battlefield, so
+    // they carry the goad fill (buffs and statics): its last-known goad state (CR 701.15). Other origins have no fill.
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported, spec.event == TriggerSpec::Event::Dies);
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {

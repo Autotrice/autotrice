@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -44,6 +45,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <unordered_map>
@@ -56,30 +58,14 @@ bool exists(const Server_Card *card)
     return card && !card->getPhasedOut();
 }
 
+bool onBattlefield(const Server_Card *card)
+{
+    return exists(card) && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+}
+
 QString affectedZoneWordOf(const QString &zoneName)
 {
-    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zoneName == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zoneName == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zoneName == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {}; // a sideboard and anything else no Continuous line names
+    return rules::forgeWordOf(zoneName); // a sideboard and anything else no Continuous line names is empty
 }
 
 QList<Server_Card *> permanentsOf(const Server_Player *player)
@@ -193,6 +179,41 @@ QList<Server_Card *> tableCardsOf(const Server_Player *player)
 {
     const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
     return table ? table->getCards() : QList<Server_Card *>();
+}
+
+QStringList effectiveEnchantKeywords(const Server_Game *game,
+                                     const Server_Card *aura,
+                                     const rules::CardFace *face,
+                                     const QStringList &planned)
+{
+    QStringList removed;
+    QStringList added;
+    if (game && aura && aura->getZone() && aura->getZone()->getPlayer()) {
+        const int holderId = aura->getZone()->getPlayer()->getPlayerId();
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId == holderId && buff.targetCardId == aura->getId()) {
+                removed += buff.removeEnchantKeywords;
+                added += buff.enchantKeywords;
+            }
+        }
+    }
+    for (const QString &entry : planned) {
+        if (entry.startsWith(QLatin1Char('-'))) {
+            removed.append(entry.mid(1));
+        } else {
+            added.append(entry);
+        }
+    }
+    QStringList out;
+    if (face) {
+        for (const QString &keyword : face->keywords) {
+            rules::AttachSpec::Enchant enchant;
+            if (rules::AttachSpec::parseEnchant(keyword, enchant) && !removed.contains(keyword.trimmed())) {
+                out.append(keyword);
+            }
+        }
+    }
+    return out + added;
 }
 
 QList<Server_Player *> livePlayers(Server_Game *game)
@@ -3440,6 +3461,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.impended = card->isImpended();
         facts.warpedKnown = true;
         facts.warped = card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -5090,6 +5113,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
                                         needKeywords, true, sourceZoneChanges);
+    facts.identity = quintptr(card); // lets a recorded snapshot (the declared attackers) be matched to its card
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
@@ -5266,10 +5290,57 @@ QString colorName(QChar letter)
 
 } // namespace
 
+void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    if (!card || !facts.cmcKnown || card->getCopyMods().noManaCost || !card->getZone() ||
+        card->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
+    const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+    if (!printed.valid || printed.xCount() <= 0) {
+        return;
+    }
+    if (card->getXPaid() >= 0) {
+        facts.cmc += printed.xCount() * card->getXPaid();
+    } else {
+        facts.cmcKnown = false;
+    }
+}
+
 rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
+    // MANA-SPENT-COMMANDER (CR 903.3, 205.3m): the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
+    // on the stack, so factsOf names no owner) and `sharesCreatureTypeWith Commander` (the creature types of the
+    // creature cards among them). Left unknown unless the spell's controller is known.
+    if (const auto *caster = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK)
+                                 ? qobject_cast<const Server_Player *>(card->getZone()->getPlayer())
+                                 : nullptr) {
+        if (caster->ownsCommander(card)) {
+            spell.card.ownerKnown = true;
+            spell.card.youOwn = true;
+        }
+        rules::CardFacts::CreatureTypeRef &ref = spell.card.commanderTypeRef;
+        ref.known = true;
+        for (const Server_Card *commander : caster->getCommanders()) {
+            const rules::CardFacts facts = factsOf(library, commander, false);
+            if (!facts.typesKnown || facts.typesMutable) {
+                ref.known = false;
+                continue;
+            }
+            if (!facts.types.contains(QStringLiteral("Creature"))) {
+                continue; // only a creature card's types can be shared (CR 205.3m)
+            }
+            ref.changeling = ref.changeling || facts.changeling;
+            for (const QString &type : facts.types) {
+                if (!ref.types.contains(type)) {
+                    ref.types.append(type);
+                }
+            }
+        }
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
     if (!face) {
         return spell;
@@ -6223,6 +6294,9 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.triggeredCard = factsOf(library, triggeredCard,
                                       cardController && cardController->getPlayerId() == controller->getPlayerId(),
                                       triggeredCard == source);
+        if (board.triggeredCard) {
+            addPaidXToManaValue(library, triggeredCard, *board.triggeredCard);
+        } // a spell cast with X (CR 202.3e)
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server

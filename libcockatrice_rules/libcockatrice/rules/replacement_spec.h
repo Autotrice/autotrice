@@ -195,8 +195,8 @@ struct ReplacementSpec
         /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
         /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
         /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
-        /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). Read only: the server does not
-        /// apply it yet, so it is not in isApplied() and the card stays manual.
+        /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). The enter path applies it
+        /// (server_enter_event.cpp applyEffectEnterCopy), so the card no longer stays manual.
         EffectEnterCopyLine,
         /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
@@ -284,6 +284,8 @@ struct ReplacementSpec
         GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
         CascadeEvent = 1048576,    ///< Cascade: a player cascading (after the last card is exiled)
         LearnEvent = 2097152,      ///< Learn: a player learning
+        /// Transform: the line's own permanent turning to this face (an Effect or ChoosePlayer body runs as it does)
+        TransformEvent = 4194304,
     };
 
     Kind kind = Unsupported;
@@ -413,9 +415,11 @@ struct ReplacementSpec
         bool shuffle = false;    ///< `Shuffle$ True`: the card is shuffled in (no position)
         bool notCycled = false;  ///< `Cycling$ False`: the line skips a card discarded by cycling
         bool notFizzled = false; ///< `Fizzle$ False`: the line skips a spell that was countered or fizzled
+        /// `FoundSearchingLibrary$ True`: only a card a library search found matches (never a draw, mill or scry).
+        bool foundSearching = false;
         /// `ExiledWithEffectSource$ True` on the body: the exiled card is recorded as exiled with the Effect's source.
         bool exiledWithEffectSource = false;
-        QString fromZone;        ///< the body's `Origin$` when it names one zone (empty for `All` or none)
+        QString fromZone; ///< the body's `Origin$` when it names one zone (empty for `All` or none)
         /// `RememberChanged$ True`: the moved card is the chain's `Remembered` card (only read with a follow-up).
         bool rememberChanged = false;
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
@@ -808,6 +812,9 @@ struct ReplacementSpec
         /// `ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$ ReplaceCount$LifeGained>` (Plague Drone, Tainted
         /// Remedy): the player loses that much life instead of gaining it.
         bool loseInstead = false;
+        /// `ReplaceWith$ <SVar: DB$ Draw | Defined$ You | NumCards$ ReplaceCount$LifeGained>` (Nefarious Lich): the
+        /// holder gains no life and draws that many cards instead.
+        bool drawInstead = false;
         /// `ValidSource$ SpellAbility` (Rain of Gore, with loseInstead): only a gain that a spell or ability causes
         /// its controller to gain is replaced.
         bool spellAbilityCause = false;
@@ -960,6 +967,13 @@ struct ReplacementSpec
         /// on the card once the type is chosen. Both are empty when nothing follows.
         QString chooseCounterType;
         QString chooseCounterAmount;
+        /// Choice of a player (`DB$ ChoosePlayer`, Canker Abomination): the controller picks one and the card keeps it;
+        /// the same counter fields name what is put on it, read with that player as `ChosenCtrl`.
+        bool choosePlayer = false;
+        /// Choice of a type followed by `DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<N> | UnlessPayer$
+        /// You` (Multiversal Passage): the controller may pay this much life once the type is chosen, else the card
+        /// enters tapped. Zero when there is no such follow-up. Read as an UnlessPayLife enters-tapped condition.
+        int tapUnlessPayLife = 0;
     } enterPrompt;
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
@@ -1105,8 +1119,11 @@ struct ReplacementSpec
         bool battlefieldHeld = false; ///< `ActiveZones$ Battlefield`: a permanent's line about other entering cards
         bool selfProps = false; ///< the subject was `Card.Self+props`: `validCard` is judged against the entering card
         QStringList counterTypes;
-        int counterNum = 0;          ///< literal `CounterNum$`
-        QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        int counterNum = 0;  ///< literal `CounterNum$`
+        QString counterExpr; ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        /// `CounterNum$ X` with `X:CastSA>Returned$CardManaCost` (Scarlet Spider): the mana value of the creature the
+        /// cast returned to hand as its cost, as it was (CR 608.2h). The server reads it off the entering card.
+        bool counterReturnedMv = false;
         bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
         /// The chain then taps the card (`DB$ Tap | ETB$ True | Defined$ ReplacedCard`), when `tapCheckSvar` holds
         /// (`ConditionCheckSVar$`/`ConditionSVarCompare$`; empty means unconditionally).
@@ -1117,6 +1134,9 @@ struct ReplacementSpec
         /// keywords it gains and `staticAbilities$` SVars of its own face it keeps.
         QStringList animateKeywords;
         QStringList animateStatics;
+        /// The body then makes a reflexive trigger (`DB$ ImmediateTrigger | Execute$ <SVar>`, Pharika's Spawn): the
+        /// name of the link's SVar. The card's own line only; the server puts the offer on the stack after it enters.
+        QString immediateSvar;
     } rememberedCounters;
 
     /**
@@ -1344,7 +1364,8 @@ struct ReplacementSpec
                kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
                kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
                kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine;
+               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine ||
+               kind == EffectEnterCopyLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1373,6 +1394,9 @@ struct ReplacementSpec
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
     /// t8-411: the SVar naming the `DB$ ChooseColor` body of the face's applied @ref AttachedChooseColorLine, or empty.
     static QString attachedChooseColorSvar(const CardFace &face);
+    /// t8-965: every SVar of the applied attach choice chain (1-2 of ChooseColor / ChooseType / NameCard) in the order
+    /// they are asked, or empty. @ref attachedChooseColorSvar is its first.
+    static QStringList attachedChooseSvars(const CardFace &face);
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server
     /// regenerates the permanent instead of destroying it, without spending a shield.
     static bool hasSelfRegeneration(const CardFace &face);

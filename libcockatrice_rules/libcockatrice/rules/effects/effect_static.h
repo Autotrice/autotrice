@@ -306,6 +306,10 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// `RememberObjects$ Targeted & TargetedOwner` read by a `sharesNameWith RememberedLKI` static with `Caster$
+    /// Player.IsRemembered` (Reflector Mage): the server keeps only the target's last-known name (taken before it
+    /// moved) and its owner, not the card.
+    bool remembersTargetedNames = false;
     /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
     bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was

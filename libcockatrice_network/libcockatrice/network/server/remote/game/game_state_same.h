@@ -174,11 +174,12 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.tempBeforeNote, b.tempBeforeNote) && same(a.tempBeforeMods, b.tempBeforeMods) &&
            same(a.etbReplacementApplied, b.etbReplacementApplied) && same(a.etbCountersApplied, b.etbCountersApplied) &&
            same(a.enteredWith, b.enteredWith) && same(a.monstrous, b.monstrous) && same(a.ringBearer, b.ringBearer) &&
-           same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.chosenName, b.chosenName) &&
-           a.chosenNameSecret == b.chosenNameSecret && same(a.chosenMode, b.chosenMode) &&
-           same(a.chosenPlayerId, b.chosenPlayerId) && a.chosenNumber == b.chosenNumber &&
-           same(a.chosenNumberSecret, b.chosenNumberSecret) && same(a.chosenParity, b.chosenParity) &&
-           same(a.pairedWith, b.pairedWith) && same(a.charmPicks, b.charmPicks) && same(a.chosenCards, b.chosenCards) &&
+           same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.notedMana, b.notedMana) &&
+           same(a.chosenName, b.chosenName) && a.chosenNameSecret == b.chosenNameSecret &&
+           same(a.chosenMode, b.chosenMode) && same(a.chosenPlayerId, b.chosenPlayerId) &&
+           a.chosenNumber == b.chosenNumber && same(a.chosenNumberSecret, b.chosenNumberSecret) &&
+           same(a.chosenParity, b.chosenParity) && same(a.pairedWith, b.pairedWith) &&
+           same(a.charmPicks, b.charmPicks) && same(a.chosenCards, b.chosenCards) &&
            same(a.imprintedCards, b.imprintedCards) && same(a.rememberedCards, b.rememberedCards) &&
            same(a.rememberedPlayers, b.rememberedPlayers) && same(a.rememberedKnown, b.rememberedKnown) &&
            same(a.rememberedMissed, b.rememberedMissed) && same(a.departedMemory, b.departedMemory) &&
@@ -205,10 +206,10 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.surveilledEpoch, b.surveilledEpoch) && same(a.evoked, b.evoked) && same(a.surged, b.surged) &&
            same(a.blitzed, b.blitzed) && same(a.mayFlashSacrificed, b.mayFlashSacrificed) && same(a.dashed, b.dashed) &&
            same(a.impended, b.impended) && same(a.bestowed, b.bestowed) && same(a.prototyped, b.prototyped) &&
-           same(a.warped, b.warped) && same(a.overloaded, b.overloaded) && same(a.mutateCast, b.mutateCast) &&
-           same(a.paidSacrificed, b.paidSacrificed) && same(a.paidDiscarded, b.paidDiscarded) &&
-           same(a.paidExiled, b.paidExiled) && same(a.paidReturned, b.paidReturned) &&
-           same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
+           same(a.warped, b.warped) && same(a.webSlinged, b.webSlinged) && same(a.overloaded, b.overloaded) &&
+           same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
+           same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
+           same(a.paidReturned, b.paidReturned) && same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
            same(a.paidTappedObjects, b.paidTappedObjects) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
@@ -217,11 +218,12 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.activationCountedEpoch, b.activationCountedEpoch) && same(a.activationCounted, b.activationCounted) &&
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&
-           same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.renowned, b.renowned) &&
-           same(a.enterHaste, b.enterHaste) && same(a.saddledEpoch, b.saddledEpoch) &&
-           same(a.saddlerEpoch, b.saddlerEpoch) && same(a.saddledMountIds, b.saddledMountIds) &&
-           same(a.crewedEpoch, b.crewedEpoch) && same(a.pendingCrewCount, b.pendingCrewCount) &&
-           same(a.suspected, b.suspected) && same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
+           same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) &&
+           same(a.returnAtUntap, b.returnAtUntap) && same(a.renowned, b.renowned) && same(a.enterHaste, b.enterHaste) &&
+           same(a.saddledEpoch, b.saddledEpoch) && same(a.saddlerEpoch, b.saddlerEpoch) &&
+           same(a.saddledMountIds, b.saddledMountIds) && same(a.crewedEpoch, b.crewedEpoch) &&
+           same(a.pendingCrewCount, b.pendingCrewCount) && same(a.suspected, b.suspected) &&
+           same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
            same(a.zoneChanges, b.zoneChanges) && same(a.timestamp, b.timestamp) &&
            same(a.defaultControllerId, b.defaultControllerId) && same(a.exhausted, b.exhausted) &&
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&

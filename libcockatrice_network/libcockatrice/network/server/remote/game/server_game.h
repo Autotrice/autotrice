@@ -274,6 +274,7 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
+    bool resolvingTriggered = false; ///< the effect resolving now is a triggered ability's
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -452,19 +453,21 @@ public:
     /// gates stay in doStartGameIfReady. @p keep is a restart: seats stay as they are, no d20, the activator goes
     /// first, and the kept cards enter the activator's battlefield as new objects. nullptr is an ordinary start.
     void beginNewGame(const RestartRequest *keep);
-    /// Asks for a restart once the current command is over: runs from the epilogue (applyAdvisorySbas) when the stack
-    /// is empty and no resolve waits. The restart clears the undo history and cannot be undone.
+    /// Asks for a restart once the current command is over: runs from the epilogue, whatever is still on the stack or
+    /// asked (CR 727.1: the old game is over). The restart clears the undo history and cannot be undone.
     void requestRestart(const RestartRequest &request);
     /// Drops a request that has not run (undo of the effect that made it); does nothing once it has run.
     void cancelRestart();
     bool hasPendingRestart() const;
-    /// Whether the pending restart may run now: the stack is empty and no resolve waits.
+    /// Whether a restart is asked for that runs as soon as the current command is over.
     bool restartReady() const;
     /// Runs the pending restart when it is ready; true when it ran. Call only once a command is over (its undo scope
     /// finished and journaled), never from inside one: the restart resets the resolve history the scope diffs against.
     bool runPendingRestart(GameEventStorage &ges);
 
 private:
+    /// #2584: the test players (#2325) draw their opening hands as the game starts; a person draws their own.
+    void drawTestPlayerHands();
     /// Puts the cards @p keep names into their owners' exile in the rebuilt zones, and returns them.
     QList<Server_Card *> exileKeptCards(const RestartRequest &keep);
     /// Puts @p kept onto the activator's battlefield, with their enters replacements.
@@ -766,6 +769,9 @@ public:
     /// Tallies a DamageDone event for the turn-history damage counts.
     void noteDamageTally(const TriggerEvent &event);
     void notePlayerDamage(int playerId, int amount, bool combat);
+    /// Mode$ DamagePreventedOnce: @p amount damage that would have been dealt to @p playerId was prevented (no event
+    /// for 0).
+    void notePlayerDamagePrevented(int playerId, int amount);
     void noteCountersAdded(const rules::TurnCounters &counters);
     /// The player whose spell or ability is resolving puts its counters; -1: the permanent's controller does.
     int setCounterActor(int playerId);
@@ -812,6 +818,15 @@ public:
     void setResolvingControllerId(int playerId)
     {
         resolvingControllerId = playerId;
+    }
+    /// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: true while a triggered ability's effect resolves.
+    bool isResolvingTriggered() const
+    {
+        return resolvingTriggered;
+    }
+    void setResolvingTriggered(bool triggered)
+    {
+        resolvingTriggered = triggered;
     }
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
@@ -991,7 +1006,9 @@ public:
     }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
-    void noteTappedForMana(QObject *card, int playerId, const QString &produced);
+    /// @p nonManaAbility: a stack-resolved Mana effect of a non-mana ability added it (ManaAdded `!ManaAbility`); the
+    /// event's letters then end with '*'.
+    void noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility = false);
     /// Remembers that the player @p playerId became the target of a spell or ability @p sourceCard on a stack that
     /// @p sourceControllerId controls (BecomesTarget with `ValidTarget$ You`). Nothing when automation is off.
     void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);
@@ -1182,6 +1199,10 @@ public:
     bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722: the player controlling @p playerId's turn right now, or -1.
     int turnControllerOf(int playerId) const;
+    /// CR 722.2 / 701.19: the player who makes @p searcher's choices while @p searcher searches their own library
+    /// (Opposition Agent: the controller of the latest-timestamp battlefield static that affects @p searcher), else
+    /// null.
+    Server_Player *searchControllerOf(const Server_Player *searcher) const;
     bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
     int turnControlledBy(const Server_AbstractParticipant *viewer) const;

@@ -367,6 +367,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                 mod.specialActionKind = SpecialActionKind::MorphUp;
             } else if (mod.validSpell.contains(QLatin1String("Static.Plotting"))) {
                 mod.specialActionKind = SpecialActionKind::Plot;
+            } else if (mod.validSpell.contains(QLatin1String("Static.Unlock"))) {
+                mod.specialActionKind = SpecialActionKind::Unlock;
             }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&

@@ -129,6 +129,8 @@ struct TriggerScope
     /// An offered trigger of a face with a CantAttack `DefenderNotNearestToYouInChosenDirection` static: a closing
     /// `DB$ ChooseDirection` is kept on the source permanent for that static (Mystic Barrier).
     bool keepsDirection = false;
+    /// an AttackersDeclared trigger's own AttackedTarget$ `life<op><SVar>` properties (as written)
+    QStringList attackedLifeProps;
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =

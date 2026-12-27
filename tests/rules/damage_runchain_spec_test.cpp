@@ -379,10 +379,11 @@ TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFi
                                    "ValidTarget$ Permanent.RememberedPlayerCtrl,Player.IsRemembered"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // Sawhorn Nemesis, The Countdown Is at One, Lightning, Army of One.
-    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
-              ReplacementSpec::Unsupported);
+    // The Countdown Is at One, Lightning, Army of One.
     EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
+    // Sawhorn Nemesis: the player its controller chose is read since #4040.
+    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
+              ReplacementSpec::DamageAmountLine);
     // Obosh, the Preypiercer: the CMC filter is read now.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.YouCtrl+cmcM21 | ValidTarget$ Permanent,Player")).kind,
               ReplacementSpec::DamageAmountLine);

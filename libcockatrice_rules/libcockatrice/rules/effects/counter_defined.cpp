@@ -118,6 +118,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                                           "ChoiceTitle",
                                           "RememberCards",
                                           "RememberPut",
+                                          "RememberCostMana",
                                           "ChoiceAmount",
                                           "MinChoiceAmount",
                                           "DividedAsYouChoose",
@@ -412,6 +413,11 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.%1-with-form").arg(key));
         }
     }
+    if (ability.has(QStringLiteral("RememberCostMana")) &&
+        (ability.param(QStringLiteral("RememberCostMana")).trimmed() != QLatin1String("True") || adapt || monstrosity ||
+         bolster || ability.has(QStringLiteral("ValidTgts")))) {
+        reasons.append(QStringLiteral("param:PutCounter.RememberCostMana"));
+    }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     // `ValidTgts$ <player> | Choices$ <...ControlledBy TargetedPlayer>` (Hunted Nightmare): the target is no subject,
     // it only says whose permanents the pick is made from. One player, and the pick must read them.
@@ -592,7 +598,8 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
                ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
-               ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("UpTo")) ||
+               ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("RememberCostMana")) ||
+               ability.has(QStringLiteral("UpTo")) ||
                ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
                ability.has(QStringLiteral("EachExistingCounter")) ||
                ability.has(QStringLiteral("CounterNumPerDefined")) || ability.has(QStringLiteral("UniqueType")) ||

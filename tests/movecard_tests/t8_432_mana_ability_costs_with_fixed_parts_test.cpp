@@ -21,8 +21,10 @@
 #include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -91,6 +93,13 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
+    {"wastes", "Name:Wastes\nTypes:Basic Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
+    // T8-976: note the mana type spent on the activation, add one mana of it later.
+    {"amulet", "Name:Test Amulet\nManaCost:0\nTypes:Artifact\n"
+               "A:AB$ PutCounter | Cost$ 1 T | RememberCostMana$ True | CounterType$ CHARGE | CounterNum$ 1 | "
+               "CheckSVar$ X | SVarCompare$ EQ0\nSVar:X:Count$CardCounters.CHARGE\n"
+               "A:AB$ Mana | Cost$ T SubCounter<1/CHARGE> | Produced$ Special LastNotedType\n"},
     // The plain shape: a mana ability whose cost is `T` plus collecting evidence.
     {"evidencealtar", "Name:Test Evidence Altar\nManaCost:2\nTypes:Artifact\n"
                       "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ C\n"},
@@ -107,14 +116,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two", "Test Fodder Four"}) {
+    for (const char *name : {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two",
+                             "Test Fodder Four", "Test Amulet"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Mountain", "main");
+        deck.addCard("Wastes", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -453,3 +466,125 @@ TEST_F(CollectEvidenceTest, AnyColourWithACounterRiderRuns)
 }
 
 } // namespace
+
+// ---- T8-976: Jeweled Amulet notes the mana type spent and adds one mana of it ----
+
+TEST(NotedManaParse, JeweledAmuletIsSupported)
+{
+    EXPECT_TRUE(supportReasons(kScripts[2][1]).isEmpty()) << supportReasons(kScripts[2][1]).join(", ").toStdString();
+}
+
+class NotedManaTest : public CollectEvidenceTest
+{
+protected:
+    /// Taps a land for its mana, activates the amulet (index 0) paying {1} from the pool and resolves it.
+    void activateWith(Server_Card *amulet, Server_Card *land)
+    {
+        GameEventStorage tapGes;
+        ASSERT_EQ(tap(players[0], land, tapGes).code, Response::RespOk);
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(amulet->getId());
+        cmd.set_ability_index(0);
+        cmd.set_pay_cost(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+        ASSERT_FALSE(stack.isEmpty());
+        Command_ResolveCard resolve;
+        resolve.set_card_id(stack.last()->getId());
+        ResponseContainer rc2(0);
+        GameEventStorage ges2;
+        ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc2, ges2), Response::RespOk);
+    }
+
+    int chargeCounters(const Server_Card *card) const
+    {
+        return card->getCounters().value(card->counterIdForType("CHARGE"), 0);
+    }
+};
+
+TEST_F(NotedManaTest, RedSpentAddsRedLaterAndColourlessAddsColourless)
+{
+    startGame();
+    Server_Card *amulet = put(players[0], "Test Amulet");
+    Server_Card *mountain = put(players[0], "Mountain");
+    Server_Card *wastes = put(players[0], "Wastes");
+    ASSERT_NE(amulet, nullptr);
+    activateWith(amulet, mountain);
+    EXPECT_EQ(chargeCounters(amulet), 1);
+    ASSERT_FALSE(amulet->getNotedMana().isEmpty());
+    EXPECT_EQ(amulet->getNotedMana().value(3), 1); // R
+
+    amulet->setTapped(false);
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], amulet, ges, 0).code, Response::RespOk);
+    EXPECT_EQ(chargeCounters(amulet), 0);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+
+    // A second activation overwrites the note (the pool is emptied so the {1} comes from the Wastes).
+    for (Server_Counter *c : players[0]->getCounters()) {
+        (void)c->setCount(0);
+    }
+    amulet->setTapped(false);
+    activateWith(amulet, wastes);
+    EXPECT_EQ(amulet->getNotedMana().value(5), 1);
+    EXPECT_EQ(amulet->getNotedMana().value(3), 0);
+    amulet->setTapped(false);
+    GameEventStorage ges2;
+    ASSERT_EQ(tap(players[0], amulet, ges2, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+TEST_F(NotedManaTest, NothingNotedAddsNoMana)
+{
+    startGame();
+    Server_Card *amulet = put(players[0], "Test Amulet");
+    ASSERT_NE(amulet, nullptr);
+    GameEventStorage ges;
+    amulet->setCounter(amulet->counterIdForType("CHARGE"), 1);
+    EXPECT_NE(tap(players[0], amulet, ges, 0).code, Response::RespOk);
+    for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+        EXPECT_LE(pool(players[0], name), 0) << name;
+    }
+}
+
+TEST_F(NotedManaTest, AFlickeredAmuletForgetsTheNote)
+{
+    startGame();
+    Server_Card *amulet = put(players[0], "Test Amulet");
+    Server_Card *mountain = put(players[0], "Mountain");
+    activateWith(amulet, mountain);
+    ASSERT_FALSE(amulet->getNotedMana().isEmpty());
+    CardToMove move;
+    move.set_card_id(amulet->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
+    Server_Card *again = put(players[0], "Test Amulet");
+    ASSERT_NE(again, nullptr);
+    EXPECT_TRUE(again->getNotedMana().isEmpty());
+}
+
+// ---- T8-1000: `TriggersWhenSpent$` on a Mana ability is refused, not run without its trigger ----
+
+TEST(SpentTriggerRefusal, ATriggersWhenSpentManaLineIsRefusedUnlessItIsARunnableSpellCast)
+{
+    // t8-1001: a Draw / GainLife / Scry body behind a SpellCast line the server judges is run; any other is refused.
+    const char *gilanra =
+        ("Name:Gilanra\nTypes:Legendary Creature Elf Druid\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+         "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | Execute$ "
+         "TrigDraw\nSVar:TrigDraw:DB$ Draw\n");
+    EXPECT_FALSE(supportReasons(gilanra).contains(QStringLiteral("param:Mana.TriggersWhenSpent")))
+        << supportReasons(gilanra).join(", ").toStdString();
+    const char *opponent =
+        ("Name:Gilanra\nTypes:Legendary Creature Elf Druid\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+         "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ Opponent | "
+         "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw\n");
+    EXPECT_TRUE(supportReasons(opponent).contains(QStringLiteral("param:Mana.TriggersWhenSpent")))
+        << supportReasons(opponent).join(", ").toStdString();
+    const char *plain = ("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G\n");
+    EXPECT_FALSE(supportReasons(plain).contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(supportReasons(plain).isEmpty());
+}

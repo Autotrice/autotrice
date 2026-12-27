@@ -236,17 +236,19 @@ TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
     // The activation history and the casts since your last turn are read since #2830. An unknown lowercase
     // filter stays manual (a capitalised word is read as a card type, see valid_selector.cpp).
     for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl",
-                             "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"}) {
+                             "Count$ThisTurnActivated_Activated.Cycling+YouCtrl",
+                             // The server records equip activations since #4054 (Forge Anew).
+                             "Count$ThisTurnActivated_Activated.Equip"}) {
         EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.noSuchFilter",
                              "Count$ThisTurnActivated_Activated.noSuchFilter"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
-    // Issue #2960: Equip, Exhaust, PowerUp and Unearth are activation kinds, not card types. Refuse them so they
-    // stay manual instead of being silently misread.
-    for (const char *text : {"Count$ThisTurnActivated_Activated.Equip", "Count$ThisTurnActivated_Activated.Exhaust",
-                             "Count$ThisTurnActivated_Activated.PowerUp", "Count$ThisTurnActivated_Activated.Unearth"}) {
+    // Issue #2960: Exhaust, PowerUp and Unearth are activation kinds, not card types. Refuse them so they stay manual
+    // instead of being silently misread.
+    for (const char *text : {"Count$ThisTurnActivated_Activated.Exhaust", "Count$ThisTurnActivated_Activated.PowerUp",
+                             "Count$ThisTurnActivated_Activated.Unearth"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The scry tally now comes from the turn history.

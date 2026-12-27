@@ -27,7 +27,7 @@ const QString kFamily = QStringLiteral("Soulbond");
 
 bool onTable(const Server_Card *card)
 {
-    return card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+    return serverrules::onBattlefield(card);
 }
 
 /// 0 when @p card is an unpaired creature on a battlefield, 1 when it is not, -1 when its types can't be told.

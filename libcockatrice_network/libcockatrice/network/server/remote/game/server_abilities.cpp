@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -47,28 +48,7 @@ QString annotationFor(const rules::ScriptAbility &ability, const QString &name)
 /// The Forge name of a server zone, or an empty string when it has none.
 QString forgeZoneName(const QString &zoneName)
 {
-    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zoneName == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zoneName == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zoneName == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {};
+    return rules::forgeWordOf(zoneName);
 }
 
 /// Whether an ability that says ActivationZone$ (a comma list of Forge zone names; Battlefield when absent) can be
@@ -831,6 +811,23 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // hand) still works.
         return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
                        false);
+    }
+    {
+        // t8-1042: `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
+        int millCost = 0;
+        for (const rules::CostPart &part : rules::Cost::parse(ability.param(QStringLiteral("Cost"))).parts) {
+            if (part.kind == QLatin1String("Mill") && !part.amountIsX) {
+                millCost += part.amount;
+            }
+        }
+        const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
+        if (millCost > 0 && (!deck || deck->getCards().size() < millCost)) {
+            return refused(result,
+                           QStringLiteral("%1 can't be activated: your library has fewer than %2 cards to mill")
+                               .arg(source->getName())
+                               .arg(millCost),
+                           false);
+        }
     }
     const int epoch = player->getGame()->getTurnEpoch();
     int activationLimit = restriction.limit;

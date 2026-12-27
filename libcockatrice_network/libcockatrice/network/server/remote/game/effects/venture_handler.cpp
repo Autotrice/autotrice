@@ -10,8 +10,10 @@
 #include "../../server.h"
 #include "../../server_response_containers.h"
 #include "../../server_room.h"
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -329,6 +331,39 @@ bool findUndercityDungeon(const rules::CardScriptLibrary &library, DungeonSpec &
     return false;
 }
 
+/// BecomeMonarch: @p holder becomes the monarch unless a CantBecomeMonarch static names them (the designation then
+/// stays where it is). Mode$ BecomeMonarch triggers see the new monarch (P5d).
+class BecomeMonarchEffect : public PlannedEffect
+{
+public:
+    BecomeMonarchEffect(Server_Game *_game, Server_Player *_holder) : game(_game), holder(_holder)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!game || !holder || !serverrules::canBecomeMonarch(holder)) {
+            return;
+        }
+        const int previous = game->getDesignationHolder(Command_SetDesignation::MONARCH);
+        if (previous == holder->getPlayerId()) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Designation;
+        undoStep.playerId = holder->getPlayerId();
+        undoStep.designation = int(Command_SetDesignation::MONARCH);
+        undoStep.previousHolder = previous;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, holder->getPlayerId(), ges);
+        game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, holder->getPlayerId());
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *holder;
+};
+
 class TakeInitiativeEffect : public PlannedEffect
 {
 public:
@@ -485,7 +520,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Venture"), QStringLiteral("TakeInitiative")};
+        return {QStringLiteral("Venture"), QStringLiteral("TakeInitiative"), QStringLiteral("BecomeMonarch")};
     }
 
     bool handles(const rules::ScriptAbility &) const override
@@ -498,6 +533,18 @@ public:
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (!ctx.caster) {
             return QStringLiteral("the caster is unavailable");
+        }
+        if (link.api == QLatin1String("BecomeMonarch")) {
+            // S1b: `ValidTgts$ Player|Opponent`: the targeted player, not the caster, becomes the monarch.
+            QList<Server_Player *> holders;
+            if (const QString why = definedresolver::affectedPlayers(link, ctx, holders); !why.isEmpty()) {
+                return why;
+            }
+            if (holders.size() != 1 || !holders.first()) {
+                return QStringLiteral("BecomeMonarch must name exactly one player; resolve it by hand");
+            }
+            out.effects.append(std::make_shared<BecomeMonarchEffect>(ctx.game, holders.first()));
+            return {};
         }
         if (link.api == QLatin1String("TakeInitiative")) {
             QList<Server_Player *> holders;

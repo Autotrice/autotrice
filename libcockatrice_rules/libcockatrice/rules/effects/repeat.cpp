@@ -79,7 +79,7 @@ bool plainInt(const QString &text)
 /// that needs an answer, a roll or its own loop is left to RP2.
 bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 {
-    if (asksRememberedExileMove(link)) {
+    if (asksExiledCardMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
     }
     static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late (t8-818b)
@@ -172,6 +172,9 @@ struct CheckRead
     const linkfacts::Writes &writes;
     QString rememberedZone; ///< the zone the pass leaves the planned Remembered set in (empty: not known)
     QString imprintedZone;  ///< likewise for the Imprinted set
+    /// t8-988: the pass pauses before a move it asks about (asksExiledCardMove), so the resolver measures the stop
+    /// on the board the pass left, after it ran: a set is counted in whatever zone its cards really reached.
+    bool liveBoard = false;
 };
 
 CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why, QSet<QString> &seen, int depth);
@@ -250,7 +253,7 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
             const QString counted = countedZone(zone.captured(1));
             const QString planned =
                 zone.captured(2) == QLatin1String("Imprinted") ? read.imprintedZone : read.rememberedZone;
-            if (counted.isEmpty() || planned.isEmpty() || planned != counted) {
+            if (counted.isEmpty() || (!read.liveBoard && (planned.isEmpty() || planned != counted))) {
                 // counted in a zone the cards haven't reached while the pass is planned
                 why = QStringLiteral("zone-set");
                 return CheckShape::Refused;
@@ -329,7 +332,9 @@ bool checkStop(const ScriptAbility &repeat,
     }
     const linkfacts::Writes writes = passWrites(pass);
     const QPair<QString, QString> setZones = plannedSetZones(pass, svars);
-    const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second};
+    const bool liveBoard =
+        std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) { return asksExiledCardMove(link); });
+    const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second, liveBoard};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {
         if (splicedPassBlocker(link, !isOptionalRepeat(repeat))) {
@@ -359,9 +364,8 @@ bool checkStop(const ScriptAbility &repeat,
         }
     }
     bool setCheck = false;
-    if (!svarKey.isEmpty() && (!defined.isEmpty() || !present.isEmpty())) {
-        refuse(QStringLiteral("both")); // the SVar check and a RepeatDefined$/RepeatPresent$ check are not combined
-    } else if (!svarKey.isEmpty()) {
+    // Each given check is validated on its own; the loop goes on only while every one holds.
+    if (!svarKey.isEmpty()) {
         QString why;
         QSet<QString> seen{svarKey};
         CheckShape shape = CheckShape::Value;
@@ -377,7 +381,8 @@ bool checkStop(const ScriptAbility &repeat,
             refuse(why);
         }
         setCheck = shape == CheckShape::Set;
-    } else {
+    }
+    if (!defined.isEmpty() || !present.isEmpty()) {
         if (!defined.isEmpty() && defined != QLatin1String("Remembered") && defined != QLatin1String("Imprinted")) {
             refuse(QStringLiteral("defined"));
         } else if (!defined.isEmpty()) {
@@ -395,23 +400,31 @@ bool checkStop(const ScriptAbility &repeat,
     }
     // the compare: RepeatCompare$ for RepeatDefined/RepeatPresent (Forge reads no other key there), RepeatSVarCompare$
     // for RepeatCheckSVar; default GE1
-    const QString compareKey =
-        svarKey.isEmpty() ? QStringLiteral("RepeatCompare") : QStringLiteral("RepeatSVarCompare");
-    const QString compare = repeat.has(compareKey) ? repeat.param(compareKey).trimmed() : QStringLiteral("GE1");
-    ConditionCompare parsed;
-    if (!ConditionCompare::parse(compare, parsed)) {
-        refuse(QStringLiteral("compare"));
-    } else if (!parsed.operandSVar.isEmpty()) {
-        // the operand is an SVar name or an inline expression; both are read at the marker, so only a shape that
-        // can't be read there is refused
-        QString why;
-        QSet<QString> seen;
-        const QString body = svars.contains(parsed.operandSVar) ? svars.value(parsed.operandSVar) : parsed.operandSVar;
-        const CheckShape shape = classifyBody(body, read, why, seen, 0);
-        if (shape == CheckShape::Refused) {
-            refuse(QStringLiteral("operand"));
+    QStringList compareKeys;
+    if (!svarKey.isEmpty()) {
+        compareKeys << QStringLiteral("RepeatSVarCompare");
+    }
+    if (!defined.isEmpty() || !present.isEmpty()) {
+        compareKeys << QStringLiteral("RepeatCompare");
+    }
+    for (const QString &compareKey : compareKeys) {
+        const QString compare = repeat.has(compareKey) ? repeat.param(compareKey).trimmed() : QStringLiteral("GE1");
+        ConditionCompare parsed;
+        if (!ConditionCompare::parse(compare, parsed)) {
+            refuse(QStringLiteral("compare"));
+        } else if (!parsed.operandSVar.isEmpty()) {
+            // the operand is an SVar name or an inline expression; both are read at the marker, so only a shape
+            // that can't be read there is refused
+            QString why;
+            QSet<QString> seen;
+            const QString body =
+                svars.contains(parsed.operandSVar) ? svars.value(parsed.operandSVar) : parsed.operandSVar;
+            const CheckShape shape = classifyBody(body, read, why, seen, 0);
+            if (shape == CheckShape::Refused) {
+                refuse(QStringLiteral("operand"));
+            }
+            setCheck = setCheck || shape == CheckShape::Set;
         }
-        setCheck = setCheck || shape == CheckShape::Set;
     }
     if (setCheck) {
         // the counted cards must be visible: a card the pass leaves face down in the library or hand can't be filtered

@@ -364,6 +364,10 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// `RememberCostMana$ True` (Jeweled Amulet): the mana CostPayer spent on the last activation, one count per type
+    /// in `WUBRGC` order (as manaSpent; empty: none noted), read by `Produced$ Special LastNotedType`. Overwritten by
+    /// each note. Z: as chosenColor; R: no; U: yes (whole-struct snapshot).
+    QList<int> notedMana;
     /// The player a ChoosePlayer link (an ETB `Cursed Rack` choice) picked for this permanent; statics read it as
     /// `Player.Chosen`. -1 = none. Z: any reset (resetPermanent); R: no; U: yes (whole struct).
     int chosenPlayerId = -1;
@@ -632,6 +636,8 @@ struct CardRulesState
     /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
     /// Z, R, U as evoked.
     bool warped = false;
+    /// KW-WEBSLINGING, server-only: CostPayer charged the card's web-slinging cost. Z, R, U as evoked.
+    bool webSlinged = false;
     /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
@@ -712,6 +718,9 @@ struct CardRulesState
     /// its controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R:
     /// exerted; U: yes.
     bool exerted = false;
+    /// Undiscovered Paradise: a mana ability marked the permanent to return to its owner's hand at its controller's
+    /// next untap step. Z: any reset and any move off the battlefield; R: no; U: yes.
+    bool returnAtUntap = false;
     /// KW-RENOWN (CR 702.111): the creature has become renowned (its Renown combat damage was dealt). Lasts while
     /// the permanent stays; a change of control keeps it. Z: any reset and any move off the battlefield; R: no
     /// (server-only until a client field exists); U: yes (whole-struct snapshot; the renown undo step clears it).
@@ -843,6 +852,8 @@ struct OfferedMember
     int originId = -1;
     /// Last known information (CR 113.7a): the player the source had chosen when the member was put on the stack.
     int chosenPlayerId = -1;
+    /// Last known information: the number the source had chosen when the member was put on the stack (`powerEQChosen`).
+    std::optional<int> chosenNumber;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -899,6 +910,11 @@ private:
     /// R: attach_player_id, with attach_card_id left at its default (-1) to tell a player-attach from a card one;
     /// U: no, the Attach handler's own undo step puts it back (as for parentCard, which Command_AttachCard restores).
     int enchantedPlayerId = -1;
+    /// GRAVE-HOST: the card in a graveyard this Aura enchants (Animate Dead, Dance of the Dead) and that graveyard's
+    /// owner, -1 when none. Mutually exclusive with parentCard and enchantedPlayerId. Z: cleared on a move to a
+    /// different zone name; R: not sent (no client attach shape for a graveyard host); U: the Attach handler's undo.
+    int enchantedGraveCardId = -1;
+    int enchantedGraveOwnerId = -1;
     Server_Card *stashedCard;
     // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
     // no zone (like stashedCard). mergedTop says which component is on top: 0 = this card, n = mergedCards[n - 1].
@@ -1222,6 +1238,14 @@ public:
     void setExerted(bool value)
     {
         rules.exerted = value;
+    }
+    bool getReturnAtUntap() const
+    {
+        return rules.returnAtUntap;
+    }
+    void setReturnAtUntap(bool value)
+    {
+        rules.returnAtUntap = value;
     }
     bool isRenowned() const
     {
@@ -1771,6 +1795,14 @@ public:
     {
         rules.warped = value;
     }
+    bool isWebSlinged() const
+    {
+        return rules.webSlinged;
+    }
+    void setWebSlinged(bool value)
+    {
+        rules.webSlinged = value;
+    }
     void setBlitzed(bool value)
     {
         rules.blitzed = value;
@@ -2033,6 +2065,22 @@ public:
     {
         enchantedPlayerId = playerId;
     }
+    /// GRAVE-HOST: the id of the graveyard card this Aura enchants, or -1.
+    int getEnchantedGraveCardId() const
+    {
+        return enchantedGraveCardId;
+    }
+    /// GRAVE-HOST: the player whose graveyard holds the enchanted card, or -1.
+    int getEnchantedGraveOwnerId() const
+    {
+        return enchantedGraveOwnerId;
+    }
+    /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants.
+    void setEnchantedGraveHost(int cardId, int ownerId)
+    {
+        enchantedGraveCardId = cardId;
+        enchantedGraveOwnerId = ownerId;
+    }
 
     void setId(int _id)
     {
@@ -2141,6 +2189,14 @@ public:
     const QString &getChosenType() const
     {
         return rules.chosenType;
+    }
+    const QList<int> &getNotedMana() const
+    {
+        return rules.notedMana;
+    }
+    void setNotedMana(const QList<int> &noted)
+    {
+        rules.notedMana = noted;
     }
     const QString &getChosenColor() const
     {
@@ -2570,6 +2626,9 @@ public:
     {
         return static_cast<Server_Card *>(offeredTriggerSource.data());
     }
+    /// Whether anyone may be told which card this ability came from. False once the source has become a new object that
+    /// is face down or in a hidden zone: its id would say which card that is.
+    [[nodiscard]] bool isOfferedSourcePublic() const;
     /// R6a: the grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
     Server_Card *getOriginalHost() const
     {
@@ -2617,7 +2676,8 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId, offeredChosenPlayerId};
+        return {offeredEvent,    offeredTriggerSource,  rules.xPaid,
+                offeredOriginId, offeredChosenPlayerId, rules.offeredChosenNumber};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2629,7 +2689,7 @@ public:
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
         rules.offeredSourceZoneChanges = -1;
-        rules.offeredChosenNumber.reset();
+        rules.offeredChosenNumber = next.chosenNumber;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
         offeredChosenPlayerId = next.chosenPlayerId;
@@ -2642,7 +2702,7 @@ public:
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
         rules.offeredSourceZoneChanges = -1;
-        rules.offeredChosenNumber.reset();
+        rules.offeredChosenNumber = member.chosenNumber;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
         offeredChosenPlayerId = member.chosenPlayerId;
@@ -2921,8 +2981,9 @@ public:
     QString setAttribute(CardAttribute attribute, const QString &avalue, Event_SetCardAttr *event = nullptr);
 
     /// @p revealFaceDown shows the card's face to a player allowed to look at it (DIG-WITHMAYLOOK), as if it were
-    /// face up, without changing the card itself.
-    void getInfo(ServerInfo_Card *info, bool revealFaceDown = false);
+    /// face up, without changing the card itself. @p knowsAbilitySource gives an ability's source id even when
+    /// isOfferedSourcePublic() is false.
+    void getInfo(ServerInfo_Card *info, bool revealFaceDown = false, bool knowsAbilitySource = false);
 };
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
