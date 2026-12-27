@@ -2495,9 +2495,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 return refused(QStringLiteral("%1 can't be moved for this cost").arg(chosen->getName()), true);
             }
             if (judged.culprit) {
-                return refused(QStringLiteral("%1 changes where it goes; pay that cost by hand")
-                                   .arg(judged.culprit->getName()),
-                               true);
+                return refused(
+                    QStringLiteral("%1 changes where it goes; pay that cost by hand").arg(judged.culprit->getName()),
+                    true);
             }
             if (judged.verdict.redirector) {
                 discardToExile.insert(chosen->getId()); // "exile it instead" still pays the discard

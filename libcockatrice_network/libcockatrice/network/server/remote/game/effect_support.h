@@ -689,8 +689,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
 /// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
 bool exileRedirect(const MoveVerdict &verdict);
 
-/// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p requireMadnessFlag
-/// also asks that the redirect is flagged as madness (a cycled card's discard is read without it).
+/// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
+/// requireMadnessFlag also asks that the redirect is flagged as madness (a cycled card's discard is read without it).
 bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag = true);
 
 /// R4: what judging a cost's move of one card found.
