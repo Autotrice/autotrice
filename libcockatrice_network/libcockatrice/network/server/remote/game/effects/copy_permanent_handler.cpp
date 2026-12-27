@@ -671,9 +671,9 @@ private:
     QString tokenScript; ///< set when a script token is copied (POPULATE)
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
-    CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
+    CardRulesState::CopyMods mods;        ///< copy exceptions (CR 707.9) of the new tokens
     Server_Card *imprintSource = nullptr; ///< armImprint: the permanent the new tokens are imprinted on
-    QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
+    QList<Server_Card *> made; ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
