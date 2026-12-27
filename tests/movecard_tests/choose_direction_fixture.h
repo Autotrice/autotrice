@@ -93,9 +93,9 @@ public:
     }
 };
 
-constexpr int kUpkeepPhase = 1;          // phase index of the upkeep step
+constexpr int kUpkeepPhase = 1;           // phase index of the upkeep step
 constexpr int kDeclareAttackersPhase = 5; // phase index of the declare attackers step (add_phase.h)
-constexpr int kBarrierScript = 3; // index of the "barrier" entry in kScripts
+constexpr int kBarrierScript = 3;         // index of the "barrier" entry in kScripts
 
 const char *kScripts[][2] = {
     {"direction", "Name:Test Direction\nManaCost:1 U\nTypes:Sorcery\n"
