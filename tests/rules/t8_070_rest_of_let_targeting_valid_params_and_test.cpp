@@ -35,7 +35,8 @@ QStringList reasonsOf(const QString &link)
 } // namespace
 
 // ChangesZone judges the card that moved. Its ValidCard$ reads the combat-reference forms a server fact fills
-// (blocked this turn). Enlisted has no fact in a real game yet, so it keeps its reason (#2426); goaded is filled for a leaver (t8-1058).
+// (blocked this turn). Enlisted has no fact in a real game yet, so it keeps its reason (#2426); goaded is filled for a
+// leaver (t8-1058).
 TEST(T8_070CombatRefs, TriggerValidCardReadsOnlyFilledCombatProps)
 {
     const auto reasons = [](const char *valid) {
