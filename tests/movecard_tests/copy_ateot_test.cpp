@@ -99,6 +99,10 @@ const char *kScripts[][2] = {
              "AddKeywords$ Haste | AtEOTTrig$ Sacrifice\n"},
     {"haze", "Name:Test Haze\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
              "AddKeywords$ Haste | AtEOTTrig$ Exile\n"},
+    {"twins", "Name:Test Twins\nManaCost:2 R\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+              "NumCopies$ 2 | AtEOTTrig$ Sacrifice\n"},
+    {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
+    {"snuff", "Name:Test Snuff\nManaCost:U\nTypes:Instant\nA:SP$ Counter | TargetType$ Triggered | ValidTgts$ Card\n"},
     {"blessing", "Name:Test Blessing\nManaCost:2 W\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
                  "AddTriggers$ TrigUpkeep | AddSVars$ TrigGain\n"
                  "SVar:TrigUpkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
@@ -110,7 +114,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Brief", "Test Echo", "Test Haze", "Test Blessing"}) {
+    for (const char *name :
+         {"Test Brief", "Test Echo", "Test Haze", "Test Twins", "Test Steal", "Test Snuff", "Test Blessing"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -400,6 +405,77 @@ TEST_F(CopyTest, ACopyMadeDuringTheEndStepWaitsForTheNextOne)
     game->setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+}
+
+TEST_F(CopyTest, TheAddedTriggerBelongsToWhoeverControlsTheCopy)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
+    Server_Card *steal = put(players[1], "Test Steal", ZoneNames::STACK);
+    ASSERT_NE(steal, nullptr);
+    ASSERT_EQ(arrow(players[1], steal, token), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], steal, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    // The end step of player 0's turn: the copy is player 1's now, so the trigger is too.
+    game->setActivePhase(10);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    GameEventStorage sacrificeGes;
+    ASSERT_EQ(resolve(players[1], offers(players[1]).first(), sacrificeGes), Response::RespOk)
+        << refusalOf(sacrificeGes).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1) << "the original stays";
+}
+
+TEST_F(CopyTest, ACopyWhoseTriggerWasCounteredTriggersAgainAtTheNextEndStep)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *snuff = put(players[1], "Test Snuff", ZoneNames::STACK);
+    ASSERT_NE(snuff, nullptr);
+    ASSERT_EQ(arrow(players[1], snuff, offers(players[0]).first()), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], snuff, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2) << "the copy survives";
+    game->nextTurn(true);
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+    GameEventStorage sacrificeGes;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), sacrificeGes), Response::RespOk)
+        << refusalOf(sacrificeGes).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(CopyTest, EachOfSeveralCopiesHasItsOwnAddedTrigger)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Twins", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 3);
+    game->setActivePhase(10);
+    // The two triggers share one token on the stack; each resolve takes one of them and sacrifices its own copy.
+    for (int left = 2; left >= 1; --left) {
+        ASSERT_EQ(offers(players[0]).size(), 1) << left;
+        EXPECT_EQ(offers(players[0]).first()->getOfferCount(), left);
+        GameEventStorage sacrificeGes;
+        ASSERT_EQ(resolve(players[0], offers(players[0]).first(), sacrificeGes), Response::RespOk)
+            << refusalOf(sacrificeGes).toStdString();
+        EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), left);
+    }
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear)) << "the original stays";
 }
 
 TEST_F(CopyTest, UndoTakesTheAddedTriggerBackWithTheCopy)
