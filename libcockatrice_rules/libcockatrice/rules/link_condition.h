@@ -852,7 +852,9 @@ struct LinkGate
             // `Card.Self+counters_GE3_X` counts the source alone, which a token another link makes can't join.
             static const QRegularExpression selfOnly(QStringLiteral("^[A-Za-z]+\\.Self(\\+[^,]*)?$"));
             out.reads.selfOnly = out.onBattlefield && !notPresent && !link.has(QStringLiteral("ConditionDefined")) &&
-                                 !link.has(QStringLiteral("ConditionZone")) && selfOnly.match(present).hasMatch();
+                                 !link.has(QStringLiteral("ConditionZone")) &&
+                                 !link.has(QStringLiteral("ConditionPresent2")) &&
+                                 !link.has(QStringLiteral("ConditionCompare2")) && selfOnly.match(present).hasMatch();
         }
         if (link.has(QStringLiteral("ConditionZone"))) {
             const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
