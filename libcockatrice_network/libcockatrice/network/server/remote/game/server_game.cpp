@@ -2729,7 +2729,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     noteTriggerEvent(event);
 }
 
-void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced)
+void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &produced, bool nonManaAbility)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     if (!automateCardEffects || !c || c->isOfferedTrigger() || c->getFaceDown()) {
@@ -2738,7 +2738,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     // TAPPED-LAND-FOR-MANA: a land tapped for mana is recorded for `Player.TappedLandForManaThisTurn` (Desolation).
     if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
         if (const rules::CardFace *face = serverrules::printedFaceOf(*library, c);
-            face && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
+            face && !nonManaAbility && face->types.split(QLatin1Char(' ')).contains(QStringLiteral("Land"))) {
             editTurnHistory().tappedLandForMana.insert(playerId);
         }
     }
@@ -2750,7 +2750,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     event.activeFace = c->getActiveFace();
     event.providerId = c->getProviderId();
     event.controllerId = playerId;
-    event.produced = produced;
+    event.produced = nonManaAbility ? produced + QLatin1Char('*') : produced;
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
