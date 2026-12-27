@@ -330,13 +330,18 @@ protected:
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
     }
 
-    Response::ResponseCode answer(unsigned option, GameEventStorage &ges)
+    Response::ResponseCode answerAs(Server_Player *player, unsigned option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(pendingId());
         cmd.add_option(option);
         ResponseContainer rc(0);
-        return players[0]->cmdPromptResponse(cmd, rc, ges);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    Response::ResponseCode answer(unsigned option, GameEventStorage &ges)
+    {
+        return answerAs(players[0], option, ges);
     }
 
     void giveMana(Server_Player *player, QChar type, int amount)
@@ -586,12 +591,12 @@ TEST_F(T8796aGame, AScentOfBrineCounterOwesForTheRevealedCards)
 {
     startGame();
     Server_Card *scent = put(players[0], "Test Scent Target", ZoneNames::STACK);
-    Server_Card *target = put(players[0], "Test Study", ZoneNames::STACK);
+    Server_Card *target = put(players[1], "Test Study", ZoneNames::STACK);
     ASSERT_TRUE(scent && target);
-    ASSERT_EQ(stackArrow(players[0], scent, players[0], target), Response::RespOk);
+    ASSERT_EQ(stackArrow(players[0], scent, players[1], target), Response::RespOk);
     put(players[0], "Test Blue", ZoneNames::HAND);
     put(players[0], "Test Blue", ZoneNames::HAND);
-    giveMana(players[0], 'G', 2);
+    giveMana(players[1], 'G', 2);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], scent, ges), Response::RespOk) << noticeText(ges).toStdString();
     ASSERT_NE(game->getPendingResolve(), nullptr) << "Reveal asks how many blue cards to reveal";
@@ -604,11 +609,74 @@ TEST_F(T8796aGame, AScentOfBrineCounterOwesForTheRevealedCards)
     ASSERT_EQ(players[0]->cmdPromptResponse(reveal, rc, afterReveal), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the unless payment is asked";
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_EQ(game->getPendingResolve()->spec.responderId, players[1]->getPlayerId())
+        << "the targeted spell's controller is the payer, not the caster";
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Test Study")))
+        << game->getPendingResolve()->spec.text.toStdString();
     GameEventStorage afterPay;
-    ASSERT_EQ(answer(0, afterPay), Response::RespOk); // pay {2}
+    ASSERT_EQ(answerAs(players[1], 0, afterPay), Response::RespOk); // pay {2}
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(manaOf(players[0], 'G'), 0);
-    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(target)) << "paying leaves the spell";
+    EXPECT_EQ(manaOf(players[1], 'G'), 0);
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().contains(target)) << "paying leaves the spell";
+}
+
+TEST_F(T8796aGame, AScentOfBrineDeclinedCounterCountersTheSpell)
+{
+    startGame();
+    Server_Card *scent = put(players[0], "Test Scent Target", ZoneNames::STACK);
+    Server_Card *target = put(players[1], "Test Study", ZoneNames::STACK);
+    ASSERT_TRUE(scent && target);
+    ASSERT_EQ(stackArrow(players[0], scent, players[1], target), Response::RespOk);
+    put(players[0], "Test Blue", ZoneNames::HAND);
+    put(players[0], "Test Blue", ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], scent, ges), Response::RespOk) << noticeText(ges).toStdString();
+    Command_PromptResponse reveal;
+    reveal.set_prompt_id(pendingId());
+    reveal.add_option(0);
+    reveal.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage afterReveal;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reveal, rc, afterReveal), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage afterDecline;
+    ASSERT_EQ(answerAs(players[1], 1, afterDecline), Response::RespOk); // don't pay
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(zone(players[1], ZoneNames::STACK)->getCards().contains(target));
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(target))
+        << "the declined counter spell goes to its owner's graveyard";
+}
+
+TEST_F(T8796aGame, AScentOfBrineRevealingNoCardsAsksNobody)
+{
+    startGame();
+    Server_Card *scent = put(players[0], "Test Scent Target", ZoneNames::STACK);
+    Server_Card *target = put(players[1], "Test Study", ZoneNames::STACK);
+    ASSERT_TRUE(scent && target);
+    ASSERT_EQ(stackArrow(players[0], scent, players[1], target), Response::RespOk);
+    // Leave no blue cards in the caster's hand for the reveal.
+    for (Server_Card *card : QList<Server_Card *>(zone(players[0], ZoneNames::HAND)->getCards())) {
+        if (card->getName() == QLatin1String("Test Blue")) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            GameEventStorage moved;
+            ASSERT_EQ(players[0]->moveCard(moved, zone(players[0], ZoneNames::HAND), {&move},
+                                           zone(players[0], ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+        }
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], scent, ges), Response::RespOk) << noticeText(ges).toStdString();
+    if (game->getPendingResolve() != nullptr) {
+        ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+        Command_PromptResponse reveal;
+        reveal.set_prompt_id(pendingId());
+        ResponseContainer rc(0);
+        GameEventStorage afterReveal;
+        ASSERT_EQ(players[0]->cmdPromptResponse(reveal, rc, afterReveal), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "paying nothing asks nobody";
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().contains(target));
 }
 
 TEST_F(T8796aGame, PayingLifeForTheChosenAmount)

@@ -9055,9 +9055,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 spec.kind = PromptSpec::UnlessPay;
                 spec.responderId = payer->getPlayerId();
                 spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
-                spec.text = unless.switched
-                                ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                if (link.api == QLatin1String("Counter") &&
+                    (state.lateTargetedTargetCard || state.lateTargetedTargetPlayer)) {
+                    // A late counter-unless names the spell whose controller is asked (not the card doing the countering).
+                    const QString what = state.lateTargetedTargetCard
+                                             ? nameOf(state.lateTargetedTargetCard)
+                                             : state.lateTargetedTargetPlayer->getPlayerName();
+                    spec.text =
+                        unless.switched
+                            ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
+                            : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
+                } else {
+                    spec.text = unless.switched
+                                    ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                    : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                }
                 spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                 {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                 if (askedBefore) {

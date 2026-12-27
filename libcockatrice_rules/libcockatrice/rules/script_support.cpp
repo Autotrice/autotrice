@@ -5227,10 +5227,12 @@ void checkChain(const CardFace &face,
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
     }
+    const UnlessSpec memoryUnless = UnlessSpec::parse(ability, &chainSvars);
     QStringList linkReasons =
         checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
                                 flow.parentTargets && flow.parentLoneTarget, flow.numberChooser, false,
-                                flow.remembers || flow.imprints || flow.choseCard || readsStoredMemory(face));
+                                flow.remembers || flow.imprints || flow.choseCard ||
+                                    (memoryUnless.readsEarlierMemory && readsStoredMemory(face)));
     if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
         const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
         if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
