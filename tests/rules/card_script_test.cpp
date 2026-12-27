@@ -2825,6 +2825,30 @@ TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
     EXPECT_EQ(library.realName("Test Shared"), "Test Shared");
 }
 
+// A script with an alternate name on each face is also found by the two joined.
+TEST(CardScriptLibrary, AlternateNamesOfBothFacesAlsoWorkJoined)
+{
+    CardScriptLibrary library;
+    library.addScript("lab", "Name:Test Laboratory\nVariant:UniversesWithin:FlavorName:Test Workshop\nManaCost:2\n"
+                             "Types:Artifact\nAlternateMode:DoubleFaced\nALTERNATE\nName:Test Mirror World\n"
+                             "Variant:UniversesWithin:FlavorName:Test Mystery\nTypes:Land\n");
+    library.addScript("split", "Name:Test Left\nVariant:UniversesWithin:FlavorName:Test Port\nManaCost:R\n"
+                               "Types:Instant\nAlternateMode:Split\nALTERNATE\nName:Test Right\n"
+                               "Variant:UniversesWithin:FlavorName:Test Starboard\nManaCost:G\nTypes:Instant\n");
+    const auto expectFace = [&library](const char *name, int face, const char *realName) {
+        const auto lookup = library.find(name);
+        ASSERT_TRUE(lookup) << name;
+        EXPECT_EQ(lookup.face, face) << name;
+        EXPECT_EQ(library.realName(name), realName) << name;
+    };
+    expectFace("Test Workshop // Test Mystery", 0, "Test Laboratory");
+    expectFace("Test Workshop", 0, "Test Laboratory");
+    expectFace("Test Mystery", 1, "Test Mirror World");
+    expectFace("Test Port // Test Starboard", -1, "Test Left // Test Right");
+    expectFace("Test Port", 0, "Test Left");
+    expectFace("Test Starboard", 1, "Test Right");
+}
+
 TEST(CardScriptLibrary, JoinedNameNeverReplacesASplitCardOrAnotherCard)
 {
     CardScriptLibrary library;

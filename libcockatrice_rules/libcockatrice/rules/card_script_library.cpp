@@ -326,6 +326,21 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     for (const auto &[faceName, flavorName] : flavorNames) {
         addAlternateName(flavorName, {path, faceName});
     }
+    // The script names each face by itself; a two-faced printing is listed as "Front // Back", like the card's own name.
+    const bool split = mode == QLatin1String("Split");
+    if (names.size() == 2 && (split || twoFacedModes().contains(mode))) {
+        QStringList fronts;
+        QStringList backs;
+        for (const auto &[faceName, flavorName] : flavorNames) {
+            (faceName == names[0] ? fronts : backs).append(flavorName);
+        }
+        if (fronts.size() == backs.size()) {
+            const Entry joined = split ? Entry{path, {}} : Entry{path, names[0]};
+            for (int i = 0; i < fronts.size(); ++i) {
+                addAlternateName(fronts[i] + QStringLiteral(" // ") + backs[i], joined);
+            }
+        }
+    }
 }
 
 void CardScriptLibrary::addAlternateName(const QString &alternate, const Entry &entry)
@@ -423,7 +438,18 @@ QString CardScriptLibrary::realName(const QString &name) const
         }
         entry = byAlternateName.value(folded);
     }
-    return entry.faceName.isEmpty() ? name : entry.faceName;
+    if (entry.path.isEmpty()) {
+        return name;
+    }
+    if (!entry.faceName.isEmpty()) {
+        return entry.faceName;
+    }
+    // A split card's joined alternate name: its own joined name.
+    QStringList faceNames;
+    for (const CardFace &face : load(entry.path)->faces) {
+        faceNames.append(face.name);
+    }
+    return faceNames.join(QStringLiteral(" // "));
 }
 
 QStringList CardScriptLibrary::namesWhere(const std::function<bool(const FaceStub &)> &keep) const

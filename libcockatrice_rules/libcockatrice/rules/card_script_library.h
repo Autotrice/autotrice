@@ -89,7 +89,7 @@ public:
     /// The script for a card name: exact (any case) first, then with accents, typographic quotes and the spacing
     /// around " // " folded away, then as an alternate name (a printing's flavor name). A split card's joined name has
     /// face -1; the joined "Front // Back" name of an adventure, omen, prepare, modal or double-faced card is its front
-    /// face.
+    /// face. Joined alternate names work the same way.
     [[nodiscard]] Lookup find(const QString &cardName) const;
     /// The key find() falls back to: lower case, no accents, plain quotes, " // " spaced. For tests.
     [[nodiscard]] static QString foldName(const QString &name);
