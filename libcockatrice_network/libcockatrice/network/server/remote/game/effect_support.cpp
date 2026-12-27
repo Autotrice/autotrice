@@ -154,6 +154,75 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!card || card->getFaceDown()) {
+        return {};
+    }
+    const QString effectName = serverrules::nameInEffect(library, card);
+    if (!effectName.isEmpty()) {
+        return effectName;
+    }
+    if (!card->getCopyOf().isEmpty()) {
+        return card->getCopyOf();
+    }
+    if (!card->getActiveFace().isEmpty() && serverrules::onBattlefield(card)) {
+        // The face name is client-supplied: only a face of this very script counts. A split card (a Room) keeps its
+        // whole name.
+        const std::shared_ptr<const rules::CardScript> script = card->getTokenScript().isEmpty()
+                                                                    ? library.find(card->getName()).script
+                                                                    : library.findToken(card->getTokenScript());
+        const int face = script && !script->isSplit() ? script->faceIndex(card->getActiveFace()) : -1;
+        if (face > 0) {
+            return script->faces[face].name;
+        }
+    }
+    return card->getName();
+}
+
+void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!serverrules::onBattlefield(card)) {
+        return;
+    }
+    const QString name = currentNameOf(library, card);
+    if (!name.isEmpty()) {
+        facts.nameKnown = true;
+        facts.name = name;
+    }
+}
+
+QString sweepUnknownReason(const Server_Card *card, const QString &valid)
+{
+    const QString name = nameOf(card).isEmpty() ? QStringLiteral("a card with no known name") : nameOf(card);
+    if (valid.contains(QLatin1String("sharesNameWith Targeted")) ||
+        valid.contains(QLatin1String("Targeted.sameName")) || valid.contains(QLatin1String("TargetedCard.sameName"))) {
+        return QStringLiteral("can't tell whether %1 has the same name as the target and is affected too; resolve it "
+                              "by hand")
+            .arg(name);
+    }
+    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(name, valid);
+}
+
+rules::CardFacts::NameRef
+nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known)
+{
+    rules::CardFacts::NameRef ref;
+    ref.known = known;
+    for (const Server_Card *card : cards) {
+        if (!card || card->getFaceDown()) {
+            continue; // CR 708.2: a face-down card has no name, so nothing shares one with it
+        }
+        const QString name = currentNameOf(library, card);
+        if (name.isEmpty()) {
+            ref.known = false;
+        } else if (!ref.names.contains(name)) {
+            ref.names.append(name);
+        }
+    }
+    return ref;
+}
+
 void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
 {
     // `ControlledBy RememberedController`: the one player controlling the remembered cards. A card that left the
