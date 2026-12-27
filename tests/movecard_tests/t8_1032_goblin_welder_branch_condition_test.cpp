@@ -281,6 +281,18 @@ QString welderText()
     return QString::fromUtf8(f.readAll());
 }
 
+QString refusalOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+            return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    return {};
+}
+
 QStringList reasonsOf(const QString &text)
 {
     const rules::CardScript script = rules::CardScript::parse(text);
@@ -377,6 +389,12 @@ TEST_F(T81032GoblinWelderBranchConditionTest, SecondTargetLeavingTheGraveyardDoe
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespOk);
     EXPECT_TRUE(contains(players[0], ZoneNames::TABLE, relic));
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    // Undo is symmetric: nothing moved, so nothing comes back or goes away.
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(contains(players[0], ZoneNames::TABLE, relic));
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_TRUE(contains(players[0], ZoneNames::EXILE, idol));
 }
 
 TEST_F(T81032GoblinWelderBranchConditionTest, GraveyardCardOfAnotherControllerNeverResolves)
@@ -399,13 +417,16 @@ TEST_F(T81032GoblinWelderBranchConditionTest, GraveyardCardOfAnotherControllerNe
     ASSERT_EQ(arrow(players[0], token, idol), Response::RespOk);
     GameEventStorage res;
     EXPECT_NE(resolve(players[0], token, res), Response::RespOk);
+    EXPECT_TRUE(refusalOf(res).contains(QStringLiteral("controlled by the player the spell names")))
+        << refusalOf(res).toStdString();
     EXPECT_TRUE(contains(players[0], ZoneNames::TABLE, relic));
     EXPECT_TRUE(contains(players[1], ZoneNames::GRAVE, idol));
 }
 
 TEST(T81032GoblinWelderRefusal, ASelfReferencingSumStaysRefused)
 {
-    // The same chain without the controller constraint keeps the old refusal for a count the reader can't take.
+    // The same chain without the controller constraint keeps the old refusal for a count the reader can't take: the
+    // BranchConditionSVar (a sum of two sharesControllerWith counts) is the part refused.
     const QString text = QStringLiteral(
         "Name:Test Welder\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
         "A:AB$ TargetOnly | Cost$ T | ValidTgts$ Artifact | RememberObjects$ ThisTargetedCard | SubAbility$ DBYard\n"

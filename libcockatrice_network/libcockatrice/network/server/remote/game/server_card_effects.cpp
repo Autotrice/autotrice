@@ -3172,8 +3172,23 @@ QString equalToughnessReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// CR 608.2b: every target the spell had has left (its arrows went with it), so nothing is left to act on.
+bool allTargetsVanished(const Server_Card *spell, qsizetype arrowCount)
+{
+    return arrowCount == 0 && spell->getVanishedTargets() > 0;
+}
+
+/// CR 608.2b: @p arrowCount arrows short of @p min, but the shortfall is targets that left while the spell waited (each
+/// deleted its arrow and was counted in getVanishedTargets), not an arrow the caster forgot to draw. The spell resolves
+/// with the targets it still has and each effect on a gone target does nothing. False with no arrow left: that is
+/// allTargetsVanished, which fizzles.
+bool vanishedCoversShortfall(const Server_Card *spell, int min, qsizetype arrowCount)
+{
+    return arrowCount > 0 && arrowCount < min && spell->getVanishedTargets() >= min - int(arrowCount);
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
-QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
+QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count)
 {
     if (count == 0 && max == 0) {
         return {}; // an amount worked out to no targets: nothing to point at
@@ -3191,7 +3206,7 @@ QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int
     if (max == 1 && count > 1) {
         return QStringLiteral("this spell has one target; remove the extra arrows");
     }
-    if (count > max || count < min) {
+    if (count > max || (count < min && !vanishedCoversShortfall(spell, min, count))) {
         return min == max ? QStringLiteral("this spell needs %1 targets, but has %2 arrows; draw or remove arrows")
                                 .arg(min)
                                 .arg(count)
@@ -7732,7 +7747,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                            // left. With more arrows another target may be legal, so the caster still chooses.
                            const int vanished = card->getVanishedTargets();
                            const bool lostArrow =
-                               arrows.isEmpty() && vanished > 0 && !card->isOfferedTrigger() && !charmModeChosen;
+                               allTargetsVanished(card, arrows.size()) && !card->isOfferedTrigger() && !charmModeChosen;
                            chosen.targetsGone = !targeted && (lostArrow || (arrows.size() == 1 && vanished == 0));
                            if (!targeted && arrows.isEmpty() && !lostArrow) {
                                choosers.clear(); // no target to read yet: nobody is asked and the link refuses
@@ -8083,7 +8098,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         prompts.refusal = pickWhy;
                         return;
                     }
-                    QString why = arrowCountReason(prev, earlyMin, earlyMax, earlyArrows.size());
+                    QString why = arrowCountReason(card, prev, earlyMin, earlyMax, earlyArrows.size());
                     QList<Target> earlyTargets;
                     if (why.isEmpty()) {
                         QStringList earlyDropped;
@@ -9505,7 +9520,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // as a creature spell instead.
         if (spell == -1 && card->isBestowed() && !card->isOfferedTrigger()) {
             const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
-            bool lostTarget = arrows.isEmpty() && card->getVanishedTargets() > 0;
+            bool lostTarget = allTargetsVanished(card, arrows.size());
             auto *host = arrows.size() == 1 ? dynamic_cast<Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
             // Like any spell, one aimed at something that never was legal is refused, not resolved.
             if (host && arrows.first()->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal) {
@@ -9536,7 +9551,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
-            !card->isOfferedTrigger() && card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
+            !card->isOfferedTrigger() && allTargetsVanished(card, arrowsFrom(caster, card).size());
         // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
         // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). With no arrow the caster
         // picks the target; a restriction the server can't read stays by hand.
@@ -10108,8 +10123,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                    each.param(QStringLiteral("CantFizzle")).trimmed() == QLatin1String("True"));
             }
             // Its drawn target is gone: the exchange finds nothing to swap (no new target is asked) and the rest runs.
-            const bool targetsVanishedCantFizzle = cantFizzle && arrows.isEmpty() && card->getVanishedTargets() > 0;
-            if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen &&
+            const bool targetsVanishedCantFizzle = cantFizzle && allTargetsVanished(card, arrows.size());
+            if (allTargetsVanished(card, arrows.size()) && !card->isOfferedTrigger() && !charmModeChosen &&
                 !anyChosen && !allRandom && !cantFizzle) {
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
@@ -10275,7 +10290,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (ranges.size() == 1) {
                     const LinkRange &range = ranges.first();
                     if (const QString reason =
-                            arrowCountReason(supportedLinks.at(range.index), range.min, range.max, arrows.size());
+                            arrowCountReason(card, supportedLinks.at(range.index), range.min, range.max, arrows.size());
                         !reason.isEmpty()) {
                         return reason;
                     }
@@ -10293,11 +10308,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return QStringLiteral(
                             "draw an arrow from this spell on the stack to each of its targets, then resolve");
                     }
-                    // CR 608.2b: a target that left while the spell waited deleted its arrow and was counted in
-                    // getVanishedTargets, so a shortfall that many arrows is not a missing arrow: the spell resolves
-                    // with the targets it still has and each effect on a gone target does nothing.
-                    const bool shortfallIsVanished = !arrows.isEmpty() && arrows.size() < sumMin &&
-                                                     card->getVanishedTargets() >= sumMin - int(arrows.size());
+                    const bool shortfallIsVanished = vanishedCoversShortfall(card, sumMin, arrows.size());
+                    int vanishedLeft = shortfallIsVanished ? sumMin - int(arrows.size()) : 0; // minimums that may go unmet
                     if ((arrows.size() < sumMin && !shortfallIsVanished) || arrows.size() > sumMax) {
                         return QStringLiteral(
                                    "this spell needs %1 targets across its effects, but has %2 arrows; draw or "
@@ -10380,13 +10392,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         int lo = qMax(range.min, int(rest.size()) - maxAfter);
                         int hi = qMin(range.max, int(rest.size()) - minAfter);
                         if (shortfallIsVanished) {
-                            // Some targets already left: each arrow left goes to the link that can legally take
-                            // it, and a link whose target left gets none (it does nothing, CR 608.2b).
-                            int fitting = 0;
-                            for (const int a : matchedTo.at(i)) {
-                                fitting += rest.contains(arrows.at(a)) ? 1 : 0;
-                            }
-                            lo = hi = qMin(range.max, fitting);
+                            // Some targets already left: the link takes the arrows the matching gave it, and only
+                            // the vanished shortfall may leave its minimum unmet (it does nothing, CR 608.2b).
+                            hi = qMin(range.max, qMax(int(matchedTo.at(i).size()), range.min - vanishedLeft));
+                            vanishedLeft -= qMax(0, range.min - hi);
+                            lo = hi;
                         }
                         if (allFixed || shortfallIsVanished || (lo == hi && lo == int(rest.size()))) {
                             // Unambiguous count: the link takes `hi` arrows, the ones the matching gave it
