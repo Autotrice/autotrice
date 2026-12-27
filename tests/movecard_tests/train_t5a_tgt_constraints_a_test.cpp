@@ -277,7 +277,7 @@ TEST_F(TgtConstraintsATest, RandomTargetIsPickedByTheServer)
 }
 
 // ExchangeControl compares its target with the parent target: a Bear and a Rock share no card type, so the
-// exchange does nothing (CR 701.12b) but the spell still resolves.
+// exchange does nothing (CR 701.12b), the spell still resolves, and a notice says why nothing was exchanged.
 TEST_F(TgtConstraintsATest, SecondTargetWithoutSharedCardTypeDoesNotExchange)
 {
     startGame();
@@ -289,6 +289,18 @@ TEST_F(TgtConstraintsATest, SecondTargetWithoutSharedCardTypeDoesNotExchange)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    bool noticed = false;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
+            QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                .contains(QLatin1String("do not share a card type"))) {
+            noticed = true;
+        }
+    }
+    EXPECT_TRUE(noticed) << "a notice must say why nothing was exchanged";
     EXPECT_EQ(mine->getZone()->getPlayer(), players[0]);
     EXPECT_EQ(theirs->getZone()->getPlayer(), players[1]);
 }
