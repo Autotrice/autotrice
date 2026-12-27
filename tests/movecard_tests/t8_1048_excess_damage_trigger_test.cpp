@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/triggers/damage_done.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -94,13 +95,14 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"furnace", "Name:Test Furnace\nManaCost:3 R\nTypes:Creature Dragon\nPT:3/3\n"
-                "T:Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl,Planeswalker.OppCtrl | CombatDamage$ False | "
+                "T:Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl | CombatDamage$ False | "
                 "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ Excess noncombat damage.\n"
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerCount$DamageAmount\n"},
     {"brute", "Name:Test Brute\nManaCost:4 G\nTypes:Creature Beast\nPT:6/6\n"},
     {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/3\n"},
     {"fiveblast",
      "Name:Test Fiveblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
+    {"twoblast", "Name:Test Twoblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
     {"threeblast",
      "Name:Test Threeblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"gone", "Name:Test Gone\nManaCost:2\nTypes:Creature Elf\nPT:2/2\n"
@@ -114,8 +116,9 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast", "Test Gone"}) {
+    deck.addCard("Test Twoblast", "main");
+    for (const char *name : {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast",
+                             "Test Twoblast", "Test Gone"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -304,6 +307,36 @@ TEST_F(T81048ExcessDamageTriggerTest, UndoRemovesTheOffer)
     EXPECT_TRUE(offersOf(players[0]).isEmpty());
 }
 
+TEST_F(T81048ExcessDamageTriggerTest, SecondHitCountsOnlyWhatTheFirstLeftOver)
+{
+    startGame();
+    put(players[0], "Test Furnace");
+    Server_Card *wall = put(players[1], "Test Wall");
+    GameEventStorage g1;
+    CAST_AT("Test Twoblast", wall, g1);
+    EXPECT_TRUE(offersOf(players[0]).isEmpty()) << "2 damage to a 3-toughness creature is not excess";
+    GameEventStorage g2;
+    CAST_AT("Test Twoblast", wall, g2);
+    const QList<Server_Card *> offers = offersOf(players[0]);
+    ASSERT_EQ(offers.size(), 1) << "4 marked damage on a 3-toughness creature: 1 excess";
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage g3;
+    ASSERT_EQ(resolve(players[0], offers[0], g3), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 1);
+}
+
+TEST_F(T81048ExcessDamageTriggerTest, PlaneswalkerTargetTermIsRefused)
+{
+    const auto spec = [](const char *target) {
+        return rules::DamageDoneSpec::parse(rules::ScriptAbility::parse(
+            QStringLiteral("Mode$ ExcessDamage | ValidTarget$ %1 | Execute$ X").arg(QLatin1String(target))));
+    };
+    EXPECT_TRUE(spec("Creature.OppCtrl").unsupported.isEmpty());
+    EXPECT_FALSE(spec("Creature.OppCtrl,Planeswalker.OppCtrl").unsupported.isEmpty());
+    EXPECT_FALSE(spec("Planeswalker.OppCtrl").unsupported.isEmpty());
+    EXPECT_FALSE(spec("Card.OppCtrl").unsupported.isEmpty());
+}
+
 TEST_F(T81048ExcessDamageTriggerTest, UnsupportedParamStaysManual)
 {
     startGame();
@@ -346,6 +379,11 @@ TEST_F(T81048ExcessDamageTriggerTest, CombatDamageDoesNotTriggerANoncombatWatche
     Command_DealCombatDamage deal;
     GameEventStorage g5;
     ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, g5), Response::RespOk);
+    bool wallDied = false;
+    for (const Server_Card *card : zone(players[1], ZoneNames::GRAVE)->getCards()) {
+        wallDied = wallDied || card->getName() == QLatin1String("Test Wall");
+    }
+    EXPECT_TRUE(wallDied) << "combat must have dealt lethal damage to the blocker";
     EXPECT_TRUE(offersOf(players[0]).isEmpty()) << "6 combat damage to a 3-toughness blocker is not noncombat";
 }
 

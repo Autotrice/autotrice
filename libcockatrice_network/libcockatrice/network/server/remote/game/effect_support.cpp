@@ -5903,6 +5903,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     if (victimCard) {
         event.damagedCard = victimCard;
         event.damagedZoneChanges = victimCard->getZoneChanges();
+        event.damagedMarkedAtEvent = victimCard->getDamage();
         event.damagedFacts = serverrules::factsOf(library, victimCard, false);
     } else {
         event.damageToPlayer = true;
@@ -5996,6 +5997,20 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             batchDamage[event.damagedCard.data()] += event.eventAmount;
         }
     }
+    // The marked damage once this deal is in: the card's own count, unless it died meanwhile (a death clears it),
+    // then the largest count an event saw.
+    QHash<const QObject *, int> marked;
+    for (const TriggerEvent &event : events) {
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.damageToPlayer || !victim) {
+            continue;
+        }
+        int &best = marked[victim];
+        best = qMax(best, event.damagedMarkedAtEvent);
+        if (victim->getZoneChanges() == event.damagedZoneChanges) {
+            best = qMax(best, victim->getDamage());
+        }
+    }
     QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
     for (const TriggerEvent &event : events) {
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
@@ -6003,7 +6018,7 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             event.excessDamage) {
             continue;
         }
-        const int before = qMax(0, victim->getDamage() - batchDamage.value(victim)) + placed.value(victim);
+        const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
         const int room = qMax(0, event.damagedFacts.toughness - before);
         placed[victim] += event.eventAmount;
         const int excess = event.eventAmount - qMin(event.eventAmount, room);
