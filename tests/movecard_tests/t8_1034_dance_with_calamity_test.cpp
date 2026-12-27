@@ -96,6 +96,8 @@ const char *kScripts[][2] = {
      "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ Exile\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
     {"three", "Name:Test Three\nManaCost:2 R\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"thirteen", "Name:Test Thirteen\nManaCost:10 R R R\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"land", "Name:Test Land\nTypes:Land\n"},
 };
 
 QString danceText()
@@ -108,11 +110,14 @@ QString danceText()
     return QString::fromUtf8(file.readAll());
 }
 
+// the card that fills the library; a test sets it to control what the loop exiles
+const char *gFiller = "Test Three";
+
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i == 0 ? "Dance with Calamity" : (i == 1 ? "Test Head" : "Test Three"), "main");
+        deck.addCard(i == 0 ? "Dance with Calamity" : (i == 1 ? "Test Head" : gFiller), "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -400,5 +405,99 @@ TEST(T81034DanceWithCalamitySupport, ALaterShuffleInAShuffleHeadedChainStaysRefu
     const QStringList reasons = reasonsOf(text);
     EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:optional-no-pause"))) << reasons.join(',').toStdString();
 }
+
+/// Takes the library's filler cards from the deck top by exiling @p exiles of them through the loop branch.
+class T81034DanceFillerTest : public T81034DanceWithCalamityTest
+{
+protected:
+    void TearDown() override
+    {
+        gFiller = "Test Three";
+        T81034DanceWithCalamityTest::TearDown();
+    }
+};
+
+TEST_F(T81034DanceFillerTest, ATotalOfExactlyThirteenStillCasts)
+{
+    gFiller = "Test Thirteen";
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Dance with Calamity", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(put(p, "Test Head", ZoneNames::HAND), nullptr); // keep the loop's pass off the one-mana card
+    GameEventStorage ges;
+    runLoop(p, game, spell, 1, ges); // one card of mana value 13: the LE13 boundary
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "13 is within 13, so the exiled spell is offered";
+    EXPECT_EQ(pending->spec.options.size(), 2) << "one exiled spell: asked yes or no";
+    ASSERT_EQ(answer(p, game, {0}), Response::RespOk) << "yes";
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "cast without paying its cost";
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(T81034DanceFillerTest, DecliningTheCastLeavesTheExiledCardsInExile)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Dance with Calamity", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(put(p, "Test Head", ZoneNames::HAND), nullptr);
+    GameEventStorage ges;
+    runLoop(p, game, spell, 2, ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(p, game, {}), Response::RespOk) << "cast none";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 2);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(T81034DanceFillerTest, ANonSpellExiledCardIsNotOffered)
+{
+    gFiller = "Test Land";
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Dance with Calamity", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(put(p, "Test Head", ZoneNames::HAND), nullptr);
+    GameEventStorage ges;
+    runLoop(p, game, spell, 2, ges);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 2);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "lands are not spells, so there is nothing to cast";
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(T81034DanceFillerTest, PickingThePlayBranchRefusesAndChangesNothing)
+{
+    // The Play branch picked with no loop run (#4406): its remembered set is empty, which the resolver does not read yet (it
+    // reports a remembered card from another resolve). The resolve is refused whole: the spell stays on the stack and
+    // nothing moves.
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Dance with Calamity", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int deckSize = zone(p, ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(answer(p, game, {1}), Response::RespContextError) << "the Play branch";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(p, ZoneNames::DECK)->getCards().size(), deckSize);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is still there to resolve by hand";
+}
+
+TEST(T81034DanceWithCalamitySupport, AChoiceWithTwoOptionalRepeatBranchesStaysRefused)
+{
+    // The resolver splices the first branch whose pass matches, not the picked one: one loop branch per choice.
+    const QString text = QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBRepeat,DBRepeat2 | Defined$ You\n"
+        "SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+        "SVar:DBRepeat2:DB$ Repeat | RepeatSubAbility$ DBDig | RepeatOptional$ True\n"
+        "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ "
+        "Exile\n");
+    const QStringList reasons = reasonsOf(text);
+    EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:choice-two-loops"))) << reasons.join(',').toStdString();
+}
+
 
 } // namespace

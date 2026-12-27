@@ -762,22 +762,6 @@ const QSet<QString> &actorParams()
     return params;
 }
 
-/// t8-1034: whether @p link is followed by a caster's GenericChoice one of whose branches is an optional Repeat (the
-/// shape the resolver pauses between passes in). Only a Shuffle that opens such a chain keeps it plain.
-static bool opensOptionalRepeatChoice(const ScriptAbility &link, const QMap<QString, QString> &svars)
-{
-    const ScriptAbility next = ScriptAbility::parse(svars.value(link.param(QStringLiteral("SubAbility")).trimmed()));
-    if (!next.isValid() || next.api != QLatin1String("GenericChoice")) {
-        return false;
-    }
-    for (const QString &choice : next.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
-        if (rules::isOptionalRepeat(ScriptAbility::parse(svars.value(choice.trimmed())))) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// ACTOR-PARAMS: the actor params whose action is attributed to the named player. The server attributes a counter
 /// placement to the one player `Placer$` names, and a sacrifice, a decision and a delayed trigger to the link's
 /// controller, so only the controller word is read for those three.
@@ -6148,7 +6132,15 @@ void checkChain(const CardFace &face,
                 // in a plain chain (Dance with Calamity). A sibling branch that reads the cards it remembers (the
                 // Play) finds an empty set there when the branch with the loop was not picked.
                 if (isOptionalRepeat(modeLink)) {
-                    // only the choice that opens the chain, or follows a Shuffle that does, is followed link by link
+                    // The resolver splices the first branch whose pass matches, not the one picked, so a choice with
+                    // two optional-Repeat branches stays manual: one optional-Repeat branch per choice.
+                    if (optionalRepeatBranchCount(ability, face.svars) > 1) {
+                        reasons.append(QStringLiteral("repeat:choice-two-loops"));
+                    }
+                    // Only the choice that opens the chain, or follows a Shuffle that does, is followed link by link.
+                    // `flow.earlier == shuffle` is what keeps Dance plain: its choice is link 2, so flow.headLink is
+                    // false. It is safe because plainBeforeLink is true only after an exempt head Shuffle
+                    // (opensOptionalRepeatChoice above); paused_pick.h has no plain Shuffle entry otherwise.
                     modeFlow.plain = plainBeforeLink && (flow.headLink || flow.earlier == QLatin1String("shuffle"));
                 } else if (!modeFlow.remembers && !chainProducesRemembered(name, face.svars)) {
                     for (const QString &other : modes) {
