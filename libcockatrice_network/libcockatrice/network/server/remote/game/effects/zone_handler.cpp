@@ -37,6 +37,7 @@
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
 #include "exiled_with.h"
+#include "library_moves.h"
 #include "server_response_containers.h"
 
 #include <QRegularExpression>
@@ -79,6 +80,7 @@ using effectsupport::findOwner;
 using effectsupport::forgeZone;
 using effectsupport::moveCards;
 using effectsupport::snapshotCard;
+using librarymoves::chooseAttackDefender;
 
 Q_DECLARE_METATYPE(serverrules::PlayPermission) // T8-917: an ended imprinted permission rides in its undo step
 
@@ -1135,54 +1137,6 @@ private:
     int attackerPlayerId;
     int attackerCardId;
 };
-
-/// param:ChangeZone.Attacking (non-KW-NINJUTSU): who a card moving onto the battlefield attacks (rule 508.4), chosen
-/// now so every re-plan of the same resolve asks the same question. Requires combat to be active (the move happens
-/// during a turn's combat, as every automated Attacking$ shape does); any other time stays manual. @p defenderPlayerId
-/// stays -1 with no reason when there is no opponent to attack, or when @p owner (who will control the card) is not the
-/// attacking player (CR 506.3b): the card enters as an ordinary permanent. @p owner answers the question. @p pending
-/// is set when the question is still unanswered: the caller must stop at once and return an empty string, before
-/// appending anything to @c out.effects, like any other ask().
-QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
-{
-    defenderPlayerId = -1;
-    pending = false;
-    if (!ctx.game->getCombat().isActive()) {
-        return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
-    }
-    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
-        return {};
-    }
-    QList<Server_Player *> opponents;
-    for (Server_Player *p : ctx.players) {
-        if (p != owner) {
-            opponents.append(p);
-        }
-    }
-    if (opponents.size() == 1) {
-        defenderPlayerId = opponents.first()->getPlayerId();
-    } else if (opponents.size() > 1) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickPlayer;
-        spec.text = QStringLiteral("Choose the player this creature attacks");
-        if (owner != ctx.caster) {
-            spec.responderId = owner->getPlayerId();
-        }
-        for (Server_Player *p : opponents) {
-            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
-                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
-        }
-        QStringList keys;
-        if (!ctx.ask(spec, keys)) {
-            pending = true; // the resolver reports the question
-            return {};
-        }
-        if (!keys.isEmpty()) {
-            defenderPlayerId = keys.first().mid(1).toInt();
-        }
-    }
-    return {};
-}
 
 /// `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Zara, Renegade Recruiter): the
 /// creature enters attacking the trigger's defending player or a planeswalker they control (rule 508.4).

@@ -14,6 +14,26 @@ namespace rules
 namespace
 {
 
+bool applyCompareOperator(const QString &op, ConditionCompare &out)
+{
+    if (op == QLatin1String("GE")) {
+        out.op = ConditionCompare::GE;
+    } else if (op == QLatin1String("GT")) {
+        out.op = ConditionCompare::GT;
+    } else if (op == QLatin1String("LE")) {
+        out.op = ConditionCompare::LE;
+    } else if (op == QLatin1String("LT")) {
+        out.op = ConditionCompare::LT;
+    } else if (op == QLatin1String("EQ")) {
+        out.op = ConditionCompare::EQ;
+    } else if (op == QLatin1String("NE")) {
+        out.op = ConditionCompare::NE;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 bool parseCompare(const QString &text, ConditionCompare &out)
 {
     const QString t = text.trimmed();
@@ -34,19 +54,7 @@ bool parseCompare(const QString &text, ConditionCompare &out)
         out.operandSVar.clear();
         return true;
     }
-    if (op == QLatin1String("GE")) {
-        out.op = ConditionCompare::GE;
-    } else if (op == QLatin1String("GT")) {
-        out.op = ConditionCompare::GT;
-    } else if (op == QLatin1String("LE")) {
-        out.op = ConditionCompare::LE;
-    } else if (op == QLatin1String("LT")) {
-        out.op = ConditionCompare::LT;
-    } else if (op == QLatin1String("EQ")) {
-        out.op = ConditionCompare::EQ;
-    } else if (op == QLatin1String("NE")) {
-        out.op = ConditionCompare::NE;
-    } else {
+    if (!applyCompareOperator(op, out)) {
         return false;
     }
     const QString rest = t.mid(2);
@@ -542,6 +550,20 @@ void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result, 
 bool ConditionCompare::parse(const QString &text, ConditionCompare &out)
 {
     return parseCompare(text, out);
+}
+
+bool parseLiteralCompare(const QString &text, ConditionCompare &out)
+{
+    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
+    const QRegularExpressionMatch match = form.match(text.trimmed());
+    if (!match.hasMatch()) {
+        return false;
+    }
+    applyCompareOperator(match.captured(1), out);
+    bool ok = false;
+    out.value = match.captured(2).toInt(&ok);
+    out.operandSVar.clear();
+    return ok;
 }
 
 bool ConditionCompare::test(int left, int right) const

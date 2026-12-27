@@ -21,6 +21,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "choice_handlers.h"
+#include "library_moves.h"
 
 #include <QHash>
 #include <QRandomGenerator>
@@ -40,6 +41,10 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using librarymoves::arrangeTop;
+using librarymoves::fromVariants;
+using librarymoves::topIds;
+using librarymoves::toVariants;
 
 namespace
 {
@@ -48,53 +53,6 @@ const QString kFamily = QStringLiteral("RevealLook");
 constexpr int kMaxRearrange = 20;
 constexpr int kRankKeyStride = 100000; // card ids are per player
 constexpr int kMaxRank = 1000000;
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> topIds(const Server_CardZone *deck, int n)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards().mid(0, n)) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-/// Puts the library cards @p ids on top in the order given, first on top. The library is addressed by position.
-void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    if (topIds(deck, ids.size()) == ids) {
-        return;
-    }
-    for (int i = ids.size() - 1; i >= 0; --i) {
-        const QList<Server_Card *> &cards = deck->getCards();
-        for (int pos = 0; pos < cards.size(); ++pos) {
-            if (cards[pos]->getId() == ids[i]) {
-                CardToMove move;
-                move.set_card_id(pos);
-                mutators::moveCard(player, ges, deck, {&move}, deck, 0, 0);
-                break;
-            }
-        }
-    }
-}
 
 QList<int> idsOf(const Server_CardZone *zone)
 {
