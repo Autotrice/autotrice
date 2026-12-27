@@ -6,6 +6,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -21,6 +22,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -107,10 +109,22 @@ const char *const kHarmonizeCleaveScript =
     "A:SP$ GainLife | Cost$ 3 U | Defined$ You | LifeAmount$ 3 | PrecostDesc$ Cleave | CostDesc$ {3}{U} | "
     "NonBasicSpell$ True | SpellDescription$ Gain 3 life.\n";
 
+const char *const kTargetCleaveScript =
+    "Name:Test Fierce\n"
+    "ManaCost:W\n"
+    "Types:Instant\n"
+    "A:SP$ Destroy | ValidTgts$ Creature.YouCtrl | SpellDescription$ Destroy target creature you control.\n"
+    "A:SP$ Destroy | Cost$ 1 W | ValidTgts$ Creature | PrecostDesc$ Cleave | CostDesc$ {1}{W} | NonBasicSpell$ True "
+    "| SpellDescription$ Destroy target creature.\n";
+
+const char *const kBearScript = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+
 const char *kScripts[][2] = {
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"cleave", kCleaveScript},
     {"harmonizecleave", kHarmonizeCleaveScript},
+    {"targetcleave", kTargetCleaveScript},
+    {"bear", kBearScript},
 };
 
 std::string makeDeck()
@@ -119,6 +133,8 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Cleave", "main");
         deck.addCard("Test Harmonize Cleave", "main");
+        deck.addCard("Test Fierce", "main");
+        deck.addCard("Test Bear", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Island", "main");
@@ -290,6 +306,33 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode arrow(Server_Player *player,
+                                        Server_Card *spell,
+                                        Server_Player *targetPlayer,
+                                        Server_Card *target,
+                                        GameEventStorage &ges)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(targetPlayer->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Server_Arrow *arrowOf(Server_Player *player, const Server_Card *spell)
+    {
+        for (Server_Arrow *arrow : player->getArrows()) {
+            if (arrow->getStartCard() == spell) {
+                return arrow;
+            }
+        }
+        return nullptr;
+    }
+
     static int handSize(Server_Player *player)
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
@@ -371,6 +414,53 @@ TEST_F(CleaveTest, HarmonizeFromTheGraveyardRunsTheNormalLineNotCleave)
     EXPECT_FALSE(spell->isCleaveCast());
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_EQ(p->getLifeTotal(), life + 1);
+}
+
+TEST_F(CleaveTest, UnpaidArrowToACleaveOnlyTargetIsRejudgedIllegalAfterANormalPayment)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Fierce");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(arrow(p, spell, players[1], bear, ges), Response::RespOk);
+    Server_Arrow *draw = arrowOf(p, spell);
+    ASSERT_NE(draw, nullptr);
+    EXPECT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Unknown)
+        << "a cleave-only target may not stay Legal before the cost is chosen";
+    setPool(p, "w", 2);
+    const Paid paid = pay(p, spell, ges, false);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Illegal)
+        << "the normal cost runs the normal line, which does not target an opponent's creature";
+    EXPECT_NE(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCard(spell->getId()), spell);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bear->getId()), bear);
+}
+
+TEST_F(CleaveTest, PayingTheCleaveCostRejudgesAnArrowLegalAndRunsTheCleaveLine)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Fierce");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(arrow(p, spell, players[1], bear, ges), Response::RespOk);
+    Server_Arrow *draw = arrowOf(p, spell);
+    ASSERT_NE(draw, nullptr);
+    ASSERT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Unknown);
+    setPool(p, "w", 2);
+    const Paid paid = pay(p, spell, ges, true);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(draw->getDrawnLegality(), Server_Arrow::DrawnLegality::Legal);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCard(bear->getId()), bear);
 }
 
 TEST_F(CleaveTest, CardSupportAdvertisesTheCleaveCost)
