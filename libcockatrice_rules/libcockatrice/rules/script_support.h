@@ -118,15 +118,17 @@ struct TriggerScope
     bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
+    /// an AttackersDeclared trigger's own AttackedTarget$ `life<op><SVar>` properties (as written)
+    QStringList attackedLifeProps;
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
-    bool hasTriggeredAttackers = false; ///< Defined$ TriggeredAttackers: every attacker of a declaration
-    bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
-    bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
-    bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredAttackers = false;   ///< Defined$ TriggeredAttackers: every attacker of a declaration
+    bool hasTriggeredBlockers = false;    ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
+    bool hasTriggeredSources = false;     ///< Defined$ TriggeredSources: every source of a damage batch
+    bool hasTriggeredTargets = false;     ///< Defined$ TriggeredTargets: every thing a damage batch damaged
     bool hasTriggeredTappedCards = false; ///< Defined$ TriggeredSpellAbility>TappedCards: an AbilityCast event
     bool hasTriggeredSpellAbilityTargets =
         false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
@@ -156,15 +158,26 @@ class CountExpr;
 /// TRIG-CTX-b: every trigger value @p expr reads is one the trigger's event fills (@p scope).
 bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
 
+/// review-G6-L3: how the resolver plans a link's UnlessCost$ (the late markers are its own records, not params).
+enum class LateUnless
+{
+    No,       // judged as written
+    Late,     // t8-796a: asked when the plan reaches the link, the payer having picked the number it reads
+    LateStore // t8-796c: the same, in a pass body the chain walk judged, so a store link may carry it
+};
+
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
 /// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without
 /// them only plain integers pass.
+/// @p lateUnless: the resolver plans this link's UnlessCost$ late (when the plan reaches it); it is judged with the
+/// payer as the picker of the number it reads.
 QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen = false,
                              const QMap<QString, QString> *svars = nullptr,
                              const TriggerScope &triggerScope = {},
-                             bool hasTarget = false);
+                             bool hasTarget = false,
+                             LateUnless lateUnless = LateUnless::No);
 
 /// SPLICE (CR 702.46c): one card spliced onto a spell, read as part of that spell's chain.
 struct SplicedChain

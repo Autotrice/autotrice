@@ -57,6 +57,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/triggers/chapter.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <limits>
@@ -684,6 +685,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
+        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+            // CR 903.8: the cast commander's own tax counter, not the sum over a partner pair.
+            const Server_Card *cast = ctx.spell->getOfferedEvent().spellPtr();
+            if (cast && ctx.caster->ownsCommander(cast)) {
+                if (const Server_Counter *tax =
+                        ctx.caster->getCounters().value(ctx.caster->getCommanderTaxCounterId(cast), nullptr)) {
+                    board.triggeredCommanderCasts = tax->getCount() / Server_Player::COMMANDER_TAX_PER_CAST;
+                }
+            }
+        }
         if (ctx.game->getAutomateCardEffects()) {
             board.turnHistory = serverrules::turnHistoryFor(ctx.game);
             board.viewerId = ctx.caster->getPlayerId();
@@ -807,7 +818,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             for (const Server_Card *card : grave) {
                 // The card whose trigger this is, when it just died, is the source of its own graveyard count (CR
                 // 400.7).
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == triggerSource);
+                // t8-933: the source rides along so `CanEnchantEquippedBy` reads the source's host.
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, mine, card == triggerSource, false, source);
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
@@ -1194,6 +1207,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                                                                                            : nullptr;
         if (imprintSource) {
             board.imprinted = serverrules::imprintedFacts(library, imprintSource, ctx.caster);
+            // A card the source imprinted while it sits on the stack (a cast `ImprintPlayed$`) has no owner zone:
+            // read the owner the card carries, so `OwnedBy` over it is known. One fact per card, in order.
+            if (board.imprinted && board.imprinted->size() == imprintSource->getImprintedCards().size()) {
+                for (int i = 0; i < board.imprinted->size(); ++i) {
+                    rules::CardFacts &facts = (*board.imprinted)[i];
+                    const Server_Card *card = imprintSource->getImprintedCards().at(i);
+                    if (facts.ownerId < 0 && card) {
+                        if (const Server_Player *owner = cardOwner(
+                                ctx.game, card,
+                                qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                            facts.ownerId = owner->getPlayerId();
+                        }
+                    }
+                }
+            }
             // Count$Devoured: what the permanent devoured as it entered; unset (a refused or manual devour) stays
             // manual.
             board.devoured = imprintSource->getDevoured();
@@ -1742,7 +1770,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 continue;
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
-            list.append(serverrules::factsOf(library, card, mine));
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (facts.ownerId < 0) {
+                // A spell on the stack has no owner zone: read the owner the card carries (`OwnedBy` over the cards
+                // an earlier link imprinted, as a cast puts them there).
+                if (const Server_Player *owner = cardOwner(
+                        ctx.game, card,
+                        qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                    facts.ownerId = owner->getPlayerId();
+                }
+            }
+            // t8-1039: `Imprinted$Valid Card.sharesNameWith Remembered` reads this resolve's remembered names.
+            applyRememberedRef(facts, ctx.remembered);
+            list.append(facts);
         }
         board.imprinted = list;
     }
@@ -2419,30 +2459,43 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
 }
 
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`.
+void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, ResolveUndoStep &undoStep)
+{
+    if (!source || tokens.isEmpty() || !source->getZone() ||
+        source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !source->getZone()->getPlayer()) {
+        return;
+    }
+    const QList<Server_Card *> earlier = source->getImprintedCards();
+    QList<Server_Card *> imprinted = earlier;
+    QVariantList imprintedIds;
+    for (Server_Card *token : tokens) {
+        if (token && !imprinted.contains(token)) {
+            imprinted.append(token);
+            imprintedIds.append(token->getId());
+        }
+    }
+    if (imprintedIds.isEmpty()) {
+        return;
+    }
+    QVariantList earlierPlayerIds;
+    QVariantList earlierCardIds;
+    for (Server_Card *each : earlier) {
+        if (each->getZone() && each->getZone()->getPlayer()) {
+            earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
+            earlierCardIds.append(each->getId());
+        }
+    }
+    source->setImprintedCards(imprinted);
+    undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
+    undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
+    undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"), source->getZone()->getPlayer()->getPlayerId());
+    undoStep.data.insert(QStringLiteral("imprintSourceId"), source->getId());
+    undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
+}
+
 QString forgeZone(const QString &zone)
 {
-    if (zone == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zone == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zone == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zone == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zone == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zone == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zone == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {};
+    return rules::forgeWordOf(zone);
 }
 
 namespace
@@ -2826,8 +2879,9 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                               spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
                     // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
-                    (redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
-                                        spec.kind == rules::ReplacementSpec::MoveBodyLine));
+                    (redirectsBlock &&
+                     (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
+                      (spec.kind == rules::ReplacementSpec::MoveBodyLine && !spec.moveBody.foundSearching)));
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
                     // C2a: an enters-the-battlefield exile/shuffle line whose selector certainly rejects this card
@@ -3559,7 +3613,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         DiscardCause cause,
                         bool cycled,
                         const MoveFollowUpPlanner &planFollowUp,
-                        int causeControllerId)
+                        int causeControllerId,
+                        bool foundSearching)
 {
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (!players.isEmpty() && players.first()->getGame()) {
@@ -3598,9 +3653,16 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (MoveChoice &have : results) {
             // An Effect's link (ExiledWith), its retirement and which Effect it is change what the move does beyond
             // where the card lands, so such lines are separate results the affected player orders (CR 616.1).
+            // A follow-up runs for its line's controller ("You"), so the same follow-up held by two different
+            // players' permanents (two Opposition Agents) is two results too.
+            const auto controllerOf = [](const Server_Card *holder) {
+                return holder && holder->getZone() ? holder->getZone()->getPlayer() : nullptr;
+            };
+            const bool sameFollowUpController = have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
+                                                controllerOf(have.followUp.source) == controllerOf(followUp.source);
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
-                have.exiledWithEffect == exiledWithEffect) {
+                have.exiledWithEffect == exiledWithEffect && sameFollowUpController) {
                 if (have.followUp.svar != followUp.svar || have.followUp.counterType != followUp.counterType) {
                     verdict.blocker = redirector; // two lines with different follow-ups: not decided here
                 }
@@ -3649,6 +3711,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const bool shuffle = body && spec.moveBody.shuffle;
         if (body && spec.moveBody.notCycled && cycled) {
             return false;
+        }
+        if (body && spec.moveBody.foundSearching && !foundSearching) {
+            return false; // `FoundSearchingLibrary$ True`: only the card a library search found
         }
         if (body && spec.moveBody.exiledWithEffectSource && !fromEffect) {
             verdict.blocker = holder; // the link is the Effect's: a permanent's own line has none to write
@@ -3920,6 +3985,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
             if (each.exiledWithEffect && each.redirector) {
                 each.label += QStringLiteral(" (exiled with %1)").arg(each.redirector->getName());
+            } else if (!each.followUp.svar.isEmpty() && each.followUp.source) {
+                // Results that differ only in whose line runs the follow-up name the line's holder and controller.
+                const Server_AbstractPlayer *holderController =
+                    each.followUp.source->getZone() ? each.followUp.source->getZone()->getPlayer() : nullptr;
+                each.label += holderController && holderController->getUserInfo()
+                                  ? QStringLiteral(" (%1's %2)")
+                                        .arg(QString::fromStdString(holderController->getUserInfo()->name()),
+                                             each.followUp.source->getName())
+                                  : QStringLiteral(" (%1)").arg(each.followUp.source->getName());
             }
         }
         verdict.choices = results;
@@ -5390,7 +5464,12 @@ DamageBodyHit damageBody(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureReplacementIndex(*cache);
-        if ((cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
+        // t8-960: a line an Animate granted lives on the buff, not on any printed face the index reads.
+        bool granted = false;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            granted = granted || !buff.addDamageLines.isEmpty();
+        }
+        if (!granted && (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
             return out;
         }
     }
@@ -5433,6 +5512,42 @@ DamageBodyHit damageBody(Server_Game *game,
                 out.spec = spec;
                 out.effectId = -1;
             }
+        }
+    }
+    // t8-960: a DamageBodyLine an Animate granted until end of turn (Sokrates): judged like the permanent's own line,
+    // read from the animating card's face where its SVars live.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty()) {
+            continue;
+        }
+        auto *holderPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *holder = table ? table->getCard(buff.targetCardId) : nullptr;
+        const auto lookup = library.find(buff.sourceName);
+        if (!holder || holder->getFaceDown() || !serverrules::exists(holder) || !lookup) {
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff.sourceName);
+        const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : buff.addDamageLines) {
+            if (!grantor.svars.contains(name)) {
+                continue;
+            }
+            const rules::ReplacementSpec spec =
+                rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
+            if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
+                !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            ++hits;
+            out.holder = holder;
+            out.holderController = holderPlayer;
+            out.body = spec.damageBody;
+            out.spec = spec;
+            out.effectId = -1;
         }
     }
     // S5b: a resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
@@ -5826,6 +5941,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     if (victimCard) {
         event.damagedCard = victimCard;
         event.damagedZoneChanges = victimCard->getZoneChanges();
+        event.damagedMarkedAtEvent = victimCard->getDamage();
         event.damagedFacts = serverrules::factsOf(library, victimCard, false);
     } else {
         event.damageToPlayer = true;
@@ -5908,8 +6024,86 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
                                                      }));
     };
     events.erase(std::remove_if(events.begin(), events.end(), unnamed), events.end());
+    // CR 120.4a: damage beyond what a creature's toughness takes is excess. The marked damage is on the creature by
+    // now, so what this deal added past its toughness is the excess; a second hit on the same creature in the batch
+    // only counts what the first left over. The excess is its own event (`excessDamage`), seen only by ExcessDamage
+    // watchers and never tallied as damage again.
+    QList<TriggerEvent> excessEvents;
+    const auto hasWatcher = [game]() {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (!library) {
+            return false;
+        }
+        for (Server_Player *owner : serverrules::livePlayers(game)) {
+            const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = serverrules::faceOf(*library, card);
+                if (face &&
+                    std::any_of(face->triggers.cbegin(), face->triggers.cend(),
+                                [](const rules::ScriptAbility &t) { return t.api == QLatin1String("ExcessDamage"); })) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    QHash<const QObject *, int> batchDamage; // per damaged creature: this deal's damage, then what is left to place
+    for (const TriggerEvent &event : events) {
+        if (!event.damageToPlayer && event.damagedCard && event.eventAmount > 0 && event.damagedFacts.powerKnown) {
+            batchDamage[event.damagedCard.data()] += event.eventAmount;
+        }
+    }
+    // The marked damage once this deal is in: the card's own count, unless it died meanwhile (a death clears it),
+    // then the largest count an event saw.
+    QHash<const QObject *, int> marked;
+    for (const TriggerEvent &event : events) {
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.damageToPlayer || !victim) {
+            continue;
+        }
+        int &best = marked[victim];
+        best = qMax(best, event.damagedMarkedAtEvent);
+        if (victim->getZoneChanges() == event.damagedZoneChanges) {
+            best = qMax(best, victim->getDamage());
+        }
+    }
+    QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
+    for (const TriggerEvent &event : events) {
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || event.excessDamage) {
+            continue;
+        }
+        if (!event.damagedFacts.powerKnown) {
+            // The excess can't be judged without the toughness, so an ExcessDamage watcher would silently miss it:
+            // report it, but only when such a watcher is actually in play and the victim is a creature.
+            if (!hasWatcher() || !event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
+                continue;
+            }
+            gaplog::recordGap(
+                game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
+                QStringLiteral("ExcessDamage"),
+                QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(victim->getName()),
+                QStringLiteral("offerDamage"));
+            continue;
+        }
+        const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
+        const int room = qMax(0, event.damagedFacts.toughness - before);
+        placed[victim] += event.eventAmount;
+        const int excess = event.eventAmount - qMin(event.eventAmount, room);
+        if (excess > 0) {
+            TriggerEvent extra = event;
+            extra.excessDamage = true;
+            extra.eventAmount = excess;
+            excessEvents.append(extra);
+        }
+    }
     for (TriggerEvent &event : events) {
         event.damageBatch = 1; // one simultaneous deal
+    }
+    for (TriggerEvent &event : excessEvents) {
+        event.damageBatch = 1;
+        events.append(event);
     }
     ::offerTriggers(game, events, ges, &created);
     return created;
@@ -7118,6 +7312,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 namespace effectsupport
 {
 
+QString liveSubjects(const EffectPlanContext &ctx,
+                     const QList<EffectTarget> &in,
+                     LeavingPolicy policy,
+                     const QString &verb,
+                     QList<EffectTarget> &kept)
+{
+    QList<EffectTarget> result;
+    for (const EffectTarget &each : in) {
+        if (each.card && ctx.leaving(each.card)) {
+            if (policy == LeavingPolicy::Refuse) {
+                return QStringLiteral("%1 is leaving the battlefield; %2 by hand").arg(nameOf(each.card), verb);
+            }
+            continue;
+        }
+        result.append(each);
+    }
+    kept = result;
+    return {};
+}
+
 bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {
     if (!ctx.library) {
@@ -7161,3 +7375,51 @@ bool budgetPromptByManaValue(PromptSpec &prompt,
 }
 
 } // namespace effectsupport
+
+namespace effecthandlers
+{
+
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps)
+{
+    if (delta <= 0) {
+        return;
+    }
+    // A face-up counter replacement line the server can't read could change how many land: refuse to automate (the
+    // counters are then put by hand) instead of silently applying them. Readable lines were applied by the caller.
+    if (Server_Game *game = controller->getGame()) {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (library && !effectsupport::eventGate(game, *library, serverrules::livePlayers(game),
+                                                 rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                                                 card->getName(), {}, QStringLiteral("enter"))
+                            .allowed()) {
+            return;
+        }
+    }
+    const int before = card->getCounter(card->counterIdForType(counterType));
+    bool changed = false;
+    if (undoSteps) {
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        changed = mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
+                                                 before + delta, &step);
+        if (changed) {
+            undoSteps->append(step);
+        }
+    } else {
+        changed =
+            mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta);
+    }
+    if (changed && controller->getGame()) {
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+    }
+}
+
+} // namespace effecthandlers

@@ -123,6 +123,9 @@ struct CopySpec
     /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
+    /// CopyPermanent `ImprintTokens$ True` (Shredder, Shadow Master): the new tokens are imprinted on the source
+    /// permanent, as a Token link's are. The server adds them to the source's imprinted set when they are made.
+    bool imprintTokens = false;
     bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
     /// t8-927: `rememberTokens` and a later link only gates on the tokens (`ConditionDefined$ Remembered |
@@ -197,6 +200,17 @@ struct CopySpec
     ValidSelector cloneTargetSelector;
     bool cloneTargetIsValid = false;
     bool cloneExcludesTarget = false;
+    /// `ChoiceOptional$ True` (Clone): the `Choices$` pick may be declined, and then nothing changes.
+    bool choiceOptional = false;
+    /// `ExcludeChosen$ True` (Clone): the `Choices$` pick is not itself one of the permanents that become copies.
+    bool excludeChosen = false;
+    /// `Choices$` picks the card and `CloneTarget$ Valid <selector>` names every permanent that becomes a copy of
+    /// it (no target of its own, no `Defined$`): "choose a token; each other token becomes a copy of it".
+    bool clonesChosenOntoAll() const
+    {
+        return api == Api::Clone && cloneTargetIsValid && !choices.isEmpty() && defined.isEmpty() &&
+               validTgts.isEmpty() && choicesSelector.isSupported() && cloneTargetSelector.isSupported();
+    }
     /// `TargetUnique$ True`: this link's target can't be a target of an earlier link ("another target").
     bool targetUnique = false;
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =

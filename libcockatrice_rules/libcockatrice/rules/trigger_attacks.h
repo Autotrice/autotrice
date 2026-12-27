@@ -38,6 +38,8 @@ struct AttackTargets
         bool isEffectSource = false;     ///< the attacked permanent is the trigger's own source
         bool isPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
         bool hasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
+        /// The `life<op><X>` properties (as written) that hold for the attacked player; the server evaluates them.
+        QStringList lifeHolds;
     };
     /// One comma-separated alternative: a kind, whose it must be, and the properties written after `.` / `+`.
     struct Alternative
@@ -58,6 +60,11 @@ struct AttackTargets
     bool any = true; ///< no restriction written
     QList<Alternative> alternatives;
 
+    /// `life<GE|GT|LE|LT><SVar>`: a player life comparison (LifeComparison) the server evaluates per attacked player.
+    /// EQ, NE and a numeric operand are not among them.
+    [[nodiscard]] static bool isLifeProp(const QString &prop);
+    /// Every distinct life property any alternative names.
+    [[nodiscard]] QStringList lifeProps() const;
     /// Whether anything attacked passes one alternative with every fact it names.
     [[nodiscard]] bool accepts(const Facts &facts) const;
     /// Parses a comma-separated list of the same alternatives; false when one is not a shape the server can answer.

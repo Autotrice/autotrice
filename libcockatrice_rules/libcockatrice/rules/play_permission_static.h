@@ -170,6 +170,38 @@ struct LookTopStatic
     static LookTopStatic parse(const ScriptAbility &ability);
 };
 
+/**
+ * PLOT-ZONE (CR 702.170): `Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl[+nonLand]` lets its controller plot
+ * the top card of their library (Fblthp, Lost on the Range); the plot cost comes from the `AddKeyword$ Plot:CardManaCost`
+ * line of the same card (LibraryPlotGrant). Any other card selector is a reason.
+ */
+struct PlotZoneStatic
+{
+    bool present = false;
+    bool nonLand = false; ///< the selector excludes lands
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static PlotZoneStatic parse(const ScriptAbility &ability);
+};
+
+/// PLOT-ZONE: `Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | AddKeyword$ Plot:CardManaCost`
+/// gives the top card of the controller's library Plot at its own mana cost. Read by the plot special action.
+struct LibraryPlotGrant
+{
+    bool present = false;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static LibraryPlotGrant parse(const ScriptAbility &ability);
+};
+
 } // namespace rules
 
 #endif

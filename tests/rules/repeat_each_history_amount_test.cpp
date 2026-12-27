@@ -122,3 +122,50 @@ TEST(RepeatEachHistoryAmount, AnEarlierDrawDisturbsTheCardsDrawnCount)
     const rules::ScriptAbility draw = rules::ScriptAbility::parse("DB$ Draw | Defined$ Player | NumCards$ 1");
     EXPECT_TRUE(plan.countsDisturbedBy({draw}));
 }
+
+namespace
+{
+
+/// Molten Psyche's shape: shuffle hand away, draw the remembered amount, damage by the drawn count, plus @p extra.
+rules::RepeatEachPlan psycheLike(const QString &next, bool otherDrawFirst = false, const QString &suffix = QString())
+{
+    QMap<QString, QString> svars{{"A", "DB$ ChangeZoneAll | Defined$ Player.IsRemembered | Origin$ Hand | Destination$ "
+                                       "Library | LibraryPosition$ -1 | Shuffle$ True | "
+                                       "RememberChanged$ True | SubAbility$ B"},
+                                 {"B", "DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ " +
+                                           QString(otherDrawFirst ? "F" : "C")},
+                                 {"F", "DB$ Draw | NumCards$ 1 | Defined$ Player.Opponent | SubAbility$ C"},
+                                 {"C", "DB$ DealDamage | Defined$ Player.Opponent+IsRemembered | NumDmg$ Y | "
+                                       "ConditionPresent$ Artifact.YouCtrl | ConditionCompare$ GE3 | SubAbility$ " +
+                                           next},
+                                 {"Z", "DB$ Cleanup | ClearRemembered$ True"},
+                                 {"D", "DB$ Draw | NumCards$ 1 | Defined$ Player.Opponent | SubAbility$ Z"},
+                                 {"X", "Remembered$Amount"},
+                                 {"Y", "PlayerCountRemembered$CardsDrawn" + suffix}};
+    return rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ A"), svars);
+}
+
+} // namespace
+
+TEST(RepeatEachHistoryAmount, ThePassesOwnDrawIsNotAConflictForCardsDrawn)
+{
+    const auto plan = psycheLike("Z");
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachHistoryAmount, ADrawOfAnotherPlayerAfterTheDamageStaysRefused)
+{
+    EXPECT_FALSE(psycheLike("D").isSupported());
+}
+
+TEST(RepeatEachHistoryAmount, ADrawOfAnotherPlayerBeforeTheDamageStaysRefused)
+{
+    EXPECT_FALSE(psycheLike("Z", true).isSupported());
+}
+
+TEST(RepeatEachHistoryAmount, ASuffixedCardsDrawnCountStaysRefusedAfterThePassDraw)
+{
+    const auto plan = psycheLike("Z", false, "/Twice");
+    EXPECT_FALSE(plan.isSupported());
+}

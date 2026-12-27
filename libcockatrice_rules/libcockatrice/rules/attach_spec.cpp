@@ -11,7 +11,7 @@ namespace
 {
 bool isTrue(const ScriptAbility &a, const char *key)
 {
-    return a.param(QString::fromLatin1(key)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    return a.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
 }
 
 int intParam(const ScriptAbility &a, const char *key, int fallback)

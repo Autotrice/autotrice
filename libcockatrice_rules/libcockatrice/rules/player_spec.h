@@ -241,6 +241,10 @@ struct PlayerSpec
     QString compareToForm;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
+    /// `Player.Opponent+controlsLegendary.Creature_EQ0+controlsPlaneswalker_LE0`: further counted board properties
+    /// the player must also satisfy (this spec's own kind / selector / count is the first). Each entry carries only its
+    /// kind, selector and count; the base is the spec's own.
+    QList<PlayerSpec> allOf;
 
     static PlayerSpec parse(const QString &value);
 
@@ -252,6 +256,16 @@ struct PlayerSpec
     bool hasPlayerCompare() const
     {
         return compareCount != CompareCount::None;
+    }
+    /// review-G1: the parts of an `A & B` player value (Forge's joiner, as `parse` reads it into Combined), each
+    /// trimmed. Empty when the value has no joiner or one side is empty. A reader whose parts are not PlayerSpec words
+    /// (the replacement-only `Replaced*` words) splits through this so there is one joiner.
+    static QStringList joinedParts(const QString &value);
+    /// review-G1: true for the plain "every opponent" words (`Opponent`, `Player.Opponent`, `Player.Other`). A
+    /// property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents only, so it is false.
+    bool isOpponentsOnly() const
+    {
+        return kind == Kind::Opponents;
     }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;

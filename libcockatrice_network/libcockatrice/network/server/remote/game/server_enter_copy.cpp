@@ -346,14 +346,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 if (amount > 0) {
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
-                    Command_SetCardCounter cmd;
-                    cmd.set_zone(ZoneNames::TABLE);
-                    cmd.set_card_id(card->getId());
-                    cmd.set_counter_type(type.toStdString());
-                    cmd.set_counter_value(before + amount);
-                    ResponseContainer rc(0);
-                    controller->cmdSetCardCounter(cmd, rc, ges);
-                    serverrules::invalidateActiveEvalCache(game);
+                    effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                                type, amount);
                     const int after = card->getCounter(card->counterIdForType(type));
                     if (after != before) {
                         ResolveUndoStep step;
@@ -824,14 +818,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                                                                controller, type, chosen.size() * devour.perCreature,
                                                                controller, enteringWith(game, card));
         if (amount > 0 && table) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = controller->getPlayerId();
-            const int before = card->getCounter(card->counterIdForType(type));
-            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before + amount,
-                                               &step)) {
-                record.steps.append(step);
-            }
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
         if (!record.steps.isEmpty()) {
             game->pushResolveRecord(record);
@@ -885,14 +872,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
             effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller, type,
                                                 devoured * devour.perCreature, controller, enteringWith(game, card));
         if (amount > 0 && table) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = controller->getPlayerId();
-            const int before = card->getCounter(card->counterIdForType(type));
-            if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before + amount,
-                                               &step)) {
-                record.steps.append(step);
-            }
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
         if (!record.steps.isEmpty()) {
             game->pushResolveRecord(record);
