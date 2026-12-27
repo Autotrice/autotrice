@@ -303,12 +303,15 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
 /**
  * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
  * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads, or one of the
- * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Other
- * `ETBReplacement:Other` lines (a player, a number, a card) are not this spec's: @ref present stays false for them.
+ * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Every
+ * `ETBReplacement:Other` line whose SVar is a `Choose*` / `GenericChoice` link points to an enter choice, so @ref
+ * present is true even when the server cannot ask it (@ref unsupported then says why). Other
+ * `ETBReplacement:Other` lines (counters, prepared, dice, ...) are different enter replacements: @ref present stays
+ * false for them.
  */
 struct EtbChooseSpec
 {
-    bool present = false; ///< the line is an enters-choose replacement of ChooseType / ChooseColor / NameCard
+    bool present = false; ///< the line is an enters-choose replacement of a Choose* / GenericChoice link
     QString svar;
     ScriptAbility link;      ///< the SVar's ability
     QStringList unsupported; ///< `etbchoose:<why>`; empty when the server can do it
@@ -329,7 +332,7 @@ struct EtbChooseSpec
     bool opponentsOnly = false;
     /// `DB$ ChooseNumber | Defined$ You`: the controller names a number as the permanent enters and it keeps it
     /// (`Count$ChosenNumber`, `cmcEQChosen`); @ref number holds the bounds, @ref secretNumber means it is not
-    /// published (`KeepSecret$ True`). Only a fully readable line is present: any other stays an unknown keyword.
+    /// published (`KeepSecret$ True`). {@ref unsupported} says why a form the enter paths cannot ask stays manual.
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;

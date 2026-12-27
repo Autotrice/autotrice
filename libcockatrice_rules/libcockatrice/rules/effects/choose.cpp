@@ -852,7 +852,64 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     if (layer != QLatin1String("Other")) {
         return out;
     }
-    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseNumber")) {
+    // Only a `Choose*` / `GenericChoice` link is an enter choice. Any other ETBReplacement:Other line is a different
+    // kind of enter replacement (counters, prepared, dice, ...) and is read by its own spec. A choice the server
+    // cannot ask stays present with a reason: the enter paths then refuse it instead of entering without the choice.
+    const auto isChoiceLink = [](const ScriptAbility &each) {
+        return each.isValid() && each.kind == QLatin1String("DB") &&
+               (each.api.startsWith(QLatin1String("Choose")) || each.api == QLatin1String("NameCard") ||
+                each.api == QLatin1String("GenericChoice"));
+    };
+    const auto isCounterChoice = [](const ScriptAbility &each) {
+        return each.isValid() && each.kind == QLatin1String("DB") &&
+               (each.api == QLatin1String("PutCounter") || each.api == QLatin1String("AddCounter")) &&
+               each.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+    };
+    const bool choiceLink = isChoiceLink(link);
+    if (!choiceLink) {
+        // A choice can follow a leading link (RevealHand, Cleanup, ...) or be a comma list of counter types.
+        bool chainChoice = isCounterChoice(link);
+        if (!chainChoice && link.isValid() && link.kind == QLatin1String("DB")) {
+            QSet<QString> seen;
+            QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+            while (!next.isEmpty() && !seen.contains(next)) {
+                seen.insert(next);
+                const ScriptAbility step = ScriptAbility::parse(face.svars.value(next));
+                if (!step.isValid()) {
+                    break;
+                }
+                if (isChoiceLink(step) || isCounterChoice(step)) {
+                    chainChoice = true;
+                    break;
+                }
+                next = step.param(QStringLiteral("SubAbility")).trimmed();
+            }
+        }
+        if (!chainChoice) {
+            return out;
+        }
+        out.present = true;
+        out.svar = parts.value(2).trimmed();
+        out.link = link;
+        out.unsupported.append(isCounterChoice(link) ? QStringLiteral("etbchoose:counter-choice")
+                                                     : QStringLiteral("etbchoose:subability-choice"));
+        if (parts.size() != 3) {
+            out.unsupported.append(QStringLiteral("etbchoose:variant"));
+        }
+        out.unsupported.removeDuplicates();
+        return out;
+    }
+    out.present = true;
+    out.svar = parts.value(2).trimmed();
+    out.link = link;
+    if (parts.size() != 3) {
+        out.unsupported.append(QStringLiteral("etbchoose:variant"));
+    }
+    const auto done = [&out]() {
+        out.unsupported.removeDuplicates();
+        return out;
+    };
+    if (link.api == QLatin1String("ChooseNumber")) {
         static const QSet<QString> allowed = {QStringLiteral("Defined"),  QStringLiteral("Min"),
                                               QStringLiteral("Max"),      QStringLiteral("ListTitle"),
                                               QStringLiteral("Secretly"), QStringLiteral("KeepSecret"),
@@ -860,73 +917,68 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
                                               QStringLiteral("Random")};
         for (const auto &param : link.params) {
             if (!allowed.contains(param.first)) {
-                return out;
+                out.unsupported.append(QStringLiteral("etbchoose:number-param"));
+                break;
             }
         }
         const auto flag = [&](const char *name) {
             return link.param(QLatin1String(name)).trimmed() == QLatin1String("True");
         };
         // A secretly chosen number that would be revealed afterwards has no reveal step here.
-        if (parts.size() != 3 || (link.has(QStringLiteral("Secretly")) && !(flag("Secretly") && flag("KeepSecret"))) ||
-            (link.has(QStringLiteral("KeepSecret")) && !flag("KeepSecret")) ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
-            return out;
+        if ((link.has(QStringLiteral("Secretly")) && !(flag("Secretly") && flag("KeepSecret"))) ||
+            (link.has(QStringLiteral("KeepSecret")) && !flag("KeepSecret"))) {
+            out.unsupported.append(QStringLiteral("etbchoose:number-secret"));
+        }
+        if (link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            out.unsupported.append(QStringLiteral("etbchoose:chooser"));
         }
         const ChooseNumberSpec number = ChooseNumberSpec::parse(link); // no SVars: computed bounds are refused
-        // The kept number is the one named on entry: a face that names another later stays manual.
-        if (!number.reasons.isEmpty() || (number.random && number.unbounded) ||
-            choosesAnotherNumber(face, parts.value(2).trimmed())) {
-            return out;
+        for (const QString &reason : number.reasons) {
+            out.unsupported.append(QStringLiteral("etbchoose:%1").arg(reason));
         }
-        out.present = true;
-        out.svar = parts.value(2).trimmed();
-        out.link = link;
+        if (number.random && number.unbounded) {
+            out.unsupported.append(QStringLiteral("etbchoose:number-random"));
+        }
+        // The kept number is the one named on entry: a face that names another later stays manual.
+        if (choosesAnotherNumber(face, out.svar)) {
+            out.unsupported.append(QStringLiteral("etbchoose:number-other"));
+        }
         out.numberChoice = true;
         out.secretNumber = flag("KeepSecret");
         out.number = number;
-        return out;
+        return done();
     }
-    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseEvenOdd")) {
+    if (link.api == QLatin1String("ChooseEvenOdd")) {
         static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("AILogic"),
                                               QStringLiteral("SpellDescription")};
         for (const auto &param : link.params) {
             if (!allowed.contains(param.first)) {
-                return out;
+                out.unsupported.append(QStringLiteral("etbchoose:evenodd-param"));
+                break;
             }
         }
-        if (parts.size() != 3 ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
-            return out;
+        if (link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            out.unsupported.append(QStringLiteral("etbchoose:chooser"));
         }
-        out.present = true;
-        out.svar = parts.value(2).trimmed();
-        out.link = link;
         out.evenOddChoice = true;
-        return out;
+        return done();
     }
-    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("ChooseDirection")) {
+    if (link.api == QLatin1String("ChooseDirection")) {
         static const QSet<QString> allowed = {QStringLiteral("Defined"), QStringLiteral("AILogic"),
                                               QStringLiteral("SpellDescription")};
         for (const auto &param : link.params) {
             if (!allowed.contains(param.first)) {
-                return out;
+                out.unsupported.append(QStringLiteral("etbchoose:direction-param"));
+                break;
             }
         }
-        if (parts.size() != 3 ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
-            return out;
+        if (link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            out.unsupported.append(QStringLiteral("etbchoose:chooser"));
         }
-        out.present = true;
-        out.svar = parts.value(2).trimmed();
-        out.link = link;
         out.directionChoice = true;
-        return out;
+        return done();
     }
-    if (link.isValid() && link.kind == QLatin1String("DB") && link.api == QLatin1String("GenericChoice") &&
-        link.has(QStringLiteral("SetChosenMode"))) {
-        out.present = true;
-        out.svar = parts.value(2).trimmed();
-        out.link = link;
+    if (link.api == QLatin1String("GenericChoice")) {
         for (const QString &name : link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             out.modeSvars.append(name.trimmed());
         }
@@ -939,9 +991,6 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
                 out.unsupported.append(QStringLiteral("etbchoose:mode-param"));
                 break;
             }
-        }
-        if (parts.size() != 3) {
-            out.unsupported.append(QStringLiteral("etbchoose:variant"));
         }
         if (link.param(QStringLiteral("SetChosenMode")).trimmed() != QLatin1String("True")) {
             out.unsupported.append(QStringLiteral("etbchoose:mode-param"));
@@ -958,24 +1007,18 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         if (out.modeSvars.size() < 2 || !namesOnly) {
             out.unsupported.append(QStringLiteral("etbchoose:mode-choices"));
         }
-        out.unsupported.removeDuplicates();
-        return out;
+        return done();
     }
-    if (!link.isValid() || link.kind != QLatin1String("DB") ||
-        (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
-         link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer"))) {
-        return out; // some other "as it enters" choice: not this spec
+    if (link.api != QLatin1String("ChooseType") && link.api != QLatin1String("ChooseColor") &&
+        link.api != QLatin1String("NameCard") && link.api != QLatin1String("ChoosePlayer")) {
+        // Another choice form (ChooseCard, ...): unanswered by the enter paths, so it stays manual.
+        out.unsupported.append(QStringLiteral("etbchoose:unsupported"));
+        return done();
     }
-    out.present = true;
-    out.svar = parts.value(2).trimmed();
-    out.link = link;
     // A chained SubAbility$ (Riptide Replicator: ChooseColor, then ChooseType) is a second choice the enter paths do
     // not ask: the card stays manual rather than entering with half its choices missing.
     if (!link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
         out.unsupported.append(QStringLiteral("etbchoose:subability"));
-    }
-    if (parts.size() != 3) {
-        out.unsupported.append(QStringLiteral("etbchoose:variant"));
     }
     if (link.api == QLatin1String("ChoosePlayer")) {
         // The controller picks one player (everyone, or the opponents) and the permanent keeps it.
@@ -997,7 +1040,7 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         } else if (choices != QLatin1String("Player")) {
             out.unsupported.append(QStringLiteral("etbchoose:player-choices"));
         }
-        return out;
+        return done();
     }
     // An enters-the-battlefield choice is asked or taken from the line itself; a random pick is for resolving links.
     if (link.has(QStringLiteral("AtRandom"))) {
@@ -1015,7 +1058,7 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     if (isRememberedPlayer(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed())) {
         out.unsupported.append(QStringLiteral("etbchoose:chooser"));
     }
-    return out;
+    return done();
 }
 
 QList<int> EtbChooseSpec::choosablePlayerIds(const QList<int> &livePlayerIds, int controllerId) const
