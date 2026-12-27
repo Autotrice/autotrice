@@ -3188,14 +3188,31 @@ bool vanishedCoversShortfall(const Server_Card *spell, int min, qsizetype arrowC
 /// CR 608.2b: which of @p spell's vanished targets (indexes into getVanishedFacts) @p link could have taken. A target
 /// whose facts were not read, or that the selector can't judge, fits no link: it excuses nothing (refusal stays
 /// refusal). A multi-link spell excuses a link's shortfall only with these, never with another link's targets.
-QList<int> vanishedFittingLink(const Server_Card *spell,
+QString namedTargetController(Server_Player *caster,
+                              const Server_Card *spell,
+                              const Server_Card *source,
+                              const rules::ScriptAbility &link,
+                              Server_Player *parentTargetController,
+                              QList<Server_Player *> &named,
+                              bool &active);
+
+QList<int> vanishedFittingLink(Server_Player *caster,
+                               const Server_Card *spell,
+                               const Server_Card *source,
                                const rules::ScriptAbility &link,
                                const QStringList &otherZones,
-                               bool allowX)
+                               bool allowX,
+                               Server_Player *parentTargetController)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
     const bool battlefieldAllowed = otherZones.isEmpty() || otherZones.contains(QLatin1String(ZoneNames::TABLE));
+    // TargetsWithDefinedController$: readLinkTargets refuses a target outside the named players, so a vanished target
+    // fits only if it was controlled by one of them (none nameable: it fits nothing).
+    QList<Server_Player *> named;
+    bool constrained = false;
+    const bool controllerKnown =
+        namedTargetController(caster, spell, source, link, parentTargetController, named, constrained).isEmpty();
     QList<int> fits;
     const QList<VanishedTarget> &gone = spell->getVanishedFacts();
     for (int i = 0; i < gone.size(); ++i) {
@@ -3204,10 +3221,19 @@ QList<int> vanishedFittingLink(const Server_Card *spell,
             continue;
         }
         if (target.player) {
-            if (spec.players != rules::TargetSpec::None) {
+            if (!constrained && spec.players != rules::TargetSpec::None) {
                 fits.append(i);
             }
             continue;
+        }
+        if (constrained) {
+            bool named_ok = false;
+            for (const Server_Player *each : named) {
+                named_ok = named_ok || (controllerKnown && each && each->getPlayerId() == target.controllerId);
+            }
+            if (!named_ok) {
+                continue;
+            }
         }
         const bool onBattlefield = target.zone == QLatin1String(ZoneNames::TABLE);
         if (!spec.hasCards || (onBattlefield ? !battlefieldAllowed : !otherZones.contains(target.zone))) {
@@ -10398,8 +10424,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QList<QList<int>> vanishedFits;
                     if (shortfallIsVanished) {
                         for (const LinkRange &range : ranges) {
-                            vanishedFits.append(
-                                vanishedFittingLink(card, supportedLinks.at(range.index), range.otherZones, allowX));
+                            // ParentTargetedController: the controller of the one target the nearest earlier link
+                            // took, read from the arrow drawn for it (the first arrows are the earlier links').
+                            Server_Player *parent = nullptr;
+                            qsizetype next = 0;
+                            for (const LinkRange &before : ranges) {
+                                if (&before == &range) {
+                                    break;
+                                }
+                                if (before.max == 1 && next < arrows.size()) {
+                                    Target probe;
+                                    QString ignored;
+                                    if (readTarget(library, caster, card, sourcePermanent,
+                                                   supportedLinks.at(before.index), arrows.at(next), probe,
+                                                   before.otherZones, ignored, allowX, targetX) == Legality::Legal) {
+                                        parent = probe.controller ? probe.controller : probe.player;
+                                    }
+                                }
+                                next += qMax(0, qMin(before.max, int(arrows.size() - next)));
+                            }
+                            vanishedFits.append(vanishedFittingLink(caster, card, sourcePermanent,
+                                                                    supportedLinks.at(range.index), range.otherZones,
+                                                                    allowX, parent));
                         }
                     }
                     if ((arrows.size() < sumMin && !shortfallIsVanished) || arrows.size() > sumMax) {

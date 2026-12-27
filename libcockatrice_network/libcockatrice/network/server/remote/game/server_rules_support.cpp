@@ -6806,6 +6806,7 @@ void noteTargetVanished(Server_Game *game,
                 gone.facts.youOwn = youControl;
             }
             gone.zone = zone->getName();
+            gone.controllerId = zone->getPlayer()->getPlayerId();
             gone.known = true;
         }
     }

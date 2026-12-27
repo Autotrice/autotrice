@@ -117,6 +117,11 @@ const char *kScripts[][2] = {
      "Name:Link Pair Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
      "A:AB$ Tap | Cost$ T | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBTapRelics\n"
      "SVar:DBTapRelics:DB$ Tap | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 2\n"},
+    // Welder shape: one artifact, then one artifact controlled by the first target's controller.
+    {"same_side_tapper",
+     "Name:Same Side Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+     "A:AB$ Tap | Cost$ T | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBTapSide\n"
+     "SVar:DBTapSide:DB$ Tap | ValidTgts$ Artifact | TargetsWithDefinedController$ ParentTargetedController\n"},
 };
 
 std::string makeDeck()
@@ -128,6 +133,7 @@ std::string makeDeck()
         deck.addCard("Opt First Tapper", "main");
         deck.addCard("Rev Tapper", "main");
         deck.addCard("Link Pair Tapper", "main");
+        deck.addCard("Same Side Tapper", "main");
         deck.addCard("Test Relic", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bear", "main");
@@ -517,6 +523,42 @@ TEST_F(VanishedShortfallTest, AVanishedTargetExcusesItsOwnLinksShortfallInAMulti
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_FALSE(relic->getTapped());
     EXPECT_FALSE(a->getTapped());
+}
+
+// A vanished target excuses a constrained link only if the link could have taken it: the second target must be
+// controlled by the first target's controller (TargetsWithDefinedController). The opponent's relic that left could
+// never have been that target, so its absence is a missing arrow and the spell is refused (CR 601.2c, 608.2b).
+TEST_F(VanishedShortfallTest, AVanishedTargetOfTheWrongControllerNeverExcusesAControllerConstrainedLink)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Same Side Tapper");
+    Server_Card *mine = put(players[0], "Test Relic");
+    Server_Card *theirs = put(players[1], "Test Relic");
+    ASSERT_TRUE(source && mine && theirs);
+    Server_Card *token = activate(source, {mine, theirs});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(theirs);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("usable arrows")), -1);
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token));
+}
+
+// Guard: the target of the named controller that left does excuse the constrained link.
+TEST_F(VanishedShortfallTest, AVanishedTargetOfTheNamedControllerExcusesAControllerConstrainedLink)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Same Side Tapper");
+    Server_Card *mine = put(players[0], "Test Relic");
+    Server_Card *also = put(players[0], "Test Relic");
+    ASSERT_TRUE(source && mine && also);
+    Server_Card *token = activate(source, {mine, also});
+    ASSERT_NE(token, nullptr);
+    toGraveyard(also);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_TRUE(mine->getTapped());
 }
 
 } // namespace
