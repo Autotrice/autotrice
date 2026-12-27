@@ -154,7 +154,7 @@ struct Parser
                                             "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
                                             "IntoPlayTapped",   "ChoiceZone",      "NewName",
                                             "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup",
-                                            "CloneZone"};
+                                            "CloneZone",        "ChoiceOptional",  "ExcludeChosen"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
@@ -1034,6 +1034,10 @@ struct Parser
             validOf(value, spec.choicesSelector);
         } else if (key == QLatin1String("CloneTarget")) {
             cloneTarget(value);
+        } else if (key == QLatin1String("ChoiceOptional")) {
+            boolFlag(key, value, spec.choiceOptional);
+        } else if (key == QLatin1String("ExcludeChosen")) {
+            boolFlag(key, value, spec.excludeChosen);
         } else if (key == QLatin1String("CloneZone")) {
             if (value == QLatin1String("Battlefield")) {
                 spec.cloneZoneBattlefield = true;
