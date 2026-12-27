@@ -1552,6 +1552,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 }
             }
             ctx.chosenPlayer = picked;
+            if (request.spec.events & rules::ReplacementSpec::TransformEvent) {
+                // t8-1052: "as it transforms, choose an opponent" is remembered on the permanent ("the chosen
+                // player", read later by its triggers); undo clears it.
+                planned.append(makeChosenPlayerEffect(request.source, picked->getPlayerId()));
+            }
         } else if (link.api == QLatin1String("Token")) {
             // S2a1: a plain Token link; the token planner reads its script and who owns the tokens.
             const rules::TokenEffect effect = rules::TokenEffect::parse(link, &boundSvars);

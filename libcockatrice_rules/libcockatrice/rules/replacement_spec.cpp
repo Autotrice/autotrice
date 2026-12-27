@@ -5588,6 +5588,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Explore", ExploreEvent},
         {"Cascade", CascadeEvent},
         {"Learn", LearnEvent},
+        {"Transform", TransformEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -6028,10 +6029,13 @@ const QSet<QString> &bodyAllowFor(const QString &event)
                                            "Token",         "GainLife",  "DealDamage", "Discard"};
     // t8-832: what a held GameLoss body runs in place of the loss.
     static const QSet<QString> gameLossApis = {"Draw", "SetLife", "ChangeZoneAll"};
+    // t8-1052: what a permanent's own `Event$ Transform` line runs as it turns to that face.
+    static const QSet<QString> transformApis = {"Effect", "ChoosePlayer"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
         {QStringLiteral("GameLoss"), gameLossApis},
+        {QStringLiteral("Transform"), transformApis},
         {QStringLiteral("DamageDone"), damageChainApis()},
     };
     const auto row = table.constFind(event);
@@ -6051,12 +6055,16 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     // #2391: from here on only the draw gate runs a body. Any other event has nothing that would run it (a damage
     // chain was judged above), so the line stays manual.
-    if (!runChain || !(events & (DrawEvent | GameLossEvent))) {
+    if (!runChain || !(events & (DrawEvent | GameLossEvent | TransformEvent))) {
+        return false;
+    }
+    // t8-1052: only the card's own line (`ValidCard$ Card.Self`) is run, by the transform that turns it to this face.
+    if ((events & TransformEvent) && validCard != QLatin1String("Card.Self")) {
         return false;
     }
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
     // `Number$` only as the whole-instruction minimum and is never asked as a "may".
-    if (runChain->body.api == QLatin1String("Draw") && !(events & GameLossEvent)) {
+    if (runChain->body.api == QLatin1String("Draw") && !(events & (GameLossEvent | TransformEvent))) {
         if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
             (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
             return true;
