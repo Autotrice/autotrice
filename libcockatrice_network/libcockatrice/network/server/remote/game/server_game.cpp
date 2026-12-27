@@ -6257,16 +6257,17 @@ void Server_Game::holdUntapRestricted()
         Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> marked;
         for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
-            if (card->getReturnAtUntap()) {
+            // One that is still phased out doesn't exist for this step (CR 702.26): it stays and keeps its mark.
+            if (card->getReturnAtUntap() && serverrules::exists(card)) {
                 marked.append(card);
             }
         }
         for (Server_Card *card : marked) {
             card->setReturnAtUntap(false);
             Server_Player *owner = effectsupport::cardOwner(this, card, active);
-            Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
-            if (hand) {
-                effectsupport::moveCards(ges, active, activeTable, {card}, hand, 0);
+            if (owner) {
+                // The owner may be another player: this move is allowed to reach their hand.
+                effectsupport::leaveBattlefield(ges, active, owner, {card}, QString(ZoneNames::HAND), 0);
             }
         }
     }
