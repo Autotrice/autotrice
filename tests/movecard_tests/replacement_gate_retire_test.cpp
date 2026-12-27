@@ -1133,4 +1133,31 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
     EXPECT_TRUE(wrong.isEmpty()) << wrong.join(QLatin1Char('\n')).toStdString();
 }
 
+TEST_F(ReplacementGateRetireTest, OnlyTheMatcherReadsWhereAStaticWorks)
+{
+    // #4372: `EffectZone$` can be a list or `All`. rules::effectZoneNames and LineFilters::staticWorksIn read it. A
+    // server file that reads the words itself is listed here with how often and why.
+    const QMap<QString, int> reasons = {
+        // An optional cost without the word works everywhere when it is the spell's own; a mana restriction hands the
+        // word to SpendSourceRule, which judges it.
+        {"server_mana.cpp", 2},
+    };
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    static const QRegularExpression read(QStringLiteral("\\bparam\\(\\s*QStringLiteral\\(\"EffectZone\"\\)"));
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    QMap<QString, int> reads;
+    while (it.hasNext()) {
+        QFile f(it.next());
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << f.fileName().toStdString();
+        if (const int n = int(QString::fromUtf8(f.readAll()).count(read)); n > 0) {
+            reads.insert(QFileInfo(f.fileName()).fileName(), n);
+        }
+    }
+    for (auto file = reads.cbegin(); file != reads.cend(); ++file) {
+        EXPECT_EQ(file.value(), reasons.value(file.key())) << file.key().toStdString();
+    }
+    EXPECT_EQ(reads.keys(), reasons.keys());
+}
+
 } // namespace
