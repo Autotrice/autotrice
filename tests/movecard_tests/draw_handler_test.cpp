@@ -139,7 +139,6 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-
 class DrawBodyTest : public ::testing::Test
 {
 protected:
@@ -340,9 +339,9 @@ TEST_F(DrawBodyTest, EachDrawerIsAskedMayThenHowManyBeforeTheNextDrawer)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
     // Seat, kind of every question in the order asked; the answer to a "may draw" is yes, to a "how many" is 2 / 1 / 0.
-    const QList<std::pair<int, PromptSpec::Kind>> expected = {
-        {0, PromptSpec::Confirm}, {0, PromptSpec::PickMode}, {1, PromptSpec::Confirm},
-        {1, PromptSpec::PickMode}, {2, PromptSpec::Confirm}, {2, PromptSpec::PickMode}};
+    const QList<std::pair<int, PromptSpec::Kind>> expected = {{0, PromptSpec::Confirm}, {0, PromptSpec::PickMode},
+                                                              {1, PromptSpec::Confirm}, {1, PromptSpec::PickMode},
+                                                              {2, PromptSpec::Confirm}, {2, PromptSpec::PickMode}};
     int asked = 0;
     while (const PendingResolve *prompt = game->getPendingResolve()) {
         ASSERT_LT(asked, expected.size());

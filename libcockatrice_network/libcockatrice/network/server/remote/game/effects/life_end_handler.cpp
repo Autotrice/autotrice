@@ -528,8 +528,12 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("LosesGame"), QStringLiteral("WinsGame"),      QStringLiteral("GameDrawn"),
-                QStringLiteral("SetLife"),   QStringLiteral("Poison"),        QStringLiteral("ExchangeLife"),
+        return {QStringLiteral("LosesGame"),
+                QStringLiteral("WinsGame"),
+                QStringLiteral("GameDrawn"),
+                QStringLiteral("SetLife"),
+                QStringLiteral("Poison"),
+                QStringLiteral("ExchangeLife"),
                 QStringLiteral("ExchangeLifeVariant")};
     }
 

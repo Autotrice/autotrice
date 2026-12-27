@@ -10,9 +10,9 @@
 // links and earlier replacement bodies of the chain already took off a library is read from the ledger and
 // EffectPlanContext::chainUse, so the draw check sees the hand and library they leave.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "../defined_resolver.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -151,7 +151,9 @@ public:
         return {};
     }
 
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override {}
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
 
 private:
     static bool drawsAbstainers(const rules::ScriptAbility &link)
@@ -174,8 +176,8 @@ private:
     {
         const rules::ScriptAbility &link;
         const EffectPlanContext &ctx;
-        bool remember = false; ///< RememberDrawn$: the cards that are really drawn are remembered
-        bool reveal = false;   ///< DRAW-REVEAL: the drawn cards are shown to everyone
+        bool remember = false;                   ///< RememberDrawn$: the cards that are really drawn are remembered
+        bool reveal = false;                     ///< DRAW-REVEAL: the drawn cards are shown to everyone
         QHash<const Server_Player *, int> taken; ///< cards each library has given up, as planned by this link
         QSet<const Server_Player *> ownTouched;
         QSet<const Server_Player *> &touched; ///< libraries a planned body may have changed, earlier links included
@@ -240,7 +242,8 @@ private:
                 if (ctx.libraryBodyRan) {
                     ctx.libraryBodyRan->insert(p);
                 }
-                const rules::CardFace *bodyFace = ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
+                const rules::CardFace *bodyFace =
+                    ctx.library ? serverrules::faceOf(*ctx.library, outcome.body) : nullptr;
                 static const QRegularExpression otherPlayers(QStringLiteral("\\b(Opponent|Player)\\b"));
                 for (const QString &svar : bodyFace ? bodyFace->svars.values() : QList<QString>()) {
                     if (!svar.contains(otherPlayers)) {
@@ -301,7 +304,8 @@ private:
             may.kind = PromptSpec::Confirm;
             may.responderId = p->getPlayerId();
             may.text = QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(ctx.spell));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList mayKeys;
             if (!ctx.ask(may, mayKeys)) {
                 result = {}; // the resolver reports the question and plans again with the answer
@@ -431,9 +435,9 @@ private:
         }
         for (const Drawer &drawer : drawers) {
             if (drawer.plain) {
-                out.effects.append(std::make_shared<RememberedDrawEffect>(
-                    QList<Server_Player *>{drawer.who}, QList<int>{drawer.draws}, QList<int>{drawer.loseLife},
-                    st.reveal));
+                out.effects.append(std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{drawer.who},
+                                                                          QList<int>{drawer.draws},
+                                                                          QList<int>{drawer.loseLife}, st.reveal));
                 continue;
             }
             out.effects.append(drawer.effects);
