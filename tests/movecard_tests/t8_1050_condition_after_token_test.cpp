@@ -40,12 +40,12 @@ const char *kScripts[][2] = {
      "SVar:DBSet:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | ConditionSVarCompare$ GE3 | "
      "SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Count$RememberedSize\n"},
-    {"drawgate",
-     "Name:Test Drawgate\nManaCost:no cost\nTypes:Artifact\n"
-     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
-     "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBDraw\n"
-     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBRem\n"
-     "SVar:DBRem:DB$ Sacrifice | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | SacValid$ Self | Optional$ True\n"},
+    {"drawgate", "Name:Test Drawgate\nManaCost:no cost\nTypes:Artifact\n"
+                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+                 "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_spirit | SubAbility$ DBDraw\n"
+                 "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBRem\n"
+                 "SVar:DBRem:DB$ Sacrifice | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | SacValid$ Self | "
+                 "Optional$ True\n"},
     {"uprising",
      "Name:Test Uprising\nManaCost:2 R R\nTypes:Enchantment\n"
      "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"

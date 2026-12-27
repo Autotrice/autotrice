@@ -849,8 +849,8 @@ struct LinkGate
                                out.defined.kind == DefinedSpec::Kind::Targeted &&
                                !link.has(QStringLiteral("ValidTgts"));
         {
-            // `Card.Self+counters_GE3_X` counts the source alone. Its reads still carry Members, so a Token link conflicts
-            // (conflicts() counts tokens); selfOnly only picks the refusal label.
+            // `Card.Self+counters_GE3_X` counts the source alone. Its reads still carry Members, so a Token link
+            // conflicts (conflicts() counts tokens); selfOnly only picks the refusal label.
             static const QRegularExpression selfOnly(QStringLiteral("^[A-Za-z]+\\.Self(\\+[^,]*)?$"));
             out.reads.selfOnly = out.onBattlefield && !notPresent && !link.has(QStringLiteral("ConditionDefined")) &&
                                  !link.has(QStringLiteral("ConditionZone")) &&
