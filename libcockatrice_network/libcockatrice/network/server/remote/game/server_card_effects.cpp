@@ -13799,6 +13799,40 @@ QString runResolveSegment(SegmentContext &seg,
                 step.effect = effect;
                 steps.append(step);
             }
+            if (!plan.steps.isEmpty()) {
+                // B2: the steps a handler plans carry the link's guard and late amount, like a built-in step.
+                guardedeffect::Reader stepGuard;
+                if (guardCheckSvar || guardGate) {
+                    stepGuard = sharedGuard;
+                } else if (boundStep || (rememberBound && guardedeffect::reflexiveRememberedGate(link, &face.svars))) {
+                    stepGuard = guardedeffect::boundReader(rememberBound);
+                }
+                guardedeffect::AmountReader stepLate;
+                if (stepGuard) {
+                    int sign = 1;
+                    const QString amountKey = guardedeffect::lateAmountKey(api, sign);
+                    const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
+                    bool literal = false;
+                    amountText.toInt(&literal);
+                    if (!amountText.isEmpty() && !literal &&
+                        guardedeffect::earlierLinkWrites(supportedLinks, linkIndex)) {
+                        stepLate = guardedeffect::amountReader(
+                            link, amountKey, amountKey == QLatin1String("NumCards") ? QStringLiteral("1") : QString(),
+                            sign, handlerContext);
+                    }
+                }
+                for (Step step : std::as_const(plan.steps)) {
+                    if (stepGuard) {
+                        step.guard = stepGuard;
+                        step.guardLabel = QStringLiteral("the %1 step").arg(api);
+                        if (stepLate && (step.kind == Step::Draw || step.kind == Step::Life ||
+                                         step.kind == Step::Mill || step.kind == Step::NamedCounter)) {
+                            step.lateAmount = stepLate;
+                        }
+                    }
+                    steps.append(step);
+                }
+            }
             if (plan.counts) {
                 ++supportedEffects;
             }
@@ -14514,8 +14548,7 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(umbraSteps);
             steps.append(step);
             ++supportedEffects;
-        } else if (((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) ||
-                   (api == QLatin1String("Destroy") && !targeted)) {
+        } else if (api == QLatin1String("Destroy")) {
             QList<Target> subjects = allTargets;
             if (!targeted) {
                 // DEFINED-S1: the permanent(s) come from Defined$ instead of an arrow.
@@ -14563,15 +14596,6 @@ QString runResolveSegment(SegmentContext &seg,
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = api == QLatin1String("Destroy"); // #2269
             step.causerId = caster ? caster->getPlayerId() : -1;
-            if (api == QLatin1String("ChangeZone")) {
-                step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
-                if (step.destination.isEmpty()) {
-                    return QStringLiteral("ChangeZone to %1 is not resolved by the server yet")
-                        .arg(link.param(QStringLiteral("Destination")));
-                }
-                // Forge's library positions: 0 is the top, -1 the bottom.
-                step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
-            }
             bool anyLeaves = false;
             const bool rememberDestroyedTargets =
                 api == QLatin1String("Destroy") &&
