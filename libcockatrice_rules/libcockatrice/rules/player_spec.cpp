@@ -15,11 +15,12 @@ namespace
 /// words (`Targeted & You`) belong to their own slice - and a part no reader knows refuses the whole value.
 bool parseCombinedForm(const QString &form, PlayerSpec &spec)
 {
-    if (!form.contains(QLatin1String(" & "))) {
+    const QStringList pieces = PlayerSpec::joinedParts(form);
+    if (pieces.isEmpty()) {
         return false;
     }
     QList<PlayerSpec> parts;
-    for (const QString &piece : form.split(QLatin1String(" & "))) {
+    for (const QString &piece : pieces) {
         const PlayerSpec part = PlayerSpec::parse(piece);
         if (part.kind == PlayerSpec::Kind::Unsupported || part.kind == PlayerSpec::Kind::Combined ||
             (part.kind != PlayerSpec::Kind::You && !part.usesTriggered())) {
@@ -479,6 +480,23 @@ bool PlayerSpec::isRememberedOpponentWord(const QString &value)
 {
     const QString f = value.trimmed();
     return f == QLatin1String("RememberedOwner.Opponent") || f == QLatin1String("RememberedController.Opponent");
+}
+
+QStringList PlayerSpec::joinedParts(const QString &value)
+{
+    const QString f = value.trimmed();
+    if (!f.contains(QLatin1String(" & "))) {
+        return {};
+    }
+    QStringList parts;
+    for (const QString &piece : f.split(QLatin1String(" & "))) {
+        const QString part = piece.trimmed();
+        if (part.isEmpty()) {
+            return {};
+        }
+        parts.append(part);
+    }
+    return parts;
 }
 
 PlayerSpec PlayerSpec::parse(const QString &value)
