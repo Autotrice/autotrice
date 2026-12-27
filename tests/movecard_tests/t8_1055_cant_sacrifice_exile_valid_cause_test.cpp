@@ -106,6 +106,8 @@ const char *kScripts[][2] = {
                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigExile\n"
                "SVar:TrigExile:DB$ ChangeZoneAll | ChangeType$ Creature.YouCtrl | Origin$ Battlefield | "
                "Destination$ Exile\n"},
+    {"selfmaker", "Name:Test Selfmaker\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ Token | TokenScript$ w_1_1_selfsac | TokenAmount$ 1\n"},
     {"spellsweep", "Name:Test Spell Sweep\nManaCost:2\nTypes:Sorcery\n"
                    "A:SP$ SacrificeAll | ValidCards$ Creature.YouCtrl\n"},
 };
@@ -116,8 +118,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler", "Test Spell Sweep"}) {
+    for (const char *name : {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler",
+                             "Test Spell Sweep", "Test Selfmaker"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -142,6 +144,19 @@ protected:
         }
         server.library.addTokenScript(
             "w_1_1_test", "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n");
+        server.library.addTokenScript(
+            "w_1_1_selfsac",
+            "Name:Test Selfsac Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\n"
+            "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigMake\n"
+            "SVar:TrigMake:DB$ Token | TokenScript$ w_1_1_test | TokenAmount$ 1 | SubAbility$ DBSac\n"
+            "SVar:DBSac:DB$ Sacrifice | Defined$ Self\n"
+            "Oracle:\n");
+        server.library.addScript(
+            "selfsac_token",
+            "Name:Test Selfsac Token\nTypes:Creature Soldier\nPT:1/1\n"
+            "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigMake\n"
+            "SVar:TrigMake:DB$ Token | TokenScript$ w_1_1_test | TokenAmount$ 1 | SubAbility$ DBSac\n"
+            "SVar:DBSac:DB$ Sacrifice | Defined$ Self\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -331,6 +346,27 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredExileSkipsTokens)
     EXPECT_TRUE(onTable(players[0], token));
     EXPECT_FALSE(onTable(players[0], bear));
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1) << "only the bear";
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredSacrificeThisAfterABoardChangeSkipsTheToken)
+{
+    startGame();
+    put(players[0], "Test Master");
+    Server_Card *maker = put(players[0], "Test Selfmaker", ZoneNames::STACK);
+    GameEventStorage g0;
+    ASSERT_EQ(resolve(players[0], maker, g0), Response::RespOk) << noticeText(g0).toStdString();
+    Server_Card *selfToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        selfToken = c->getName() == "Test Selfsac Token" ? c : selfToken;
+    }
+    ASSERT_NE(selfToken, nullptr);
+    game->setActivePlayer(0);
+    game->setActivePhase(1); // upkeep
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    GameEventStorage ges;
+    resolve(players[0], stack.last(), ges);
+    EXPECT_TRUE(onTable(players[0], selfToken)) << "a triggered 'sacrifice this' can't take the token";
 }
 
 TEST_F(T81055CantSacrificeExileValidCauseTest, ASpellStillSacrificesTheToken)

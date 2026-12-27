@@ -14005,6 +14005,11 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else {
                 pickPlayers.append(caster->getPlayerId());
+                // A triggered ability can't make its controller sacrifice what a `ValidCause$ Triggered` static covers.
+                if (!serverrules::canSacrifice(sourcePermanent, false, caster, /*causeTriggered=*/true)) {
+                    return QStringLiteral("%1 can't be sacrificed by a triggered ability; resolve it by hand")
+                        .arg(nameOf(sourcePermanent));
+                }
                 // The same refusals a planned sacrifice gives, judged on the board as planning sees it.
                 if (leaving.contains(sourcePermanent) || plannedDamage.contains(sourcePermanent)) {
                     return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand")
