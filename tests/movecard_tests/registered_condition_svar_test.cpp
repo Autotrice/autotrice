@@ -482,26 +482,63 @@ protected:
         return made.value(0);
     }
 
-    /// The Court's upkeep trigger, aimed at the Relic, starts to resolve.
-    void courtUpkeep(bool monarch)
+    void setMonarch(int player)
+    {
+        GameEventStorage ges;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[player]->getPlayerId(), ges);
+    }
+
+    Server_Card *court() const
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == QLatin1String("Test Court")) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    Server_Card *relic() const
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == QLatin1String("Test Relic")) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// The Court's upkeep trigger, aimed at the Relic, starts to resolve. @p monarch: player 0 is the monarch as it
+    /// triggers; @p monarchAtResolve: as it resolves.
+    void courtUpkeep(bool monarch, bool monarchAtResolve)
     {
         startGame();
         ASSERT_NE(watcher("Test Court"), nullptr);
-        Server_Card *relic = watcher("Test Relic");
-        ASSERT_NE(relic, nullptr);
-        GameEventStorage ges;
-        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[monarch ? 0 : 1]->getPlayerId(), ges);
+        ASSERT_NE(watcher("Test Relic"), nullptr);
+        setMonarch(monarch ? 0 : 1);
+        ASSERT_NO_FATAL_FAILURE(resolveCourt(monarchAtResolve));
+    }
+
+    void courtUpkeep(bool monarch)
+    {
+        courtUpkeep(monarch, monarch);
+    }
+
+    void resolveCourt(bool monarchAtResolve)
+    {
         Server_Card *offer = upkeepOffer();
         ASSERT_NE(offer, nullptr);
+        ASSERT_NE(relic(), nullptr);
         Command_CreateArrow cmd;
         cmd.set_start_player_id(players[0]->getPlayerId());
         cmd.set_start_zone(ZoneNames::STACK);
         cmd.set_start_card_id(offer->getId());
         cmd.set_target_player_id(players[0]->getPlayerId());
         cmd.set_target_zone(ZoneNames::TABLE);
-        cmd.set_target_card_id(relic->getId());
+        cmd.set_target_card_id(relic()->getId());
         GameEventStorage arrowGes;
         ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, arrowGes), Response::RespOk);
+        setMonarch(monarchAtResolve ? 0 : 1);
         ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     }
 
@@ -623,6 +660,61 @@ TEST_F(RegisteredConditionTest, WithoutTheCrownTheCourtAsksOnlyAboutBecomingACop
     EXPECT_TRUE(offers(players[0]).isEmpty());
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, WithoutTheCrownTheCourtBecomesACopyAndUndoGivesItBack)
+{
+    ASSERT_NO_FATAL_FAILURE(courtUpkeep(false));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << question().toStdString();
+    ASSERT_NE(court(), nullptr);
+    EXPECT_EQ(court()->getCopyOf(), QString("Test Relic")) << uis[0]->reasons;
+    EXPECT_EQ(onTable("Test Relic"), 1) << "no token copy is made as well";
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(court()->getCopyOf().isEmpty());
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(RegisteredConditionTest, TheCourtThatBecameACopyKeepsItsUpkeepTrigger)
+{
+    ASSERT_NO_FATAL_FAILURE(courtUpkeep(false));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    ASSERT_EQ(court()->getCopyOf(), QString("Test Relic"));
+    // Player 0's next upkeep, now as the monarch: the kept trigger makes a token copy. The crown changes hands in
+    // between so that no end step draws for the monarch.
+    game->nextTurn(true);
+    setMonarch(0);
+    game->nextTurn(true);
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_NO_FATAL_FAILURE(resolveCourt(true));
+    EXPECT_TRUE(question().contains("CopyPermanent")) << question().toStdString() << uis[0]->reasons;
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(onTable("Test Relic"), 2);
+    EXPECT_EQ(court()->getCopyOf(), QString("Test Relic"));
+}
+
+TEST_F(RegisteredConditionTest, LosingTheCrownBeforeTheResolveMakesTheCourtACopy)
+{
+    ASSERT_NO_FATAL_FAILURE(courtUpkeep(true, false));
+    EXPECT_TRUE(question().contains("Clone")) << question().toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_EQ(court()->getCopyOf(), QString("Test Relic"));
+    EXPECT_EQ(onTable("Test Relic"), 1);
+}
+
+TEST_F(RegisteredConditionTest, TakingTheCrownBeforeTheResolveMakesATokenCopy)
+{
+    ASSERT_NO_FATAL_FAILURE(courtUpkeep(false, true));
+    EXPECT_TRUE(question().contains("CopyPermanent")) << question().toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(true), Response::RespOk) << uis[0]->reasons;
+    EXPECT_TRUE(court()->getCopyOf().isEmpty());
+    EXPECT_EQ(onTable("Test Relic"), 2);
 }
 
 TEST_F(RegisteredConditionTest, AConditionOnWhatAnEarlierPartReturnedIsStillAskedFirst)

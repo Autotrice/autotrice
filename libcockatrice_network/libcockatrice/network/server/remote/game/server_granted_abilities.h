@@ -171,7 +171,8 @@ struct GrantedTriggerSet
         const rules::CardFace *face = nullptr;
         QStringList svars; ///< the AddTrigger$ names, in script order (a `#T<n>` marker for a gained printed trigger)
         /// GRANTED-ABILITIES-REST: the trigger is a printed one of @c face, gained through `GainsTriggerAbsOf$`
-        /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card.
+        /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card. Also a
+        /// trigger a permanent kept when it became a copy (`GainThisAbility$`), printed on its own card.
         bool gained = false;
         const Server_Card *printedOn = nullptr; ///< the card the gained trigger is printed on
         /// The players the card that made the grant remembered (an Effect's, or the grantor card's own): what

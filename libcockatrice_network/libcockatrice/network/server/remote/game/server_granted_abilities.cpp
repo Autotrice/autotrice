@@ -662,6 +662,15 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    // GainThisAbility$: a permanent that became a copy "except it has this ability" keeps the trigger that made it one.
+    QList<rules::ScriptAbility> keptTriggers;
+    if (!card->getCopyOf().isEmpty()) {
+        for (const QString &item : card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (item.startsWith(QLatin1String("T:"))) {
+                keptTriggers.append(rules::ScriptAbility::parse(item.mid(2)));
+            }
+        }
+    }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
         // RING-TEMPTS: the Ring's level statics are not on the board, so the index doesn't know them.
@@ -669,7 +678,7 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         const Server_Player *owner = own ? qobject_cast<const Server_Player *>(own->getPlayer()) : nullptr;
         const bool ringGrant = card->isRingBearer() && owner && serverrules::ringLevelOf(owner) >= 2;
         if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !cache->anyGainedAbilities && !ringGrant &&
-            card->getGainedTriggers().isEmpty()) {
+            card->getGainedTriggers().isEmpty() && keptTriggers.isEmpty()) {
             return result;
         }
     }
@@ -714,6 +723,23 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
             const auto lookup = library.find(name); // the library keeps the script alive
             if (lookup.script && lookup.face >= 0 && lookup.face < lookup.script->faces.size()) {
                 result.lines.append({card, &lookup.script->faces.at(lookup.face), {svar}, true, nullptr});
+            }
+        }
+        // The kept trigger is a printed one of the permanent's own card, whose SVars hold its whole chain: the copied
+        // card's script has neither, so the offer is named after the permanent's own card.
+        const rules::CardScriptLibrary::Lookup own =
+            keptTriggers.isEmpty() ? rules::CardScriptLibrary::Lookup() : library.find(card->getName());
+        if (own) {
+            const int shown = own.script->faceIndex(card->getActiveFace());
+            const rules::CardFace &face = own.script->faces.at(shown >= 0 ? shown : qMax(0, own.face));
+            for (int i = 0; i < face.triggers.size(); ++i) {
+                const rules::ScriptAbility &printed = face.triggers.at(i);
+                for (const rules::ScriptAbility &kept : std::as_const(keptTriggers)) {
+                    if (kept.kind == printed.kind && kept.api == printed.api && kept.params == printed.params) {
+                        result.lines.append({card, &face, {QStringLiteral("#T%1").arg(i)}, true, nullptr});
+                        break;
+                    }
+                }
             }
         }
     }
