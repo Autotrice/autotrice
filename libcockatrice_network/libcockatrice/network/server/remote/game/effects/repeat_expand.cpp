@@ -364,23 +364,30 @@ QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
                                        const Server_Player *caster,
                                        bool afterCaster)
 {
-    QList<int> seats = game->getSeatOrder();
-    for (const Server_Player *p : each) {
-        if (!seats.contains(p->getPlayerId())) {
-            seats.append(p->getPlayerId()); // as nextTurn() does for a player without a seat
-        }
+    if (!game || !caster) {
+        return {};
     }
-    if (game->isTurnOrderReversed()) {
-        std::reverse(seats.begin(), seats.end());
+    const QList<int> seats = game->seatsFrom(caster->getPlayerId(), game->turnOrderStep());
+    if (seats.isEmpty()) {
+        return {};
     }
-    const qsizetype from = qMax(seats.indexOf(caster->getPlayerId()) + (afterCaster ? 1 : 0), qsizetype(0));
+    qsizetype from = 0;
+    if (seats.first() == caster->getPlayerId()) {
+        from = afterCaster ? 1 : 0;
+    }
     QList<Server_Player *> ordered;
     for (qsizetype i = 0; i < seats.size(); ++i) {
-        const int id = seats[(from + i) % seats.size()];
+        const int id = seats.at((from + i) % seats.size());
         for (Server_Player *p : each) {
-            if (p->getPlayerId() == id) {
+            if (p && p->getPlayerId() == id) {
                 ordered.append(p);
             }
+        }
+    }
+    // A player without a seat follows the seated ones, as nextTurn() does.
+    for (Server_Player *p : each) {
+        if (p && !ordered.contains(p)) {
+            ordered.append(p);
         }
     }
     return ordered;

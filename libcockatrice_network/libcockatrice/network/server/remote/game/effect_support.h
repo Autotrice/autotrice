@@ -1121,13 +1121,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
-/// The players of @p players still in the game, in seat order (`Server_Game::getSeatOrder()`, which a shuffle or a
-/// reseat changes while the player ids stay). A live player without a seat comes last, by id, as in nextTurn().
-/// A reversed turn order doesn't change where players sit, so it isn't read here.
-QList<Server_Player *> playersInSeatOrder(const Server_Game *game, const QList<Server_Player *> &players);
-
-/// The seat after @p caster's in `Server_Game::getSeatOrder()` among @p players (conceded seats skipped), the player
-/// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
+/// The player `ControlledBy NextOpponentToYourLeft` names: the seat to @p caster's left in
+/// `Server_Game::seatsFrom`, skipping players who have left; -1 for a table of one or an unreadable seat order.
+/// @p players is kept for the existing callers; the game's seat order is authoritative.
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a

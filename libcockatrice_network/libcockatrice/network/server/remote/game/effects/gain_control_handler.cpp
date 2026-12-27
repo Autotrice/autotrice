@@ -681,20 +681,29 @@ public:
         if (!massTake && !spec.toOwner && !spec.randomPlayer && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
-        QList<Server_Player *> seats = ctx.players;
-        if (!massTake && !spec.toOwner && !spec.randomPlayer) {
-            seats = effectsupport::playersInSeatOrder(ctx.game, ctx.players);
-        } else {
-            std::sort(seats.begin(), seats.end(), [](const Server_Player *a, const Server_Player *b) {
-                return a->getPlayerId() < b->getPlayerId();
-            });
+        const QList<int> seatIds = ctx.game ? ctx.game->liveSeatOrder() : QList<int>();
+        if (seatIds.isEmpty()) {
+            return QStringLiteral("can't read the seat order; change control by hand");
+        }
+        QList<Server_Player *> seats;
+        seats.reserve(seatIds.size());
+        for (int id : seatIds) {
+            for (Server_Player *player : ctx.players) {
+                if (player && player->getPlayerId() == id) {
+                    seats.append(player);
+                    break;
+                }
+            }
         }
         // The taker sits on the side opposite the chosen direction: Left (step +1) takes from the seat before the
         // holder, Right (step -1) from the seat after it (ControlGainVariantEffect). `size - step` is that seat offset.
-        const int towardTaker =
-            massTake || spec.randomPlayer ? 0
-            : !spec.toOwner ? int(seats.size()) - serverrules::chosenDirectionSeatStep(*ctx.remembered->chosenRight)
-                            : int(seats.size()) - 1;
+        int chosenStep = Server_Game::SEAT_STEP_LEFT;
+        if (!massTake && !spec.toOwner && !spec.randomPlayer) {
+            chosenStep = *ctx.remembered->chosenRight ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
+        }
+        const int towardTaker = massTake || spec.randomPlayer ? 0
+                                : !spec.toOwner          ? int(seats.size()) - chosenStep
+                                                         : int(seats.size()) - 1;
         // `ChangeController$ Random`: the draw is among the players still in the game.
         QList<Server_Player *> randomSeats;
         for (Server_Player *seat : seats) {
