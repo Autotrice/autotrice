@@ -658,8 +658,21 @@ void offerTriggers(Server_Game *game,
     // The ability-cost-paid event exists only for the spent-mana triggers above; no other trigger judges it.
     QList<TriggerEvent> judgedEvents;
     for (const TriggerEvent &event : allEvents) {
-        if (!event.abilityPaidEvent) {
-            judgedEvents.append(event);
+        if (event.abilityPaidEvent) {
+            continue;
+        }
+        judgedEvents.append(event);
+        if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || !event.originZone.isEmpty()) {
+            continue;
+        }
+        // Created tokens: they were noted before their enters replacements ran and before the statics covered them. One
+        // that is gone already stays as it was when it entered.
+        for (ZoneBatchCard &entry : judgedEvents.last().batch) {
+            const auto *token = qobject_cast<const Server_Card *>(entry.card.data());
+            if (token && token->getZone() && token->getZone()->getName() == ZoneNames::TABLE &&
+                token->getZoneChanges() == entry.zoneChanges) {
+                entry.facts = serverrules::factsOf(*library, token, true);
+            }
         }
     }
     const QList<TriggerEvent> &rawEvents = judgedEvents;

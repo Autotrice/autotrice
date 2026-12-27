@@ -654,12 +654,14 @@ bool finishPayBefore(Server_Game *game,
         creaturedamage::moveZeroToughness(game, library, leaving, record, ges, controller->getPlayerId());
         const QList<TriggerEvent> events = game->takeTriggerEvents();
         QList<TriggerEvent> kept;
-        for (const TriggerEvent &event : events) {
-            bool mentions = event.subject == card;
-            for (const ZoneBatchCard &batchCard : event.batch) {
-                mentions = mentions || batchCard.cardKey == quintptr(card);
+        for (TriggerEvent event : events) {
+            if (event.subject == card) {
+                continue;
             }
-            if (!mentions) {
+            // The other cards of a batch still moved (two tokens made together, one of them not paid for).
+            const bool wasBatch = !event.batch.isEmpty();
+            event.batch.removeIf([card](const ZoneBatchCard &entry) { return entry.cardKey == quintptr(card); });
+            if (!wasBatch || !event.batch.isEmpty()) {
                 kept.append(event);
             }
         }
