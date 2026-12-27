@@ -488,6 +488,33 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 continue;
             }
         }
+        // `Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ N | AddToughness$ M` ("Equipped creature gets
+        // +N/+M"): the granted Equipment's own pump, read from the buff by the P/T pass with the holder as the line's
+        // source. Only plain integers on the permanent it is attached to are read; a gate, a count, another key or
+        // another selector stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Equipped") &&
+            (line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness")))) {
+            bool plain = true;
+            for (const auto &param : line.params) {
+                const QString &key = param.first;
+                if (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
+                    bool ok = false;
+                    param.second.trimmed().toInt(&ok);
+                    plain = plain && ok;
+                } else if (key == QLatin1String("Affected")) {
+                    plain = plain && param.second.trimmed() == QLatin1String("Creature");
+                } else if (!isIgnoredParam(key) && key != QLatin1String("AffectedDefined")) {
+                    plain = false;
+                }
+            }
+            if (plain) {
+                if (!spec.statics.contains(name)) {
+                    spec.statics.append(name);
+                }
+                continue;
+            }
+        }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
@@ -1279,12 +1306,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         }
     }
 
-    // A keyword or activated-ability grant on the same line is one effect with the removal: the removal applies
-    // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
-    // and static abilities granted by the same line would have to outlast the removal through another reader, and a
-    // leaving replacement would contradict it: those stay manual.
-    if (spec.removeAllAbilities &&
-        (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
+    // A keyword, activated-ability or static grant on the same line is one effect with the removal: the removal applies
+    // first and the grant after it (grantedSurvives reads the buff as the same line), so all ride the buff; each
+    // buff reader passes the buff's removeAllAbilities. Triggers granted by the same line would have to outlast the
+    // removal through another reader, and a leaving replacement would contradict it: those stay manual.
+    if (spec.removeAllAbilities && (!spec.triggers.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 

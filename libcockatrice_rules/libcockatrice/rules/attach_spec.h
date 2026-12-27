@@ -140,6 +140,9 @@ struct AttachSpec
 
     /// ATT-S3: an Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
     /// ValidTgts$ <valid or Creature.YouCtrl> | SorcerySpeed$ True`, so the ordinary ability machinery can run it.
+    /// The `AB$ Attach` line an Equip stands for; equipAsAbility parses it. A keyword granted by a buff has no face
+    /// to hold it, so the server stores this text in a synthesized one.
+    static QString equipAbilityLine(const Equip &equip);
     static ScriptAbility equipAsAbility(const Equip &equip);
 
     /// The activated ability numbered @p index on @p face. Numbers below face.abilities.size() are the `A:`

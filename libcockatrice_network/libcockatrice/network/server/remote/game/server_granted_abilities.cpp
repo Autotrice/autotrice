@@ -14,6 +14,7 @@
 #include <QMap>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -240,7 +241,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
                             buff.keptOnZoneChanges != receiver->getZoneChanges())) {
                 continue;
             }
-            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
             if (survival == GrantedSurvival::Lost) {
                 continue;
             }
@@ -439,7 +440,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                         continue;
                     }
                     const AbilityLoss loss = abilityLossOf(game, library, holder);
-                    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
                     if (survival == GrantedSurvival::Lost) {
                         continue;
                     }
@@ -906,9 +907,14 @@ const rules::CardFace *grantedKeywordFace(const QString &keyword)
     }
     const int colon = keyword.indexOf(QLatin1Char(':'));
     QMap<QString, QString> svars;
-    const QString line =
-        colon > 0 ? rules::graveyardKeywordAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed(), &svars)
-                  : QString();
+    QString line = colon > 0
+                       ? rules::graveyardKeywordAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed(), &svars)
+                       : QString();
+    // A granted Equip: the same `AB$ Attach` line a printed Equip is activated as, when it is one the server plays.
+    rules::AttachSpec::Equip equip;
+    if (line.isEmpty() && rules::AttachSpec::parseEquip(keyword, equip) && equip.isSupported()) {
+        line = rules::AttachSpec::equipAbilityLine(equip);
+    }
     if (line.isEmpty()) {
         return nullptr;
     }
@@ -1015,6 +1021,38 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             }
             result.append({card, face, kGrantedKeywordSvar, QStringLiteral("K:%1").arg(keyword),
                            rules::grantedAbilityLine(*face, kGrantedKeywordSvar)});
+        }
+    }
+    // GRANTED-EQUIP: a permanent buff that gave this permanent `Equip:<cost>` (The Irencrag's Everflame). The keyword
+    // has no printed face to read it from, so a synthesized face holds the same `AB$ Attach` line a printed Equip is
+    // activated as. The buff is the grant: it is game state, ends with its duration, and is undone with the resolve. A
+    // removal of abilities that is newer than the grant takes the Equip with it (CR 613.1f).
+    if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addKeywords.isEmpty() || buff.targetCardId != card->getId() ||
+                buff.targetPlayerId != zone->getPlayer()->getPlayerId() ||
+                grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {
+                continue;
+            }
+            for (const QString &keyword : buff.addKeywords) {
+                if (!keyword.startsWith(QLatin1String("Equip:"))) {
+                    continue;
+                }
+                const rules::CardFace *face = grantedKeywordFace(keyword);
+                if (!face) {
+                    continue;
+                }
+                const QString key =
+                    QStringLiteral("KB:%1:%2:%3").arg(buff.targetPlayerId).arg(buff.targetCardId).arg(keyword);
+                bool seen = false;
+                for (const GrantedActivatedAbility &have : result) {
+                    seen = seen || have.key == key;
+                }
+                const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, kGrantedKeywordSvar);
+                if (!seen && activationGateHolds(walk, card, *face, ability)) {
+                    result.append({card, face, kGrantedKeywordSvar, key, ability});
+                }
+            }
         }
     }
     // EFFECT-ABILITIES: an Effect's `Abilities$`, carried by the emblem card it made. The key names the effect, so
