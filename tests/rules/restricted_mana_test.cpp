@@ -450,6 +450,19 @@ TEST(ManaProvenance, SpendingEveryTreasureManaIsExact)
     EXPECT_TRUE(ledger.provenance().isEmpty());
 }
 
+TEST(ManaProvenance, FloatingManaKeepsItsSpentTriggerSvar)
+{
+    RestrictedMana ledger;
+    ProvenanceLot lot = lotOf(2, 1, 0, 7);
+    lot.spentSvar = QStringLiteral("TrigSpent");
+    ledger.addProvenance(lot); // tapped before the payment, so it floats
+    SpentProvenance out;
+    ledger.takeProvenance(poolOf(2, 1), poolOf(2, 1), {}, out);
+    ASSERT_EQ(out.sources.size(), 1);
+    EXPECT_EQ(out.sources.first().spentSvar, QStringLiteral("TrigSpent"));
+    EXPECT_EQ(out.sources.first().low, 1);
+}
+
 TEST(ManaProvenance, ManaTappedForThePaymentIsCountedFirst)
 {
     RestrictedMana ledger;
