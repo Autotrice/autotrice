@@ -109,12 +109,18 @@ const char *kScripts[][2] = {
               "ConditionSVarCompare$ GE2\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"modalhero", "Name:Test Masked Hero\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+                  "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Unmasked Hero\nManaCost:2 G\n"
+                  "Types:Creature Spider\nPT:3/3\n"},
     {"kamigawa", "Name:Test Budoka\nManaCost:1 G\nTypes:Creature Human Monk\nPT:1/1\n"
                  "AlternateMode:Flip\n\nALTERNATE\n\nName:Test Budoka Awake\nTypes:Creature Spirit\nPT:3/3\n"},
     {"massturn", "Name:Test Mass Turn\nManaCost:1 G\nTypes:Instant\n"
                  "A:SP$ SetState | Defined$ Valid Creature.Human | Mode$ Transform\n"},
     {"incturn", "Name:Test Incubator Turn\nManaCost:1 G\nTypes:Instant\n"
                 "A:SP$ SetState | Defined$ Valid Incubator.token+YouCtrl | Mode$ Transform\n"},
+    {"inczap", "Name:Test Incubator Zap\nManaCost:1 G\nTypes:Instant\n"
+               "A:SP$ SetState | ValidTgts$ Incubator.token+YouCtrl | Mode$ Transform | SubAbility$ DBDouble\n"
+               "SVar:DBDouble:DB$ MultiplyCounter | Defined$ Targeted | CounterType$ P1P1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"meldleft", "Name:Test Meld Left\nManaCost:3\nTypes:Creature Angel\nPT:4/3\n"
                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
@@ -164,10 +170,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
-          "Test Cond Spell", "Test Gated Turn", "Test Mass Turn", "Test Incubator Turn", "Test Villager", "Test Budoka",
-          "Test Bear", "Test Meld Left", "Test Meld Right", "Test Odd Half", "Test Faceless Half",
-          "Test Creature Alpha", "Test Creature Charlie"}) {
+         {"Test Turner",         "Test Turn Spell",    "Test Chain Zap",      "Test Flip Spell",
+          "Test Face Up Spell",  "Test Cond Spell",    "Test Gated Turn",     "Test Mass Turn",
+          "Test Incubator Turn", "Test Incubator Zap", "Test Masked Hero",    "Test Villager",
+          "Test Budoka",         "Test Bear",          "Test Meld Left",      "Test Meld Right",
+          "Test Odd Half",       "Test Faceless Half", "Test Creature Alpha", "Test Creature Charlie"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -408,6 +415,17 @@ TEST_F(SetStateTest, ATargetedTransformTurnsTheOtherFaceAndBack)
     EXPECT_EQ(villager->getActiveFace(), QString());
 }
 
+TEST_F(SetStateTest, ATargetedTransformTurnsAModalDoubleFacedCardAndBack)
+{
+    startGame();
+    Server_Card *hero = put(players[1], "Test Masked Hero", ZoneNames::TABLE);
+    ASSERT_NE(hero, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Turn Spell", hero), Response::RespOk);
+    EXPECT_EQ(hero->getActiveFace(), "Test Unmasked Hero");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(hero->getActiveFace(), QString());
+}
+
 TEST_F(SetStateTest, AFlipTurnsOnlyOneWay)
 {
     startGame();
@@ -490,6 +508,21 @@ TEST_F(SetStateTest, AValidSelectorSetTransformsATokenMadeFromADoubleFacedTokenS
     spell = put(players[0], "Test Incubator Turn", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(own->getActiveFace(), "Phyrexian Token");
+}
+
+TEST_F(SetStateTest, ATargetedTransformOfAnIncubatorTokenTurnsItAndDoublesItsCounters)
+{
+    startGame();
+    Server_Card *own = put(players[0], "Test Villager", ZoneNames::TABLE);
+    own->setDestroyOnZoneChange(true);
+    own->setTokenScript(QStringLiteral("c_0_0_incubator"));
+    ASSERT_TRUE(own->setCounterByType(QStringLiteral("+1/+1"), 2));
+    ASSERT_EQ(castAt(players[0], "Test Incubator Zap", own), Response::RespOk);
+    EXPECT_EQ(own->getActiveFace(), "Phyrexian Token");
+    EXPECT_EQ(own->getCounter(own->counterIdForType(QStringLiteral("+1/+1"))), 4);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(own->getActiveFace(), QString());
+    EXPECT_EQ(own->getCounter(own->counterIdForType(QStringLiteral("+1/+1"))), 2);
 }
 
 TEST_F(SetStateTest, ACountGateRunsOrSkipsTheTransform)
