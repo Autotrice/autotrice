@@ -7226,3 +7226,39 @@ bool budgetPromptByManaValue(PromptSpec &prompt,
 }
 
 } // namespace effectsupport
+
+namespace effecthandlers
+{
+
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps)
+{
+    if (delta <= 0) {
+        return;
+    }
+    const int before = card->getCounter(card->counterIdForType(counterType));
+    bool changed = false;
+    if (undoSteps) {
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        changed = mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
+                                                 before + delta, &step);
+        if (changed) {
+            undoSteps->append(step);
+        }
+    } else {
+        changed =
+            mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta);
+    }
+    if (changed && controller->getGame()) {
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+    }
+}
+
+} // namespace effecthandlers

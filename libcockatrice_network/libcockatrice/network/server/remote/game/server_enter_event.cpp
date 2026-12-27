@@ -1189,37 +1189,6 @@ effectsupport::OrderResult<TapOrderState> runTapOrder(const TapOrderState &start
         [](const TapOrderLine &line) { return line.key; });
 }
 
-void addCounterDelta(GameEventStorage &ges,
-                     Server_Player *controller,
-                     Server_CardZone *table,
-                     Server_Card *card,
-                     const QString &counterType,
-                     int delta,
-                     QList<ResolveUndoStep> *undoSteps = nullptr)
-{
-    if (delta <= 0) {
-        return;
-    }
-    const int before = card->getCounter(card->counterIdForType(counterType));
-    if (undoSteps) {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = controller->getPlayerId();
-        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta,
-                                           &step)) {
-            undoSteps->append(step);
-            if (controller->getGame()) {
-                serverrules::invalidateActiveEvalCache(controller->getGame());
-            }
-        }
-    } else if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
-                                              before + delta)) {
-        if (controller->getGame()) {
-            serverrules::invalidateActiveEvalCache(controller->getGame());
-        }
-    }
-}
-
 /// S2a2: the amount a `PutCounter | ETB$ True` enter line puts, read from the count expressions against what the
 /// Effect knows: the cards it remembers and the number it was given (`SetChosenNumber$`).
 std::optional<int> enterCounterAmount(const serverrules::EffectReplacementSource &source,
@@ -4198,8 +4167,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             const int landing = effectsupport::replacedCounterCount(
                 library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
                 startLoyalty, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card,
-                            enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing, undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card,
+                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing,
+                                        undoSteps);
         }
     }
 
@@ -4422,7 +4392,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     plan.usedLines.insert(key);
                     const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
                                                                            baseAmount, controller, enteringSet);
-                    addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
                     applied = true;
                 }
                 if (applied) {
@@ -4481,7 +4451,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 const int amount =
                     effectsupport::replacedCounterCount(library, live, card, controller, spec.enterTapped.counterType,
                                                         spec.enterTapped.counterCount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, spec.enterTapped.counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType, amount,
+                                            undoSteps);
             }
         }
 
@@ -4531,7 +4502,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             for (const QString &counterType : read.counterTypes) {
                 const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
                                                                        baseAmount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
         };
@@ -5565,7 +5536,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     const int amount = effectsupport::replacedCounterCount(
                         library, serverrules::livePlayers(game), card, controller, type,
                         branch.param(QStringLiteral("CounterNum")).trimmed().toInt(), controller, enteringSet);
-                    addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 }
             }
         }
@@ -5584,7 +5555,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 const int amount = effectsupport::replacedCounterCount(
                     library, serverrules::livePlayers(game), card, controller, type,
                     revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 continue;
             }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
@@ -5646,7 +5617,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             const int amount =
                 effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,
                                                     devoured * dev.perCreature, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
         }
 
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);

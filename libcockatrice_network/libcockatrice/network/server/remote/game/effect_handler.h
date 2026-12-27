@@ -843,6 +843,18 @@ void completeDungeonIfDone(Server_Game *game,
                            const QString &tokenScript,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
+
+/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
+/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
+/// this does not check them or `blockingReplacer`. Nothing happens for @p delta <= 0. A change is recorded as one
+/// CardCounter step in @p undoSteps when given.
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps = nullptr);
 } // namespace effecthandlers
 
 #endif
