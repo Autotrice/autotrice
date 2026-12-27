@@ -3900,8 +3900,9 @@ QString CombatResolver::deal(Server_Player *dealer,
     };
     QMap<int, BodyPlan> bodies;
     {
-        LibraryLedger libraryLedger;            // R6: what the bodies planned so far mill from each library
-        QSet<const Server_Card *> chainHolders; // permanents with counters whose chain body is already planned
+        LibraryLedger libraryLedger;              // R6: what the bodies planned so far mill from each library
+        effecthandlers::ChainLibraryUse chainUse; // #4432: what the run-chain bodies planned so far draw and mill
+        QSet<const Server_Card *> chainHolders;   // permanents with counters whose chain body is already planned
         bool fogged = false;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             fogged = fogged || buff.combatFog;
@@ -3956,6 +3957,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 EffectPlanContext outer =
                     effectsupport::makePlanContext(game, library, nullptr, nullptr, nullptr, nullptr, players);
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
+                outer.libraryPlan = &libraryLedger;
+                outer.chainUse = &chainUse;
                 effecthandlers::DamageRedirectBodyPlan planned = effecthandlers::planDamageRedirectBody(
                     game, library, players, outer, hit.holder, controller->getPlayerId(), victim, victimCard,
                     a.amount(), true, source);

@@ -15,6 +15,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "library_ledger.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
 
@@ -902,7 +903,13 @@ void fillBodyDrawCheck(const ReplacementBodyRequest &request,
                        const Server_Player *p,
                        effectsupport::DrawCheckContext &dctx)
 {
-    const int planned = plannedDrawn ? int(plannedDrawn->value(p).size()) : 0;
+    const auto plannedFor = [&](const Server_Player *player) {
+        const int planned = plannedDrawn ? int(plannedDrawn->value(player).size()) : 0;
+        const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(player) : planned;
+        const int drawn = planned + use.drawn.value(player);
+        return effectsupport::PlannedDraws{drawn, -(takenBefore + use.drawn.value(player) + use.milled.value(player)),
+                                           drawn};
+    };
     if (request.usedReplacements) {
         dctx.usedReplacements = *request.usedReplacements;
     }
@@ -912,10 +919,15 @@ void fillBodyDrawCheck(const ReplacementBodyRequest &request,
         dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
     }
     dctx.bodyDepth = 1;
-    dctx.handSizeDelta = planned + use.drawn.value(p);
-    const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
-    dctx.librarySizeDelta = -(takenBefore + use.drawn.value(p) + use.milled.value(p));
-    dctx.drawnThisTurnDelta = planned + use.drawn.value(p);
+    const effectsupport::PlannedDraws own = plannedFor(p);
+    dctx.handSizeDelta = own.hand;
+    dctx.librarySizeDelta = own.library;
+    dctx.drawnThisTurnDelta = own.drawnThisTurn;
+    for (const Server_Player *other : request.outer.players) {
+        if (other != p) {
+            dctx.others.insert(other, plannedFor(other));
+        }
+    }
     // The body runs in place of another event, so whether this is a player's first draw of the draw step, or what
     // their hand holds when it happens, is not read from the board.
     dctx.assumeUnknownDrawStep = true;
@@ -2123,7 +2135,8 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                          Server_Player *drawer,
                          const effectsupport::DrawReplacementPlan &plan,
                          const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
-                         QList<std::shared_ptr<PlannedEffect>> &out)
+                         QList<std::shared_ptr<PlannedEffect>> &out,
+                         const std::function<void(Server_Player *who, int amount)> &noteDraw)
 {
     const auto refuseDraw = [&](const QString &name, const QString &reason) {
         gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), name, {}, QStringLiteral("Draw"), reason,
@@ -2143,6 +2156,15 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
     // resolve when the resolver keeps one).
     ChainLibraryUse ownChainUse;
     ChainLibraryUse &chainUse = ctx.chainUse ? *ctx.chainUse : ownChainUse;
+    // A plain draw, counted once (#4432): a later body's Draw link sees its cards gone either way.
+    const auto addDraw = [&](Server_Player *who, int amount) {
+        planned.append(makeDraw(who, amount));
+        if (noteDraw) {
+            noteDraw(who, amount);
+        } else {
+            chainUse.drawn[who] += amount;
+        }
+    };
     // C1-10: a Dig body reads the real top of the library, so it is only allowed when nothing else (another link of the
     // resolve, or an outcome before or after it in this plan) draws from or changes a library.
     bool libraryUsed = ctx.libraryChangedBefore;
@@ -2162,9 +2184,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                 return {};
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
-                const int draws = std::max(1, outcome.replacedDraws);
-                planned.append(makeDraw(drawer, draws));
-                chainUse.drawn[drawer] += draws;
+                addDraw(drawer, std::max(1, outcome.replacedDraws));
                 libraryUsed = true;
             }
             continue;
@@ -2177,8 +2197,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                                                      "draw by hand"));
             }
             if (outcome.draws > 0) {
-                planned.append(makeDraw(who, outcome.draws));
-                chainUse.drawn[who] += outcome.draws; // #2054: a later body's Draw link sees these cards gone
+                addDraw(who, outcome.draws);
             }
             continue;
         }
@@ -2211,8 +2230,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                 return {}; // the resolver reports the question
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
-                planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
-                chainUse.drawn[drawer] += std::max(1, outcome.replacedDraws);
+                addDraw(drawer, std::max(1, outcome.replacedDraws));
                 libraryUsed = true;
                 continue;
             }
@@ -2224,6 +2242,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         request.enforceAllowList = false; // planDrawReplacement already checked the body against the allow-list
         request.lineIndex = lineHeld ? -1 : outcome.lineIndex;
         request.chainUse = &chainUse;
+        request.libraryTakenBefore = ctx.libraryPlan ? &ctx.libraryPlan->milledSoFar : nullptr;
         if (effectHeld) {
             // t8-832: the Effect's memory lives in its EffectStatic; seed it as the body's Remembered set and the
             // number it was given. The Effect is used up after the body, so the body's own tail link is left out.
@@ -2522,6 +2541,12 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     request.replacedSourceControllerId = sourceControllerId;
     request.replacedSourceCard = const_cast<Server_Card *>(matchingSource);
     request.combat = combat;
+    // The bodies of one resolve or combat step share what they take, so the second one starts below the first.
+    if (outer.chainUse) {
+        outer.chainUse->removedFrom = nullptr; // that note is one body's own
+        request.chainUse = outer.chainUse;
+    }
+    request.libraryTakenBefore = outer.libraryPlan ? &outer.libraryPlan->milledSoFar : nullptr;
     if (victimCard) {
         request.seededRemembered = {const_cast<Server_Card *>(victimCard)};
     }

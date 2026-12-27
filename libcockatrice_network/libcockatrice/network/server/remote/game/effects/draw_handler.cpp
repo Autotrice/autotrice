@@ -8,7 +8,8 @@
 // draw runs the body's effects, a replaced draw remembers nothing, and a plain draw from a library a body may have
 // changed is refused when its cards are remembered, since the top of that library is no longer known. What earlier
 // links and earlier replacement bodies of the chain already took off a library is read from the ledger and
-// EffectPlanContext::chainUse, so the draw check sees the hand and library they leave.
+// EffectPlanContext::chainUse, so the draw check sees the hand and library they leave. A draw planned here is counted
+// once, by DrawState::noteDrawn: in the ledger, or in chainUse inside a body, where there is no ledger.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -179,7 +180,7 @@ private:
         const EffectPlanContext &ctx;
         bool remember = false;                   ///< RememberDrawn$: the cards that are really drawn are remembered
         bool reveal = false;                     ///< DRAW-REVEAL: the drawn cards are shown to everyone
-        QHash<const Server_Player *, int> taken; ///< cards each library has given up, as planned by this link
+        QHash<const Server_Player *, int> taken; ///< cards this link takes off each library, when no ledger counts them
         QSet<const Server_Player *> ownTouched;
         QSet<const Server_Player *> &touched; ///< libraries a planned body may have changed, earlier links included
 
@@ -197,27 +198,73 @@ private:
             return reason;
         }
 
-        /// A Draw planned inside a replacement body counts toward what the body's chain took from this library, so
-        /// the body's later links start below it.
-        void noteBodyDrawn(const Server_Player *who, int count) const
+        /// How many cards the plan already takes off the top of @p who's library.
+        int takenFrom(const Server_Player *who) const
         {
-            if (ctx.bodyDrawCheck && ctx.chainUse && count > 0) {
-                ctx.chainUse->drawn[who] += count;
+            return (ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0) + taken.value(who);
+        }
+
+        /// #4432: counts a planned draw, the only place that does. The ledger holds the resolver's own draws; inside
+        /// a replacement body there is none, and the draw counts toward what the body's chain took.
+        void noteDrawn(Server_Player *who, int count)
+        {
+            if (count <= 0) {
+                return;
+            }
+            if (ctx.libraryPlan) {
+                ctx.libraryPlan->noteDrawn(who, count); // EffectPlanContext::libraryTaken reads the ledger
+                return;
+            }
+            const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
+            const int size = deck ? int(deck->getCards().size()) : 0;
+            const int took = qMax(0, qMin(count, size - takenFrom(who)));
+            taken[who] += took;
+            if (ctx.chainUse) {
+                ctx.chainUse->drawn[who] += took;
             }
         }
 
-        void rememberDrawn(const Server_Player *who, int count)
+        /// A draw that runs as an effect: the resolver finds no Draw step for it when it counts what was asked for.
+        void noteEffectDraw(const Server_Player *who, int count) const
+        {
+            if (ctx.libraryPlan) {
+                ctx.libraryPlan->drawnByEffect[who] += count;
+            }
+        }
+
+        /// RememberDrawn$: remembers the cards a draw of @p count takes. Call it before noteDrawn(); @p ahead is how
+        /// many cards draws not noted yet take first.
+        void rememberDrawn(const Server_Player *who, int count, int ahead = 0) const
         {
             const Server_CardZone *deck = who->getZones().value(ZoneNames::DECK);
-            const int earlier = ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0;
-            const int start = earlier + taken.value(who);
+            const int start = takenFrom(who) + ahead;
             const int size = deck ? int(deck->getCards().size()) : 0;
             for (int i = start; i < qMin(size, start + count); ++i) {
                 ctx.remembered->cards.append(deck->getCards().at(i));
             }
-            const int took = qMax(0, qMin(count, size - start));
-            taken[who] += took;
-            noteBodyDrawn(who, took);
+        }
+
+        /// The draw check for @p who's next draw: what earlier links, and the cards replacement bodies planned earlier
+        /// draw and mill (#2054), take. They are still in the library, but count as drawn or gone.
+        effectsupport::DrawCheckContext checkFor(const Server_Player *who) const
+        {
+            const auto planned = [this](const Server_Player *player) {
+                return ctx.libraryPlan
+                           ? ctx.libraryPlan->checkFor(player, ctx.chainUse ? ctx.chainUse->drawn.value(player) : 0,
+                                                       ctx.chainUse ? ctx.chainUse->milled.value(player) : 0)
+                           : effectsupport::DrawCheckContext();
+            };
+            effectsupport::DrawCheckContext check = planned(who);
+            for (const Server_Player *other : ctx.players) {
+                if (other != who) {
+                    const effectsupport::DrawCheckContext each = planned(other);
+                    check.others.insert(other, {each.handSizeDelta, each.librarySizeDelta, each.drawnThisTurnDelta});
+                }
+            }
+            if (ctx.bodyDrawCheck) {
+                ctx.bodyDrawCheck(who, check); // a body's draw: its used lines and what the chain already took
+            }
+            return check;
         }
     };
 
@@ -246,6 +293,7 @@ private:
                 return answered;
             };
         }
+        QHash<const Server_Player *, int> ahead; // the draws of the outcomes before this one: noted further down
         for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
             const Server_Player *drawnFor = outcome.drawer ? outcome.drawer : p;
             if (outcome.body) {
@@ -265,23 +313,22 @@ private:
                     return st.refuse(QStringLiteral("a draw replacement changes this draw in a way the server "
                                                     "can't follow here; draw by hand"));
                 }
-                st.rememberDrawn(drawnFor, outcome.draws);
-            } else if (outcome.draws > 0) {
-                st.noteBodyDrawn(drawnFor, outcome.draws);
+                st.rememberDrawn(drawnFor, outcome.draws, ahead.value(drawnFor));
+                ahead[drawnFor] += outcome.draws;
             }
         }
         const bool reveal = st.reveal;
-        const bool remember = st.remember;
         const QString reason = effecthandlers::planDrawOutcomes(
             drawCtx, p, drawPlan,
-            [reveal, remember, &ctx](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
-                if (!remember && ctx.libraryPlan) {
-                    ctx.libraryPlan->noteDrawn(who, count);
-                }
+            [reveal](Server_Player *who, int count) -> std::shared_ptr<PlannedEffect> {
                 return std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{who}, QList<int>{count},
                                                               QList<int>{0}, reveal);
             },
-            drawer.effects);
+            drawer.effects,
+            [&st](Server_Player *who, int count) {
+                st.noteDrawn(who, count);
+                st.noteEffectDraw(who, count);
+            });
         pending = pending || *open;
         return reason;
     }
@@ -406,16 +453,7 @@ private:
             if (skips.at(i)) {
                 continue;
             }
-            // Earlier links' cards, and the cards replacement bodies planned earlier draw and mill (#2054), are still
-            // in the library here, but count as drawn or gone for this one.
-            effectsupport::DrawCheckContext check;
-            if (ctx.libraryPlan) {
-                check = ctx.libraryPlan->checkFor(p, ctx.chainUse ? ctx.chainUse->drawn.value(p) : 0,
-                                                  ctx.chainUse ? ctx.chainUse->milled.value(p) : 0);
-            }
-            if (ctx.bodyDrawCheck) {
-                ctx.bodyDrawCheck(p, check); // a body's draw: its used lines and what the chain already took
-            }
+            effectsupport::DrawCheckContext check = st.checkFor(p);
             check.isCycling = ctx.spell && ctx.spell->isOfferedTrigger() &&
                               ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                               ctx.spell->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
@@ -437,11 +475,8 @@ private:
                 }
                 if (st.remember) {
                     st.rememberDrawn(p, drawPlan.draws);
-                } else if (ctx.libraryPlan) {
-                    ctx.libraryPlan->noteDrawn(p, drawPlan.draws);
-                } else {
-                    st.noteBodyDrawn(p, drawPlan.draws);
                 }
+                st.noteDrawn(p, drawPlan.draws);
             } else {
                 anyBody = true;
                 drawer.plain = false;
@@ -476,6 +511,7 @@ private:
         }
         for (const Drawer &drawer : drawers) {
             if (drawer.plain) {
+                st.noteEffectDraw(drawer.who, drawer.draws);
                 out.effects.append(std::make_shared<RememberedDrawEffect>(QList<Server_Player *>{drawer.who},
                                                                           QList<int>{drawer.draws},
                                                                           QList<int>{drawer.loseLife}, st.reveal));

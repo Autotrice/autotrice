@@ -6,6 +6,7 @@
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
 
+#include <QHash>
 #include <QList>
 #include <QPair>
 #include <QSet>
@@ -1125,14 +1126,24 @@ inline size_t qHash(const ReplacementUse &u, size_t seed = 0) noexcept
     return qHashMulti(seed, quintptr(u.source), u.zoneChanges, u.lineIndex);
 }
 
+/// What a plan already changed for one player before a draw, while nothing has moved yet.
+struct PlannedDraws
+{
+    int hand = 0;          ///< change to the hand size
+    int library = 0;       ///< change to the library size (negative: cards taken)
+    int drawnThisTurn = 0; ///< draws planned
+};
+
 /// F2-8: extra context for planDrawReplacement when a draw runs after an in-flight hand/library change or from
 /// Cycling (CR 121.6, 614.11, 702.52).
 struct DrawCheckContext
 {
-    bool isCycling = false;             ///< true when the draw comes from a Cycling ability
-    int handSizeDelta = 0;              ///< change to the drawer's hand size already planned before this draw
-    int librarySizeDelta = 0;           ///< change to the drawer's library size already planned before this draw
-    int drawnThisTurnDelta = 0;         ///< draws already planned for the drawer this turn before this draw
+    bool isCycling = false;     ///< true when the draw comes from a Cycling ability
+    int handSizeDelta = 0;      ///< change to the drawer's hand size already planned before this draw
+    int librarySizeDelta = 0;   ///< change to the drawer's library size already planned before this draw
+    int drawnThisTurnDelta = 0; ///< draws already planned for the drawer this turn before this draw
+    /// #4432: the same three numbers for the other players, whose draw a body can turn this one into (Notion Thief).
+    QHash<const Server_Player *, PlannedDraws> others;
     bool assumeUnknownDrawStep = false; ///< true when earlier draws in the same resolve may have run in draw step
     /// C1-4, CR 614.5: replacement lines already applied to this event. A body that itself draws passes the incoming
     /// set plus the line it came from; a new draw instruction starts with an empty set.

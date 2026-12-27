@@ -66,7 +66,8 @@ struct ReplacementBodyRequest
     const QSet<effectsupport::ReplacementUse> *usedReplacements = nullptr;
     /// #2054: what earlier bodies of the same resolve drew and milled; the body adds its own. Null: this body alone.
     ChainLibraryUse *chainUse = nullptr;
-    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies).
+    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies,
+    /// whose cards are in @ref chainUse: a card is in one of the two, never in both).
     /// Null: EffectPlanContext::plannedDrawn stands in for it.
     const QHash<const Server_Player *, int> *libraryTakenBefore = nullptr;
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
@@ -124,11 +125,14 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
 /// empty string with what was planned so far, and the resolver reports the question.
 /// A Dig body is allowed only when EffectPlanContext::libraryChangedBefore / libraryTouchedLater are clear (the
 /// resolver fills them from the other links of the chain) and it is the only outcome that uses a library.
+/// @p noteDraw counts each plain draw where the caller keeps its draws (the ledger); without it they count in
+/// EffectPlanContext::chainUse. Never both, or a later draw sees the card gone twice (#4432).
 QString planDrawOutcomes(const EffectPlanContext &ctx,
                          Server_Player *drawer,
                          const effectsupport::DrawReplacementPlan &plan,
                          const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
-                         QList<std::shared_ptr<PlannedEffect>> &out);
+                         QList<std::shared_ptr<PlannedEffect>> &out,
+                         const std::function<void(Server_Player *who, int amount)> &noteDraw = {});
 
 /// S2b: what the DamageBodyLine of one damage event did when planned by planDamageRedirectBody.
 struct DamageRedirectBodyPlan

@@ -7311,11 +7311,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             nested.bodyDepth = ctx.bodyDepth + 1;
             nested.usedReplacements = ctx.usedReplacements;
             nested.usedReplacements.insert({c.card, c.card->getZoneChanges(), c.lineIndex});
-            const int extra = extraDrawn.value(who);
             const bool same = who == drawer;
-            nested.handSizeDelta = (same ? ctx.handSizeDelta : 0) + extra;
-            nested.librarySizeDelta = (same ? ctx.librarySizeDelta : 0) - extra;
-            nested.drawnThisTurnDelta = (same ? ctx.drawnThisTurnDelta : 0) + extra;
+            const auto plannedFor = [&](const Server_Player *player) {
+                PlannedDraws planned =
+                    player == drawer ? PlannedDraws{ctx.handSizeDelta, ctx.librarySizeDelta, ctx.drawnThisTurnDelta}
+                                     : ctx.others.value(player);
+                const int extra = extraDrawn.value(player);
+                planned.hand += extra;
+                planned.library -= extra;
+                planned.drawnThisTurn += extra;
+                return planned;
+            };
+            const PlannedDraws own = plannedFor(who);
+            nested.handSizeDelta = own.hand;
+            nested.librarySizeDelta = own.library;
+            nested.drawnThisTurnDelta = own.drawnThisTurn;
+            for (const Server_Player *player : players) {
+                if (player != who) {
+                    nested.others.insert(player, plannedFor(player));
+                }
+            }
             nested.assumeUnknownDrawStep = ctx.assumeUnknownDrawStep || !same;
             nested.assumeUnknownHand = ctx.assumeUnknownHand || !same;
             const DrawReplacementPlan sub = planDrawReplacement(game, library, who, amount, nested, bodies);
