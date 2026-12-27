@@ -21,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -103,7 +104,7 @@ const char *kScripts[][2] = {
     // granted a combat-damage trigger that sacrifices it and returns the remembered card tapped.
     {"baron",
      "Name:Test Baron\nManaCost:3 B\nTypes:Creature Vampire\nPT:3/3\n"
-     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other+YouCtrl | "
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other+!token+YouCtrl | "
      "TriggerZones$ Battlefield | Execute$ TrigToken\n"
      "SVar:TrigToken:AB$ Token | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | TokenRemembered$ ExiledCards | "
      "TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBAnimate\n"
@@ -114,12 +115,21 @@ const char *kScripts[][2] = {
      "SVar:TrigSac:DB$ Sacrifice | SubAbility$ DBReturn\n"
      "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | Tapped$ True | "
      "GainControl$ True\n"},
+    // Imprints a made token each time; a later resolve returns every token the permanent imprinted to its hand.
+    {"hoarder",
+     "Name:Test Hoarder\nManaCost:3\nTypes:Creature Vampire\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other+YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigToken\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True\n"
+     "A:AB$ Pump | Cost$ T | Defined$ Imprinted | NumAtt$ +1 | NumDef$ +1 | "
+     "SpellDescription$ Imprinted tokens get +1/+1.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Baron", "main");
+    deck.addCard("Test Hoarder", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -333,6 +343,20 @@ protected:
         return send(player, command);
     }
 
+    /// Activates ability @p index of @p card and resolves the ability token it puts on the stack.
+    Response::ResponseCode activateAndResolve(Server_Player *player, Server_Card *card, int index = 0)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(index);
+        const Response::ResponseCode code = send(player, command);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        return resolveCmd(player, zone(player, ZoneNames::STACK)->getCards().last());
+    }
+
     Response::ResponseCode answer(const QList<int> &picks)
     {
         const PendingResolve *pending = game->getPendingResolve();
@@ -528,4 +552,81 @@ TEST_F(AnimateImprintedTriggerTest, ASecondResolveDoesNotGrantTheEarlierTokenThe
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Goblin")), 2);
     ASSERT_EQ(attackAndDeal(first), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "the earlier token's trigger is offered once, not once per resolve";
+}
+
+// #4395: the second resolve's Animate acts only on the token it made; each token returns its own exiled card.
+TEST_F(AnimateImprintedTriggerTest, EachResolveGrantsOnlyItsOwnTokenTheTrigger)
+{
+    BARON_AND_DEAD_BEAR()
+    PAY_ONCE();
+    Server_Card *first = tokenOnTable();
+    ASSERT_NE(first, nullptr);
+    Server_Card *bear2 = place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], bear2, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    PAY_ONCE();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Goblin")), 2);
+    Server_Card *second = nullptr;
+    for (Server_Card *each : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (each->getName() == QLatin1String("Goblin") && each != first) {
+            second = each;
+        }
+    }
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(baron->getImprintedCards().size(), 2) << "the permanent still keeps both tokens";
+
+    ASSERT_EQ(attackAndDeal(first), Response::RespOk);
+    QList<Server_Card *> firstTriggers = offers(players[0]);
+    ASSERT_EQ(firstTriggers.size(), 1) << "the first token has the granted trigger once";
+    EXPECT_EQ(firstTriggers[0]->getOfferedTriggerSource(), first);
+    ASSERT_EQ(resolveCmd(players[0], firstTriggers[0]), Response::RespOk);
+    finish();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Goblin")), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1) << "its own card returns";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 1);
+
+    // Advance to player 0's next turn so the second token can attack in a fresh combat.
+    for (int i = 0; i < 3; ++i) {
+        game->nextTurn();
+    }
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(attackAndDeal(second), Response::RespOk);
+    QList<Server_Card *> secondTriggers = offers(players[0]);
+    ASSERT_EQ(secondTriggers.size(), 1) << "the second token got the granted trigger once";
+    EXPECT_EQ(secondTriggers[0]->getOfferedTriggerSource(), second);
+    ASSERT_EQ(resolveCmd(players[0], secondTriggers[0]), Response::RespOk);
+    finish();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Goblin")), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 2) << "both killed cards returned";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Test Bear")), 0);
+}
+
+// #4395: a later resolve that asks for every imprinted card still gets the permanent's full set.
+TEST_F(AnimateImprintedTriggerTest, ALaterResolveStillSeesEveryTokenThePermanentImprinted)
+{
+    startGame();
+    Server_Card *hoarder = place(players[0], QStringLiteral("Test Hoarder"), ZoneNames::TABLE);
+    ASSERT_NE(hoarder, nullptr);
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *bear = place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+        ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+        ASSERT_EQ(offers(players[0]).size(), 1);
+        ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+        finish();
+    }
+    QList<Server_Card *> goblins;
+    for (Server_Card *each : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (each->getName() == QLatin1String("Goblin")) {
+            goblins.append(each);
+        }
+    }
+    ASSERT_EQ(goblins.size(), 2);
+    for (Server_Card *goblin : goblins) {
+        EXPECT_EQ(goblin->getPT(), QStringLiteral("1/1"));
+    }
+    ASSERT_EQ(activateAndResolve(players[0], hoarder), Response::RespOk);
+    finish();
+    for (Server_Card *goblin : goblins) {
+        EXPECT_EQ(goblin->getPT(), QStringLiteral("2/2")) << "the later resolve read the permanent's full imprinted set";
+    }
 }

@@ -290,14 +290,11 @@ public:
                 }
             } else if (form == QLatin1String("Imprinted") || form == QLatin1String("ImprintedLKI")) {
                 // F3-8: the cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
-                // `ImprintCards$`), carried so the trigger can return or sacrifice them later. An imprint made by an
-                // earlier link of this same resolve is not on the permanent yet: the resolve tracks it as it plans.
-                Server_Card *imprintSource = ctx.sourcePermanent ? ctx.sourcePermanent : source;
-                for (Server_Card *card : imprintSource->getImprintedCards()) {
-                    addCard(card);
-                }
-                if (ctx.remembered) {
-                    for (Server_Card *card : ctx.remembered->imprinted) {
+                // `ImprintCards$`), carried so the trigger can return or sacrifice them later. A same-resolve imprint
+                // (including tokens its ImprintTokens$ link made) is read from the resolve's own set; a later resolve
+                // gets the source permanent's full set.
+                if (const auto cards = definedresolver::imprintedSet(ctx, source)) {
+                    for (Server_Card *card : *cards) {
                         addCard(card);
                     }
                 }

@@ -2228,19 +2228,22 @@ public:
         if (reason.isEmpty()) {
             reason = tieSourceCopies(ctx, out, before);
         }
-        if (!reason.isEmpty() || link.param(QStringLiteral("RememberTokens")).trimmed() != QLatin1String("True") ||
-            !ctx.remembered || !ctx.nextTokenGroup) {
+        const bool rememberTokens = link.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True");
+        const bool imprintTokens = link.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True");
+        if (!reason.isEmpty() || (!rememberTokens && !imprintTokens) || !ctx.remembered || !ctx.nextTokenGroup) {
             return reason;
         }
         // Q5b: a later link puts counters on the tokens (CopySpec::tokensReadLater): file them under a token group the
-        // later links find, as a Token link's tokens are. With no such link nothing reads them.
+        // later links find, as a Token link's tokens are. With no such link nothing reads them. An ImprintTokens$ link
+        // files its group too, so a later Imprinted reader waits for the tokens and sees only this resolve's ones.
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) ||
-            !(spec.tokensReadLater || spec.tokensGatedLater)) {
+            !((rememberTokens && (spec.tokensReadLater || spec.tokensGatedLater)) ||
+              (imprintTokens && spec.imprintTokens))) {
             return reason;
         }
         QList<Server_Card *> sources;
@@ -2256,7 +2259,12 @@ public:
         for (qsizetype i = before; i < out.effects.size(); ++i) {
             if (dynamic_cast<CopyTokensEffect *>(out.effects[i].get()) && out.effects[i]->tokenGroup < 0) {
                 out.effects[i]->tokenGroup = (*ctx.nextTokenGroup)++;
-                ctx.remembered->pendingTokenGroups.append(out.effects[i]->tokenGroup);
+                if (spec.imprintTokens) {
+                    ctx.remembered->pendingImprintGroups.append(out.effects[i]->tokenGroup);
+                }
+                if (spec.tokensReadLater || spec.tokensGatedLater) {
+                    ctx.remembered->pendingTokenGroups.append(out.effects[i]->tokenGroup);
+                }
                 if (spec.tokensGatedLater) {
                     ctx.remembered->predictedTokenSources[out.effects[i]->tokenGroup] = sources;
                 }
