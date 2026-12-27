@@ -170,8 +170,18 @@ public:
     /// Creatures a planned damage hit with Deathtouch dealt damage to (the lethal pass sees them as lethal, CR 702.2b).
     QSet<Server_Card *> deathtouchDamaged;
     void markDeathtouchDamage(Server_Card *card);
-    /// Adds the lifelink life-gain step for @p amount dealt by the current damage source (CR 702.15b).
+    /// Adds @p amount dealt by the current damage source to the lifelink life gain of the current damage event
+    /// (CR 702.15b). All hits one source deals at once are one gain: flushLifelink appends its step.
     void gainLifelink(int amount);
+    void clearLifelink();
+    void flushLifelink();
+    struct PendingLifelink
+    {
+        const Server_Card *source = nullptr;
+        int controllerId = -1;
+        int amount = 0;
+    };
+    QList<PendingLifelink> pendingLifelink;
     // Set while a link's remembered DamageSource$ deals the damage, so its steps name it to DamageDone triggers.
     bool eventSourceNamed = false;
     // The victim player's id is set when the damage was to a player (Mode$ DamagePreventedOnce), else -1.

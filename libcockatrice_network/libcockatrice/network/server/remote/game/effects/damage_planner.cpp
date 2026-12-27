@@ -65,8 +65,11 @@ DamagePlanner::DamagePlanner(Server_Game *_game,
     effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
     effectDamageSourceController = caster->getPlayerId();
     if (effectDamageSource && effectDamageSource != card) {
-        auto *sourceOwner = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
-        effectDamageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
+        Server_CardZone *zone = effectDamageSource->getZone();
+        auto *sourceOwner = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
+        if (sourceOwner) {
+            effectDamageSourceController = sourceOwner->getPlayerId();
+        }
     }
 }
 
@@ -168,7 +171,8 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
         if (hit.source) {
             // The source is only read, never changed; the planner's own source member is not const.
             effectDamageSource = const_cast<Server_Card *>(hit.source);
-            auto *owner = hit.source->getZone() ? hit.source->getZone()->getPlayer() : nullptr;
+            Server_CardZone *zone = hit.source->getZone();
+            auto *owner = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
             effectDamageSourceController = owner ? owner->getPlayerId() : savedController;
         }
         result = damageRefusal(hit.source, hit.sourceMine);
@@ -199,11 +203,6 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
                                      const rules::CardFacts *lastKnown)
 {
     QStringList sourceKeywords = face.keywords;
-    if (!source) {
-        // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink, Deathtouch, Infect or Wither
-        // the printed face doesn't have; read it the same way, live.
-        sourceKeywords.append(grantedStackKeywordsOf(game, library, card).keywords);
-    }
     if (source) {
         // T8-914: a creature that died deals its damage as it last was, so its departed keywords decide.
         const rules::CardFacts facts =
@@ -213,6 +212,46 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
                 .arg(nameOf(source));
         }
         sourceKeywords = facts.keywords;
+    } else {
+        // A spell or an ability whose DamageSource$ names no other permanent deals damage as its own source: read
+        // the live keywords of the source permanent (an Equipment's granted Deathtouch and Lifelink included), its
+        // last-known facts once it has left, or the spell's printed and stack-granted keywords.
+        const Server_Card *defaultSource = card->isOfferedTrigger() ? sourcePermanent : nullptr;
+        bool readSource = false;
+        if (defaultSource) {
+            const Server_CardZone *zone = defaultSource->getZone();
+            const bool live = zone && zone->getName() == ZoneNames::TABLE && serverrules::exists(defaultSource);
+            const auto &event = card->getOfferedEvent();
+            if (live) {
+                const rules::CardFacts facts = serverrules::factsOf(
+                    library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
+                if (!facts.keywordsKnown) {
+                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                        .arg(nameOf(defaultSource));
+                }
+                sourceKeywords = facts.keywords;
+                readSource = true;
+            } else if (event.cardIsSource && event.cardLki) {
+                if (!event.cardLki->keywordsKnown) {
+                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                        .arg(nameOf(defaultSource));
+                }
+                sourceKeywords = event.cardLki->keywords;
+                readSource = true;
+            } else if (defaultSource != card) {
+                const rules::CardFacts facts = serverrules::factsOf(
+                    library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
+                if (facts.keywordsKnown) {
+                    sourceKeywords = facts.keywords;
+                    readSource = true;
+                }
+            }
+        }
+        if (!readSource) {
+            // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink, Deathtouch, Infect or Wither
+            // the printed face doesn't have; read it the same way, live.
+            sourceKeywords.append(grantedStackKeywordsOf(game, library, card).keywords);
+        }
     }
     damageKeywords = sourceKeywords;
     if (serverrules::witherDamageActive(game, library)) {
@@ -419,12 +458,32 @@ void DamagePlanner::gainLifelink(int amount)
     if (amount <= 0 || effectDamageSourceController < 0) {
         return;
     }
-    Server_Player *gainer = findLivePlayer(game, effectDamageSourceController);
-    if (!gainer) {
-        return;
+    for (PendingLifelink &entry : pendingLifelink) {
+        if (entry.source == effectDamageSource && entry.controllerId == effectDamageSourceController) {
+            entry.amount += amount;
+            return;
+        }
     }
-    Step gain{Step::Life, {gainer}, amount};
-    steps.append(gain);
+    pendingLifelink.append({effectDamageSource, effectDamageSourceController, amount});
+}
+
+void DamagePlanner::clearLifelink()
+{
+    pendingLifelink.clear();
+}
+
+void DamagePlanner::flushLifelink()
+{
+    for (const PendingLifelink &entry : pendingLifelink) {
+        if (entry.amount <= 0 || entry.controllerId < 0) {
+            continue;
+        }
+        if (Server_Player *gainer = findLivePlayer(game, entry.controllerId)) {
+            Step gain{Step::Life, {gainer}, entry.amount};
+            steps.append(gain);
+        }
+    }
+    pendingLifelink.clear();
 }
 
 void DamagePlanner::markDeathtouchDamage(Server_Card *card)

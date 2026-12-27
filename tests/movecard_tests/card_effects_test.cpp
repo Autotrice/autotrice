@@ -424,6 +424,19 @@ const char *kScripts[][2] = {
      "Name:Test Leech\nManaCost:R\nTypes:Instant\nK:Lifelink\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"fang",
      "Name:Test Fang\nManaCost:R\nTypes:Instant\nK:Deathtouch\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"venom", "Name:Test Venom\nManaCost:1 B\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Deathtouch & Lifelink\n"},
+    {"stinger",
+     "Name:Test Stinger\nManaCost:1 R\nTypes:Creature Insect\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigSting | "
+     "TriggerDescription$ When this enters, it deals 1 damage to target creature.\n"
+     "SVar:TrigSting:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"leechsweep", "Name:Test Leech Sweep\nManaCost:2 B\nTypes:Sorcery\nK:Lifelink\n"
+                   "A:SP$ DamageAll | ValidCards$ Creature.OppCtrl | NumDmg$ 2\n"},
+    {"lifewatcher", "Name:Test Life Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                    "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigCounter | "
+                    "TriggerDescription$ Whenever you gain life, put a +1/+1 counter on CARDNAME.\n"
+                    "SVar:TrigCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ "
               "Player | NumDmg$ 2\n"},
     {"scorch",
@@ -575,6 +588,10 @@ std::string makeDeck()
                              "Test Siege",
                              "Test Leech",
                              "Test Fang",
+                             "Test Venom",
+                             "Test Stinger",
+                             "Test Leech Sweep",
+                             "Test Life Watcher",
                              "Test Sweep",
                              "Test Scorch",
                              "Test Pinch",
@@ -4822,6 +4839,43 @@ TEST_F(OfferedTriggersTest, TargetedTriggerWithNoArrowAsksAndCancelDeclinesIt)
     ASSERT_EQ(players[0]->cmdPromptResponse(cancel, crc, cancelled), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0) << "cancelling declines the trigger";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(OfferedTriggersTest, TriggeredAbilityReadsGrantedKeywordsOfItsSourcePermanent)
+{
+    startGame();
+    put(players[0], "Test Venom", ZoneNames::TABLE);
+    Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
+    handCards(players[0], "Test Stinger");
+    GameEventStorage enterGes;
+    const QList<Server_Card *> tokens = enter("Test Stinger", enterGes);
+    ASSERT_EQ(tokens.size(), 1);
+    ASSERT_EQ(arrow(players[0], tokens[0], titan), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], tokens[0], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 41) << "the Stinger's granted Lifelink gained 1 life";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Titan"), 1)
+        << "the Stinger's granted Deathtouch made 1 damage lethal";
+}
+
+TEST_F(OfferedTriggersTest, LifelinkDamageAllGainsLifeOnceForTheDamageEvent)
+{
+    startGame();
+    put(players[0], "Test Life Watcher", ZoneNames::TABLE);
+    for (const char *name : {"Test Bear", "Test Bear", "Test Golem", "Test Titan"}) {
+        ASSERT_NE(put(players[1], name, ZoneNames::TABLE), nullptr);
+    }
+    Server_Card *spell = put(players[0], "Test Leech Sweep", ZoneNames::STACK);
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 48) << "4 creatures took 2 damage with Lifelink";
+    int offered = 0;
+    for (const Server_Card *offer : offers(players[0])) {
+        offered += offer->getOfferCount();
+    }
+    EXPECT_EQ(offered, 1) << "one life gain event offers one LifeGained trigger, not one per creature";
 }
 
 TEST_F(OfferedTriggersTest, TargetedTriggerNeedsAnArrowFromTheToken)

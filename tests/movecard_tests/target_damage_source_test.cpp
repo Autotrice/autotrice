@@ -92,6 +92,11 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"excessbite", "Name:Test Excess Bite\nManaCost:G\nTypes:Instant\n"
+                   "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDmg\n"
+                   "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.YouDontCtrl | NumDmg$ 2 | "
+                   "DamageSource$ ParentTarget | ExcessSVar$ Excess | SubAbility$ DBGain\n"
+                   "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"bite", "Name:Test Bite\nManaCost:G\nTypes:Instant\n"
              "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl+untapped | SubAbility$ DBDmg\n"
@@ -119,7 +124,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name : {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Bite", "Test Growbite"}) {
+        for (const char *name :
+             {"Test Bear", "Test Golem", "Test Snake", "Test Wolf", "Test Bite", "Test Growbite", "Test Excess Bite"}) {
             deck.addCard(name, "main");
         }
     }
@@ -414,6 +420,20 @@ TEST_F(TargetDamageSourceFlowTest, DeathtouchOfTheChosenSourceIsLethal)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(golem->getDamage(), 0);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+}
+
+TEST_F(TargetDamageSourceFlowTest, DeathtouchMakesTheExcessOfADamageSourceStartAtOne)
+{
+    startGame();
+    Server_Card *snake = put(players[0], "Test Snake", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = cast("Test Excess Bite", {snake, golem});
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1) << "Deathtouch makes the damage lethal";
+    EXPECT_EQ(life(players[0]), before + 1) << "only 1 of the 2 damage is needed for Deathtouch to be lethal";
 }
 
 TEST_F(TargetDamageSourceFlowTest, IllegalSourceDealsNoDamageButTheSpellStillResolves)

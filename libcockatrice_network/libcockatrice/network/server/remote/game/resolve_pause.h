@@ -152,12 +152,14 @@ struct PausedResolve
     QString pauseNoun;                              ///< lowercase description for partial-resolve notices
     QPointer<Server_Card> source;                   ///< the permanent an ability came from, for "other" selectors
     QList<QPair<QPointer<Server_Card>, int>> dealt; ///< damage marked by executed segments (undo takes it off again)
-    QList<TriggerEvent> damageEvents;               ///< what the resolve offers last, held until it has finished
-    QList<TriggerEvent> heldTriggers;               ///< what earlier segments triggered, held likewise (CR 603.3b)
-    HeldSagas heldSagas;                            ///< the Saga chapters earlier segments reached, held likewise
-    bool held = false;                              ///< heldTriggers was filled for the current paused command
-    bool redirected = false;                        ///< the pick failed because a replacement redirects the discard
-    bool undone = false;                            ///< undoPausedResolve took the executed segments back
+    /// Creatures an executed segment dealt Deathtouch damage to: the lethal check after the pause still sees them.
+    QList<QPointer<Server_Card>> deathtouchDealt;
+    QList<TriggerEvent> damageEvents; ///< what the resolve offers last, held until it has finished
+    QList<TriggerEvent> heldTriggers; ///< what earlier segments triggered, held likewise (CR 603.3b)
+    HeldSagas heldSagas;              ///< the Saga chapters earlier segments reached, held likewise
+    bool held = false;                ///< heldTriggers was filled for the current paused command
+    bool redirected = false;          ///< the pick failed because a replacement redirects the discard
+    bool undone = false;              ///< undoPausedResolve took the executed segments back
     bool finished = false;
     /// F2-7: set when the question is asked before combat damage is dealt: the command to run again with the answers.
     /// Nothing has changed yet, so every other way out has nothing to finish or take back.

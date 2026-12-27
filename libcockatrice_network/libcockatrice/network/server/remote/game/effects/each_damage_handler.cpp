@@ -75,20 +75,27 @@ public:
     {
     }
 
-    static void gainLifelink(const Hit &hit, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
+    static void addLifelink(const Hit &hit, QList<Hit> &gains)
     {
         if (!hit.lifelink || !hit.sourceController || hit.damage <= 0) {
             return;
         }
-        ResolveUndoStep gain;
-        mutators::changeLife(hit.sourceController, ges, hit.damage, &gain);
-        if (gain.lifeDelta != 0) {
-            undoSteps.append(gain);
+        for (Hit &gain : gains) {
+            if (gain.source == hit.source && gain.sourceController == hit.sourceController) {
+                gain.damage += hit.damage;
+                return;
+            }
         }
+        Hit gain;
+        gain.source = hit.source;
+        gain.sourceController = hit.sourceController;
+        gain.damage = hit.damage;
+        gains.append(gain);
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        QList<Hit> lifelinkGains; // one life gain per source and damage event (CR 702.15b)
         for (const Hit &hit : hits) {
             if (hit.removesCounters) {
                 if (hit.countersRemoved > 0 && hit.card && hit.controller) {
@@ -120,13 +127,13 @@ public:
             if (hit.asMinusCounters) {
                 // T8-543: Infect or Wither damage to a creature is -1/-1 counters (CR 120.3d, 120.3h).
                 effectsupport::putMinusOneCounters(ges, hit.controller, hit.card, hit.minusCounters, undoSteps);
-                gainLifelink(hit, ges, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.poison) {
                 // T8-543: Infect damage to a player is poison counters (CR 120.3a).
                 effectsupport::putPoisonCounters(ges, hit.player, hit.poisonCounters, undoSteps);
-                gainLifelink(hit, ges, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.asCounter) {
@@ -153,7 +160,7 @@ public:
                         }
                     }
                 }
-                gainLifelink(hit, ges, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.player) {
@@ -168,7 +175,7 @@ public:
                     undoStep.lifeDelta = lifeDelta;
                     undoSteps.append(undoStep);
                 }
-                gainLifelink(hit, ges, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             const int before = hit.card->getDamage();
@@ -182,7 +189,14 @@ public:
                 undoStep.delta = delta;
                 undoSteps.append(undoStep);
             }
-            gainLifelink(hit, ges, undoSteps);
+            addLifelink(hit, lifelinkGains);
+        }
+        for (const Hit &gain : lifelinkGains) {
+            ResolveUndoStep undoStep;
+            mutators::changeLife(gain.sourceController, ges, gain.damage, &undoStep);
+            if (undoStep.lifeDelta != 0) {
+                undoSteps.append(undoStep);
+            }
         }
     }
 

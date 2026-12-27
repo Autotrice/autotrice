@@ -11973,6 +11973,11 @@ QString runResolveSegment(SegmentContext &seg,
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     damageplanner::DamagePlanner damage(game, library, players, caster, card, sourcePermanent, face, spellAscends,
                                         steps, leaving, ask);
+    for (const QPointer<Server_Card> &card : seg.priorDeathtouch) {
+        if (card) {
+            damage.deathtouchDamaged.insert(card.data());
+        }
+    }
     auto &plannedDamage = damage.plannedDamage;
     leavePlanner.bindPlannedDamage(&plannedDamage);
     auto &plannedMaxSingle = damage.plannedMaxSingle;
@@ -15627,6 +15632,7 @@ QString runResolveSegment(SegmentContext &seg,
             // not reduce this link's damage (CR 615.12).
             damageUnpreventable =
                 planPreventionStopped || link.param(QStringLiteral("NoPrevention")).trimmed() == QLatin1String("True");
+            damage.clearLifelink();
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
             // information the server doesn't keep, so that stays manual).
@@ -15634,9 +15640,11 @@ QString runResolveSegment(SegmentContext &seg,
             effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
             effectDamageSourceController = caster->getPlayerId();
             if (effectDamageSource && effectDamageSource != card) {
-                auto *ownerZonePlayer =
-                    effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
-                effectDamageSourceController = ownerZonePlayer ? ownerZonePlayer->getPlayerId() : -1;
+                Server_CardZone *zone = effectDamageSource->getZone();
+                auto *ownerZonePlayer = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
+                if (ownerZonePlayer) {
+                    effectDamageSourceController = ownerZonePlayer->getPlayerId();
+                }
             }
             resolvearms::DamageSourcePlan sourcePlan;
             {
@@ -15856,6 +15864,7 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!reason.isEmpty()) {
                         return halted ? prompts.refusal : reason;
                     }
+                    damage.flushLifelink(); // each source's hits are one damage event
                 }
             } else if (api == QLatin1String("DamageAll")) {
                 // L6a: "each <card> target player controls": the one targeted player's permanents only.
@@ -16147,6 +16156,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = true;
                 remembered.amount = remembered.amount.value_or(0) + damageDealtByLink;
             }
+            damage.flushLifelink(); // one life gain for all the damage this source dealt in the link
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
@@ -17511,6 +17521,10 @@ QString runResolveSegment(SegmentContext &seg,
         for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
             seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
         }
+        seg.paused->deathtouchDealt.clear();
+        for (Server_Card *hit : damage.deathtouchDamaged) {
+            seg.paused->deathtouchDealt.append(hit);
+        }
         auto resume = seg.paused->resume ? seg.paused->resume : std::make_shared<resolvepause::PauseResumeState>();
         resume->faceName = faceName;
         resume->face = face;
@@ -17647,6 +17661,10 @@ QString runResolveSegment(SegmentContext &seg,
         seg.paused->dealt.clear();
         for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
             seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
+        }
+        seg.paused->deathtouchDealt.clear();
+        for (Server_Card *hit : damage.deathtouchDamaged) {
+            seg.paused->deathtouchDealt.append(hit);
         }
     } else {
         record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
@@ -17797,6 +17815,7 @@ QString resumeSegment(Server_Game *game,
     seg.exileCounters = st.exileCounters;
     seg.chapterResolvedNoted = st.chapterResolvedNoted;
     seg.priorDealt = paused.dealt;
+    seg.priorDeathtouch = paused.deathtouchDealt;
     seg.hasCursor = true;
     seg.isResume = true;
     seg.planOnly = planOnly;
