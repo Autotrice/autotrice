@@ -1661,9 +1661,7 @@ void runRegenFollowUps(Server_Game *game,
         QSet<QString> ran;
         while (!next.isEmpty() && !ran.contains(next)) {
             ran.insert(next);
-            QString text = face->svars.value(next);
-            text.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-            text.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+            QString text = rules::replacementBodyText(face->svars.value(next));
             const rules::ScriptAbility link = rules::ScriptAbility::parse(text);
             const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
             if (!handler) {
