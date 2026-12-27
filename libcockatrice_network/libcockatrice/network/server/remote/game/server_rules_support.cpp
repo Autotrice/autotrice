@@ -3481,6 +3481,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.impended = card->isImpended();
         facts.warpedKnown = true;
         facts.warped = card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();

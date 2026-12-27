@@ -1560,6 +1560,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.impended = item.card->isImpended();
         facts.warpedKnown = true;
         facts.warped = item.card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = item.card->isWebSlinged();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1690,6 +1692,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.impended = card->isImpended();
     facts.warpedKnown = true;
     facts.warped = card->isWarped();
+    facts.webSlingedKnown = true;
+    facts.webSlinged = card->isWebSlinged();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
@@ -4481,6 +4485,27 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
             int baseAmount = read.counterNum;
+            if (read.counterReturnedMv) {
+                // WEB-SLINGING: the mana value of the creature returned as the cast's cost, as it was (CR 608.2h).
+                const auto &returned = card->getPaidReturned();
+                bool known = returned.has_value() && !returned->isEmpty();
+                baseAmount = 0;
+                for (const rules::CardFacts &facts : returned.value_or(QList<rules::CardFacts>())) {
+                    known = known && facts.cmcKnown;
+                    baseAmount += facts.cmc;
+                }
+                if (!known) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("the returned creature's mana value is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+                if (baseAmount <= 0) {
+                    return;
+                }
+            }
             if (!read.counterExpr.isEmpty()) {
                 EffectPlanContext ctx;
                 ctx.game = game;

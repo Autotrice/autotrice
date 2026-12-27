@@ -285,6 +285,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;
@@ -344,6 +345,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         impended = false;
         bestowed = false;
         warped = false;
+        webSlinged = false;
         prototyped = false;
         overloaded = false;
         mutateCast = false;

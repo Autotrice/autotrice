@@ -2036,12 +2036,12 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         {
             ResolveRecord shieldRecord;
             // CR 615.12: damage that can't be prevented ignores the shield, which is not spent.
-            const bool unpreventable = effectsupport::damageCantBePrevented(game, library, source,
-                                                                            player->getPlayerId(), false, nullptr);
-            const int prevented =
-                unpreventable ? 0
-                              : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord, ges,
-                                                                 player->getPlayerId(), source, &library);
+            const bool unpreventable =
+                effectsupport::damageCantBePrevented(game, library, source, player->getPlayerId(), false, nullptr);
+            const int prevented = unpreventable
+                                      ? 0
+                                      : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord,
+                                                                         ges, player->getPlayerId(), source, &library);
             if (!shieldRecord.steps.isEmpty()) {
                 if (!checked.record.riderRecord) {
                     checked.record.riderRecord = std::make_shared<ResolveRecord>();
@@ -4118,8 +4118,8 @@ QString ManaTapper::undo(Server_Game *game,
         // FORETELL-PAY / KW-PLOT: foretelling is undone as a whole: the card goes back to hand (which ends it being
         // foretold).
         Server_CardZone *exiled = player->getZones().value(ZoneNames::EXILE, nullptr);
-        Server_CardZone *hand = player->getZones().value(record.plotFromLibrary ? ZoneNames::DECK : ZoneNames::HAND,
-                                                         nullptr);
+        Server_CardZone *hand =
+            player->getZones().value(record.plotFromLibrary ? ZoneNames::DECK : ZoneNames::HAND, nullptr);
         if (exiled && hand && exiled->getCard(record.cardId)) {
             CardToMove back;
             back.set_card_id(record.cardId);
@@ -4229,9 +4229,10 @@ QString ManaTapper::undo(Server_Game *game,
     }
     if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
          record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.prototypeRecorded ||
-         record.warpRecorded || record.overloadRecorded || record.mutateRecorded || record.kickRecorded ||
-         record.optionalCostRecorded || record.paidRecorded || record.giftRecorded || record.manaSpentRecorded ||
-         record.altCostRecorded || record.faceRecorded || record.exileRecorded || record.escapeRecorded) &&
+         record.warpRecorded || record.webSlingRecorded || record.overloadRecorded || record.mutateRecorded ||
+         record.kickRecorded || record.optionalCostRecorded || record.paidRecorded || record.giftRecorded ||
+         record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded || record.exileRecorded ||
+         record.escapeRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -4280,6 +4281,9 @@ QString ManaTapper::undo(Server_Game *game,
                 }
                 if (record.warpRecorded) {
                     spell->setWarped(false);
+                }
+                if (record.webSlingRecorded) {
+                    spell->setWebSlinged(false);
                 }
                 if (record.overloadRecorded) {
                     spell->setOverloaded(false);
@@ -7127,6 +7131,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.impendCharged = chosen->impending;
         result.bestowCharged = chosen->bestow;
         result.warpCharged = chosen->warp;
+        result.webSlingCharged = chosen->castMode == QLatin1String("Web-slinging");
         result.prototypeCharged = chosen->prototype;
         if (chosen->bestow) {
             spell->setBestowed(true);
@@ -9405,6 +9410,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setWarped(true);
         record.warpRecorded = true;
     }
+    if (result.webSlingCharged) {
+        spell->setWebSlinged(true);
+        record.webSlingRecorded = true;
+    }
     if (!result.backFaceCharged.isEmpty()) {
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
         // it was cast as back.
@@ -9518,8 +9527,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (altPickSpec && !altChosen.isEmpty()) {
         QList<rules::CardFacts> paidFacts;
         QList<RememberedObject> paidObjects;
+        // WEB-SLINGING: the creature returned as the alternative cost is recorded as it was (`Returned$CardManaCost`).
+        const bool slingReturn = result.webSlingCharged && altPickSpec->kind == rules::AltCostPick::ReturnToHand;
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
-                      abilityPicked ? &paidFacts : nullptr, (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
+                      (abilityPicked || slingReturn) ? &paidFacts : nullptr,
+                      (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
                       abilityPicked ? &paidObjects : nullptr);
         if (result.optionalCostCharged && !paidFacts.isEmpty()) {
             // The sacrifice or the tap is made, so the spell counts as cast that way.
@@ -9530,7 +9542,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             record.optionalCostRecorded = true;
         }
-        if (abilityPicked && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
+        if ((abilityPicked || slingReturn) && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
             // COST-PAID-LKI: the card returned to hand as the cost, as it was on the battlefield, for
             // `ConditionDefined$ Returned`. The move is undone by the record, the facts by the payment's undo.
             spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidFacts));
