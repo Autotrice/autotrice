@@ -8518,22 +8518,21 @@ void Server_Game::nextTurn(bool force)
             keys.append(id);
         }
     }
-    bool beginTurnAllowed = true;
-    if (automateCardEffects && gameStarted) {
-        if (const rules::CardScriptLibrary *library =
-                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            beginTurnAllowed =
-                effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
-                                         rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false, false, {},
-                                         QStringLiteral("BeginTurn"), QStringLiteral("nextTurn"))
-                    .allowed();
-        }
-    }
     const rules::CardScriptLibrary *standingLibrary =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    // Whether an extra or a skipped turn of this player can be handled here: false when a line the server can't apply
+    // may change how their turn begins.
+    const auto turnAllowed = [this, &players, standingLibrary](int playerId) {
+        const effectsupport::EventSubject whose{qobject_cast<Server_Player *>(players.value(playerId)), {}};
+        return !automateCardEffects || !gameStarted || !standingLibrary ||
+               effectsupport::eventGate(this, *standingLibrary, serverrules::livePlayers(this),
+                                        rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false, false, {},
+                                        QStringLiteral("BeginTurn"), QStringLiteral("nextTurn"), nullptr, whose)
+                   .allowed();
+    };
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
-    while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
+    while (!rules->extraTurnQueue.isEmpty() && turnAllowed(rules->extraTurnQueue.constLast().playerId)) {
         const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
         const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
@@ -8588,7 +8587,8 @@ void Server_Game::nextTurn(bool force)
                 listPos = 0;
             }
         }
-    } while (players.value(keys[listPos])->getConceded() || (beginTurnAllowed && takeSkippedTurn(keys[listPos])));
+    } while (players.value(keys[listPos])->getConceded() ||
+             (getTurnsToSkip(keys[listPos]) > 0 && turnAllowed(keys[listPos]) && takeSkippedTurn(keys[listPos])));
 
     // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
     // their turns would have begun: effects waiting for them end there, in turn order.

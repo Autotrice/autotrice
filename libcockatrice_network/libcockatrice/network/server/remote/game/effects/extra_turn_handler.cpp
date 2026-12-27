@@ -230,11 +230,21 @@ public:
                 if (ctx.library) {
                     const QString sourceName =
                         ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
-                    if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                            ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr, {},
-                            {}, false, false, sourceName, link.api, QStringLiteral("resolve"));
-                        !gate.allowed()) {
-                        return gate.reason;
+                    effectsupport::EventSubject skipped;
+                    for (int phase = 0; phase < 32; ++phase) {
+                        if (phaseMask & (1u << phase)) {
+                            skipped.phases.append(phase);
+                        }
+                    }
+                    for (const Server_Player *p : affected) {
+                        skipped.player = p;
+                        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                                ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr,
+                                {}, {}, false, false, sourceName, link.api, QStringLiteral("resolve"), nullptr,
+                                skipped);
+                            !gate.allowed()) {
+                            return gate.reason;
+                        }
                     }
                 }
                 out.effects.append(std::make_shared<SkipPhaseEffect>(ctx.game, ids, phaseMask, span));
@@ -258,11 +268,13 @@ public:
         if (ctx.library) {
             const QString sourceName =
                 ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
-            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                    ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false,
-                    false, sourceName, link.api, QStringLiteral("resolve"));
-                !gate.allowed()) {
-                return gate.reason;
+            for (const Server_Player *p : affected) {
+                if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                        ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {},
+                        false, false, sourceName, link.api, QStringLiteral("resolve"), nullptr, {p, {}});
+                    !gate.allowed()) {
+                    return gate.reason;
+                }
             }
         }
         QList<int> ids;

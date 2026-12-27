@@ -5682,7 +5682,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Transform", TransformEvent},
     };
     spec.events = eventBits.value(line.api, 0);
-    if (spec.events & AddCounterEvent) {
+    if (!(spec.events & DamageEvent)) { // a damage line's filters are read by Prevention and DamageAmount
         spec.filters = LineFilters::parse(line);
     }
 
@@ -6369,6 +6369,11 @@ bool ReplacementSpec::isEntersUntappedShape(const CardFace &face, const ScriptAb
 
 bool ReplacementSpec::matchesMove(const QString &origin, const QString &destination) const
 {
+    if (event == QLatin1String("Destroy")) {
+        // Destroying a permanent moves it from the battlefield to its owner's graveyard (CR 701.8a).
+        return (origin.isEmpty() || origin == QLatin1String("Battlefield")) &&
+               (destination.isEmpty() || destination == QLatin1String("Graveyard"));
+    }
     if (event != QLatin1String("Moved")) {
         return true;
     }
