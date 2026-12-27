@@ -945,6 +945,9 @@ QString planChainDraw(const ReplacementBodyRequest &request,
             return QStringLiteral("this draw also loses life; draw by hand");
         }
         const auto addDraw = [&](Server_Player *who, int draws) {
+            if (remember && ctx.remembered) {
+                ctx.remembered->produced = true; // "nobody drew" still remembers an empty set
+            }
             if (draws <= 0) {
                 return;
             }
@@ -959,7 +962,6 @@ QString planChainDraw(const ReplacementBodyRequest &request,
                 for (int i = start; i < std::min(size, start + draws); ++i) {
                     ctx.remembered->cards.append(deck->getCards().at(i));
                 }
-                ctx.remembered->produced = true;
             }
             out.append(std::make_shared<BodyEffect>(
                 request.outer.game, std::make_shared<DrawBodyEffect>(QList<Server_Player *>{who}, draws)));

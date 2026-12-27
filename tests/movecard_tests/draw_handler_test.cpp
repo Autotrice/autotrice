@@ -141,6 +141,8 @@ const char *kExtraScripts[][2] = {
     {"bodythenopp", "Name:Test Body Then Opp\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1 | "
                     "SubAbility$ DBOpp\nSVar:DBOpp:DB$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True\n"},
     {"onedraw", "Name:Test One Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"mayuptorem", "Name:Test May Upto Remember\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
+                   "OptionalDecider$ True | Upto$ True | RememberDrawn$ True\n"},
     {"mayupto2", "Name:Test May Upto Two\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
                  "OptionalDecider$ True | Upto$ True\n"},
     {"familiar", "Name:Test Familiar\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\n"
@@ -153,7 +155,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test May Upto", "Test Two Draws", "Test Conundrum", "Test Opponents", "Test Gain Body",
-          "Test Remember Body", "Test Body Then Opp", "Test May Upto Two", "Test Familiar", "Test One Draw"}) {
+          "Test Remember Body", "Test Body Then Opp", "Test May Upto Two", "Test May Upto Remember", "Test Familiar", "Test One Draw"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -392,6 +394,50 @@ TEST_F(DrawBodyTest, EachDrawerIsAskedMayThenHowManyBeforeTheNextDrawer)
     for (int i = 0; i < 3; ++i) {
         EXPECT_EQ(size(players[i], ZoneNames::HAND), hand[i]);
     }
+}
+
+// A RememberDrawn$ draw keeps develop's order: every drawer's "may draw" first, then every "how many".
+TEST_F(DrawBodyTest, RememberedDrawAsksEveryMayThenEveryHowMany)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test May Upto Remember", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    const QList<std::pair<int, PromptSpec::Kind>> expected = {{0, PromptSpec::Confirm}, {1, PromptSpec::Confirm},
+                                                              {2, PromptSpec::Confirm}, {0, PromptSpec::PickMode},
+                                                              {1, PromptSpec::PickMode}, {2, PromptSpec::PickMode}};
+    int asked = 0;
+    while (const PendingResolve *prompt = game->getPendingResolve()) {
+        ASSERT_LT(asked, expected.size());
+        const int seat = seatOf(players, prompt->spec.responderId);
+        EXPECT_EQ(seat, expected[asked].first) << "question " << asked;
+        EXPECT_EQ(prompt->spec.kind, expected[asked].second) << "question " << asked;
+        ASSERT_GE(seat, 0);
+        Command_PromptResponse answer;
+        answer.set_prompt_id(prompt->promptId);
+        answer.add_option(prompt->spec.kind == PromptSpec::Confirm ? 0 : 1);
+        GameEventStorage answerEvents;
+        ASSERT_EQ(players[seat]->cmdPromptResponse(answer, rc, answerEvents), Response::RespOk);
+        answerEvents.sendToGame(game);
+        ++asked;
+    }
+    EXPECT_EQ(asked, 6);
+}
+
+// A body's RememberDrawn$ Draw that draws nothing (empty libraries) still leaves a known, empty remembered set.
+TEST_F(DrawBodyTest, BodyDrawOfEmptyLibrariesStillRemembersAnEmptySet)
+{
+    startGame();
+    put(players[0], "Test Remember Body");
+    put(players[1], "Test Conundrum"); // an empty library: its draw is prevented, so the body draws 0
+    put(players[2], "Test Conundrum");
+    Server_Card *spell = put(players[0], "Test One Draw", ZoneNames::STACK);
+    leaveInLibrary(players[1], 0);
+    leaveInLibrary(players[2], 0);
+    const int life0 = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life0 + 1);
 }
 
 // A later Draw link counts the cards an earlier link's replacement bodies took: the holder's two one-card draws are

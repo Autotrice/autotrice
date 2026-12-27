@@ -275,7 +275,14 @@ private:
     /// The questions of one drawer: OptionalDecider "may draw", then Upto "how many". @p amount is how many it
     /// draws; @p skip is set when it draws nothing at all (declined, or picked 0). Returns false (with @p result set,
     /// empty when the question is open) when the plan stops here.
-    static bool askDrawer(const DrawState &st, Server_Player *p, int numCards, int &amount, bool &skip, QString &result)
+    static bool askDrawer(const DrawState &st,
+                          Server_Player *p,
+                          int numCards,
+                          int &amount,
+                          bool &skip,
+                          QString &result,
+                          bool askMay = true,
+                          bool askHowMany = true)
     {
         const EffectPlanContext &ctx = st.ctx;
         const rules::ScriptAbility &link = st.link;
@@ -288,7 +295,7 @@ private:
             return false;
         }
         // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
-        if (!decider.isEmpty()) {
+        if (askMay && !decider.isEmpty()) {
             if (decider == QLatin1String("Opponent") && p == ctx.caster) {
                 result = st.refuse(QStringLiteral("this draw is up to an opponent, but you would draw; draw by hand"));
                 return false;
@@ -311,7 +318,7 @@ private:
         }
         // DRAW-UPTO: `Upto$ True` lets the drawer pick 0..NumCards; one who picks 0 draws nothing (no step, nothing
         // remembered).
-        if (upto) {
+        if (askHowMany && upto) {
             PromptSpec howMany;
             howMany.kind = PromptSpec::PickMode;
             howMany.min = 1;
@@ -352,15 +359,37 @@ private:
         QList<Drawer> drawers;
         bool anyBody = false;
         // Drawer by drawer: its "may draw", its "how many", then its replacements' questions.
+        // RememberDrawn$ keeps the order a re-plan replays by position: every "may draw", then every "how many", then
+        // the replacements' questions. Any other draw asks drawer by drawer.
+        QList<int> amounts(candidates.size(), numCards);
+        QList<bool> skips(candidates.size(), false);
+        if (st.remember) {
+            for (qsizetype i = 0; i < candidates.size(); ++i) {
+                QString stop;
+                if (!askDrawer(st, candidates.at(i), numCards, amounts[i], skips[i], stop, true, false)) {
+                    return stop;
+                }
+            }
+            for (qsizetype i = 0; i < candidates.size(); ++i) {
+                if (skips.at(i)) {
+                    continue;
+                }
+                QString stop;
+                if (!askDrawer(st, candidates.at(i), numCards, amounts[i], skips[i], stop, false, true)) {
+                    return stop;
+                }
+            }
+        }
         for (qsizetype i = 0; i < candidates.size(); ++i) {
             Server_Player *p = candidates.at(i);
-            int amount = 0;
-            bool skip = false;
-            QString stop;
-            if (!askDrawer(st, p, numCards, amount, skip, stop)) {
-                return stop;
+            if (!st.remember) {
+                QString stop;
+                if (!askDrawer(st, p, numCards, amounts[i], skips[i], stop)) {
+                    return stop;
+                }
             }
-            if (skip) {
+            const int amount = amounts.at(i);
+            if (skips.at(i)) {
                 continue;
             }
             // Earlier links' cards, and the cards replacement bodies planned earlier draw and mill (#2054), are still
