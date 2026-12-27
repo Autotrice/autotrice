@@ -186,8 +186,11 @@ def restart(sha, number, tries=13):
 
 def give_up(sha, number):
     # First the status: as long as it is an announcement, the new run would skip its tests. If the run can't be
-    # started now, the next sweep sees WAITING and tries again.
-    set_status(sha, "pending", WAITING)
+    # started now, the next sweep sees WAITING and tries again. It doesn't set it again: GitHub takes only 1,000
+    # statuses for a commit.
+    last = next(iter(statuses(sha)), None)
+    if not last or (last["state"], last["description"]) != ("pending", WAITING):
+        set_status(sha, "pending", WAITING)
     restart(sha, number)
 
 
@@ -470,13 +473,20 @@ def sweep(tries=7):
         elif item["run_attempt"] > 1 and pr["headRefOid"] != item["head_sha"]:  # a push cancels only first attempts
             cancel(item, f"#{pr['number']} has a newer commit")
 
+    failed = []
     for number, pr in pulls.items():
         if pr["isDraft"] or pr["mergeable"] == "CONFLICTING" or number in numbers or not left_behind(pr["status"]):
             continue
         sha = pr["headRefOid"]
-        if left_behind(next(iter(statuses(sha)), None)):
-            print(f"#{number}: the local run never reported, or its run is still to be started again")
-            give_up(sha, number)
+        try:
+            if left_behind(next(iter(statuses(sha)), None)):
+                print(f"#{number}: the local run never reported, or its run is still to be started again")
+                give_up(sha, number)
+        except Exception as error:  # the other PRs still get their turn
+            print(f"::error::#{number}: {error!r}")
+            failed.append(f"#{number}")
+    if failed:
+        raise RuntimeError(f"could not restart {', '.join(failed)}")
 
 
 def main():

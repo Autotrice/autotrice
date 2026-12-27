@@ -311,6 +311,29 @@ class SweepTest(Base):
         fs.sweep()
         self.assertCountEqual(self.hub.changes, [("cancel", 1), ("cancel", 2), ("cancel", 7)])
 
+    def test_sets_the_waiting_status_only_once(self):
+        self.hub.pull()  # without a run to start again
+        self.hub.status("pending", "local tests by me", 91)
+        for _ in range(3):
+            fs.sweep()
+        self.assertEqual(self.hub.changes, [("status", "pending", fs.WAITING)])
+
+    def test_one_bad_pr_does_not_stop_the_sweep(self):
+        for number, sha in ((1, "b" * 40), (2, "c" * 40)):
+            self.hub.pull(number, sha)
+            self.hub.run(number, "completed", number, sha)
+            self.hub.status("pending", "local tests by me", 91, sha)
+        set_status = fs.set_status
+
+        def refuse_first(sha, *args):
+            if sha == "b" * 40:
+                raise RuntimeError("422")
+            set_status(sha, *args)
+
+        with mock.patch.object(fs, "set_status", refuse_first), self.assertRaisesRegex(RuntimeError, "restart #1$"):
+            fs.sweep()
+        self.assertEqual([c for c in self.hub.changes if c[0] == "rerun"], [("rerun", 2)])
+
     def test_reads_the_status_again_before_a_restart(self):
         self.hub.pull()
         self.hub.run(1, "completed")
