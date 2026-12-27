@@ -170,6 +170,7 @@ add_library(
   game/effects/discard_sacrifice_arm.cpp
   game/resolve_pause.cpp
   game/effects/damage_counter_removal.cpp
+  game/effects/damage_planner.cpp
   game/effects/pump_arm.cpp
   game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp
