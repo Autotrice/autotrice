@@ -460,6 +460,11 @@ TEST_F(T81037WaterbendUnlessCostTest, UntappedLandCanStillPayWithAnEmptyPool)
     startLesson(ges);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay) << "payer is asked";
+    // Pay with the land still untapped: not a silent decline (no discard), the payer is told to tap mana first.
+    const int hand = handSize();
+    GameEventStorage pay;
+    ASSERT_EQ(answer({0}, pay), Response::RespOk) << noticeText(pay).toStdString();
+    EXPECT_EQ(handSize(), hand) << "no card discarded";
 }
 
 TEST_F(T81037WaterbendUnlessCostTest, TappingOneCreatureAndPayingOneManaWhenBothAreAvailable)

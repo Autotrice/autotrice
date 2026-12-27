@@ -8881,19 +8881,26 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     // When the pool is short, ask the payer with the same prompt the plain mana-only UnlessCost uses;
                     // decline without asking only when untapped lands, artifacts and creatures plus the pool cannot cover the cost.
                     int untappedPayables = 0;
-                    if (least < 0) {
-                        const rules::ValidSelector landOrArtifactCreature =
-                            rules::ValidSelector::parse(QStringLiteral("Land,Artifact,Creature"));
-                        for (const Server_Card *each : serverrules::permanentsOf(payer)) {
-                            if (!each->getTapped() &&
-                                landOrArtifactCreature.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
-                                ++untappedPayables;
+                    bool askedShort = false;
+                    bool hasUntappedLandOrArtifact = false;
+                    const rules::ValidSelector landOrArtifactCreature =
+                        rules::ValidSelector::parse(QStringLiteral("Land,Artifact,Creature"));
+                    for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+                        if (!each->getTapped() &&
+                            landOrArtifactCreature.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                            ++untappedPayables;
+                            const rules::ValidSelector landOrArtifact =
+                                rules::ValidSelector::parse(QStringLiteral("Land,Artifact"));
+                            if (landOrArtifact.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                                hasUntappedLandOrArtifact = true;
                             }
                         }
                     }
-                    if (least < 0 && untappedPayables + pool.total() < unless.waterbend) {
+                    // Ask whenever any untapped land or artifact exists (it may produce mana), or the old count covers the cost.
+                    if (least < 0 && !hasUntappedLandOrArtifact && untappedPayables + pool.total() < unless.waterbend) {
                         keys = QStringList{QStringLiteral("decline")}; // too few untapped permanents and too little mana to pay: not asked
                     } else {
+                        askedShort = least < 0;
                         if (least < 0) {
                             least = most; // assume we tap all available permanents when asking
                         }
@@ -8930,7 +8937,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             waterbendTaps = qBound(least, amounts.isEmpty() ? least : amounts.first().toInt(), most);
                         }
                     }
-                    askedBefore = true;
+                    // Asked while the pool is short: let takeUnlessMana ask again, so Pay with untapped mana is not a decline.
+                    askedBefore = !askedShort;
                 }
                 if (amountsKnown && !unless.xText.isEmpty()) {
                     if (!unlessPoolLeft.contains(payer->getPlayerId())) {
