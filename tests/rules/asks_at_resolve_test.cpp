@@ -1,8 +1,9 @@
-// G6-L1: rules::asksAtResolve, the link fact built on plainBeforePause plus Optional$ / UnlessCost$ / Charm /
-// GenericChoice and a chosen Discard / Sacrifice / ChangeZone pick (CR 608.2c), and rules::voteWaitsFor, which replaced
-// #4251's seven-API whitelist. The switch is behaviour-neutral: voteWaitsFor gives the old whitelist's answer for every
-// API the whitelist named and every API plainBeforePause lists, and the APIs where asksAtResolve alone would answer
-// differently are pinned here.
+// G6-L1: rules::asksPickAtResolve, the one "asks at resolve" link fact (an audited-quiet API, Optional$ / UnlessCost$
+// and a chosen Discard / Sacrifice / ChangeZone pick, CR 608.2c), and rules::voteWaitsFor, which replaced #4251's
+// seven-API whitelist. The switch is behaviour-neutral: voteWaitsFor gives the old whitelist's answer for every API the
+// whitelist named and every API plainBeforePause lists, and the APIs where plainBeforePause alone would answer
+// differently are pinned here. review-G6: L1's separate asksAtResolve fact (no production caller) is retired; its
+// cases are checked on asksPickAtResolve and chosenPickAtResolve.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -115,19 +116,14 @@ TEST(AsksAtResolve, PlainListIsCurrent)
     }
 }
 
-TEST(AsksAtResolve, FactReadsPlainBeforePauseAndModifiers)
+TEST(AsksAtResolve, FactReadsAuditedApisAndModifiers)
 {
-    for (const QString &api : kPlain) {
+    for (const QString &api : kWhitelist + kPlain + kNeither) {
         const auto v = variants(api);
-        // A Mode$ TgtChoose Discard has someone pick the cards: see ChosenPicksAskAtResolve.
-        EXPECT_EQ(asksAtResolve(v.at(0)), api == QLatin1String("Discard")) << api.toStdString();
+        // Bare, only an audited-quiet API asks nothing; a Mode$ TgtChoose Discard has someone pick the cards.
+        EXPECT_EQ(asksPickAtResolve(v.at(0)), !kWhitelist.contains(api)) << api.toStdString();
         for (int i = 1; i < v.size(); ++i) {
-            EXPECT_TRUE(asksAtResolve(v.at(i))) << describe(v.at(i)).toStdString();
-        }
-    }
-    for (const QString &api : kNeither + QStringList{"BlankLine", "Planeswalk", "ChaosEnsues"}) {
-        for (const auto &link : variants(api)) {
-            EXPECT_TRUE(asksAtResolve(link)) << describe(link).toStdString();
+            EXPECT_TRUE(asksPickAtResolve(v.at(i))) << describe(v.at(i)).toStdString();
         }
     }
 }
@@ -139,43 +135,41 @@ TEST(AsksAtResolve, VoteWaitsForMatchesOldWhitelistEverywhere)
     for (const QString &api : apis) {
         for (const auto &link : variants(api)) {
             EXPECT_EQ(voteWaitsFor(link), oldAsks(link)) << describe(link).toStdString();
+            EXPECT_EQ(asksPickAtResolve(link), oldAsks(link)) << describe(link).toStdString();
         }
     }
 }
 
-/// The APIs where asksAtResolve alone would change the vote's answer. Each keeps the whitelist's answer until a
-/// behaviour slice decides it with a test; this pins the list so a change to either side shows up here.
-TEST(AsksAtResolve, DifferencesFromOldWhitelistArePinned)
+/// The APIs where plainBeforePause alone ("runs straight through") would change the vote's answer: the 39 exceptions
+/// L1 shipped. Each keeps the whitelist's answer until a behaviour slice decides it with a test; this pins the list so
+/// a change to either side shows up here.
+TEST(AsksAtResolve, DifferencesFromPlainBeforePauseArePinned)
 {
     QStringList apis = kWhitelist + kPlain;
     apis.removeDuplicates();
     QStringList differ;
     for (const QString &api : apis) {
         const ScriptAbility bare = variants(api).at(0);
-        if (asksAtResolve(bare) != oldAsks(bare)) {
+        if (asksPickAtResolve(bare) == plainBeforePause(api)) {
             differ << api;
-        }
-        // With Optional$ or UnlessCost$ both always ask.
-        for (const auto &link : variants(api).mid(1)) {
-            EXPECT_TRUE(asksAtResolve(link) && oldAsks(link)) << describe(link).toStdString();
         }
     }
     QStringList expected = {"BlankLine", "Planeswalk", "ChaosEnsues"}; // quiet to the whitelist, not plain
     for (const QString &api : kPlain) {
-        // A Mode$ TgtChoose Discard is a chosen pick, so both ask; the rest of plain runs straight through.
-        if (!QStringList{"GainLife", "LoseLife", "Draw", "Cleanup", "Discard"}.contains(api)) {
+        if (!QStringList{"GainLife", "LoseLife", "Draw", "Cleanup"}.contains(api)) {
             expected << api; // plain, but the whitelist made the vote wait for it
         }
     }
     differ.sort();
     expected.sort();
     EXPECT_EQ(differ, expected) << differ.join(' ').toStdString();
-    EXPECT_EQ(expected.size(), 38);
+    EXPECT_EQ(expected.size(), 39);
 }
 
 /// CR 608.2c: a Discard, Sacrifice or ChangeZone whose cards are chosen when it resolves asks its question then, though
-/// it runs straight through a pause (plainBeforePause). One that asks nobody (a whole hand, a literal random discard,
-/// the source itself, a defined card moved) stays quiet.
+/// it runs straight through a pause (plainBeforePause). One where nobody picks (a whole hand, a literal random discard,
+/// the source itself, a defined card moved) is no chosen pick (the vote still waits for it: its API is not audited
+/// quiet).
 TEST(AsksAtResolve, ChosenPicksAskAtResolve)
 {
     const QStringList asking = {
@@ -198,7 +192,8 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
     };
     for (const QString &text : asking) {
         const ScriptAbility link = ScriptAbility::parse(text);
-        EXPECT_TRUE(asksAtResolve(link)) << text.toStdString();
+        EXPECT_TRUE(chosenPickAtResolve(link)) << text.toStdString();
+        EXPECT_TRUE(asksPickAtResolve(link)) << text.toStdString();
         EXPECT_TRUE(voteWaitsFor(link)) << text.toStdString(); // the vote waited for these before, and still does
     }
     const QStringList quiet = {
@@ -221,7 +216,8 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
     };
     for (const QString &text : quiet) {
         const ScriptAbility link = ScriptAbility::parse(text);
-        EXPECT_FALSE(asksAtResolve(link)) << text.toStdString();
+        // No one picks: neither a chosen pick nor a modifier asks (the API itself is not audited quiet).
+        EXPECT_FALSE(chosenPickAtResolve(link) || asksByModifier(link)) << text.toStdString();
         EXPECT_TRUE(voteWaitsFor(link)) << text.toStdString(); // unchanged: the vote still waits (old whitelist)
     }
 }
@@ -248,7 +244,8 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolveDiscardModes)
     for (const Form &form : forms) {
         const QString text = QString::fromLatin1(form.link);
         const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ") + text);
-        EXPECT_TRUE(asksAtResolve(link)) << form.link;
+        EXPECT_TRUE(chosenPickAtResolve(link)) << form.link;
+        EXPECT_TRUE(asksPickAtResolve(link)) << form.link;
         EXPECT_TRUE(voteWaitsFor(link)) << form.link;
         EXPECT_EQ(pausedPick(link), form.paused) << form.link;
         const QStringList reasons = spellReasons(text);

@@ -12021,12 +12021,11 @@ QString runResolveSegment(SegmentContext &seg,
     // t8-1007b: the Branch count (BranchSideDescription's count name) -> whether its true side holds, read once at the
     // first arm link of a Branch planned after a pause.
     QHash<QString, bool> pausedBranchVerdicts;
-    // t8-796a: a late unless asks its payer when the plan reaches it, so a chain holding one is never paused at.
-    const bool hasLateUnless =
-        std::any_of(seg.lateLinks.cbegin(), seg.lateLinks.cend(),
-                    [](const resolvesegment::LateLink &each) { return resolvesegment::isLateUnless(&each); });
+    // review-G6-L4: a late unless (t8-796a) no longer stops the chain from pausing. It asks its payer when the plan
+    // reaches it, before a pause or in the segment a pause resumes (the saved segment carries its LateLink and the
+    // chosen number), so a later question still waits for the steps before it.
     const bool allowPause =
-        prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() && !hasLateUnless &&
+        prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
         !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
         (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their

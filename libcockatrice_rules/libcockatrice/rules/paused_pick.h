@@ -170,10 +170,10 @@ inline bool optionalHandDiscardEach(const ScriptAbility &link)
 /// read this one predicate.
 inline bool passAsks(const ScriptAbility &repeat, const QMap<QString, QString> &svars)
 {
-    if (repeat.api != QLatin1String("Repeat") || isOptionalRepeat(repeat) ||
-        !repeat.has(QStringLiteral("MaxRepeat")) || repeat.has(QStringLiteral("ValidTgts")) ||
-        repeat.has(QStringLiteral("RepeatCheckSVar")) || repeat.has(QStringLiteral("RepeatDefined")) ||
-        repeat.has(QStringLiteral("RepeatPresent")) || repeat.has(QStringLiteral("RepeatOptional"))) {
+    if (repeat.api != QLatin1String("Repeat") || isOptionalRepeat(repeat) || !repeat.has(QStringLiteral("MaxRepeat")) ||
+        repeat.has(QStringLiteral("ValidTgts")) || repeat.has(QStringLiteral("RepeatCheckSVar")) ||
+        repeat.has(QStringLiteral("RepeatDefined")) || repeat.has(QStringLiteral("RepeatPresent")) ||
+        repeat.has(QStringLiteral("RepeatOptional"))) {
         return false;
     }
     bool asks = false;
@@ -320,31 +320,35 @@ inline bool chosenPickAtResolve(const ScriptAbility &link)
             link.has(QStringLiteral("ChooseFromDefined")));
 }
 
-/// G6-L1: whether @p link may ask a question when the chain runs instead of running straight through. plainBeforePause
-/// is the list of links that run straight through; a chosen Discard / Sacrifice / ChangeZone pick
-/// (chosenPickAtResolve), a "may" or an `UnlessCost$` (asksByModifier), a Charm or a GenericChoice asks whatever its
-/// API. An API missing from plainBeforePause counts as asking, the safe default.
-inline bool asksAtResolve(const ScriptAbility &link)
-{
-    return !plainBeforePause(link.api) || asksByModifier(link) || chosenPickAtResolve(link) ||
-           link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice");
-}
-
-/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
-/// may ask its question when the chain runs. It keeps #4251's answer: the vote waits for every link except seven quiet
-/// APIs, and for those only when asksByModifier. That list is kept here, apart from asksAtResolve, because the two
-/// disagree until a behaviour slice decides each case with a test:
-/// - BlankLine, Planeswalk and ChaosEnsues are not plainBeforePause (asksAtResolve says they ask), but the vote
-///   does not wait for them.
-/// - Every plainBeforePause API other than GainLife, LoseLife, Draw and Cleanup that asksAtResolve calls quiet (a
-///   Destroy, a Dig, a defined ChangeZone, a whole-hand Discard, Scry, Surveil, ChooseCard ...) still makes the vote
-///   wait.
-inline bool voteWaitsFor(const ScriptAbility &earlier)
+/// review-G6-L4: whether an API's own effect asks nothing while it resolves, apart from its modifiers (asksByModifier)
+/// and the chosen Discard / Sacrifice / ChangeZone picks (chosenPickAtResolve). Only an API audited against Forge's
+/// effect is quiet (BlankLine, GainLife, LoseLife, Draw, Planeswalk, ChaosEnsues, Cleanup); every other API, a pick
+/// such as Dig, Scry, Surveil, ChooseCard or Draft and any API not audited yet, counts as asking, the safe default.
+/// This is not plainBeforePause: a plain link runs straight through a pause, yet a Dig still asks its pick when its
+/// step runs.
+inline bool apiQuietAtResolve(const QString &api)
 {
     static const QSet<QString> quiet = {
         QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
         QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
-    return !quiet.contains(earlier.api) || asksByModifier(earlier);
+    return quiet.contains(api);
+}
+
+/// G6-L1 / review-G6-L4: the one "asks at resolve" fact. Whether @p link may ask a pick (or a "may" / unless question)
+/// when its step runs: a modifier (asksByModifier), a chosen Discard / Sacrifice / ChangeZone pick
+/// (chosenPickAtResolve), or an API that is not audited quiet (apiQuietAtResolve). It does not read plainBeforePause.
+inline bool asksPickAtResolve(const ScriptAbility &link)
+{
+    return asksByModifier(link) || chosenPickAtResolve(link) || !apiQuietAtResolve(link.api);
+}
+
+/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
+/// may ask its question when the chain runs (asksPickAtResolve). The vote waits for every link but an audited-Never
+/// one without a modifier. review-G6-L4: this replaced L1's hard-coded seven-API list with the same answers
+/// (asks_pick_test pins all 39 exceptions); a new API is decided in apiQuietAtResolve, not here.
+inline bool voteWaitsFor(const ScriptAbility &earlier)
+{
+    return asksPickAtResolve(earlier);
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /

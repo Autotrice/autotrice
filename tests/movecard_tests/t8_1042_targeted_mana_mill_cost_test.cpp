@@ -9,8 +9,8 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
-#include "game/server_mill_cost.h"
 #include "game/server_game.h"
+#include "game/server_mill_cost.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -261,6 +261,21 @@ protected:
         }
         return false;
     }
+
+    /// The reason of a RESOLVE_REFUSED notice in @p ges, empty when the activation was not refused.
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    return QString::fromStdString(notice.reason());
+                }
+            }
+        }
+        return {};
+    }
 };
 
 Response::ResponseCode activate(Server_Player *player, Server_Card *source, GameEventStorage &ges)
@@ -334,7 +349,8 @@ TEST_F(T81042TargetedManaMillCostTest, EmptyLibraryRefusesTheActivation)
         ASSERT_EQ(players[0]->moveCard(g, deck, {&move}, zone(players[0], ZoneNames::EXILE), 0, 0), Response::RespOk);
     }
     GameEventStorage ges;
-    EXPECT_NE(activate(players[0], triad, ges), Response::RespOk);
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("fewer than 1 cards to mill"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
 }
 
@@ -377,7 +393,8 @@ TEST_F(T81042TargetedManaMillCostTest, ALibraryShortOfTheMillRefusesAndNothingCh
     }
     const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
     GameEventStorage ges;
-    EXPECT_NE(activate(players[0], triad, ges), Response::RespOk);
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("fewer than 2 cards to mill"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(deck->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
     EXPECT_FALSE(triad->getTapped());
@@ -415,8 +432,9 @@ TEST(MillCostReaderTest, MillXIsNotAFixedMillCost)
     EXPECT_EQ(serverrules::millCostOf(rules::Cost::parse(QStringLiteral("T Mill<2>"))), 2);
 }
 
-// Pin (review-G5): activating an ability whose cost is `Mill<X>` mills nothing; the cost stays the player's.
-TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsNotPaidAndNothingIsMilled)
+// Pin (review-G5): an ability whose cost is `Mill<X>` is refused as not automated yet (the mana-cost reader has no
+// fixed mill to pay), so nothing is milled, tapped or put on the stack; the player plays it by hand.
+TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsRefusedAndNothingIsMilled)
 {
     startGame();
     Server_Card *triad = put(players[0], "Test Wide Triad");
@@ -424,10 +442,12 @@ TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsNotPaidAndNothingIsMilled)
     const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
     const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
     GameEventStorage ges;
-    activate(players[0], triad, ges);
+    EXPECT_EQ(activate(players[0], triad, ges), Response::RespFunctionNotAllowed) << "an unsupported shape";
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("mana-cost:Mill<X>"))) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(abilityOnStack(players[0]));
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
-    EXPECT_FALSE(triad->getTapped()) << "a cost left to the player is not part-paid";
+    EXPECT_FALSE(triad->getTapped()) << "a refusal changes nothing";
 }
 
 } // namespace

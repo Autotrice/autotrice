@@ -1142,7 +1142,8 @@ struct ReplacementSpec
         QString followUpSvar;
         /// Why the body's follow-up chain was not read (`enterFollowUp.<link>...`, or the `followUp.<api>...` reason
         /// the replacement-body chain check gives): empty when it was read or there is none. Set only by the
-        /// follow-up gate, so a line refused earlier (its counters, its subject) leaves it empty.
+        /// follow-up gate, so a line refused earlier (its counters, its subject) leaves it empty. A line refused for
+        /// it is labelled `<Event>.<followUpReason>`, the reason checkSupport vetoes the card with.
         QString followUpReason;
     } rememberedCounters;
 

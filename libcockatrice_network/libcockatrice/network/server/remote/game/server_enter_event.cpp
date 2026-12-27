@@ -4550,6 +4550,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     baseAmount += facts.cmc;
                 }
                 if (!known) {
+                    // No web-slinging record: manualFallback refuses the card's whole enter plan (every line, not
+                    // just these counters), so the entry is played by hand rather than with a guessed amount.
                     plan.manualFallback = true;
                     emitPreMoveRefusal(game, controller, card,
                                        {QStringLiteral("the returned creature's mana value is not known"),
@@ -4557,9 +4559,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                        ges);
                     return;
                 }
-                if (baseAmount <= 0) {
-                    return;
-                }
+                // A mana value of 0 puts no counters (addCounters skips a zero amount), but the rest of the line, its
+                // permanent Animate and follow-ups, still applies.
             }
             if (!read.counterExpr.isEmpty()) {
                 EffectPlanContext ctx;
