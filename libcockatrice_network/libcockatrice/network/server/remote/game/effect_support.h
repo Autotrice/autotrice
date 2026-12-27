@@ -10,8 +10,10 @@
 #include <QPair>
 #include <QSet>
 #include <QString>
+#include <algorithm>
 #include <functional>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -1079,6 +1081,42 @@ inline std::optional<bool> askYesNo(const EffectPlanContext &ctx, const PromptSp
         return std::nullopt;
     }
     return keys.value(0) == QLatin1String("yes");
+}
+
+/// The random rank kept on @p spell under the (negative) roll @p key: read when an earlier plan already drew it, else
+/// drawn once with rng->rand(0, @p maxRank) and stored, so a replan or an undo plans the same pick again.
+inline int keptRandomRank(Server_Card *spell, int key, int maxRank)
+{
+    std::optional<int> rank = spell->getRolledResult(key);
+    if (!rank) {
+        rank = static_cast<int>(rng->rand(0, maxRank));
+        spell->setRolledResult(key, *rank);
+    }
+    return *rank;
+}
+
+/// Picks @p count of @p candidates at random: each gets a kept rank (see keptRandomRank, key from @p keyOf) and the
+/// lowest ranks win, ties in candidate order. One draw per candidate without a kept rank, in candidate order.
+template <typename KeyOf>
+QList<Server_Card *>
+randomSubset(Server_Card *spell, const QList<Server_Card *> &candidates, int count, int maxRank, KeyOf keyOf)
+{
+    QList<QPair<int, Server_Card *>> ranked;
+    for (Server_Card *card : candidates) {
+        ranked.append({keptRandomRank(spell, keyOf(card), maxRank), card});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    QList<Server_Card *> picked;
+    for (const auto &entry : ranked.mid(0, count)) {
+        picked.append(entry.second);
+    }
+    return picked;
+}
+
+/// std::shuffle of @p items with @p gen (the caller keeps its generator).
+template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
+{
+    std::shuffle(items.begin(), items.end(), gen);
 }
 
 } // namespace effectsupport

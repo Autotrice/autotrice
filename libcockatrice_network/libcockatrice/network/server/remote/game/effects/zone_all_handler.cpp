@@ -1268,7 +1268,7 @@ public:
             }
         }
         if (bottomRandom) {
-            std::shuffle(moves.begin(), moves.end(), *QRandomGenerator::global());
+            effectsupport::shuffleInPlace(moves, *QRandomGenerator::global());
         } else if (orderedLibrary) {
             QList<Server_Player *> orderOwners;
             QHash<Server_Player *, QList<int>> byOwner;
