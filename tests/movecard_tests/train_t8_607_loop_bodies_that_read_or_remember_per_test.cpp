@@ -114,6 +114,7 @@ const char *kScripts[][2] = {
     {"dragonlink", "Name:Test Dragon Lifelink Anthem\nManaCost:2 W\nTypes:Enchantment\n"
                    "S:Mode$ Continuous | Affected$ Creature.Dragon | AddKeyword$ Lifelink\n"},
     {"giant", "Name:Test Giant\nManaCost:5 G\nTypes:Creature Giant\nPT:6/6\n"},
+    {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:3/5\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"dmgdoubler", "Name:Test Damage Doubler\nManaCost:2 R\nTypes:Artifact\n"
                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | "
@@ -137,7 +138,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
-                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre",
+                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre", "Test Brute",
                              "Test Damage Doubler", "Test Fog Static", "Test Opposing Lifelink Anthem",
                              "Test Lifelink Anthem", "Test Source Fog", "Test Dragon Lifelink Anthem", "Test Giant"}) {
         deck.addCard(name, "main");
@@ -422,6 +423,24 @@ TEST_F(T8607Test, ControlWithNothingInTheWayTheFightResolves)
     EXPECT_EQ(beasts(players[0]).size(), 0);
 }
 
+// The refusal turns on the fighter's power reaching the 4/4 token's toughness: 3 fights on, 4 (below) refuses.
+TEST_F(T8607Test, AFighterWithPowerJustBelowTheTokensToughnessStillFights)
+{
+    startGame();
+    Server_Card *brute = put(players[1], "Test Brute");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(beasts(players[0]).size(), 1);
+    EXPECT_EQ(brute->getDamage(), 4);
+    EXPECT_EQ(beasts(players[0]).first()->getDamage(), 3);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(brute->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
 TEST_F(T8607Test, AFlyingOnlyKeywordStaticDoesNotStopTheFight)
 {
     startGame();
@@ -471,7 +490,7 @@ REFUSAL_CASE(ALifelinkStaticAffectingTheFighterRefusesTheFight,
              "keywords would change")
 REFUSAL_CASE(APreventionReplacerRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage is dealt")
 REFUSAL_CASE(APreventionKeywordOnTheFighterRefusesTheFight, "", "Test Shield Wall", "stops the token's damage")
-REFUSAL_CASE(AFighterWithPowerAboveTheTokensPowerRefusesTheFight, "", "Test Giant", "would die in the fight")
+REFUSAL_CASE(AFighterWithPowerAboveTheTokensToughnessRefusesTheFight, "", "Test Giant", "would die in the fight")
 REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
 
 } // namespace

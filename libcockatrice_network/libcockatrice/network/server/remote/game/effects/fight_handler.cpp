@@ -44,6 +44,21 @@ void plannedPt(const EffectPlanContext &ctx, const Server_Card *card, int &power
     }
 }
 
+/// True when an effect prevents @p power damage from @p dealer to @p victimCard (a fight's damage, never combat);
+/// @p by names the effect. Either side may be a card still to be created (null).
+bool fightDamagePrevented(const EffectPlanContext &ctx,
+                          const Server_Card *dealer,
+                          const Server_Player *dealerController,
+                          const Server_Player *victim,
+                          const Server_Card *victimCard,
+                          int power,
+                          QString &by)
+{
+    return power > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, dealer,
+                                                             dealerController->getPlayerId(), victim, victimCard,
+                                                             power, false, &by);
+}
+
 /// Mode$ Fight / FightOnce: each creature that fought gets an event of its own (a fight is mutual, CR 701.12).
 /// FightOnce groups the events of one command into a single offer per watcher.
 void noteFight(Server_Card *card, Server_Player *controller)
@@ -377,13 +392,9 @@ public:
         // Lifelink, deathtouch, wither and infect change what the damage does; the server fights them only in the
         // ordinary form. A fighter with any keyword by hand keeps the fight by hand.
         for (const QStringList &keywords : {facts.keywords, token.keywords}) {
-            for (const QString &keyword : keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                if (name == QLatin1String("Lifelink") || name == QLatin1String("Deathtouch") ||
-                    name == QLatin1String("Wither") || name == QLatin1String("Infect") ||
-                    name.section(QLatin1Char(' '), 0, 0) == QLatin1String("Protection")) {
-                    return refuse(QStringLiteral("a fighter's keyword changes its damage; resolve the fight by hand"));
-                }
+            const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(keywords);
+            if (kind.lifelink || kind.deathtouch || kind.minusCounters || kind.protection) {
+                return refuse(QStringLiteral("a fighter's keyword changes its damage; resolve the fight by hand"));
             }
         }
         int plannedPower = 0;
@@ -399,16 +410,13 @@ public:
             return refuse(QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer)));
         }
         QString preventedBy;
-        if (tokenPower > 0 &&
-            effectsupport::effectPreventsDamage(ctx.game, *ctx.library, nullptr, ctx.caster->getPlayerId(),
-                                                target.controller, target.card, tokenPower, false, &preventedBy)) {
+        if (fightDamagePrevented(ctx, nullptr, ctx.caster, target.controller, target.card, tokenPower, preventedBy)) {
             return refuse(
                 QStringLiteral("%1 stops the token's damage to the fighter; resolve it by hand").arg(preventedBy));
         }
         QString fighterPrevention;
-        if (cardPower > 0 &&
-            effectsupport::effectPreventsDamage(ctx.game, *ctx.library, target.card, target.controller->getPlayerId(),
-                                                ctx.caster, nullptr, cardPower, false, &fighterPrevention)) {
+        if (fightDamagePrevented(ctx, target.card, target.controller, ctx.caster, nullptr, cardPower,
+                                 fighterPrevention)) {
             return refuse(QStringLiteral("%1 stops the fighter's damage to the token; resolve it by hand")
                               .arg(fighterPrevention));
         }
@@ -502,12 +510,10 @@ public:
                 return QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(nameOf(target.card));
             }
             // FIGHT-KEYWORDS: printed or granted, as the board's facts list them.
-            for (const QString &keyword : facts.keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                lifelink[i] |= name == QLatin1String("Lifelink");
-                deathtouch[i] |= name == QLatin1String("Deathtouch");
-                withers[i] |= name == QLatin1String("Wither") || name == QLatin1String("Infect");
-            }
+            const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
+            lifelink[i] |= kind.lifelink;
+            deathtouch[i] |= kind.deathtouch;
+            withers[i] |= kind.minusCounters;
             // T8-848: a WitherDamage static makes every damage source wither.
             withers[i] |= serverrules::witherDamageActive(ctx.game, *ctx.library);
             int plannedPower = 0;
@@ -536,9 +542,8 @@ public:
             const FightEffect::Fighter &attacker = fighters[1 - i];
             const FightEffect::Fighter &victim = fighters[i];
             QString byEffect;
-            if (powers[1 - i] > 0 && effectsupport::effectPreventsDamage(
-                                         ctx.game, *ctx.library, attacker.card, attacker.controller->getPlayerId(),
-                                         victim.controller, victim.card, powers[1 - i], false, &byEffect)) {
+            if (fightDamagePrevented(ctx, attacker.card, attacker.controller, victim.controller, victim.card,
+                                     powers[1 - i], byEffect)) {
                 return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(byEffect);
             }
         }
