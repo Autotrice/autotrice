@@ -924,8 +924,8 @@ void offerTriggers(Server_Game *game,
     };
 
     // AU1: a permanent that became a copy is watched as the card it copies, the face serverrules::faceOf reads, and
-    // its offers carry that name (the resolver finds the trigger line by the offer's name). Copy modifications change
-    // types, colours, keywords and P/T only, never trigger lines. A script token is still looked up by its own
+    // its offers carry that name (the resolver finds the trigger line by the offer's name). Triggers the copy effect
+    // added are not on that card; grantedTriggersOf gives them. A script token is still looked up by its own
     // name: the resolver finds an offer's line by name, so a token offer would not resolve (still manual).
     auto watcherOf = [](Server_Card *card, Server_Player *player) -> Watcher {
         if (card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {

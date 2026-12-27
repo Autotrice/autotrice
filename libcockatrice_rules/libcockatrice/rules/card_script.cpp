@@ -6,6 +6,7 @@
 #include "begin_phase_skip.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
+#include "copy_spec.h"
 #include "cost.h"
 #include "count_expr.h"
 #include "dice_spec.h"
@@ -3679,6 +3680,25 @@ CardScript CardScript::parse(const QString &text)
         for (const ScriptAbility &ability : std::as_const(face.abilities)) {
             if (ability.api == QLatin1String("NameCard") && !face.svars.contains(QStringLiteral("NameCardLine"))) {
                 face.svars.insert(QStringLiteral("NameCardLine"), QStringLiteral("DB$ NameCard"));
+            }
+        }
+    }
+    // COPY-ADDED-TRIGGER: the end-step trigger `AtEOTTrig$` gives a token copy is read from the card that made it.
+    for (CardFace &face : script.faces) {
+        QStringList values;
+        for (const ScriptAbility &line : std::as_const(face.abilities)) {
+            values.append(line.param(QStringLiteral("AtEOTTrig")).trimmed());
+        }
+        for (const QString &text : std::as_const(face.svars)) {
+            if (text.contains(QLatin1String("AtEOTTrig$"))) {
+                values.append(ScriptAbility::parse(text).param(QStringLiteral("AtEOTTrig")).trimmed());
+            }
+        }
+        for (const QString &value : std::as_const(values)) {
+            const CopyEndStepTrigger trigger = CopyEndStepTrigger::of(value);
+            if (!trigger.svar.isEmpty()) {
+                face.svars.insert(trigger.svar, trigger.line);
+                face.svars.insert(trigger.execute, trigger.chain);
             }
         }
     }

@@ -713,12 +713,16 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
-    // GainThisAbility$: a permanent that became a copy "except it has this ability" keeps the trigger that made it one.
+    // The triggers a copy has beside the copied card's own: the one that made it a copy (GainThisAbility$, "except it
+    // has this ability") and the ones the effect added (AddTriggers$, AtEOTTrig$).
     QList<rules::ScriptAbility> keptTriggers;
+    QString keptFrom; ///< the card they come from
     if (!card->getCopyOf().isEmpty()) {
         for (const QString &item : card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             if (item.startsWith(QLatin1String("T:"))) {
                 keptTriggers.append(rules::ScriptAbility::parse(item.mid(2)));
+            } else if (item.startsWith(QLatin1String("From:"))) {
+                keptFrom = item.mid(5);
             }
         }
     }
@@ -776,21 +780,35 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
                 result.lines.append({card, &lookup.script->faces.at(lookup.face), {svar}, true, nullptr});
             }
         }
-        // The kept trigger is a printed one of the permanent's own card, whose SVars hold its whole chain: the copied
-        // card's script has neither, so the offer is named after the permanent's own card.
-        const rules::CardScriptLibrary::Lookup own =
-            keptTriggers.isEmpty() ? rules::CardScriptLibrary::Lookup() : library.find(card->getName());
-        if (own) {
-            const int shown = own.script->faceIndex(card->getActiveFace());
-            const rules::CardFace &face = own.script->faces.at(shown >= 0 ? shown : qMax(0, own.face));
+        // The copied card's script has neither the trigger nor its chain, so the offer is named after the card that has
+        // both: the one the effect came from, else the permanent's own. The trigger is printed there, or an SVar.
+        const auto addKept = [&](const rules::ScriptAbility &kept, const QString &name, const QString &shownFace) {
+            const rules::CardScriptLibrary::Lookup lookup = library.find(name);
+            if (!lookup) {
+                return false;
+            }
+            const int shown = shownFace.isEmpty() ? -1 : lookup.script->faceIndex(shownFace);
+            const rules::CardFace &face = lookup.script->faces.at(shown >= 0 ? shown : qMax(0, lookup.face));
+            const auto same = [&kept](const rules::ScriptAbility &line) {
+                return kept.kind == line.kind && kept.api == line.api && kept.params == line.params;
+            };
             for (int i = 0; i < face.triggers.size(); ++i) {
-                const rules::ScriptAbility &printed = face.triggers.at(i);
-                for (const rules::ScriptAbility &kept : std::as_const(keptTriggers)) {
-                    if (kept.kind == printed.kind && kept.api == printed.api && kept.params == printed.params) {
-                        result.lines.append({card, &face, {QStringLiteral("#T%1").arg(i)}, true, nullptr});
-                        break;
-                    }
+                if (same(face.triggers.at(i))) {
+                    result.lines.append({card, &face, {QStringLiteral("#T%1").arg(i)}, true, nullptr});
+                    return true;
                 }
+            }
+            for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+                if (it.value().contains(QLatin1String("Mode$")) && same(rules::ScriptAbility::parse(it.value()))) {
+                    result.lines.append({card, &face, {it.key()}, true, nullptr});
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const rules::ScriptAbility &kept : std::as_const(keptTriggers)) {
+            if (keptFrom.isEmpty() || !addKept(kept, keptFrom, QString())) {
+                addKept(kept, card->getName(), card->getActiveFace());
             }
         }
     }
