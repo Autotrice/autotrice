@@ -106,6 +106,37 @@ void effecthandlers::notice(GameEventStorage &ges,
 namespace effectsupport
 {
 
+QList<ReplacementHolder> liveReplacementLines(const QList<Server_Player *> &players,
+                                              const rules::CardScriptLibrary &library,
+                                              int events,
+                                              ReplacementScanGuards guards)
+{
+    QList<ReplacementHolder> out;
+    for (Server_Player *holder : players) {
+        if (guards.skipConceded && holder->getConceded()) {
+            continue;
+        }
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut() ||
+                (guards.skipOffered && permanent->isOfferedTrigger())) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &r : face->replacements) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.events & events) {
+                    out.append({face, &r, spec, holder, permanent});
+                }
+            }
+        }
+    }
+    return out;
+}
+
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered)
 {
     if (!remembered || !remembered->produced) {
@@ -1249,9 +1280,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     rules::CardFacts &facts = (*board.imprinted)[i];
                     const Server_Card *card = imprintSource->getImprintedCards().at(i);
                     if (facts.ownerId < 0 && card) {
-                        if (const Server_Player *owner = cardOwner(
-                                ctx.game, card,
-                                qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer() : nullptr))) {
+                        if (const Server_Player *owner =
+                                cardOwner(ctx.game, card,
+                                          qobject_cast<Server_Player *>(card->getZone() ? card->getZone()->getPlayer()
+                                                                                        : nullptr))) {
                             facts.ownerId = owner->getPlayerId();
                         }
                     }
