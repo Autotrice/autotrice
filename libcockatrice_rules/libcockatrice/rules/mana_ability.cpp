@@ -952,6 +952,38 @@ bool spentTriggerRunnable(const CardFace &face, const QString &svar)
         return body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbility") &&
                (mayChoose.isEmpty() || mayChoose == QLatin1String("True"));
     }
+    // `DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ P | Toughness$ T` (Andrios): the spell the
+    // mana was spent on becomes a permanent with that base P/T; the animate handler keeps the buff on the stack spell.
+    if (body.api == QLatin1String("Animate")) {
+        static const QSet<QString> animateKeys = {"Defined", "Duration", "Power", "Toughness", "SpellDescription"};
+        for (const auto &pair : body.params) {
+            if (!animateKeys.contains(pair.first)) {
+                return false;
+            }
+        }
+        bool powerOk = false;
+        bool toughnessOk = false;
+        body.param(QStringLiteral("Power")).trimmed().toInt(&powerOk);
+        body.param(QStringLiteral("Toughness")).trimmed().toInt(&toughnessOk);
+        return body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredCard") &&
+               body.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent") && powerOk && toughnessOk;
+    }
+    // `DB$ Token | TokenScript$ <script> | TokenOwner$ You` (The Unluckiest Planeswalker): a token for the caster.
+    if (body.api == QLatin1String("Token")) {
+        static const QSet<QString> tokenKeys = {"TokenScript", "TokenOwner", "TokenAmount", "SpellDescription"};
+        for (const auto &pair : body.params) {
+            if (!tokenKeys.contains(pair.first)) {
+                return false;
+            }
+        }
+        const QString owner = body.param(QStringLiteral("TokenOwner")).trimmed();
+        bool amountOk = true;
+        if (body.has(QStringLiteral("TokenAmount"))) {
+            body.param(QStringLiteral("TokenAmount")).trimmed().toInt(&amountOk);
+        }
+        return !body.param(QStringLiteral("TokenScript")).trimmed().isEmpty() &&
+               (owner.isEmpty() || owner == QLatin1String("You")) && amountOk;
+    }
     static const QHash<QString, QString> amountKey = {
         {"Draw", "NumCards"}, {"GainLife", "LifeAmount"}, {"Scry", "ScryNum"}};
     if (!amountKey.contains(body.api)) {
