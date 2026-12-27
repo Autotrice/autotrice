@@ -965,6 +965,12 @@ inline Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+/// Three-valued NOT.
+inline Match negateMatch(Match m)
+{
+    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
+}
+
 /// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
 bool namesTerm(const QString &valid, const QString &term);
 

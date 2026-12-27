@@ -749,11 +749,6 @@ QList<DamagedCreature> damagedCreatures(Server_Game *game,
 /// lethal-damage check looks at it again once it stops being indestructible.
 constexpr int kProtectedToughness = std::numeric_limits<int>::max();
 
-bool stillIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
-}
-
 /// A print of the newest resolve record: its kind, caster and Damage steps. Empty without a record.
 QString recordPrint(const Server_Game *game)
 {
@@ -1018,7 +1013,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 }
                 // Already lethal last pass: the damage step handled it, unless indestructible left it standing
                 // (recorded as kProtectedToughness). It is re-checked once that protection is gone (CR 704.5g).
-                if (seen->second == kProtectedToughness ? stillIndestructible(library, d.card)
+                if (seen->second == kProtectedToughness ? serverrules::isIndestructible(library, d.card)
                                                         : d.damage >= seen->second) {
                     continue;
                 }
@@ -1119,8 +1114,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     {
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-            const bool standing =
-                creaturedamage::lethalDamageReached(d.damage, d.toughness) && stillIndestructible(library, d.card);
+            const bool standing = creaturedamage::lethalDamageReached(d.damage, d.toughness) &&
+                                  serverrules::isIndestructible(library, d.card);
             state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);

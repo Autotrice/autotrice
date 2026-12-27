@@ -240,22 +240,12 @@ public:
         return total;
     }
 
-    static int idByName(const Server_Player *p, const QString &name)
-    {
-        for (const Server_Counter *counter : p->getCounters()) {
-            if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
-                return counter->getId();
-            }
-        }
-        return -1;
-    }
-
     /// The poison counter's id: the tracked id, else a counter named "poison" (non-Commander games leave the id unset,
     /// and a counter made by cmdCreateCounter never updates it).
     static int poisonId(const Server_Player *p)
     {
         const int id = p->getPoisonCounterId();
-        return id >= 0 ? id : idByName(p, QStringLiteral("poison"));
+        return id >= 0 ? id : serverrules::playerCounterIdByName(p, QStringLiteral("poison"));
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -263,7 +253,7 @@ public:
         for (int i = 0; i < players.size(); ++i) {
             Server_Player *p = players.at(i);
             const int amount = amounts.value(i);
-            int id = name == QLatin1String("poison") ? poisonId(p) : idByName(p, name);
+            int id = name == QLatin1String("poison") ? poisonId(p) : serverrules::playerCounterIdByName(p, name);
             if (id < 0 && name != QLatin1String("poison")) {
                 Command_CreateCounter create;
                 QString shown = name;
@@ -275,7 +265,7 @@ public:
                 create.set_radius(20);
                 ResponseContainer rc(0);
                 p->cmdCreateCounter(create, rc, ges);
-                id = idByName(p, name);
+                id = serverrules::playerCounterIdByName(p, name);
             }
             const Server_Counter *counter = p->getCounters().value(id, nullptr);
             if (!counter) {
@@ -525,7 +515,7 @@ public:
         if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
             // G9b: paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
             for (const Server_Player *p : who) {
-                const int id = PlayerCounterEffect::idByName(p, kind);
+                const int id = serverrules::playerCounterIdByName(p, kind);
                 const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
                 const int held = (have ? have->getCount() : 0) +
                                  (ctx.plannedPlayerCounters ? ctx.plannedPlayerCounters(p, kind) : 0);
@@ -611,7 +601,7 @@ public:
         for (const char *kind : {"poison", "energy", "experience", "ticket", "radiation"}) {
             const QString name = QString::fromLatin1(kind);
             const int id = name == QLatin1String("poison") ? PlayerCounterEffect::poisonId(target)
-                                                           : PlayerCounterEffect::idByName(target, name);
+                                                           : serverrules::playerCounterIdByName(target, name);
             const Server_Counter *have = id >= 0 ? target->getCounters().value(id, nullptr) : nullptr;
             if (have && have->getCount() > 0) {
                 kinds.append(name);

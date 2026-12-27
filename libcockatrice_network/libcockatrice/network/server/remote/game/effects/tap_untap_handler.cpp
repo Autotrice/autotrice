@@ -33,15 +33,6 @@ namespace
 
 const QString kFamily = QStringLiteral("TapUntap");
 
-bool untapBound(const QString &op, int value, int n)
-{
-    return op == QLatin1String("LE")   ? value <= n
-           : op == QLatin1String("LT") ? value < n
-           : op == QLatin1String("GE") ? value >= n
-           : op == QLatin1String("GT") ? value > n
-                                       : value == n;
-}
-
 } // namespace
 
 namespace effectsupport
@@ -92,7 +83,7 @@ bool untapEffectBlocked(Server_Game *game,
                             present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
                         }
                     }
-                    if (!untapBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                    if (!valueInBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
                         continue;
                     }
                 }

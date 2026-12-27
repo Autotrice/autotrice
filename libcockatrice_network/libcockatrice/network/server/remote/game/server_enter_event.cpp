@@ -2017,13 +2017,6 @@ DevotionLookahead devotionLookaheadOf(const rules::CardScriptLibrary &library,
     return result;
 }
 
-QStringList canonicalLookaheadColors(QStringList colors)
-{
-    colors.removeDuplicates();
-    std::sort(colors.begin(), colors.end());
-    return colors;
-}
-
 /// CR 702.176a / 614.12: an impended permanent enters with its time counters, so the lookahead must already see them
 /// (its creature-type loss reads `counters_GE1_TIME`). applyEtbCounters adds them later; only the plain-count lines
 /// gated on `Card.Self+impended` are projected, and a type already present is left alone.
@@ -2358,7 +2351,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 if (!hasCda) {
                     hasCda = true;
                     firstCda = std::move(cdaColors);
-                } else if (canonicalLookaheadColors(firstCda) != canonicalLookaheadColors(cdaColors)) {
+                } else if (serverrules::canonicalColors(firstCda) != serverrules::canonicalColors(cdaColors)) {
                     cdaConflict = true;
                 }
             }
@@ -2541,7 +2534,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
             if (e.overwrite) {
                 anyOverwrite = true;
-                const QStringList canon = canonicalLookaheadColors(e.colors);
+                const QStringList canon = serverrules::canonicalColors(e.colors);
                 if (!sawOverwrite) {
                     sawOverwrite = true;
                     firstCanon = canon;
@@ -2614,7 +2607,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                     if (!colorEffects[k].overwrite) {
                         continue;
                     }
-                    const QStringList canon = canonicalLookaheadColors(colorEffects[k].colors);
+                    const QStringList canon = serverrules::canonicalColors(colorEffects[k].colors);
                     if (!hasGroupOverwrite) {
                         hasGroupOverwrite = true;
                         groupCanon = canon;

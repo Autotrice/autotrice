@@ -90,16 +90,21 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
     return result;
 }
 
-} // namespace
-
-bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+bool coversZoneWord(const QString &zones, const QString &zoneWord)
 {
-    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    for (const QString &word : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (word.trimmed() == zoneWord) {
             return true;
         }
     }
     return false;
+}
+
+} // namespace
+
+bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+{
+    return coversZoneWord(zone, zoneWord);
 }
 
 PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
@@ -434,12 +439,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
 
 bool LookTopStatic::coversZone(const QString &zoneWord) const
 {
-    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        if (word.trimmed() == zoneWord) {
-            return true;
-        }
-    }
-    return false;
+    return coversZoneWord(zone, zoneWord);
 }
 
 LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
@@ -683,14 +683,13 @@ LibraryPlotGrant LibraryPlotGrant::parse(const ScriptAbility &ability)
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (key == QLatin1String("Mode") || key == QLatin1String("Affected") || key == QLatin1String("AffectedZone") ||
-            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") || key.startsWith(QLatin1String("AI")) ||
-            key.endsWith(QLatin1String("Description"))) {
+            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") ||
+            key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description"))) {
             continue;
         }
         result.reasons.append(QStringLiteral("param:") + key);
     }
     return result;
 }
-
 
 } // namespace rules

@@ -395,18 +395,6 @@ bool parseEnterCounterBody(const CardFace &face,
     return out.followUpReason.isEmpty();
 }
 
-/// D3: the tail that ends a once-only Effect's replacement body: `DB$ ChangeZone | Defined$ Self | Origin$ Command |
-/// Destination$ Exile` (the Effect exiles itself). The draw reader stops before it and the Effect is used up when the
-/// body runs.
-bool isSelfExileTailValue(const QString &svarValue)
-{
-    const ScriptAbility body = ScriptAbility::parse(svarValue);
-    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
-           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
-           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
-           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
-}
-
 /// C1-2: the body of a `ReplaceWith$ <DB$>` line, when the body is a plain effect link. The event-keyed allowlist in
 /// bodySupported says which events may run which body APIs: this reader is shared by every event instead of one per
 /// SVar name. The draw gate's line-level keys are read only on a Draw / DrawCards line.
@@ -479,7 +467,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
         // D3: "the next time you would draw a card this turn ...", then the self-exile tail. The tail only ends the
         // Effect, so the body is read without it and the holder is used up once the body ran.
         const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
-        if (!tail.isEmpty() && isSelfExileTailValue(face.svars.value(tail))) {
+        if (!tail.isEmpty() && isSelfExileTail(face.svars.value(tail))) {
             out.retiresEffect = true;
             out.body.params.removeIf(
                 [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("SubAbility"); });
@@ -494,7 +482,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
                     break;
                 }
                 walked.insert(step);
-                if (isSelfExileTailValue(face.svars.value(step))) {
+                if (isSelfExileTail(face.svars.value(step))) {
                     out.retiresEffect = true;
                     break;
                 }
@@ -1957,7 +1945,7 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, boo
     const QMap<QString, QString> svars = replacementBodySvars(face.svars);
     QString next = change.param(QStringLiteral("SubAbility")).trimmed();
     // The self-exile tail of a once-only Effect's body only ends the Effect: there is no link to run.
-    if (retiresEffect && isSelfExileTailValue(svars.value(next))) {
+    if (retiresEffect && isSelfExileTail(svars.value(next))) {
         next.clear();
     }
     firstSvar = next;
@@ -3718,7 +3706,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         static const QSet<QString> keysWithTail = {"VarName", "VarValue", "SubAbility"};
         const bool onceOnlyTail =
             replace.has(QStringLiteral("SubAbility")) &&
-            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+            isSelfExileTail(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
         if (prevention || !onlyKeys(replace, onceOnlyTail ? keysWithTail : keys) ||
             replace.param(QStringLiteral("VarName")).trimmed() != QLatin1String("DamageAmount")) {
             return false;
@@ -3844,7 +3832,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         static const QSet<QString> keysWithTail = {"Amount", "SubAbility"};
         const bool shieldTail =
             replace.has(QStringLiteral("SubAbility")) &&
-            isSelfExileTailValue(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
+            isSelfExileTail(face.svars.value(replace.param(QStringLiteral("SubAbility")).trimmed()));
         if (!prevention || !onlyKeys(replace, shieldTail ? keysWithTail : keys)) {
             return false;
         }
@@ -6365,7 +6353,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
             return true;
         }
         // t8-438d: the Effect's self-exile tail only ends the Effect; the caller retires it after the body.
-        if (runChain->retiresEffect && isSelfExileTailValue(face.svars.value(next))) {
+        if (runChain->retiresEffect && isSelfExileTail(face.svars.value(next))) {
             return true;
         }
         if (seen.contains(next)) {

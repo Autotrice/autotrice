@@ -258,6 +258,7 @@ using serverrules::faceOf;
 using serverrules::factsOf;
 using serverrules::hasType;
 using serverrules::isCreature;
+using serverrules::isIndestructible;
 using serverrules::livePlayers;
 using serverrules::loyaltyCounterOf;
 
@@ -1364,12 +1365,6 @@ bool unlessPricesOwnMana(const rules::UnlessSpec &unless)
 }
 
 using resolvearms::Target;
-
-bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    // Printed, granted and keyword-counter indestructible alike.
-    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
-}
 
 /// The card's toughness, read from the P/T the players see, else the script's base toughness. Returns
 /// false when it can't be known (a `*` toughness, or a token without P/T).

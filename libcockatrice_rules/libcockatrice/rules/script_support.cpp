@@ -11247,4 +11247,13 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
            !num.usesTriggerAmount() && !num.usesTriggeredCard();
 }
 
+bool isSelfExileTail(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
 } // namespace rules

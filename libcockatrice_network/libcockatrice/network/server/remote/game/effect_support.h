@@ -1331,6 +1331,15 @@ QString stackKindOf(const Server_Card *card);
 /// Sends an annotation for @p card in @p zone (setCardAttrHelper refuses annotations outside the table and stack).
 void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text);
 
+/// `Op n` bound (`LE`/`LT`/`GE`/`GT`, else equality) over @p value.
+bool valueInBound(const QString &op, int value, int n);
+
+/// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
+QStringList cardRefs(const QList<Server_Card *> &cards);
+
+/// Cards named by cardRefs(), skipping any that moved or vanished.
+QList<Server_Card *> cardsFromRefs(Server_Game *game, const QStringList &refs);
+
 } // namespace effectsupport
 
 #endif

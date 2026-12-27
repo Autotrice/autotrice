@@ -498,15 +498,6 @@ QStringList rememberedKeys(const QString &mode)
 
 namespace
 {
-/// RX1: whether @p svarValue is exactly `DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`.
-bool isSelfExileTail(const QString &svarValue)
-{
-    const ScriptAbility body = ScriptAbility::parse(svarValue);
-    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
-           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
-           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
-           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
-}
 /// t8-958: whether @p svarName is `DB$ Bookkeeping | ImprintCards$ ReplacedCard` and nothing else.
 bool isImprintReplacedBody(const QString &svarValue)
 {
@@ -2532,7 +2523,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         scratch.abilities.append(link);
         bool chosenShield = false;
         bool amountShield = false;
-        bool targetShield = false; // t8-459: a once-only shield on the link's target
+        bool targetShield = false;      // t8-459: a once-only shield on the link's target
         bool splitToRemembered = false; // t8-919: the line sends part of the damage to the link's remembered target
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
@@ -2714,9 +2705,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             spec.replacements.append(name);
-            splitToRemembered = splitToRemembered ||
-                                (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
-                                 parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
+            splitToRemembered =
+                splitToRemembered || (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
+                                      parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
             chosenShield = chosenShield || parsed.prevention.chosenSource;
             amountShield = amountShield || parsed.prevention.shieldAmount > 0;
         }

@@ -336,6 +336,10 @@ bool isTrue(const ScriptAbility &ability, const char *key);
 /// Whether @p ability carries only @p keys and ignored parameters.
 bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys);
 
+/// RX1/D3: whether @p svarValue is exactly `DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`,
+/// the tail that exiles a once-only Effect itself.
+bool isSelfExileTail(const QString &svarValue);
+
 /// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
 /// that reads nothing the effect context lacks (a target or a trigger's amounts).
 bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars);

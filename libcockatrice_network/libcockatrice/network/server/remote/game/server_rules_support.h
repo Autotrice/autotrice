@@ -152,6 +152,13 @@ bool isPermanentFace(const rules::CardFace &face);
 /// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
 bool cantRegenerate(const rules::ScriptAbility &link);
 
+bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+int playerCounterIdByName(const Server_Player *p, const QString &name);
+
+/// Sorts and deduplicates @p colors (layer 5 colour sets compared order-insensitively).
+QStringList canonicalColors(QStringList colors);
+
 /// The card on @p game's battlefield owned by @p playerId with @p cardId, or nullptr.
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId);
 

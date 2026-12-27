@@ -42,6 +42,8 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::cardRefs;
+using effectsupport::cardsFromRefs;
 
 namespace
 {
@@ -980,46 +982,6 @@ const QString kBeforePlayers = QStringLiteral("beforePlayers");
 const QString kBeforeKnown = QStringLiteral("beforeKnown");
 const QString kOnStack = QStringLiteral("onStack"); // the source is a spell keeping players
 
-/// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
-QStringList refsOf(const QList<Server_Card *> &cards)
-{
-    QStringList refs;
-    for (const Server_Card *card : cards) {
-        Server_CardZone *zone = card->getZone();
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (holder) {
-            refs.append(QStringLiteral("%1/%2/%3").arg(holder->getPlayerId()).arg(zone->getName()).arg(card->getId()));
-        }
-    }
-    return refs;
-}
-
-QList<Server_Card *> cardsOf(Server_Game *game, const QStringList &refs)
-{
-    QList<Server_Card *> cards;
-    for (const QString &ref : refs) {
-        const QStringList parts = ref.split(QLatin1Char('/'));
-        Server_Player *p = findLivePlayer(game, parts.value(0).toInt());
-        Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
-        Server_Card *card = nullptr;
-        if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
-            // Q3b1: a library is a hidden zone, where getCard() takes a position, not an id.
-            for (Server_Card *candidate : zone->getCards()) {
-                if (candidate->getId() == parts.value(2).toInt()) {
-                    card = candidate;
-                    break;
-                }
-            }
-        } else if (zone) {
-            card = zone->getCard(parts.value(2).toInt());
-        }
-        if (card) {
-            cards.append(card);
-        }
-    }
-    return cards;
-}
-
 /// CHOSEN-STATE: records the chosen (replacing the old ones), imprinted (added) or remembered (F3-3: per
 /// RememberMode) cards on @p source, a permanent still on the battlefield when the plan runs. Undo puts the previous
 /// cards (and, for remembered, players and the known flag) back.
@@ -1133,7 +1095,7 @@ public:
         step.playerId = controller->getPlayerId();
         step.cardId = source->getId();
         step.data.insert(kKind, static_cast<int>(kind));
-        step.data.insert(kBefore, refsOf(before));
+        step.data.insert(kBefore, cardRefs(before));
         QStringList playerIds;
         for (int id : beforePlayers) {
             playerIds.append(QString::number(id));
@@ -1954,7 +1916,7 @@ public:
             serverrules::invalidateActiveEvalCache(game);
             return;
         }
-        const QList<Server_Card *> before = cardsOf(game, step.data.value(kBefore).toStringList());
+        const QList<Server_Card *> before = cardsFromRefs(game, step.data.value(kBefore).toStringList());
         switch (step.data.value(kKind).toInt()) {
             case CardStateEffect::Imprinted:
                 source->setImprintedCards(before);
