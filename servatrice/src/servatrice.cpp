@@ -364,11 +364,12 @@ bool Servatrice::initServer()
         if (editionsFolder.isEmpty()) {
             editionsFolder = QDir::cleanPath(QDir(cardsFolder).absoluteFilePath(QStringLiteral("../editions")));
         }
-        const int alternateNames = library->indexEditions(editionsFolder);
-        if (QDir(editionsFolder).exists()) {
-            qDebug() << "Alternate card names:" << alternateNames << "with" << editionsFolder;
+        // An empty folder counts as missing: Docker creates one when the mounted folder isn't there.
+        if (const int editions = library->indexEditions(editionsFolder); editions > 0) {
+            qDebug() << "Forge edition files:" << editions << "from" << editionsFolder;
         } else {
-            qWarning() << "No Forge edition files found, most alternate card names stay unknown:" << editionsFolder;
+            qWarning() << "No Forge edition files found, cards listed under an alternate title stay manual:"
+                       << editionsFolder;
         }
         // Commander Party pieces that carry an automation script are indexed like tokens, under
         // their own keys, so a party emblem resolves its script through the same lookup.

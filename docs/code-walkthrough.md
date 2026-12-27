@@ -47,7 +47,7 @@ Keeping `libcockatrice_rules` independent of `Server_Game` means the parser, spe
 Location: `libcockatrice_rules/libcockatrice/rules/`
 
 ### Script Loading & AST
-- `card_script_library.{h,cpp}` (`CardScriptLibrary`): Loads Forge `.txt` scripts from `game/forge_cardsfolder` and `game/forge_tokenscripts` (configured in `servatrice/src/servatrice.cpp`) on demand and indexes faces/split/MDFC/token names.
+- `card_script_library.{h,cpp}` (`CardScriptLibrary`): Loads Forge `.txt` scripts from `game/forge_cardsfolder`, `game/forge_tokenscripts` and `game/forge_editions` (configured in `servatrice/src/servatrice.cpp`) on demand and indexes faces/split/MDFC/token names.
 - `card_script.{h,cpp}`:
   - `CardScript` holds all `CardFace` entries for a card plus `alternateMode` (`Split`, `DoubleFaced`, `Adventure`, `Modal`, `Flip`, etc.).
   - `CardFace` stores `abilities` (`A:` lines), `triggers` (`T:` lines), `statics` (`S:` lines), and `replacements` (`R:` lines) as `QList<ScriptAbility>`, `keywords` (`K:` lines) as `QStringList`, `svars` (`SVar:` map), and `unknownKeys`.

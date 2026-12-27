@@ -78,8 +78,8 @@ public:
 
     /// Reads the alternate card names out of every `*.txt` under @a folder of Forge edition files: a line such as
     /// `343 M Olivia, Crimson Bride @Artist ${"flavorName": "Sisters of the Undead"}` says that printing's title is
-    /// another name of the card. Call it after index(): a line whose card isn't indexed is skipped. Returns how many
-    /// alternate names are known afterwards.
+    /// another name of the card. Call it after index(): a line whose card isn't indexed is skipped. Returns how
+    /// many files were read.
     int indexEditions(const QString &folder);
     /// Reads the alternate names of one edition file's text, for tests.
     void addEdition(const QString &text);

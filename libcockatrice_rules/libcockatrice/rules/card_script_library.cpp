@@ -352,11 +352,12 @@ void CardScriptLibrary::addAlternateName(const QString &alternate, const Entry &
 int CardScriptLibrary::indexEditions(const QString &folder)
 {
     QDirIterator it(folder, {QStringLiteral("*.txt")}, QDir::Files, QDirIterator::Subdirectories);
+    int count = 0;
     while (it.hasNext()) {
         addEdition(readFile(it.next()));
+        ++count;
     }
-    QMutexLocker locker(&mutex);
-    return static_cast<int>(byAlternateName.size());
+    return count;
 }
 
 void CardScriptLibrary::addEdition(const QString &text)

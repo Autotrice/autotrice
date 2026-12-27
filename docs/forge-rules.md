@@ -27,7 +27,9 @@ cardsfolder.
 
 The edition files (`forge-gui/res/editions`) give the alternate titles cards were printed with (`flavorName`). The
 server reads them from `game/forge_editions`, defaulting to the `editions` folder beside the cardsfolder. Without them,
-a deck card listed under such a title has no script and stays manual.
+a deck card listed under such a title has no script and stays manual, and the server logs one warning at startup.
+
+A server in a container needs a mount for each of the three folders (see the README and `docker-compose.yml`).
 
 ## Why interpret the scripts in C++
 
