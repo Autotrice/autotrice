@@ -4715,16 +4715,12 @@ private:
         // t8-1045: `ChangeType$ Land.IsRemembered | Hidden$ True | GainControl$ True` (Rona, Tolarian Obliterator)
         // picks among the cards an earlier link remembered, wherever those are (the earlier link only plans its exile),
         // in any player's zone; the one picked enters under the caster's control. Bounded like `ChooseFromDefined$
-        // Remembered`.
-        const QStringList rememberedAlternatives = spec.changeType.split(QLatin1Char(','));
+        // Remembered`. The link's shape is the support check's reader (rules::rememberedGainControlPick); the zones
+        // this pick runs for and the resolve's state are checked here.
         const bool rememberedGainPick =
-            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE) &&
-            spec.gainControl && spec.hidden && spec.chooseFromDefined.isEmpty() && spec.origins.size() == 1 && !who &&
-            !spec.changeType.isEmpty() && !link.has(QStringLiteral("DefinedPlayer")) &&
-            !link.has(QStringLiteral("ValidTgts")) && ctx.remembered &&
-            std::all_of(rememberedAlternatives.cbegin(), rememberedAlternatives.cend(), [](const QString &each) {
-                return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
-            });
+            rules::rememberedGainControlPick(link) && origin == QLatin1String(ZoneNames::EXILE) &&
+            destination == QLatin1String(ZoneNames::TABLE) && spec.gainControl && spec.origins.size() == 1 && !who &&
+            !link.has(QStringLiteral("ValidTgts")) && ctx.remembered;
         const bool chooseBounded = !spec.chooseFromDefined.isEmpty() || rememberedGainPick;
         QList<Server_Card *> choosePool;
         if (chooseBounded) {
