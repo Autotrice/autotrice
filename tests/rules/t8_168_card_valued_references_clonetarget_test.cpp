@@ -94,16 +94,14 @@ TEST(T8_168CardValuedReferencesCloneTarget, ValidWithoutACopiedCardStaysManual)
     EXPECT_TRUE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
 }
 
-// A Choices$ pick beside the Valid form is a second source of cards (Sakashima's Will): the server
-// plans the pick only for CloneTarget$ Targeted, so this stays manual.
-TEST(T8_168CardValuedReferencesCloneTarget, ChoicesWithValidStaysManual)
+// A Choices$ pick beside the Valid form (t8-1053): the caster picks, every other matching permanent becomes a copy.
+TEST(T8_168CardValuedReferencesCloneTarget, ChoicesWithValidIsPlanned)
 {
     const QString script =
         QStringLiteral("Name:Choices Test\nManaCost:1\nTypes:Sorcery\n"
                        "A:SP$ Clone | Choices$ Creature.YouCtrl | CloneTarget$ Valid Creature.YouCtrl | "
                        "Duration$ UntilEndOfTurn\n");
-    EXPECT_FALSE(supported(script));
-    EXPECT_TRUE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
+    EXPECT_TRUE(supported(script)) << reasonsOf(script).toStdString();
 }
 
 // Infinite Reflection's trigger clones from a remembered card (`Defined$ Remembered`): the Valid

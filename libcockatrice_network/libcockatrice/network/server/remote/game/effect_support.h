@@ -10,8 +10,10 @@
 #include <QPair>
 #include <QSet>
 #include <QString>
+#include <algorithm>
 #include <functional>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -197,6 +199,36 @@ bool evalAmount(const QString &text,
                 int *out,
                 const Server_Player *readableHand = nullptr);
 
+/// An amount read from an ability parameter. @c computed is true when it came from an SVar or `Count$...` rather
+/// than a plain integer, so a caller can treat 0 differently ("worked out to nothing" versus "written as 0").
+struct Amount
+{
+    int value = 0;
+    bool computed = false;
+};
+
+/// Reads @p key of @p link (@p fallback when absent): a plain integer, or an X / SVar / `Count$...` amount worked out
+/// through @p ctx. Empty when it can't be worked out; unknown is never a silent 0. The one reader a handler uses
+/// instead of `link.param(...).toInt()`.
+inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
+                                        const QString &key,
+                                        const EffectPlanContext &ctx,
+                                        const QString &fallback = {})
+{
+    bool plain = false;
+    Amount amount;
+    amount.value = link.param(key, fallback).trimmed().toInt(&plain);
+    if (plain) {
+        return amount;
+    }
+    amount.value = 0;
+    if (!amountOf(link, key, ctx, &amount.value, fallback)) {
+        return std::nullopt;
+    }
+    amount.computed = true;
+    return amount;
+}
+
 /// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
 /// is there but can't be worked out (the caller refuses and the effect stays manual).
 inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
@@ -260,7 +292,10 @@ enum class RepeatVerdict
 };
 
 /// RP1: whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
-RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why);
+/// t8-988: @p live says the pass has run and nothing is planned ahead of the marker (a resumed segment opens on it), so
+/// a set is counted in the zones its cards really are in, not the ones the pass is planned to leave them in.
+RepeatVerdict
+repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live = false);
 
 /// REPEAT-REMEMBERED (effects/repeat_expand.cpp): why a RepeatEach at @p marker in @p links can't iterate over @p
 /// cards, the cards the planner has remembered so far; empty when it can. Only the producers the planner tracks
@@ -275,7 +310,10 @@ rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, co
 /// over @p cards, the cards this resolve imprinted; empty when it can. Only a `DigUntil | ImprintFound` may produce
 /// them (rules::imprintedPoolSplicable), and each card must be in a zone with an owner (the resolver pauses first, so
 /// they are where they landed). The result is a gap key.
-QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards);
+QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links,
+                               int marker,
+                               const QList<Server_Card *> &cards,
+                               bool typesLoop = false);
 
 /// RepeatEach `StartingWith$` (effects/repeat_expand.cpp): @p each in turn order (seat order, honouring a reversed
 /// turn order), starting with @p caster, or with the player after them when @p afterCaster (`Opponent`).
@@ -350,6 +388,13 @@ void restoreCardState(Server_Player *owner,
 Server_Card *
 recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges);
 
+/// IMPRINT-TOKENS: `ImprintTokens$ True` on a Token or CopyPermanent link. The @p tokens a CreateTokens step made
+/// join @p source's imprinted set, as Forge's TokenEffectBase does (`host.addImprintedCard`): a set is never cleared
+/// here, only by the script's own `Cleanup | ClearImprinted$`. Only a source on the battlefield holds them. Writes the
+/// undo keys the CreateTokens undo reads into @p undoStep, so undoing the step takes the tokens off again and puts the
+/// earlier set back. Does nothing when no token is added.
+void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, ResolveUndoStep &undoStep);
+
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
 
@@ -417,6 +462,35 @@ EventGateResult eventGate(Server_Game *game,
                           const QString &gapApi = {},
                           const QString &gapSite = QStringLiteral("resolve"),
                           const Server_Card *cause = nullptr);
+
+/// B3: the refusal for the link being planned when a face-up replacement the server can't apply changes @p event
+/// (a rules::ReplacementSpec::EventKind). Records the gap as eventGate does, under @p api. Empty when nothing blocks.
+inline QString replacementRefusal(const EffectPlanContext &ctx,
+                                  int event,
+                                  const QString &api = {},
+                                  const QString &site = QStringLiteral("resolve"))
+{
+    if (!ctx.library) {
+        return {};
+    }
+    const EventGateResult gate = eventGate(ctx.game, *ctx.library, ctx.players, event, nullptr, {}, {}, false, false,
+                                           effecthandlers::nameOf(ctx.spell), api, site);
+    return gate.allowed() ? QString() : gate.reason;
+}
+
+/// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
+/// changes @p event for @p card (null = any card). @p closing is the ending of the sentence ("send the damage by
+/// hand"). Records no gap: the caller does. Empty when nothing blocks.
+inline QString replacementRefusal(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  int event,
+                                  const Server_Card *card,
+                                  const QString &closing)
+{
+    const Server_Card *replacer = blockingReplacer(library, players, event, card);
+    return replacer ? QStringLiteral("%1 changes how this happens; %2").arg(effecthandlers::nameOf(replacer), closing)
+                    : QString();
+}
 
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
@@ -612,7 +686,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         DiscardCause cause = DiscardCause::Unknown,
                         bool cycled = false,
                         const MoveFollowUpPlanner &planFollowUp = {},
-                        int causeControllerId = -1);
+                        int causeControllerId = -1,
+                        bool foundSearching = false);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
@@ -1039,6 +1114,82 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 /// Tests only: treat any parsed `ReplaceWith$ <DB$>` body as supported, since the production allow-list is empty
 /// until an enabling slice adds APIs to it.
 void setDrawBodiesTrustedForTest(bool trusted);
+
+/// B1: asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
+/// return an empty string, as for ask(). Otherwise true for `yes`, false for any other answer.
+inline std::optional<bool> askYesNo(const EffectPlanContext &ctx, const PromptSpec &spec)
+{
+    QStringList keys;
+    if (!ctx.ask(spec, keys)) {
+        return std::nullopt;
+    }
+    return keys.value(0) == QLatin1String("yes");
+}
+
+/// The random rank kept on @p spell under the (negative) roll @p key: read when an earlier plan already drew it, else
+/// drawn once with rng->rand(0, @p maxRank) and stored, so a replan or an undo plans the same pick again.
+inline int keptRandomRank(Server_Card *spell, int key, int maxRank)
+{
+    std::optional<int> rank = spell->getRolledResult(key);
+    if (!rank) {
+        rank = static_cast<int>(rng->rand(0, maxRank));
+        spell->setRolledResult(key, *rank);
+    }
+    return *rank;
+}
+
+/// Picks @p count of @p candidates at random: each gets a kept rank (see keptRandomRank, key from @p keyOf) and the
+/// lowest ranks win, ties in candidate order. One draw per candidate without a kept rank, in candidate order.
+template <typename KeyOf>
+QList<Server_Card *>
+randomSubset(Server_Card *spell, const QList<Server_Card *> &candidates, int count, int maxRank, KeyOf keyOf)
+{
+    QList<QPair<int, Server_Card *>> ranked;
+    for (Server_Card *card : candidates) {
+        ranked.append({keptRandomRank(spell, keyOf(card), maxRank), card});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    QList<Server_Card *> picked;
+    for (const auto &entry : ranked.mid(0, count)) {
+        picked.append(entry.second);
+    }
+    return picked;
+}
+
+/// The targets a link reads: `ctx.targets`, else the single `targetCard` / `targetPlayer` for a context built without
+/// the list. Empty when the link has no target. @p cardOnly keeps the older gate of a site that only ever read a
+/// single `targetCard` (a player-only single target then adds nothing).
+inline QList<EffectTarget> linkTargets(const EffectPlanContext &ctx, bool cardOnly = false)
+{
+    QList<EffectTarget> named = ctx.targets;
+    if (named.isEmpty() && (ctx.targetCard || (!cardOnly && ctx.targetPlayer))) {
+        named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+    }
+    return named;
+}
+
+/// std::shuffle of @p items with @p gen (the caller keeps its generator).
+template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
+{
+    std::shuffle(items.begin(), items.end(), gen);
+}
+
+/// A7: what a handler does with a subject card an earlier link of this resolve already sends off the battlefield.
+/// By CR 400.7 a later instruction does nothing to a card that left (Skip); Refuse hands the link to the players.
+enum class LeavingPolicy
+{
+    Skip,
+    Refuse
+};
+
+/// Copies @p in to @p kept, dealing with each card an earlier link sends away by @p policy: Skip drops it, Refuse
+/// returns "<name> is leaving the battlefield; <verb> by hand" (@p verb such as "regenerate it") and leaves @p kept
+/// as it was. Entries with no card (players) are kept. Empty when nothing was refused.
+QString liveSubjects(const EffectPlanContext &ctx,
+                     const QList<EffectTarget> &in,
+                     LeavingPolicy policy,
+                     const QString &verb,
+                     QList<EffectTarget> &kept);
 
 } // namespace effectsupport
 

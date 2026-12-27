@@ -4,11 +4,13 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_exile_links.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_keyword_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -29,6 +31,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <limits>
 #include <utility>
 
 namespace
@@ -124,6 +127,10 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     if (!host && !graveHost && enchantedPlayer < 0) {
         return QStringLiteral("is not attached to anything");
     }
+    // CR 704.5m / 303.4d: a host that gained protection from the Aura (Gods Willing on a Pacifism host) is illegal.
+    if (host && protectedFrom(library, host, card) == rules::Match::Yes) {
+        return QStringLiteral("is attached to %1, which has protection from it").arg(host->getName());
+    }
     // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
     rules::AttachSpec spec;
     for (const QString &keyword : serverrules::effectiveEnchantKeywords(game, card, &face)) {
@@ -199,8 +206,7 @@ const QStringList &unmodelledPtKeywords()
         QStringLiteral("graft"),          QStringLiteral("fabricate"),  QStringLiteral("bloodthirst"),
         QStringLiteral("riot"),           QStringLiteral("unleash"),    QStringLiteral("sunburst"),
         QStringLiteral("amplify"),        QStringLiteral("devour"),     QStringLiteral("ravenous"),
-        QStringLiteral("mutate"),         QStringLiteral("level"),
-        QStringLiteral("reconfigure"),
+        QStringLiteral("mutate"),         QStringLiteral("level"),      QStringLiteral("reconfigure"),
     };
     return keywords;
 }
@@ -497,10 +503,11 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                     const QString illegal = auraHostIllegality(library, player, card, *face, game);
                     if (!illegal.isEmpty()) {
+                        // amount 1: attached to a battlefield host it can't legally have (not a host that left)
                         add({SbaFinding::UnattachedAura,
                              playerId,
                              {card->getId()},
-                             0,
+                             card->getParentCard() ? 1 : 0,
                              QStringLiteral("%1 %2").arg(cardLabel(card), illegal)});
                     }
                 }
@@ -726,6 +733,15 @@ QList<DamagedCreature> damagedCreatures(Server_Game *game,
     return out;
 }
 
+/// Toughness stored in SbaState::damageSeen for a creature that has lethal damage but is indestructible, so the
+/// lethal-damage check looks at it again once it stops being indestructible.
+constexpr int kProtectedToughness = std::numeric_limits<int>::max();
+
+bool stillIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
+}
+
 /// A print of the newest resolve record: its kind, caster and Damage steps. Empty without a record.
 QString recordPrint(const Server_Game *game)
 {
@@ -917,17 +933,61 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     needFinalFindings = true;
                     continue;
                 }
-                if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
+                if (!card || !face || !(card->getHostLeftBattlefield() || finding.amount == 1) || hasBestow(*face) ||
                     leftReasons.contains(local)) {
                     continue;
                 }
                 auras.append({player, card});
             }
+            // CR 704.5n: Equipment attached to a non-creature, or a Fortification attached to a non-land, becomes
+            // unattached and stays on the battlefield. Skipped while a static may still change types.
+            if (!anyStatic(serverrules::livePlayers(game), library, {}, true)) {
+                for (Server_Player *owner : serverrules::livePlayers(game)) {
+                    Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE, nullptr);
+                    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                        const Server_Card *host = card->getParentCard();
+                        if (!host || card->getFaceDown() || !serverrules::exists(card) || !serverrules::exists(host) ||
+                            card->isBestowed()) {
+                            continue;
+                        }
+                        const rules::CardFacts own =
+                            serverrules::factsOf(library, card, true, false, false, nullptr, false);
+                        const rules::CardFacts hostFacts =
+                            serverrules::factsOf(library, host, true, false, false, nullptr, false);
+                        const bool badEquipment = own.types.contains(QStringLiteral("Equipment")) &&
+                                                  !hostFacts.types.contains(QStringLiteral("Creature"));
+                        const bool badFortification = own.types.contains(QStringLiteral("Fortification")) &&
+                                                      !hostFacts.types.contains(QStringLiteral("Land"));
+                        if (!badEquipment && !badFortification) {
+                            continue;
+                        }
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::Handler;
+                        step.handler = QStringLiteral("Attach");
+                        step.playerId = owner->getPlayerId();
+                        step.cardId = card->getId();
+                        step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+                        step.data.insert(QStringLiteral("beforePlayer"), host->getZone()->getPlayer()->getPlayerId());
+                        step.data.insert(QStringLiteral("beforeCard"), host->getId());
+                        owner->unattachCard(ges, card);
+                        record.steps.append(step);
+                        movedAny = true;
+                        needFinalFindings = true;
+                        unbestowController = owner->getPlayerId();
+                    }
+                }
+            }
             // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card);
-                if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) || d.damage < d.toughness ||
-                    d.damage >= seen->second) { // not lethal now, or the damage step already saw it as lethal
+                if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
+                    !creaturedamage::lethalDamageReached(d.damage, d.toughness)) {
+                    continue;
+                }
+                // Already lethal last pass: the damage step handled it, unless indestructible left it standing
+                // (recorded as kProtectedToughness). It is re-checked once that protection is gone (CR 704.5g).
+                if (seen->second == kProtectedToughness ? stillIndestructible(library, d.card)
+                                                        : d.damage >= seen->second) {
                     continue;
                 }
                 // Same damage as before (toughness dropped), or damage the server itself marked in this command.
@@ -1027,7 +1087,9 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     {
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-            state.damageSeen.insert(d.card, {d.damage, d.toughness});
+            const bool standing =
+                creaturedamage::lethalDamageReached(d.damage, d.toughness) && stillIndestructible(library, d.card);
+            state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);
         findings = needFinalFindings ? computeAdvisorySbas(game, library) : lastPassFindings;

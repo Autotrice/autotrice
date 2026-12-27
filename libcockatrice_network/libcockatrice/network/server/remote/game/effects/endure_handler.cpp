@@ -12,6 +12,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -56,16 +57,8 @@ public:
             return;
         }
         if (!script.isEmpty()) {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
             const QString pt = QStringLiteral("%1/%1").arg(amount);
-            Server_Card *token =
-                controller->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
-                                            look.annotation, true, ges, false, look.color, pt);
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CreateTokens;
-            step.playerId = controller->getPlayerId();
-            step.createdTokenIds.append(token->getId());
-            undoSteps.append(step);
+            effecthandlers::createTokens(ges, controller, table, look, script, 1, &undoSteps, pt);
             return;
         }
         if (!subject || table->getCard(subject->getId()) != subject) {

@@ -9,6 +9,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -53,15 +54,8 @@ public:
                 return; // it left since the plan was made: skip, never refuse
             }
         } else {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            walker = caster->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
-                                             look.annotation, true, ges, false, look.color, look.pt);
+            walker = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);
             created = true;
-            ResolveUndoStep tokenStep;
-            tokenStep.kind = ResolveUndoStep::CreateTokens;
-            tokenStep.playerId = caster->getPlayerId();
-            tokenStep.createdTokenIds.append(walker->getId());
-            undoSteps.append(tokenStep);
         }
         const QString type = QStringLiteral("loyalty");
         const int counterId = walker->counterIdForType(type);

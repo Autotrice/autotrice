@@ -284,6 +284,8 @@ struct ReplacementSpec
         GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
         CascadeEvent = 1048576,    ///< Cascade: a player cascading (after the last card is exiled)
         LearnEvent = 2097152,      ///< Learn: a player learning
+        /// Transform: the line's own permanent turning to this face (an Effect or ChoosePlayer body runs as it does)
+        TransformEvent = 4194304,
     };
 
     Kind kind = Unsupported;
@@ -413,6 +415,8 @@ struct ReplacementSpec
         bool shuffle = false;    ///< `Shuffle$ True`: the card is shuffled in (no position)
         bool notCycled = false;  ///< `Cycling$ False`: the line skips a card discarded by cycling
         bool notFizzled = false; ///< `Fizzle$ False`: the line skips a spell that was countered or fizzled
+        /// `FoundSearchingLibrary$ True`: only a card a library search found matches (never a draw, mill or scry).
+        bool foundSearching = false;
         /// `ExiledWithEffectSource$ True` on the body: the exiled card is recorded as exiled with the Effect's source.
         bool exiledWithEffectSource = false;
         QString fromZone; ///< the body's `Origin$` when it names one zone (empty for `All` or none)
@@ -966,6 +970,10 @@ struct ReplacementSpec
         /// Choice of a player (`DB$ ChoosePlayer`, Canker Abomination): the controller picks one and the card keeps it;
         /// the same counter fields name what is put on it, read with that player as `ChosenCtrl`.
         bool choosePlayer = false;
+        /// Choice of a type followed by `DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<N> | UnlessPayer$
+        /// You` (Multiversal Passage): the controller may pay this much life once the type is chosen, else the card
+        /// enters tapped. Zero when there is no such follow-up. Read as an UnlessPayLife enters-tapped condition.
+        int tapUnlessPayLife = 0;
     } enterPrompt;
 
     /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
@@ -1111,8 +1119,11 @@ struct ReplacementSpec
         bool battlefieldHeld = false; ///< `ActiveZones$ Battlefield`: a permanent's line about other entering cards
         bool selfProps = false; ///< the subject was `Card.Self+props`: `validCard` is judged against the entering card
         QStringList counterTypes;
-        int counterNum = 0;          ///< literal `CounterNum$`
-        QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        int counterNum = 0;  ///< literal `CounterNum$`
+        QString counterExpr; ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
+        /// `CounterNum$ X` with `X:CastSA>Returned$CardManaCost` (Scarlet Spider): the mana value of the creature the
+        /// cast returned to hand as its cost, as it was (CR 608.2h). The server reads it off the entering card.
+        bool counterReturnedMv = false;
         bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
         /// The chain then taps the card (`DB$ Tap | ETB$ True | Defined$ ReplacedCard`), when `tapCheckSvar` holds
         /// (`ConditionCheckSVar$`/`ConditionSVarCompare$`; empty means unconditionally).
@@ -1123,6 +1134,9 @@ struct ReplacementSpec
         /// keywords it gains and `staticAbilities$` SVars of its own face it keeps.
         QStringList animateKeywords;
         QStringList animateStatics;
+        /// The body then makes a reflexive trigger (`DB$ ImmediateTrigger | Execute$ <SVar>`, Pharika's Spawn): the
+        /// name of the link's SVar. The card's own line only; the server puts the offer on the stack after it enters.
+        QString immediateSvar;
     } rememberedCounters;
 
     /**

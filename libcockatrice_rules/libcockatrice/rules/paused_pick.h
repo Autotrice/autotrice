@@ -3,9 +3,12 @@
 #ifndef PAUSED_PICK_H
 #define PAUSED_PICK_H
 
+#include "branch_spec.h"
 #include "card_script.h"
 #include "count_expr.h"
 #include "link_condition.h"
+#include "link_facts.h"
+#include "memory_spec.h"
 #include "player_spec.h"
 #include "repeat_each.h"
 #include "target_spec.h"
@@ -282,6 +285,68 @@ inline bool unpromptedPick(const ScriptAbility &ability)
     return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
+/// G6-L1: an `Optional$` ("may") or an `UnlessCost$` asks its question when the step runs, whatever the link's API.
+inline bool asksByModifier(const ScriptAbility &link)
+{
+    return link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost"));
+}
+
+/// G6-L1: whether a Discard's `Mode$` leaves the cards to someone's choice when it resolves (Forge's DiscardEffect).
+/// `Hand` (the whole hand), `Defined` (the named cards), `RevealDiscardAll` (every card of the revealed type) and
+/// `Random` (a random draw, whatever its `NumCards$` or `Defined$` player) choose nothing; `TgtChoose`,
+/// `RevealYouChoose`, `RevealTgtChoose`, `YouChoose`, `LookYouChoose` and any other or missing mode ask.
+inline bool discardModeAsks(const ScriptAbility &link)
+{
+    static const QSet<QString> quiet = {QStringLiteral("Hand"), QStringLiteral("Defined"),
+                                        QStringLiteral("RevealDiscardAll"), QStringLiteral("Random")};
+    return !quiet.contains(link.param(QStringLiteral("Mode")).trimmed());
+}
+
+/// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard whose
+/// `Mode$` asks (discardModeAsks), a Sacrifice that is not unpromptedPick (the source itself) nor a
+/// randomSacrificeAsksNobody draw, or a ChangeZone pick (`ChangeType$`, `Chooser$` or `ChooseFromDefined$`; `Hidden$`
+/// alone only says the move is not announced, so a `Defined$` card moved with it asks nobody). It runs straight
+/// through a pause (plainBeforePause), yet asks its question when its step runs.
+inline bool chosenPickAtResolve(const ScriptAbility &link)
+{
+    if (link.api == QLatin1String("Discard")) {
+        return discardModeAsks(link);
+    }
+    if (link.api == QLatin1String("Sacrifice")) {
+        return !unpromptedPick(link) && !randomSacrificeAsksNobody(link);
+    }
+    return link.api == QLatin1String("ChangeZone") &&
+           (link.has(QStringLiteral("ChangeType")) || link.has(QStringLiteral("Chooser")) ||
+            link.has(QStringLiteral("ChooseFromDefined")));
+}
+
+/// G6-L1: whether @p link may ask a question when the chain runs instead of running straight through. plainBeforePause
+/// is the list of links that run straight through; a chosen Discard / Sacrifice / ChangeZone pick
+/// (chosenPickAtResolve), a "may" or an `UnlessCost$` (asksByModifier), a Charm or a GenericChoice asks whatever its
+/// API. An API missing from plainBeforePause counts as asking, the safe default.
+inline bool asksAtResolve(const ScriptAbility &link)
+{
+    return !plainBeforePause(link.api) || asksByModifier(link) || chosenPickAtResolve(link) ||
+           link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice");
+}
+
+/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
+/// may ask its question when the chain runs. It keeps #4251's answer: the vote waits for every link except seven quiet
+/// APIs, and for those only when asksByModifier. That list is kept here, apart from asksAtResolve, because the two
+/// disagree until a behaviour slice decides each case with a test:
+/// - BlankLine, Planeswalk and ChaosEnsues are not plainBeforePause (asksAtResolve says they ask), but the vote
+///   does not wait for them.
+/// - Every plainBeforePause API other than GainLife, LoseLife, Draw and Cleanup that asksAtResolve calls quiet (a
+///   Destroy, a Dig, a defined ChangeZone, a whole-hand Discard, Scry, Surveil, ChooseCard ...) still makes the vote
+///   wait.
+inline bool voteWaitsFor(const ScriptAbility &earlier)
+{
+    static const QSet<QString> quiet = {
+        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
+        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
+    return !quiet.contains(earlier.api) || asksByModifier(earlier);
+}
+
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
 /// any-number / remembered-discard / self-sacrifice / other non-TgtChoose discards stay manual behind earlier
 /// hand/board changes; single- and multi-player Mode$ TgtChoose, RevealYouChoose, RevealTgtChoose or Random Discard
@@ -388,6 +453,95 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
                    // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));
+}
+
+/// t8-1007b: the hidden key the resolver puts on each arm link of a Branch planned after a pause (branchPausable): the
+/// Branch's gate is read once, at the first arm link the plan reaches, and that verdict holds for the arm's later
+/// links. Its value names the Branch (where it starts in the chain). It ends in Description, so it is ignored as text.
+inline QString pausedBranchKey()
+{
+    return QStringLiteral("BranchPausedDescription");
+}
+
+/// t8-1008: a plain "you may" on a Branch arm link the plan can ask once the Branch is read on the live board: the
+/// caster decides (no OptionalDecider$, no other controller, no target), and the link is a built-in form whose "may" is
+/// the generic yes/no the expansion asks for it (no handler asks it later, no cost).
+inline bool lateOptionalArmForm(const ScriptAbility &link)
+{
+    static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "GainLife", "LoseLife",   "Draw",
+                                       "Token",      "Pump",          "PumpAll",  "Untap",      "Tap",
+                                       "Destroy",    "DestroyAll",    "Mill",     "DealDamage", "DamageAll"};
+    if (link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") || !apis.contains(link.api) ||
+        link.has(QStringLiteral("OptionalDecider")) || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("UnlessTriggerCost")) ||
+        link.has(QStringLiteral("Controller")) || link.has(QStringLiteral("DefinedPlayer"))) {
+        return false;
+    }
+    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    return !defined.startsWith(QLatin1String("Targeted"));
+}
+
+/// t8-1007: whether a Branch whose count an earlier link changes can be planned after a pause. @p earlier are the links
+/// ahead of it, @p later the links after it along its SubAbility$. Every earlier link that writes is a plain
+/// PutCounter / RemoveCounter, the condition reads no chain state, and the arms and the links after them run straight
+/// through (only the last may be a link the resolver can't pause before), so the resolver pauses before the first arm
+/// link and plans each arm link's own gate on the live board (CR 608.2c) instead of building a BranchGate. An arm link
+/// may carry a plain Optional$ (lateOptionalArmForm, t8-1008): it is asked in the resumed segment, after the gates
+/// pass.
+inline bool branchPausable(const ScriptAbility &branch,
+                           const QList<ScriptAbility> &earlier,
+                           const QMap<QString, QString> &svars,
+                           const QList<ScriptAbility> &later)
+{
+    linkfacts::Writes writes;
+    bool wrote = false;
+    for (const ScriptAbility &link : earlier) {
+        if (linkfacts::Writes::isNeutral(link.api)) {
+            continue;
+        }
+        if ((link.api != QLatin1String("PutCounter") && link.api != QLatin1String("RemoveCounter")) ||
+            link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
+            link.has(BranchPlan::sideKey())) { // an arm of another Branch is not a write this pause can stand behind
+            return false;
+        }
+        writes.add(link);
+        wrote = true;
+    }
+    if (!wrote || !linkfacts::conflicts(linkfacts::branchReads(branch, svars), writes)) {
+        return false;
+    }
+    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    if (svarReadsChainState(svars.value(name, name), svars, false)) {
+        return false;
+    }
+    const BranchPlan plan = BranchPlan::parse(branch, svars);
+    if (!plan.reasons.isEmpty() || plan.links.isEmpty()) {
+        return false;
+    }
+    QList<ScriptAbility> after = plan.links;
+    after.append(later);
+    int last = -1;
+    for (int i = 0; i < after.size(); ++i) {
+        if (after.at(i).api != QLatin1String("Cleanup")) {
+            last = i;
+        }
+    }
+    for (int i = 0; i < after.size(); ++i) {
+        const ScriptAbility &link = after.at(i);
+        // t8-1008: an arm link's plain "may" is asked by the plan once the Branch is read after the pause.
+        const bool lateOptional = i < plan.links.size() && lateOptionalArmForm(link);
+        // A LosesGame / WinsGame arm offers a concede prompt while planning (t8-385): it stays manual.
+        if (link.api == QLatin1String("LosesGame") || link.api == QLatin1String("WinsGame") ||
+            (link.has(QStringLiteral("Optional")) && !lateOptional) || link.has(QStringLiteral("UnlessCost")) ||
+            link.has(QStringLiteral("ValidTgts")) || link.api == QLatin1String("Scry") ||
+            link.api == QLatin1String("Surveil") || pausedPick(link, &svars)) {
+            return false; // an arm that asks pauses on its own
+        }
+        if (i != last && link.api != QLatin1String("Cleanup") && !plainBeforePause(link.api)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace rules

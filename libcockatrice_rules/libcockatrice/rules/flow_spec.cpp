@@ -32,7 +32,7 @@ QString p(const ScriptAbility &a, const char *key)
 
 bool isTrue(const ScriptAbility &a, const char *key)
 {
-    return p(a, key).compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    return a.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
 }
 
 FlowSpec::SubRef resolve(const CardFace &face, const QString &name, QStringList &reasons)

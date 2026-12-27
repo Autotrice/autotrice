@@ -52,17 +52,17 @@ TEST(T8_089ConditionDefined, ImmediateTriggerWithoutConditionDefinedCountsTheBat
     EXPECT_FALSE(reasons.contains(kImmediateDefined)) << reasons.join(",").toStdString();
 }
 
-TEST(T8_089ConditionDefined, ImmediateTriggerReadsSelfButNotWhoControlsItAfterAnEarlierStep)
+TEST(T8_089ConditionDefined, ImmediateTriggerReadsWhoControlsSelfAfterAnEarlierStep)
 {
-    // Yes Man, Personal Securitron: `Self` is the source permanent, but who controls it is read before the target
-    // opponent has gained control, so the condition stays manual.
+    // Yes Man, Personal Securitron: `Self` is the source permanent and who controls it is read after the target
+    // opponent gained control in the same chain (t8-1043).
     const auto svars = chain("DB$ Draw | NumCards$ 2");
     const QStringList reasons =
         reasonsFor("DB$ ImmediateTrigger | ConditionDefined$ Self | ConditionPresent$ Card.ControlledBy ParentTarget | "
                    "Execute$ Go",
                    svars);
     EXPECT_FALSE(reasons.contains(kImmediateDefined)) << reasons.join(",").toStdString();
-    EXPECT_TRUE(reasons.contains(QStringLiteral("param:ImmediateTrigger.ConditionPresent")))
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:ImmediateTrigger.ConditionPresent")))
         << reasons.join(",").toStdString();
 }
 

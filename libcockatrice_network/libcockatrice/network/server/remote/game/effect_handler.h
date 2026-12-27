@@ -1,6 +1,7 @@
 #ifndef SERVER_EFFECT_HANDLER_H
 #define SERVER_EFFECT_HANDLER_H
 
+#include "effects/resolve_step.h"
 #include "server_card_effects.h"
 #include "server_prompt.h"
 
@@ -17,6 +18,7 @@
 
 class GameEventStorage;
 class Response_ValidTargets;
+class LibraryLedger;
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -279,6 +281,11 @@ struct EffectPlanContext
     /// payment, take from) a player, so a later `Count$YourCountersEnergy` bound or a Subtract payment sees them.
     std::function<int(const Server_Player *, const QString &kind)> plannedPlayerCounters;
     std::function<bool(const Server_Card *)> isLeaving; ///< a card an earlier link sends off the battlefield
+    /// A4: isLeaving, false when the context was built without one (a replacement body's), so a bare call can't throw.
+    bool leaving(const Server_Card *c) const
+    {
+        return isLeaving && isLeaving(c);
+    }
     /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
     /// several modes of one spell leaves once: a later link with the same destination plans nothing.
     std::function<QString(const Server_Card *)> leavingDestination;
@@ -311,6 +318,8 @@ struct EffectPlanContext
     /// Libraries a replacement body of an earlier link may have changed, so their tops can't be remembered: the
     /// replaced player's and the body controller's, or every player's when the body names other players.
     QSet<const Server_Player *> *libraryTouched = nullptr;
+    /// B4: the ledger that owns the four pointers above (they point into it); null where no plan keeps one.
+    LibraryLedger *libraryPlan = nullptr;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
@@ -344,6 +353,13 @@ struct EffectPlanContext
     /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
     /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
     int promptResponderId = -1;
+    /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
+    /// says "if you can't, you lose the game": declining isn't allowed).
+    bool mandatoryGameLoss = false;
+
+    /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
+    /// no spell or it is face down (its real name must not reach other players).
+    QString sourceLabel() const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -393,6 +409,10 @@ public:
 struct EffectPlan
 {
     QList<std::shared_ptr<PlannedEffect>> effects;
+    /// Shared step kinds (Draw, Life, Mill, NamedCounter, ...) the handler plans instead of an effect. The resolver
+    /// appends them after `effects` and gives them the link's guard and, where the link's amount counts what an earlier
+    /// link changes, its late amount, as it does for a built-in step. Planned like a built-in step: as if it runs.
+    QList<resolvearms::Step> steps;
     /// Whether the link counts as a supported effect (a resolve with none is refused as "not automated").
     bool counts = true;
     /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither
@@ -485,6 +505,14 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// A Handler undo step for @p family on one card (the shared header every handler step starts with).
+ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
+/// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
+/// names the first buff's player and card; @p buffs must not be empty.
+ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
+                                  const QList<EndOfTurnBuff> &buffs,
+                                  const QString &family,
+                                  QList<ResolveUndoStep> &undoSteps);
 /// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
 /// puts @p amount on it, after the board's counter lines.
 int enterCounterCount(Server_Game *game,
@@ -840,6 +868,19 @@ void completeDungeonIfDone(Server_Game *game,
                            const QString &tokenScript,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
+
+/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
+/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
+/// this does not check them, but refuses (records a gap, puts nothing) when `blockingReplacer` finds an unreadable
+/// counter replacement line that could apply. Nothing happens for @p delta <= 0. A change is recorded as one
+/// CardCounter step in @p undoSteps when given.
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps = nullptr);
 } // namespace effecthandlers
 
 #endif

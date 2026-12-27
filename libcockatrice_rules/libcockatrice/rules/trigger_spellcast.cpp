@@ -5,6 +5,7 @@
 #include "count_expr.h"
 #include "gap_report.h"
 #include "script_support.h"
+#include "static_condition.h"
 #include "trigger_spec.h"
 #include "triggers/event_params.h"
 
@@ -116,8 +117,6 @@ bool isColorProp(const QString &prop)
            prop == QLatin1String("MultiColor") || prop == QLatin1String("singleTarget");
 }
 
-bool parseLiteralCompare(const QString &text, ConditionCompare &out);
-
 /// The spell was cast through this permanent's own play permission: `CastSa Spell.MayPlaySource` on a ValidCard$,
 /// `MayPlaySource` once a ValidSA$ `Spell.` base has become a card.
 bool isSourceProp(const QString &prop)
@@ -218,33 +217,6 @@ Match snowOfSpellColors(const SpellFacts &spell)
         }
     }
     return result;
-}
-
-bool parseLiteralCompare(const QString &text, ConditionCompare &out)
-{
-    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
-    const QRegularExpressionMatch match = form.match(text.trimmed());
-    if (!match.hasMatch()) {
-        return false;
-    }
-    const QString op = match.captured(1);
-    if (op == QLatin1String("GE")) {
-        out.op = ConditionCompare::GE;
-    } else if (op == QLatin1String("GT")) {
-        out.op = ConditionCompare::GT;
-    } else if (op == QLatin1String("LE")) {
-        out.op = ConditionCompare::LE;
-    } else if (op == QLatin1String("LT")) {
-        out.op = ConditionCompare::LT;
-    } else if (op == QLatin1String("EQ")) {
-        out.op = ConditionCompare::EQ;
-    } else {
-        out.op = ConditionCompare::NE;
-    }
-    bool ok = false;
-    out.value = match.captured(2).toInt(&ok);
-    out.operandSVar.clear();
-    return ok;
 }
 
 /// An alternative-cost kind of the cast (`Spell.Warp` on a ValidSA$, `CastSa Spell.Mayhem`, `prowled`, ...). The
