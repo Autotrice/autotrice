@@ -1240,8 +1240,10 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
             continue; // read by Parser::gainThisAbility / grantedModifiers once every parameter is known
         }
         // A Branch's two sides arrive as links carrying ConditionCheckSVar$; the resolver's generic gate (a registered
-        // family, see hasRegisteredCondition) runs it before the copy is planned, so the copy itself ignores it.
-        if (out.api == Api::CopyPermanent &&
+        // family, see hasRegisteredCondition) runs it before the copy is planned, so the copy itself ignores it. A
+        // Clone with its own condition ("if you're not the monarch, this becomes a copy") is gated the same way; the
+        // enters-as-a-copy form has no such gate, and EtbCopySpec refuses the keys itself.
+        if ((out.api == Api::CopyPermanent || out.api == Api::Clone) &&
             (key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare"))) {
             continue;
         }
