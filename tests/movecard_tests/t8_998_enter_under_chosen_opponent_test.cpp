@@ -222,8 +222,8 @@ protected:
         server.library.addScript("bear", kScripts[4][1]);
         server.library.addScript("humantutor", kScripts[6][1]);
         server.library.addScript("cloner", kScripts[5][1]);
-        server.library.addScript("separator", kScripts[7][1]);
-        server.library.addScript("humility", kScripts[8][1]);
+        server.library.addScript("separator", kScripts[8][1]);
+        server.library.addScript("humility", kScripts[7][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
