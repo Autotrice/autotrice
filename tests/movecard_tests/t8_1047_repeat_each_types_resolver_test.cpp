@@ -1,6 +1,5 @@
 /** @file t8_1047_repeat_each_types_resolver_test.cpp
- *  @brief t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier +
- * 3): t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3)
+ *  @brief t8-1047: RepeatEach over card types: the resolver runs one pass per distinct type (Atraxa, Grand Unifier + 3)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -32,7 +31,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -92,11 +93,13 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"plains", "Name:Test Plains\nTypes:Basic Land Plains\n"},
+    {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
     {"relica", "Name:Test Relic A\nManaCost:2\nTypes:Artifact\n"},
     {"relicb", "Name:Test Relic B\nManaCost:3\nTypes:Artifact\n"},
     // reveal the top four, for each card type pick one of that type into hand, the rest to the bottom
     {"sift", "Name:Test Sift\nManaCost:U\nTypes:Sorcery\n"
-             "A:SP$ PeekAndReveal | PeekAmount$ 4 | ImprintRevealed$ True | SubAbility$ DBRepeatTypes\n"
+             "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBPeek\n"
+             "SVar:DBPeek:DB$ PeekAndReveal | PeekAmount$ 4 | ImprintRevealed$ True | SubAbility$ DBRepeatTypes\n"
              "SVar:DBRepeatTypes:DB$ RepeatEach | RepeatTypesFrom$ ValidLibrary Card.IsImprinted | "
              "RepeatSubAbility$ ChooseCard | SubAbility$ DBChangeZone\n"
              "SVar:ChooseCard:DB$ ChooseCard | Choices$ Card.ChosenType+YouOwn+IsImprinted | ChoiceZone$ Library | "
@@ -120,6 +123,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Plains", "main");
+    deck.addCard("Test Golem", "main");
     deck.addCard("Test Relic A", "main");
     deck.addCard("Test Relic B", "main");
     deck.addCard("Test Sift", "main");
@@ -287,9 +291,6 @@ protected:
     {
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
-                std::cerr << "NOTICE " << event.GetExtension(Event_GameLogNotice::ext).DebugString() << "\n";
-            }
             if (event.HasExtension(Event_GameLogNotice::ext) &&
                 event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
                 return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
@@ -369,6 +370,117 @@ TEST_F(T81047RepeatEachTypesResolverTest, UndoRestoresHandAndLibrary)
     ASSERT_EQ(undoResolve(p, undone), Response::RespOk);
     EXPECT_EQ(names(p, ZoneNames::DECK).join(','), deckBefore);
     EXPECT_EQ(names(p, ZoneNames::HAND), handBefore);
+}
+
+// "For each card type, you MAY put a card of that type": a pick can be declined, and then the card goes to the bottom.
+TEST_F(T81047RepeatEachTypesResolverTest, EachTypesPickCanBeDeclined)
+{
+    startGame();
+    Server_Player *p = players[0];
+    stackLibrary(p, {"Test Bear", "Test Plains", "Test Relic A", "Test Relic B"});
+    Server_Card *spell = put(p, "Test Sift", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int deckBefore = int(zone(p, ZoneNames::DECK)->getCards().size());
+    const QStringList handBefore = names(p, ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage looked;
+    ASSERT_EQ(answer(p, game->getPendingResolve()->promptId, -1, looked), Response::RespOk);
+    int asked = 0;
+    for (int guard = 0; game->getPendingResolve() && guard < 6; ++guard, ++asked) {
+        GameEventStorage done;
+        // creature: decline; land: take it; artifacts: decline
+        const int option = asked == 1 ? 0 : -1;
+        ASSERT_EQ(answer(p, game->getPendingResolve()->promptId, option, done), Response::RespOk) << asked;
+    }
+    EXPECT_EQ(asked, 3);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    QStringList handNow = names(p, ZoneNames::HAND);
+    for (const QString &n : handBefore) {
+        handNow.removeOne(n);
+    }
+    EXPECT_EQ(handNow, (QStringList{"Test Plains"}));
+    EXPECT_EQ(int(zone(p, ZoneNames::DECK)->getCards().size()), deckBefore - 1);
+    EXPECT_EQ(names(p, ZoneNames::DECK).mid(int(deckBefore) - 1 - 3, 3).filter("Test Bear").size(), 1)
+        << "the declined cards sit at the bottom";
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(p, undone), Response::RespOk);
+    EXPECT_EQ(names(p, ZoneNames::HAND), handBefore);
+}
+
+// CR 205.2a: a card of several types counts for each; one pick per type, never two for the same type.
+TEST_F(T81047RepeatEachTypesResolverTest, AMultiTypeCardCountsForEachOfItsTypes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    stackLibrary(p, {"Test Golem", "Test Bear", "Test Plains", "Test Relic A"});
+    Server_Card *spell = put(p, "Test Sift", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QStringList handBefore = names(p, ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage looked;
+    ASSERT_EQ(answer(p, game->getPendingResolve()->promptId, -1, looked), Response::RespOk);
+    // artifact (golem, relic), creature (golem, bear), land (plains): three passes
+    QList<int> offered;
+    for (int guard = 0; game->getPendingResolve() && guard < 6; ++guard) {
+        const PendingResolve *ask = game->getPendingResolve();
+        offered.append(int(ask->spec.options.size()));
+        if (offered.size() == 1) {
+            // a second pick for the same type is refused
+            Command_PromptResponse two;
+            two.set_prompt_id(ask->promptId);
+            two.add_option(0);
+            two.add_option(1);
+            ResponseContainer rc(0);
+            GameEventStorage bad;
+            EXPECT_NE(p->cmdPromptResponse(two, rc, bad), Response::RespOk);
+        }
+        GameEventStorage done;
+        ASSERT_EQ(answer(p, game->getPendingResolve()->promptId, 0, done), Response::RespOk);
+    }
+    EXPECT_EQ(offered, (QList<int>{2, 2, 1}));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_GE(int(names(p, ZoneNames::HAND).size()), int(handBefore.size()) + 2);
+}
+
+// The dump must only call the types loop automated for shapes the resolver can plan: a PeekAndReveal on the face line
+// is not among the SVars, so the parser can't see the pool's producer and keeps the loop manual (Portent of Calamity).
+TEST(T81047RepeatEachTypesParse, FaceLineProducerKeepsTheTypesReason)
+{
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Portent\nManaCost:X U\nTypes:Sorcery\n"
+        "A:SP$ PeekAndReveal | PeekAmount$ X | ImprintRevealed$ True | SubAbility$ DBRepeatTypes\n"
+        "SVar:DBRepeatTypes:DB$ RepeatEach | RepeatTypesFrom$ ValidLibrary Card.IsImprinted | "
+        "RepeatSubAbility$ ChooseCard\n"
+        "SVar:ChooseCard:DB$ ChooseCard | Choices$ Card.ChosenType+YouOwn+IsImprinted | ChoiceZone$ Library | "
+        "RememberChosen$ True\n"));
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    bool seen = false;
+    for (const auto &ability : support.abilities) {
+        seen = seen || ability.reasons.contains(QStringLiteral("repeat:RepeatEach.types"));
+    }
+    EXPECT_TRUE(seen);
+}
+
+// A producer visible in the SVars (Atraxa's trigger) lets the loop leave the dump.
+TEST(T81047RepeatEachTypesParse, SvarProducerLeavesTheTypesReason)
+{
+    const rules::CardScript script = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Atraxa\nManaCost:3\nTypes:Creature Angel\nPT:1/1\n"
+        "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Any | Destination$ Battlefield | Execute$ TrigReveal\n"
+        "SVar:TrigReveal:DB$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True | SubAbility$ DBRepeatTypes\n"
+        "SVar:DBRepeatTypes:DB$ RepeatEach | RepeatTypesFrom$ ValidLibrary Card.IsImprinted | "
+        "RepeatSubAbility$ ChooseCard\n"
+        "SVar:ChooseCard:DB$ ChooseCard | Choices$ Card.ChosenType+YouOwn+IsImprinted | ChoiceZone$ Library | "
+        "RememberChosen$ True\n"));
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    for (const auto &ability : support.abilities) {
+        EXPECT_FALSE(ability.reasons.contains(QStringLiteral("repeat:RepeatEach.types")))
+            << ability.reasons.join(",").toStdString();
+    }
 }
 
 TEST_F(T81047RepeatEachTypesResolverTest, AutomationOffLeavesTheLibraryAlone)

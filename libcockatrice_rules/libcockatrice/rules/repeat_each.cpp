@@ -1421,11 +1421,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (plan.typesValid == QLatin1String("Card.IsImprinted") && !plan.typesFromCast &&
             plan.zones == QStringList{QStringLiteral("deck")}) {
             // The pool is the cards this resolve's PeekAndReveal imprinted (`ImprintRevealed$`), still in the library.
-            // The server pauses before the marker and plans one pass per distinct type of those cards. The face's own
-            // ability line is not among the SVars, so a spell with no link before the marker is checked by the
-            // resolver, which reads the links it really ran.
+            // The server pauses before the marker and plans one pass per distinct type of those cards. The producer
+            // must be visible among the SVars: the face's own ability line is not, so a loop reached from it (Portent
+            // of Calamity) stays manual here rather than show as automated while the resolver may refuse it.
             const QList<ScriptAbility> before = withPlayerLoopBodies(linksBefore(link, svars), svars);
-            if (before.isEmpty() || imprintedPoolSplicable(before, int(before.size()), plan.zones, true)) {
+            if (!before.isEmpty() && imprintedPoolSplicable(before, int(before.size()), plan.zones, true)) {
                 plan.deferred = true;
                 plan.fromImprinted = true;
             }

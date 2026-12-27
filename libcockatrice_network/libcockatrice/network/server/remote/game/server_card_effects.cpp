@@ -12718,8 +12718,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (plan.over == rules::RepeatEachPlan::Over::Types) {
                 // REPEAT-TYPES (CR 205.2a, 608.2c): one pass per distinct card type among the pool's cards, in the
-                // order they first appear; a card of several types counts for each. The type stands in for `ChosenType`
-                // in the pass's links (the pass is written out, so nothing reads a chosen type while it runs).
+                // order they first appear (an arbitrary order: the rules set none); a card of several types counts for each.
+                // The type stands in for `ChosenType` in the pass's links (the pass is written out, so nothing reads a
+                // chosen type while it runs).
                 static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                       "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
                 QStringList types;
