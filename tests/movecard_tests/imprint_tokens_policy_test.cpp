@@ -305,8 +305,8 @@ protected:
         ges.sendToGame(game);
     }
 
-    /// Two resolves of @p imprinterName's trigger: each one's token joins the imprinted set, and undoing the second
-    /// resolve leaves only the first one's token.
+    /// Two resolves of @p imprinterName's trigger: each one's token joins the imprinted set. Undoing the second
+    /// resolve leaves only the first one's token; undoing the first as well leaves the set empty.
     void expectTwoResolvesAccumulate(const QString &imprinterName)
     {
         startGame();
@@ -321,6 +321,18 @@ protected:
             << "the second resolve's token joins the set; the first one's stays imprinted";
         undoOne();
         EXPECT_EQ(imprinter->getImprintedCards(), QList<Server_Card *>{first}) << "undo takes only its token off";
+        // The history is [move bear, resolve 1, move bear, resolve 2]: each manual move is its own (Snapshot) entry,
+        // so the first resolve is the third undo from here.
+        ASSERT_EQ(game->resolveRecordCount(), 3);
+        ASSERT_EQ(game->resolveRecordAt(2).kind, ResolveRecord::Snapshot);
+        undoOne();
+        EXPECT_EQ(imprinter->getImprintedCards(), QList<Server_Card *>{first}) << "undoing the move leaves the set";
+        ASSERT_EQ(game->resolveRecordCount(), 2);
+        ASSERT_NE(game->resolveRecordAt(1).kind, ResolveRecord::Snapshot) << "the first resolve is next";
+        undoOne();
+        EXPECT_TRUE(imprinter->getImprintedCards().isEmpty())
+            << "undoing the first resolve too puts the empty set back";
+        EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(first)) << "and takes its token away";
     }
 };
 
