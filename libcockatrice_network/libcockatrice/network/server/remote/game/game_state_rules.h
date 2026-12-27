@@ -288,11 +288,11 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            a.rollSides == b.rollSides && a.rollHighest == b.rollHighest && a.eventAmount == b.eventAmount &&
            a.scryBottom == b.scryBottom && a.firstCardInDrawStep == b.firstCardInDrawStep &&
            a.abilityToken == b.abilityToken && rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
-           a.spellPaidEvent == b.spellPaidEvent && a.abilityPaidEvent == b.abilityPaidEvent && rsame(a.target, b.target) &&
-           a.spellOnlyTarget == b.spellOnlyTarget && rsame(a.priorTargets, b.priorTargets) &&
-           a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) && a.counterType == b.counterType &&
-           a.activationKinds == b.activationKinds && a.phase == b.phase && rsame(a.batch, b.batch) &&
-           a.originZone == b.originZone && a.destinationZone == b.destinationZone &&
+           a.spellPaidEvent == b.spellPaidEvent && a.abilityPaidEvent == b.abilityPaidEvent &&
+           rsame(a.target, b.target) && a.spellOnlyTarget == b.spellOnlyTarget &&
+           rsame(a.priorTargets, b.priorTargets) && a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) &&
+           a.counterType == b.counterType && a.activationKinds == b.activationKinds && a.phase == b.phase &&
+           rsame(a.batch, b.batch) && a.originZone == b.originZone && a.destinationZone == b.destinationZone &&
            a.sourceControllerId == b.sourceControllerId && a.playerSubject == b.playerSubject &&
            a.sourceCard == b.sourceCard && a.turnPlayerId == b.turnPlayerId &&
            a.defenderPlayerId == b.defenderPlayerId && a.defenderCardId == b.defenderCardId &&
