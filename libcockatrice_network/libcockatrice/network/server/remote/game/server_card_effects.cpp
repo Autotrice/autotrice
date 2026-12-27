@@ -13627,7 +13627,10 @@ QString runResolveSegment(SegmentContext &seg,
                 rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
                 probe.params.append({QStringLiteral("BranchConditionSVar"),
                                      link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
-                if (rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, face.svars), written)) {
+                // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out when
+                // that link is planned, so it already holds the result (the excess of the planned damage) and no step
+                // changes it. The card's own SVars don't name it, so it would read as unknown.
+                if (rules::linkfacts::conflicts(rules::linkfacts::branchReads(probe, liveSvars), written)) {
                     branchArmWrittenBy = firstWriter.isEmpty() ? QStringLiteral("effect") : firstWriter;
                 }
             }
