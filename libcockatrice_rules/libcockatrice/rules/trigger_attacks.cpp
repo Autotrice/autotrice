@@ -30,6 +30,7 @@ bool AttackTargets::accepts(const Facts &facts) const
             propsHold = propsHold && (prop == QLatin1String("isMonarch")            ? facts.isMonarch
                                       : prop == QLatin1String("withMostLife")       ? facts.hasMostLife
                                       : prop == QLatin1String("hasMoreLifeThanYou") ? facts.hasMoreLifeThanYou
+                                      : prop == QLatin1String("lifeGTX") ? facts.hasMoreLifeThanLowestOpponent
                                       : prop == QLatin1String("EnchantedBy")        ? facts.enchantedByYou
                                       : prop == QLatin1String("IsPoisoned")         ? facts.isPoisoned
                                       : prop == QLatin1String("hasInitiative")      ? facts.hasInitiative
@@ -52,7 +53,8 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
     using Kind = AttackTargets::Kind;
     using Who = AttackTargets::Alternative::Who;
     static const QSet<QString> knownProps = {"isMonarch",   "withMostLife", "hasMoreLifeThanYou",
-                                             "EnchantedBy", "IsPoisoned",   "hasInitiative"};
+                                             "EnchantedBy", "IsPoisoned",   "hasInitiative",
+                                             "lifeGTX"};
     QStringList words = term.split(QLatin1Char('+'));
     const QString base = words.takeFirst().trimmed();
     out.props = words;
@@ -75,6 +77,14 @@ bool parseAlternative(const QString &term, AttackTargets::Alternative &out)
     if (base == QLatin1String("Opponent")) {
         out.kind = Kind::Player;
         out.who = Who::Opponent;
+        return true;
+    }
+    // `Opponent.lifeGTX`: an opponent of the watcher's controller whose life is more than the lowest opponent's.
+    if ((head == QLatin1String("Opponent") || head == QLatin1String("You")) &&
+        rest == QStringList{QStringLiteral("lifeGTX")}) {
+        out.kind = Kind::Player;
+        out.who = head == QLatin1String("You") ? Who::You : Who::Opponent;
+        out.props.append(rest);
         return true;
     }
     if (head == QLatin1String("Player")) {

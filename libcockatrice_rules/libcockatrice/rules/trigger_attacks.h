@@ -34,6 +34,7 @@ struct AttackTargets
         bool isMonarch = false;          ///< the attacked player holds the monarch designation
         bool hasMostLife = false;        ///< no other player has more life
         bool hasMoreLifeThanYou = false; ///< the attacked player has more life than the watcher's controller
+        bool hasMoreLifeThanLowestOpponent = false; ///< more life than the lowest opponent of the watcher's controller
         bool enchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
         bool isEffectSource = false;     ///< the attacked permanent is the trigger's own source
         bool isPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)

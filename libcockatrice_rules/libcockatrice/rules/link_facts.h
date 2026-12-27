@@ -746,6 +746,14 @@ inline bool svarReads(const QString &text, Reads &out)
         out.facts.types = true;
         return true;
     }
+    // The attacked player's life against a number or the lowest opponent's: fixed by the trigger's event except for
+    // life changes, which only a life-writing link makes.
+    static const QRegularExpression attackedLife(
+        QStringLiteral("^PlayerCountDefinedTriggeredAttackedTarget\\$HasPropertylife(EQ|NE|GE|GT|LE|LT)\\S+$"));
+    if (attackedLife.match(body).hasMatch()) {
+        out.facts.bits = Life;
+        return true;
+    }
     static const QRegularExpression highest(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HighestValid (.+)$"));
     if (const QRegularExpressionMatch most = highest.match(body); most.hasMatch()) {
         out.facts = selectorFacts(most.captured(2));

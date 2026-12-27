@@ -83,6 +83,7 @@ AttackTargets::Facts attackedFactsOf(const TriggerContext &context)
     facts.isMonarch = context.attackedIsMonarch;
     facts.hasMostLife = context.attackedHasMostLife;
     facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
+    facts.hasMoreLifeThanLowestOpponent = context.attackedHasMoreLifeThanLowestOpponent;
     facts.enchantedByYou = context.attackedEnchantedByYou;
     facts.isEffectSource = context.attackedIsEffectSource;
     facts.isPoisoned = context.attackedIsPoisoned;

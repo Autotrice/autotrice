@@ -2326,6 +2326,20 @@ void offerTriggers(Server_Game *game,
                                                                         Command_SetDesignation::MONARCH) == defenderId;
                         into.attackedHasMoreLifeThanYou =
                             defender && defender->getLifeTotal() > watcher.controller->getLifeTotal();
+                        into.attackedHasMoreLifeThanLowestOpponent = false;
+                        if (defender) {
+                            // The lowest life total among the watcher's opponents (the defender included).
+                            std::optional<int> lowest;
+                            for (Server_AbstractPlayer *abstract : game->getPlayers()) {
+                                auto *opp = qobject_cast<Server_Player *>(abstract);
+                                if (!opp || opp == watcher.controller || opp->getConceded()) {
+                                    continue;
+                                }
+                                lowest = lowest ? std::min(*lowest, opp->getLifeTotal()) : opp->getLifeTotal();
+                            }
+                            into.attackedHasMoreLifeThanLowestOpponent =
+                                lowest && defender != watcher.controller && defender->getLifeTotal() > *lowest;
+                        }
                         into.attackedHasMostLife = false;
                         if (defender) {
                             bool most = true;

@@ -20,7 +20,9 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -99,7 +101,20 @@ const char *kFblthp =
     "SVar:DBMove:DB$ ChangeZone | Origin$ Battlefield | Destination$ Library | Shuffle$ True | Defined$ Self\n"
     "SVar:X:Count$ValidLibrary Card.YouOwn\n";
 
+// Breena's shape, with made-up names: the attacked-target filter and the draw gate both read the attacked
+// opponent's life against the lowest opponent life total.
+const char *kBreena =
+    "Name:Test Demagogue\nManaCost:1 W B\nTypes:Creature Bird Warlock\nPT:1/3\n"
+    "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ TrigDraw | "
+    "TriggerZones$ Battlefield | TriggerDescription$ Test.\n"
+    "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredAttackingPlayer | SubAbility$ DBPutCounter | "
+    "ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTX\n"
+    "SVar:DBPutCounter:DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 2 | "
+    "ConditionCheckSVar$ PlayerCountDefinedTriggeredAttackedTarget$HasPropertylifeGTX\n"
+    "SVar:X:PlayerCountOpponents$LowestLifeTotal\n";
+
 const char *kScripts[][2] = {
+    {"demagogue", kBreena},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"fblthp", kFblthp},
@@ -141,13 +156,14 @@ protected:
     static std::string makeDeck()
     {
         DeckList deck;
+        deck.addCard("Test Demagogue", "main");
         for (int i = 0; i < 4; ++i) {
             deck.addCard("Test Fblthp", "main");
         }
         for (int i = 0; i < 6; ++i) {
             deck.addCard("Test Bolt", "main");
         }
-        for (int i = 0; i < 30; ++i) {
+        for (int i = 0; i < 29; ++i) {
             deck.addCard("Test Bear", "main");
         }
         return deck.writeToString_Native().toStdString();
@@ -274,6 +290,63 @@ protected:
         }
     }
 
+    static constexpr int kDeclareAttackers = 5;
+
+    void setLife(Server_Player *player, int life)
+    {
+        GameEventStorage ges;
+        player->changeLife(life - player->getLifeTotal(), ges);
+        ges.sendToGame(game);
+    }
+
+    Response::ResponseCode declareAndConfirm(Server_Card *card, int defender)
+    {
+        ResponseContainer rc(0);
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        const Response::ResponseCode declared = players[0]->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        if (declared != Response::RespOk) {
+            return declared;
+        }
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        confirm.set_unconfirm(false);
+        GameEventStorage confirmed;
+        const Response::ResponseCode response = players[0]->cmdConfirmCombat(confirm, rc, confirmed);
+        confirmed.sendToGame(game);
+        return response;
+    }
+
+    static Server_Card *offerOf(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int counters(const Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("P1P1")));
+    }
+
+    /// Breena-shaped creature on the table, the three life totals set, and the creature attacking @p defender.
+    Server_Card *attackWith(int lifeB, int lifeC, int defender)
+    {
+        Server_Card *demagogue = put(players[0], "Test Demagogue");
+        setLife(players[1], lifeB);
+        setLife(players[2], lifeC);
+        game->setActivePhase(kDeclareAttackers);
+        EXPECT_EQ(declareAndConfirm(demagogue, defender), Response::RespOk);
+        return demagogue;
+    }
+
     static QString refusal(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -340,4 +413,46 @@ TEST_F(T8605AfterEarlierTest, EmptyLibraryOffersTheWinAndTheSourceStillShufflesI
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(source->getId()), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), 1);
+}
+
+// The attacked-target life comparison and the attacked player's life gate are both readable: no reason remains.
+TEST_F(T8605AfterEarlierTest, BreenaShapeIsSupported)
+{
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kBreena)).faces[0]);
+    for (const auto &ability : s.abilities) {
+        EXPECT_TRUE(ability.supported) << ability.source.toStdString() << ": " << ability.reasons.join(", ").toStdString();
+    }
+    EXPECT_FALSE(s.vetoed);
+    ASSERT_FALSE(s.abilities.isEmpty());
+}
+
+// B (20) attacked while C holds the lowest life (10): more than another opponent, so the attacker draws and the
+// controller puts two counters.
+TEST_F(T8605AfterEarlierTest, AttackingTheOpponentWithMoreLifeDrawsAndPutsCounters)
+{
+    startGame();
+    Server_Card *demagogue = attackWith(20, 10, 1);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusal(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_EQ(counters(demagogue), 2);
+}
+
+// The attacked opponent has the lowest life: no offer at all.
+TEST_F(T8605AfterEarlierTest, AttackingTheOpponentWithTheLowestLifeDoesNothing)
+{
+    startGame();
+    attackWith(20, 10, 2);
+    EXPECT_EQ(offerOf(players[0]), nullptr);
+}
+
+// Equal life totals: the attacked opponent has no more than the lowest.
+TEST_F(T8605AfterEarlierTest, EqualLifeTotalsDoNothing)
+{
+    startGame();
+    attackWith(15, 15, 1);
+    EXPECT_EQ(offerOf(players[0]), nullptr);
 }

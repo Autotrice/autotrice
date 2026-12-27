@@ -133,6 +133,7 @@ struct TriggerContext
     bool attackedIsMonarch = false;   ///< the attacked player holds the monarch designation
     bool attackedHasMostLife = false; ///< no other player has more life than the attacked player
     bool attackedHasMoreLifeThanYou = false; ///< the attacked player has more life than the watcher's controller
+    bool attackedHasMoreLifeThanLowestOpponent = false; ///< more life than the lowest opponent of the watcher's controller
     bool attackedEnchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
     bool attackedIsPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
