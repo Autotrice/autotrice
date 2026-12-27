@@ -1330,7 +1330,7 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
     EXPECT_TRUE(controls.rememberedCounters.validCard.isSupported());
 
     // An amount only a spell's cost can give: the card's own line reads the creature its cast returned, which the
-    // server records (t8_913d_web_slinging_returned_mv_test; with no record it refuses the counters by hand).
+    // server records (t8_913d_web_slinging_returned_mv_test; with no record it refuses the whole enter by hand).
     const ReplacementSpec castAmount = counterFace(line.arg("Card.Self+wasCast"),
                                                    "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
                                                    "CounterNum$ X",

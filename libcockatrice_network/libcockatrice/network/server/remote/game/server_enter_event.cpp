@@ -4550,6 +4550,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     baseAmount += facts.cmc;
                 }
                 if (!known) {
+                    // No web-slinging record: manualFallback refuses the card's whole enter plan (every line, not
+                    // just these counters), so the entry is played by hand rather than with a guessed amount.
                     plan.manualFallback = true;
                     emitPreMoveRefusal(game, controller, card,
                                        {QStringLiteral("the returned creature's mana value is not known"),

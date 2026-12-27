@@ -1,8 +1,8 @@
 // review-G6-L4 precondition (#4384 finding): plainBeforePause ("runs straight through a pause") is not "asks nothing
 // at resolve". The late vote's 39 explicit exceptions that L1 shipped (36 plainBeforePause APIs the vote still waits
 // for, and BlankLine / Planeswalk / ChaosEnsues, which it does not) are decided from their own rules-layer fact,
-// rules::resolvePickOf, instead of a hard-coded vote list. The table below pins every one of the 39 answers (plus the
-// four plainBeforePause APIs that were already quiet), bare and with each modifier; it passed on develop before the
+// rules::apiQuietAtResolve, instead of a hard-coded vote list. The table below pins every one of the 39 answers (plus
+// the four plainBeforePause APIs that were already quiet), bare and with each modifier; it passed on develop before the
 // switch and passes after it.
 
 #include <gtest/gtest.h>
@@ -103,32 +103,32 @@ TEST(AsksPickTable, CoversEveryPlainBeforePauseApi)
     EXPECT_EQ(plain, 40);
 }
 
-/// The finding: plainBeforePause is not "asks nothing". The audited askers are plain (they run straight through a
-/// pause) yet ask a pick of their own; only the audited-Never APIs ask nothing bare.
+/// The finding: plainBeforePause is not "asks nothing". The pick APIs are plain (they run straight through a pause) yet
+/// ask a pick of their own; only the audited-quiet APIs ask nothing bare.
 TEST(AsksPickFact, PlainIsNotAsksNothing)
 {
     for (const char *api : {"Dig", "Scry", "Surveil", "ChooseCard", "Draft"}) {
         EXPECT_TRUE(plainBeforePause(QString::fromLatin1(api))) << api;
-        EXPECT_EQ(resolvePickOf(QString::fromLatin1(api)), ResolvePick::Picks) << api;
+        EXPECT_FALSE(apiQuietAtResolve(QString::fromLatin1(api))) << api;
         EXPECT_TRUE(asksPickAtResolve(make(QString::fromLatin1(api)))) << api;
     }
     for (const char *api : {"GainLife", "LoseLife", "Draw", "Cleanup", "BlankLine", "Planeswalk", "ChaosEnsues"}) {
-        EXPECT_EQ(resolvePickOf(QString::fromLatin1(api)), ResolvePick::Never) << api;
+        EXPECT_TRUE(apiQuietAtResolve(QString::fromLatin1(api))) << api;
         EXPECT_FALSE(asksPickAtResolve(make(QString::fromLatin1(api)))) << api;
     }
-    // Every other plainBeforePause API is not audited yet, so it counts as asking.
-    int unaudited = 0;
+    // Every other plainBeforePause API is not audited quiet, so it counts as asking.
+    int asking = 0;
     for (const Row &row : kTable) {
-        unaudited += row.plain && resolvePickOf(QString::fromLatin1(row.api)) == ResolvePick::Unaudited ? 1 : 0;
+        asking += row.plain && !apiQuietAtResolve(QString::fromLatin1(row.api)) ? 1 : 0;
     }
-    EXPECT_EQ(unaudited, 40 - 4 - 5);
-    // An API nobody listed is Unaudited: it asks.
-    EXPECT_EQ(resolvePickOf(QStringLiteral("SomeFutureApi")), ResolvePick::Unaudited);
+    EXPECT_EQ(asking, 40 - 4);
+    // An API nobody listed is not quiet: it asks.
+    EXPECT_FALSE(apiQuietAtResolve(QStringLiteral("SomeFutureApi")));
     EXPECT_TRUE(voteWaitsFor(make(QStringLiteral("SomeFutureApi"))));
 }
 
 /// The link-level picks ride on top of the API fact: a chosen Discard / Sacrifice / ChangeZone pick asks, a defined one
-/// is still Unaudited at the API level, so the vote's answer does not depend on the mode.
+/// still asks at the API level (Discard is not audited quiet), so the vote's answer does not depend on the mode.
 TEST(AsksPickFact, ChosenPicksAndModifiersAsk)
 {
     EXPECT_TRUE(asksPickAtResolve(make(QStringLiteral("Discard"), QStringLiteral(" | Mode$ TgtChoose"))));
