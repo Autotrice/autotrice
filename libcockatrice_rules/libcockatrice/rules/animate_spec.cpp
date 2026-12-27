@@ -36,7 +36,7 @@ void refuse(AnimateSpec &spec, const QString &reason)
 
 bool isTrue(const QString &value)
 {
-    return value.trimmed() == QLatin1String("True");
+    return value.trimmed() == QLatin1String("True"); // takes a bare value (not a key), so no ScriptAbility::flag
 }
 
 /// A power or toughness: an integer, or the name of an SVar CountExpr can read.
