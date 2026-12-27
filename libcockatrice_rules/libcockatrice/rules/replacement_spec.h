@@ -284,6 +284,8 @@ struct ReplacementSpec
         GameLossEvent = 524288,    ///< GameLoss: a player would lose the game (an Effect's body replaces it)
         CascadeEvent = 1048576,    ///< Cascade: a player cascading (after the last card is exiled)
         LearnEvent = 2097152,      ///< Learn: a player learning
+        /// Transform: the line's own permanent turning to this face (an Effect or ChoosePlayer body runs as it does)
+        TransformEvent = 4194304,
     };
 
     Kind kind = Unsupported;
