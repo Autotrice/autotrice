@@ -220,6 +220,27 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
+    // The named mode the permanent enters with (the Siege cycles).
+    if (!spec.modeSvars.isEmpty()) {
+        if (!spec.modeSvars.contains(keys.first())) {
+            return Response::RespContextError;
+        }
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card) {
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+            return Response::RespContextError;
+        }
+        game->getEnterPrompts().onPromptAnswered(pending.promptId);
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters with a choice");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyChosenMode(card, controller, keys.first(), ges, record.steps);
+        game->pushResolveRecord(record);
+        game->openDeferredEnterPrompt(ges);
+        return Response::RespOk;
+    }
     // t8-742: the number named as the permanent enters (PickMode: the option; PickAmounts: the one amount).
     if (spec.numberChoice) {
         bool numeric = false;
@@ -1475,6 +1496,12 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         pending.spec = spec.directionChoice
                            ? effecthandlers::enterDirectionPrompt(controller->getPlayerId(), card->getName())
                            : effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), card->getName());
+        return pending;
+    }
+    if (!spec.modeSvars.isEmpty()) {
+        PendingResolve pending = questionFor(controller, card);
+        pending.enterChoice = true;
+        pending.spec = effecthandlers::enterModePrompt(spec, *face, controller->getPlayerId(), card->getName());
         return pending;
     }
     if (spec.numberChoice) {

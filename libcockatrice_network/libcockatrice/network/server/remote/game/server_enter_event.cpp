@@ -5359,6 +5359,22 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
+                        if (!spec.modeSvars.isEmpty()) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterModePrompt(spec, *face, controller->getPlayerId(), cardLabel),
+                                     keys)) {
+                                return false;
+                            }
+                            if (keys.size() != 1 || !spec.modeSvars.contains(keys.first())) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenMode = keys.first();
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
                         if (spec.numberChoice) {
                             rules::EtbChooseSpec asked = spec;
                             if (spec.payLife) {
@@ -5805,6 +5821,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (!plan.chosenParity.isEmpty()) {
             effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
+        }
+        if (!plan.chosenMode.isEmpty()) {
+            effecthandlers::applyChosenMode(card, controller, plan.chosenMode, ges, undoSteps);
         }
         card->setPendingEnterDraw(std::nullopt);
         if (plan.chosenNumber) {

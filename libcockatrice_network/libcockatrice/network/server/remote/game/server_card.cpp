@@ -420,7 +420,8 @@ void CardRulesState::clearActivations()
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;
-    for (const QString &part : {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity}) {
+    for (const QString &part :
+         {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity, chosenMode}) {
         if (!part.isEmpty()) {
             parts.append(part);
         }
