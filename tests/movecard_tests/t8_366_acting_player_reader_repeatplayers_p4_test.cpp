@@ -1,6 +1,6 @@
 /** @file t8_366_acting_player_reader_repeatplayers_p4_test.cpp
- *  @brief RepeatEach RepeatPlayers$ read through PlayerSpec: NonOpponent and the forms still manual. Scripts are the Forge
- *         lines of the cards named in each test.
+ *  @brief RepeatEach RepeatPlayers$ read through PlayerSpec: NonOpponent and the forms still manual. Scripts are the
+ * Forge lines of the cards named in each test.
  *  @ingroup Tests
  */
 
@@ -279,15 +279,24 @@ TEST(RepeatPlayersP4, NonOpponentIsRead)
     EXPECT_FALSE(raisesRepeatPlayers(reasons)) << reasons.join(", ").toStdString();
 }
 
+// The owners of the imprinted cards are read since #4321: one pass per owner, none when nothing is imprinted.
+TEST(RepeatPlayersP4, ImprintedOwnerIsRead)
+{
+    const QStringList reasons =
+        faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ ImprintedOwner | RepeatSubAbility$ DBLose\n"
+                                   "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"));
+    EXPECT_FALSE(raisesRepeatPlayers(reasons)) << reasons.join(", ").toStdString();
+}
+
 // The forms below name state an earlier link of the chain sets (the chosen player, the remembered sacrificed cards,
-// the imprinted cards), which the loop planner does not hold when it is expanded: they stay refused.
+// the imprinted cards' controllers), which the loop planner does not hold when it is expanded: they stay refused.
 TEST(RepeatPlayersP4, ChainStateFormsStayRefused)
 {
-    for (const char *form : {".Chosen,You", "OppNonRememberedController", "ImprintedOwner", "ImprintedController"}) {
-        const QStringList reasons = faceReasons(
-            QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ %1 | RepeatSubAbility$ DBLose\n"
-                           "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n")
-                .arg(QLatin1String(form)));
+    for (const char *form : {".Chosen,You", "OppNonRememberedController", "ImprintedController"}) {
+        const QStringList reasons =
+            faceReasons(QStringLiteral("A:SP$ RepeatEach | RepeatPlayers$ %1 | RepeatSubAbility$ DBLose\n"
+                                       "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n")
+                            .arg(QLatin1String(form)));
         EXPECT_TRUE(raisesRepeatPlayers(reasons)) << form;
     }
 }
