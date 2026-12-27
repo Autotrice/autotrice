@@ -5441,6 +5441,29 @@ QList<Server_Player *> ExpansionState::definedPlayers(const QString &defined)
     return result;
 }
 
+bool ExpansionState::takeLeftoverRetryAnswers(const PromptSpec &spec,
+                                              const QString &costText,
+                                              Server_Player *payer,
+                                              int question,
+                                              QStringList &keys)
+{
+    const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
+    const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
+    PromptSpec retry = spec;
+    retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)}, {redecline, QStringLiteral("Don't pay")}};
+    for (;;) {
+        const QStringList *next = prompts->peekNext();
+        if (next == nullptr || next->size() != 1 || (next->first() != repay && next->first() != redecline)) {
+            return true;
+        }
+        QStringList taken;
+        if (!ask(retry, taken)) {
+            return false;
+        }
+        keys = QStringList{taken.first() == repay ? QStringLiteral("pay") : QStringLiteral("decline")};
+    }
+}
+
 bool ExpansionState::takeUnlessMana(const PromptSpec &spec,
                                     const rules::Cost &owedCost,
                                     const QString &costText,
@@ -8917,6 +8940,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             keys = QStringList{QStringLiteral("pay")};
                         } else if (!ask(whole, keys)) {
                             return;
+                        }
+                        if (!askedShort && !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
+                            return; // answers left over from a plan where the pool was short: the last one decides
                         }
                         waterbendTaps = least;
                         if (keys.first() == QLatin1String("pay") && least < most) {

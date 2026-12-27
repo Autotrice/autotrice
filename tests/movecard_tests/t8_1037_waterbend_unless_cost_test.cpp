@@ -496,6 +496,34 @@ TEST_F(T81037WaterbendUnlessCostTest, DecliningWithAShortPoolIsFinalAndAsksOnlyO
     EXPECT_EQ(handSize(), hand + 2);
 }
 
+TEST_F(T81037WaterbendUnlessCostTest, PayTapTheLandThenPayAgainWithACreatureHelpingDoesNotStopTheResolve)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *land = put(players[0], "Test Land");
+    ASSERT_TRUE(bear && land);
+    bear->setSummoningSick(false);
+    const int hand = handSize();
+    GameEventStorage ges;
+    startLesson(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage pay;
+    ASSERT_EQ(answer({0}, pay), Response::RespOk) << noticeText(pay).toStdString(); // Pay, pool still short
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "asked to tap mana first";
+    setColorless(1); // the land is tapped for its mana
+    GameEventStorage again;
+    ASSERT_EQ(answer({0}, again), Response::RespOk) << noticeText(again).toStdString(); // Pay again
+    int guard = 0;
+    while (game->getPendingResolve() && guard++ < 5) {
+        GameEventStorage next;
+        ASSERT_EQ(answer({0}, next), Response::RespOk) << noticeText(next).toStdString();
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(bear->getTapped()) << "the creature helped to pay";
+    EXPECT_EQ(handSize(), hand + 3) << "paid: no discard";
+}
+
 TEST_F(T81037WaterbendUnlessCostTest, TappingOneCreatureAndPayingOneManaWhenBothAreAvailable)
 {
     startGame();

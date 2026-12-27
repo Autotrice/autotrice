@@ -151,6 +151,10 @@ struct ExpansionState
                         bool mayAskAgain,
                         QStringList &keys,
                         bool &paid);
+    /// Takes the answers to earlier re-asks of @p question that are still stored (the pool was short on an earlier plan,
+    /// so the payer was asked to tap mana first), in order; the last one decides and ends up in @p keys as pay or
+    /// decline. Returns false while a question is open.
+    bool takeLeftoverRetryAnswers(const PromptSpec &spec, const QString &costText, Server_Player *payer, int question, QStringList &keys);
     /// The players a `Defined$` value names, read with the planning state.
     QList<Server_Player *> definedPlayers(const QString &defined);
     /// Records why a trigger cost that needs the trigger's own source can't be paid.
