@@ -63,7 +63,8 @@ public:
     {
         setUserInfo(_userInfo);
     }
-    QStringList received; ///< every game event this player was sent
+    QStringList received;     ///< every game event container this player was sent
+    QList<int> receivedSizes; ///< how many events each of them held
     int getLastCommandTime() const override
     {
         return 0;
@@ -80,9 +81,8 @@ public:
     }
     void sendProtocolItem(const GameEventContainer &item) override
     {
-        for (const GameEvent &event : item.event_list()) {
-            received << QString::fromStdString(event.DebugString());
-        }
+        received << QString::fromStdString(item.DebugString());
+        receivedSizes << item.event_list_size();
     }
     void sendProtocolItem(const RoomEvent &) override
     {
@@ -112,6 +112,7 @@ const char *kScripts[][2] = {
     {"rack", "Name:Test Rack\nManaCost:2\nTypes:Artifact\n"
              "S:Mode$ Continuous | Affected$ Card.Instant+YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | "
              "Description$ Each instant card in your hand has cycling {2}.\n"},
+    {"windfall", "Name:Test Windfall\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1\n"},
     {"shrine", "Name:Test Shrine\nManaCost:5 W\nTypes:Enchantment\n"},
     {"call", "Name:Test Call\nManaCost:4 W W W\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\nAlternateMode:Modal\n\n"
              "ALTERNATE\n\nName:Test Skyclave\nManaCost:no cost\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"},
@@ -135,6 +136,8 @@ std::string makeDeck()
     deck.addCard("Test Piercer", "main");
     deck.addCard("Test Rack", "main");
     deck.addCard("Test Shrine", "main");
+    deck.addCard("Test Windfall", "main");
+    deck.addCard("Test Windfall", "main");
     deck.addCard("Test Unscripted", "main"); // no script: the server doesn't know its types
     deck.addCard("Test Fire // Test Ice", "main");
     deck.addCard("Test Dusk // Test Dawn", "main");
@@ -266,15 +269,15 @@ protected:
         return card;
     }
 
-    /// Moves @p name (through the hand) to the top of player 0's library.
-    Server_Card *onTop(const QString &name)
+    /// Moves @p name (through the hand) to the top of player @p who's library.
+    Server_Card *onTop(const QString &name, int who = 0)
     {
-        if (!find(players[0], ZoneNames::HAND, name)) {
-            put(players[0], name, ZoneNames::HAND);
+        if (!find(players[who], ZoneNames::HAND, name)) {
+            put(players[who], name, ZoneNames::HAND);
         }
-        Server_Card *card = put(players[0], name, ZoneNames::DECK);
+        Server_Card *card = put(players[who], name, ZoneNames::DECK);
         EXPECT_NE(card, nullptr);
-        EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first(), card);
+        EXPECT_EQ(zone(players[who], ZoneNames::DECK)->getCards().first(), card);
         return card;
     }
 
@@ -339,6 +342,7 @@ protected:
         EXPECT_TRUE(notices.first()->getRecipients().testFlag(GameEventStorageItem::SendToPrivate));
         EXPECT_FALSE(notices.first()->getRecipients().testFlag(GameEventStorageItem::SendToOthers));
         EXPECT_EQ(notices.first()->getPrivatePlayerId(), players[0]->getPlayerId());
+        EXPECT_TRUE(notices.first()->isAside()); // else it could split the others' events
     }
 
     Response::ResponseCode answer(int option)
@@ -779,6 +783,52 @@ TEST_F(MiracleTest, ADrawFromAnEffectTellsTheDrawerAfterTheResolve)
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk);
     EXPECT_NE(find(players[0], ZoneNames::HAND, "Test Shrine"), nullptr);
     expectOnlyTheDrawerIsTold(ges, "Test Shrine");
+}
+
+// Everyone draws from one effect, and player 0 isn't the last to: the others get as many messages, each with as many
+// events, as when player 0 draws a card without miracle.
+TEST_F(MiracleTest, WhenEveryoneDrawsTheOthersMessagesDontShowTheNotice)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Piercer"), nullptr);
+    QList<int> sizes[2][3];
+    const char *const drawn[] = {"Test Shrine", "Test Bear"};
+    for (int round = 0; round < 2; ++round) {
+        do {
+            game->nextTurn();
+        } while (game->getActivePlayer() != players[2]->getPlayerId());
+        onTop(QString::fromLatin1(drawn[round]));
+        onTop(QStringLiteral("Test Bear"), 1);
+        onTop(QStringLiteral("Test Bear"), 2);
+        Server_Card *spell = put(players[0], "Test Windfall", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        for (auto *ui : uis) {
+            ui->received.clear();
+            ui->receivedSizes.clear();
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ges.sendToGame(game);
+        ASSERT_EQ(game->getPendingResolve(), nullptr);
+        for (int i = 0; i < 3; ++i) {
+            sizes[round][i] = uis[i]->receivedSizes;
+        }
+        if (round == 0) {
+            expectOnlyTheDrawerIsTold(ges, "Test Shrine");
+            EXPECT_TRUE(uis[0]->received.join(QLatin1Char('\n')).contains(QLatin1String("miracle")));
+            for (int i = 1; i < 3; ++i) {
+                const QString all = uis[i]->received.join(QLatin1Char('\n'));
+                EXPECT_FALSE(all.contains(QLatin1String("miracle")));
+                EXPECT_FALSE(all.contains(QLatin1String("Test Shrine")));
+            }
+        } else {
+            EXPECT_TRUE(miracleNotices(ges, "Test Bear").isEmpty());
+        }
+    }
+    EXPECT_FALSE(sizes[0][1].isEmpty());
+    EXPECT_EQ(sizes[0][1], sizes[1][1]);
+    EXPECT_EQ(sizes[0][2], sizes[1][2]);
+    EXPECT_EQ(sizes[0][0].size(), sizes[1][0].size() + 1); // the notice, in a message of its own
 }
 
 } // namespace

@@ -2026,8 +2026,8 @@ void Server_Player::tellUnsureMiracle(const Server_Card *card, GameEventStorage 
     notice.set_card_name(card->getName().toStdString());
     notice.set_reason("it may have miracle, but the server can't tell or can't work out the cost; if it does, you may "
                       "cast it by hand for its miracle cost now");
-    // The drawn card is hidden: the others get nothing, not even a notice without its name.
-    ges.enqueueGameEvent(notice, playerId, GameEventStorageItem::SendToPrivate, playerId);
+    // The drawn card is hidden: the others get nothing, and an aside doesn't change how their own events are split.
+    ges.enqueuePrivateAside(notice, playerId, playerId);
 }
 
 void Server_Player::deferMiracle(Server_Card *card, const QString &keyword)
