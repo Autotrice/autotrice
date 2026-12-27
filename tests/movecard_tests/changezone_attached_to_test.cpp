@@ -97,7 +97,8 @@ const char *kLandAura = "Name:Test Land Aura\nManaCost:R\nTypes:Enchantment Aura
                         "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
                         "Destination$ Battlefield | AttachedTo$ TriggeredCardLKICopy\n";
 
-// t8-933 (Mantle of the Ancients): returns any number of Auras/Equipment that can enchant the creature this Aura enchants.
+// t8-933 (Mantle of the Ancients): returns any number of Auras/Equipment that can enchant the creature this Aura
+// enchants.
 const char *kMantle =
     "Name:Test Mantle\nManaCost:3\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
@@ -110,8 +111,8 @@ const char *kMantle =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Bear", "Test Mantle", "Plain Aura A", "Plain Aura B",
-                            "Plain Land Aura", "Plain Gear"}) {
+    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Bear", "Test Mantle", "Plain Aura A",
+                             "Plain Aura B", "Plain Land Aura", "Plain Gear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -137,9 +138,12 @@ protected:
         server.library.addScript("aura", kAura);
         server.library.addScript("landaura", kLandAura);
         server.library.addScript("mantle", kMantle);
-        server.library.addScript("plainaura_a", "Name:Plain Aura A\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
-        server.library.addScript("plainaura_b", "Name:Plain Aura B\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
-        server.library.addScript("plainland", "Name:Plain Land Aura\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Land\n");
+        server.library.addScript("plainaura_a",
+                                 "Name:Plain Aura A\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
+        server.library.addScript("plainaura_b",
+                                 "Name:Plain Aura B\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
+        server.library.addScript("plainland",
+                                 "Name:Plain Land Aura\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Land\n");
         server.library.addScript("plaingear", "Name:Plain Gear\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n");
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
@@ -379,9 +383,9 @@ TEST_F(ChangeZoneAttachedToTest, EnchantedCreatureHostIsSupported)
         "Destination$ Battlefield | AttachedTo$ Valid Creature.EnchantedBy");
     EXPECT_FALSE(rules::checkAbilityLink(link).contains(QStringLiteral("param:ChangeZone.AttachedTo")));
     // Without a target (a Defined$ Self return) the enchanted-creature host stays manual.
-    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(
-                                            "DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
-                                            "Destination$ Battlefield | AttachedTo$ Valid Creature.EnchantedBy"))
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
+                                                "Destination$ Battlefield | AttachedTo$ Valid Creature.EnchantedBy"))
                     .contains(QStringLiteral("param:ChangeZone.AttachedTo")));
 }
 
