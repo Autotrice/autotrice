@@ -1803,11 +1803,11 @@ public:
                 // answer elsewhere picks the same cards (the keys are negative: dice rolls count from 0). The chosen
                 // cards are what the state step records, so undo restores the previous choice.
                 const int most = qMin(spec.amount, int(candidates.size()));
-                for (Server_Card *card : effectsupport::randomSubset(
-                         ctx.spell, candidates, most, 1000000, [](const Server_Card *c) {
-                             auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
-                             return -(6000000 + holder->getPlayerId() * 100000 + c->getId() + 1);
-                         })) {
+                for (Server_Card *card :
+                     effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [](const Server_Card *c) {
+                         auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                         return -(6000000 + holder->getPlayerId() * 100000 + c->getId() + 1);
+                     })) {
                     if (!chosen.contains(card)) {
                         chosen.append(card);
                     }
