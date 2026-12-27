@@ -110,6 +110,9 @@ struct TriggerEvent
     /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
     bool spellTargetEvent = false;
     bool spellPaidEvent = false;           ///< SpellCast events: the cost was paid (`spell` has it); not a cast
+    /// With spellPaidEvent: the cost paid was an activated ability's, `subject` is its stack token. Read only by the
+    /// spent-mana triggers (a `Mode$ SpellAbilityCast` line); no other trigger sees it.
+    bool abilityPaidEvent = false;
     SpellTargetRecord target;              ///< Target events: the target just chosen
     bool spellOnlyTarget = false;          ///< Target events: the spell or ability can have no target but `target`
     QList<SpellTargetRecord> priorTargets; ///< Target events: the spell's or ability's earlier targets

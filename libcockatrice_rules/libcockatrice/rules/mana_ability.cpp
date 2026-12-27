@@ -907,22 +907,41 @@ namespace
 {
 /// MANA-SPENT-TRIGGER: whether the `TriggersWhenSpent$` SVar @p svar of @p face is a line the server runs when the
 /// mana is spent on a spell: `Mode$ SpellCast` with a `ValidCard$` selector that parses and `ValidActivatingPlayer$
-/// You` (or none), and an `Execute$` body that is a single Draw, GainLife or Scry link with a literal amount.
+/// You` (or none) - or `Mode$ SpellAbilityCast` with `ValidSA$ Spell,Activated` - and an `Execute$` body that is a
+/// single Draw, GainLife or Scry link with a literal amount (or a copy of the spell or ability).
 bool spentTriggerRunnable(const CardFace &face, const QString &svar)
 {
     if (svar.isEmpty() || !face.svars.contains(svar)) {
         return false;
     }
     const ScriptAbility line = ScriptAbility::parse(face.svars.value(svar));
-    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("SpellCast")) {
+    // `Mode$ SpellAbilityCast | ValidSA$ Spell,Activated` (Sunken Palace): the mana was spent on a spell or on an
+    // activated ability's cost (never a mana ability, CR 605.3b). Only that exact pair is read; any narrower
+    // ValidSA$ would need the ability's facts judged, which the server does not do for this mana.
+    const bool abilityCast = line.api == QLatin1String("SpellAbilityCast");
+    if (!line.isValid() || line.kind != QLatin1String("Mode") ||
+        (line.api != QLatin1String("SpellCast") && !abilityCast)) {
         return false;
     }
     static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "Execute", "TriggerDescription"};
     for (const auto &pair : line.params) {
-        if (!known.contains(pair.first)) {
+        if (!known.contains(pair.first) && !(abilityCast && pair.first == QLatin1String("ValidSA"))) {
             return false;
         }
     }
+    if (abilityCast) {
+        QStringList kinds = line.param(QStringLiteral("ValidSA")).split(QLatin1Char(','));
+        for (QString &kind : kinds) {
+            kind = kind.trimmed();
+        }
+        kinds.sort();
+        if (kinds != QStringList{QStringLiteral("Activated"), QStringLiteral("Spell")} ||
+            line.has(QStringLiteral("ValidCard"))) {
+            return false;
+        }
+    }
+    // An absent ValidActivatingPlayer is accepted as "You": offers only come from a host on the caster's own
+    // TABLE (server_trigger_offers.cpp), so an opponent's cast can never reach this line.
     const QString player = line.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
     if (!player.isEmpty() && player != QLatin1String("You")) {
         return false;
