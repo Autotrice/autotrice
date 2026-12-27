@@ -116,13 +116,16 @@ const char *kScripts[][2] = {
     {"spellonly", "Name:Test Spell Only\nTypes:Enchantment\n"
                   "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ DBB\n"
                   "SVar:DBB:DB$ ReplaceMana | ReplaceType$ B\n"},
+    {"bonus", "Name:Test Bonus\nTypes:Enchantment\n"
+               "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigG | TriggerZones$ Battlefield | Static$ True\n"
+               "SVar:TrigG:DB$ Mana | Produced$ G\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Taint", "Test Whiten", "Test Doubler", "Test Tripler", "Test Quarum", "Test Sphere",
-                             "Test Choice Body", "Test Spell Only", "Test Twin"}) {
+                             "Test Choice Body", "Test Spell Only", "Test Twin", "Test Bonus"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -343,6 +346,17 @@ TEST_F(ReplManaTest, SeveralDifferentTypeReplacementsRefuse)
     EXPECT_NE(tap(players[0], forest), Response::RespOk);
     EXPECT_FALSE(forest->getTapped());
     EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(ReplManaTest, BonusIsNotMultiplied)
+{
+    startGame();
+    put(players[0], "Test Doubler");
+    put(players[0], "Test Bonus");
+    Server_Card *forest = put(players[0], "Forest");
+    ASSERT_NE(forest, nullptr);
+    EXPECT_EQ(tap(players[0], forest), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 3) << "doubler doubles the Forest's {G} to {G}{G}, plus bonus {G}";
 }
 
 } // namespace
