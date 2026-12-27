@@ -41,6 +41,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
@@ -1171,14 +1172,26 @@ TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAManaAbilityOffersNothing)
     Server_Card *filter = place(players[0], "Test Filter", ZoneNames::TABLE);
     ASSERT_NE(palace, nullptr);
     ASSERT_NE(filter, nullptr);
-    // A mana ability is tapped for mana, never put on a stack (CR 605.3b): activating it as a stack object is refused,
-    // so there is no ability whose cost the Palace's mana could be spent on.
-    EXPECT_NE(activateCmd(players[0], filter, 0), Response::RespOk);
+    // Palace mana goes into the pool, then is spent paying the cost of a mana ability (CR 605.3b: never a stack
+    // object).
+    const auto tapForMana = [&](Server_Card *card) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    };
+    ASSERT_EQ(tapForMana(palace), Response::RespOk);
+    ASSERT_TRUE(palace->getTapped());
+    ASSERT_EQ(tapForMana(filter), Response::RespOk) << "the Filter's {1} cost is paid with the Palace's mana";
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         EXPECT_FALSE(card->isOfferedAbility())
             << "a mana ability left a stack object: " << card->getName().toStdString();
     }
-    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "mana spent on a mana ability raises no Palace copy trigger";
 }
 
 TEST_F(SpellCastTriggersTest, TakingBackThePaymentOfAnAbilityTakesBackThePalaceTrigger)
