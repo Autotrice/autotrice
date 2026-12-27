@@ -24,6 +24,11 @@
 
 class Event_GameLogNotice;
 
+namespace leaveplanner
+{
+class LeavePlanner;
+}
+
 namespace resolvearms
 {
 
@@ -152,6 +157,44 @@ void executeDiscardStep(Server_Game *game,
                         QList<ResolveUndoStep> &recordSteps);
 QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
+/// What replaces the destruction of a permanent, as the resolver's destructionSave reads it (CR 702.89a, 122.1c).
+struct DestroySave
+{
+    enum Kind
+    {
+        None,
+        Regenerate,
+        Umbra,
+        Shield,
+        Ambiguous
+    } kind = None;
+    Server_Card *umbra = nullptr;
+    bool sacrifice = false;
+    QString reason;
+};
+/// What the Destroy and DestroyAll arms take from the resolver: the leave planner and its leaving set, and the helpers
+/// the lethal-damage pass shares (destruction save, indestructible, the shield step, and leaving with a question).
+struct DestroyDeps
+{
+    leaveplanner::LeavePlanner &leavePlanner;
+    QSet<const Server_Card *> &leaving;
+    std::function<bool()> halted;
+    std::function<DestroySave(Server_Player *, Server_Card *, bool)> save;
+    std::function<bool(const Server_Card *)> indestructible;
+    std::function<Step(Server_Card *, Server_Player *)> shield;
+    std::function<QString(Server_Card *, Server_Player *, Step &)> leaveAsking;
+};
+/// DestroyAll and Destroy links (effects/destroy_handler.cpp). Return the refusal, or empty; with deps.halted() set an
+/// empty return means a question is waiting.
+QString
+planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link, bool targeted, const DestroyDeps &deps);
+QString planDestroyArm(PlanArmContext &arm,
+                       const rules::ScriptAbility &link,
+                       const QString &api,
+                       const QString &defined,
+                       bool targeted,
+                       const DestroyDeps &deps);
 
 /// GainLife and LoseLife links (effects/life_handler.cpp), the Step::Life execute case, and the ResolveUndoStep::Life
 /// check and undo cases. @p noteDamage hears a damage step's life loss (step, victim, amount).
