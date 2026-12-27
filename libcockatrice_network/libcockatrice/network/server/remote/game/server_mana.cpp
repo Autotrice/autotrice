@@ -47,6 +47,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/line_filters.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/mana_convert_spec.h>
@@ -4838,9 +4839,7 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
-        const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
-                                                                       : QStringLiteral("Battlefield");
-        if (forSpecialAction || !zoneListHas(effectZone, sourceZone)) {
+        if (forSpecialAction || !rules::LineFilters::staticWorksIn(s, sourceFace.types, forgeZone(sourceZone))) {
             return;
         }
         if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
@@ -4912,11 +4911,8 @@ void considerCostStatic(CostChanges &out,
     if (!rules::CostModifier::isCostModifier(s)) {
         return;
     }
-    // Where the static works: its own EffectZone (default the battlefield).
-    const QString effectZone = s.has(QStringLiteral("EffectZone")) ? s.param(QStringLiteral("EffectZone")).trimmed()
-                                                                   : QStringLiteral("Battlefield");
     // COST-EFFECT: an effect's static works wherever its host card is; the zone line (if any) is Forge's effect object.
-    if (!fromEffect && !zoneListHas(effectZone, sourceZone)) {
+    if (!fromEffect && !rules::LineFilters::staticWorksIn(s, sourceFace.types, forgeZone(sourceZone))) {
         return;
     }
     rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
@@ -5445,7 +5441,7 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             // STACK-COST-STATICS: a spell on the stack carries its statics too (Kaervek's Torch's `EffectZone$ Stack`
-            // raise); each is gated by its own EffectZone, so a battlefield-only line stays quiet there.
+            // raise); LineFilters::staticWorksIn keeps a permanent's lines about other spells quiet there.
             for (const Server_Card *card : zone->getCards()) {
                 if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;

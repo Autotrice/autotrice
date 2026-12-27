@@ -61,6 +61,17 @@ public:
     [[nodiscard]] Match
     matches(const QString &holderZone, const LineEvent &event, const std::function<CardFacts()> &card = {}) const;
 
+    /// The cards the static or replacement @p line is about, as written: `ValidCard$`, else `Affected$`. Empty when it
+    /// names none.
+    static QString cardsNamed(const ScriptAbility &line);
+
+    /// Whether the static @p line, on a card with the type line @p holderTypes in @p holderZone (Forge's name), works
+    /// there. `EffectZone$` names the zones; without one it is the battlefield. `EffectZone$ All` is about the card
+    /// itself when the line names only `Card.Self`: "this spell costs {1} less" works everywhere. A line about anything
+    /// else works on the battlefield if the card is a permanent and on the stack if it is not (CR 113.6): a creature
+    /// spell doesn't yet make other spells cheaper.
+    static bool staticWorksIn(const ScriptAbility &line, const QString &holderTypes, const QString &holderZone);
+
     /// The keyword the triggered ability @p trigger comes from (`Modular`), empty for any other trigger.
     static QString keywordOfTrigger(const ScriptAbility &trigger);
 

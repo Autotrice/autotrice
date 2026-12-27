@@ -4,6 +4,8 @@
 #include "card_script.h"
 #include "defined_spec.h"
 
+#include <algorithm>
+
 namespace rules
 {
 
@@ -164,6 +166,33 @@ Match LineFilters::matchesSubject(const LineEvent &event, const std::function<Ca
     facts.offBattlefield = !event.onBattlefield;
     facts.onStackZone = false;
     return validCard.matches(facts);
+}
+
+QString LineFilters::cardsNamed(const ScriptAbility &line)
+{
+    const QString card = line.param(QStringLiteral("ValidCard")).trimmed();
+    return card.isEmpty() ? line.param(QStringLiteral("Affected")).trimmed() : card;
+}
+
+bool LineFilters::staticWorksIn(const ScriptAbility &line, const QString &holderTypes, const QString &holderZone)
+{
+    const QStringList named = wordsOf(line.param(QStringLiteral("EffectZone")));
+    if (named.isEmpty()) {
+        return holderZone == QLatin1String("Battlefield");
+    }
+    if (!named.contains(QLatin1String("All"))) {
+        return named.contains(holderZone);
+    }
+    const QStringList cards = wordsOf(cardsNamed(line));
+    const bool onlyItself = !cards.isEmpty() && std::all_of(cards.cbegin(), cards.cend(), [](const QString &card) {
+        return card == QLatin1String("Card.Self") || card.startsWith(QLatin1String("Card.Self+"));
+    });
+    if (onlyItself) {
+        return true;
+    }
+    const QStringList types = holderTypes.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const bool instantOrSorcery = types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"));
+    return holderZone == (instantOrSorcery ? QLatin1String("Stack") : QLatin1String("Battlefield"));
 }
 
 QString LineFilters::keywordOfTrigger(const ScriptAbility &trigger)

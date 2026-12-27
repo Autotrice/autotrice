@@ -154,3 +154,31 @@ TEST(LineFilters, AWordTheServerDoesNotKnowAnswersUnknown)
               Match::Unknown);
     EXPECT_EQ(onCreature(filtersOf("Event$ AddCounter"), true, event), Match::Yes); // no filter: every card
 }
+
+TEST(LineFilters, WhereAStaticWorks)
+{
+    const auto works = [](const char *line, const char *types, const char *zone) {
+        return LineFilters::staticWorksIn(ScriptAbility::parse(QString::fromLatin1(line)), QString::fromLatin1(types),
+                                          QString::fromLatin1(zone));
+    };
+    const char *plain = "Mode$ ReduceCost | ValidCard$ Creature";
+    EXPECT_TRUE(works(plain, "Artifact", "Battlefield"));
+    EXPECT_FALSE(works(plain, "Artifact", "Stack"));
+    const char *stack = "Mode$ RaiseCost | ValidTarget$ Spell.Self | EffectZone$ Stack";
+    EXPECT_TRUE(works(stack, "Sorcery", "Stack"));
+    EXPECT_FALSE(works(stack, "Sorcery", "Command"));
+    for (const char *self : {"Mode$ ReduceCost | ValidCard$ Card.Self | EffectZone$ All",
+                             "Mode$ RaiseCost | Affected$ Card.Self | EffectZone$ All"}) {
+        EXPECT_TRUE(works(self, "Creature", "Stack"));
+        EXPECT_TRUE(works(self, "Instant", "Stack"));
+        EXPECT_TRUE(works(self, "Creature", "Command"));
+    }
+    for (const char *others : {"Mode$ ReduceCost | ValidCard$ Instant.YouCtrl | EffectZone$ All",
+                               "Mode$ RaiseCost | Type$ Spell | EffectZone$ All",
+                               "Mode$ ReduceCost | ValidCard$ Card.Self,Instant | EffectZone$ All"}) {
+        EXPECT_TRUE(works(others, "Legendary Creature Wizard", "Battlefield"));
+        EXPECT_FALSE(works(others, "Legendary Creature Wizard", "Stack"));
+        EXPECT_FALSE(works(others, "Legendary Creature Wizard", "Command"));
+        EXPECT_TRUE(works(others, "Kindred Instant", "Stack"));
+    }
+}
