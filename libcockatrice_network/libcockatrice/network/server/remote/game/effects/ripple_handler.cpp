@@ -39,13 +39,13 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
 
-using librarymoves::toVariants;
+using librarymoves::arrangeTop;
 using librarymoves::fromVariants;
 using librarymoves::libraryIds;
-using librarymoves::positionOf;
-using librarymoves::moveToLibrary;
-using librarymoves::arrangeTop;
 using librarymoves::moveFromLibrary;
+using librarymoves::moveToLibrary;
+using librarymoves::positionOf;
+using librarymoves::toVariants;
 
 namespace
 {

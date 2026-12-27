@@ -45,13 +45,13 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
 
-using librarymoves::toVariants;
-using librarymoves::fromVariants;
-using librarymoves::libraryIds;
-using librarymoves::positionOf;
-using librarymoves::moveToLibrary;
 using librarymoves::arrangeTop;
 using librarymoves::chooseAttackDefender;
+using librarymoves::fromVariants;
+using librarymoves::libraryIds;
+using librarymoves::moveToLibrary;
+using librarymoves::positionOf;
+using librarymoves::toVariants;
 
 namespace
 {
