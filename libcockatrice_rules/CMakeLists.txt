@@ -12,4 +12,4 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/libcockatrice/rules/commander_party_
 
 target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 
-target_link_libraries(libcockatrice_rules PUBLIC ${QT_CORE_MODULE})
+target_link_libraries(libcockatrice_rules PUBLIC libcockatrice_utility ${QT_CORE_MODULE})
