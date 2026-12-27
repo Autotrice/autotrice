@@ -12,6 +12,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "game/server_sba.h"
@@ -108,14 +109,44 @@ const char *kScripts[][2] = {
                  "SVar:TrigUpkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
                  "Execute$ TrigGain | TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\n"
                  "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"omen", "Name:Test Omen\nManaCost:2 U\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+             "AddTriggers$ TrigEnter | AddSVars$ TrigEnter,TrigGain\n"
+             "SVar:TrigEnter:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+             "Execute$ TrigGain | TriggerDescription$ When this creature enters, you gain 2 life.\n"
+             "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"electro", "Name:Electroduplicate\nManaCost:2 R\nTypes:Sorcery\nK:Flashback:2 R R\n"
+                "A:SP$ CopyPermanent | ValidTgts$ Creature.YouCtrl | "
+                "TgtPrompt$ Select target creature you control | AddKeywords$ Haste | AtEOTTrig$ Sacrifice\n"},
+    {"sparks", "Name:Choreographed Sparks\nManaCost:R R\nTypes:Instant\n"
+               "S:Mode$ CantBeCopied | ValidCard$ Card.Self | EffectZone$ Stack | Description$ This spell can't be "
+               "copied.\n"
+               "A:SP$ Charm | Choices$ DBCopySpell,DBCopyCreature | MinCharmNum$ 1 | CharmNum$ 2\n"
+               "SVar:DBCopySpell:DB$ CopySpellAbility | ValidTgts$ Instant.YouCtrl,Sorcery.YouCtrl | "
+               "TargetType$ Spell | MayChooseTarget$ True\n"
+               "SVar:DBCopyCreature:DB$ CopySpellAbility | ValidTgts$ Creature.YouCtrl | TargetType$ Spell | "
+               "RememberNewCard$ True | SubAbility$ DBAnimate\n"
+               "SVar:DBAnimate:DB$ Animate | Defined$ Remembered | Keywords$ Haste | Triggers$ EOTSac | "
+               "Duration$ Permanent | SubAbility$ DBCleanup\n"
+               "SVar:EOTSac:Mode$ Phase | Phase$ End of Turn | Execute$ TrigSac | TriggerDescription$ At the "
+               "beginning of the end step, sacrifice this token.\n"
+               "SVar:TrigSac:DB$ Sacrifice\n"
+               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:2/2\n"
+                "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | AddTriggers$ TrigEnter | "
+                "AddSVars$ TrigEnter,TrigGain\n"
+                "SVar:TrigEnter:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigGain\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Brief", "Test Echo", "Test Haze", "Test Twins", "Test Steal", "Test Snuff", "Test Blessing"}) {
+    for (const char *name : {"Test Brief", "Test Echo", "Test Haze", "Test Twins", "Test Steal", "Test Snuff",
+                             "Test Blessing", "Test Omen", "Electroduplicate", "Choreographed Sparks",
+                             "Test Shifter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -202,11 +233,17 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+                return nullptr;
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -247,10 +284,10 @@ protected:
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card->getId());
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static QString refusalOf(const GameEventStorage &ges)
@@ -271,6 +308,33 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Every `T:` line a copy has in grantedAbility is found by grantedTriggersOf, the reader the offer watcher uses.
+    void expectEveryGrantedTriggerIsRead(const Server_Card *card, const QString &route)
+    {
+        ASSERT_NE(card, nullptr) << route.toStdString();
+        QList<rules::ScriptAbility> wanted;
+        for (const QString &item :
+             card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (item.startsWith(QLatin1String("T:"))) {
+                wanted.append(rules::ScriptAbility::parse(item.mid(2)));
+            }
+        }
+        const GrantedTriggerSet grants = grantedTriggersOf(game, server.library, card);
+        for (const GrantedTriggerSet::Line &grant : grants.lines) {
+            for (const QString &svar : grant.svars) {
+                const rules::ScriptAbility found = grantedTriggerLineOf(*grant.face, svar);
+                for (int i = 0; i < wanted.size(); ++i) {
+                    const rules::ScriptAbility &t = wanted.at(i);
+                    if (t.kind == found.kind && t.api == found.api && t.params == found.params) {
+                        wanted.removeAt(i);
+                        break;
+                    }
+                }
+            }
+        }
+        EXPECT_TRUE(wanted.isEmpty()) << route.toStdString() << ": unread T: lines in grantedAbility";
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -504,6 +568,147 @@ TEST_F(CopyTest, AddTriggersGivesTheCopyTheTrigger)
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[0]), before + 2);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+}
+
+TEST_F(CopyTest, ElectroduplicateCopyIsSacrificedAtTheEndStepAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Electroduplicate", bear, token));
+    EXPECT_TRUE(serverrules::factsOf(server.library, token, true).keywords.contains("Haste"));
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Electroduplicate"));
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Electroduplicate"));
+}
+
+TEST_F(CopyTest, AddTriggersNonEndStepTriggerIsOffered)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *token = nullptr;
+    ASSERT_NO_FATAL_FAILURE(copyBear("Test Omen", bear, token));
+    const int before = life(players[0]);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Test Omen"));
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+TEST_F(CopyTest, ChoreographedSparksCopiedCreatureSpellGetsHasteAndEndStepSacrifice)
+{
+    startGame();
+    Server_Card *bearSpell = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *sparks = put(players[0], "Choreographed Sparks", ZoneNames::STACK);
+    ASSERT_NE(bearSpell, nullptr);
+    ASSERT_NE(sparks, nullptr);
+    sparks->setCastModes({QStringLiteral("DBCopyCreature")});
+    ASSERT_EQ(arrow(players[0], sparks, bearSpell), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], sparks, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_Card *copy = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card != bearSpell && card->getName() == QLatin1String("Test Bear") && card->getDestroyOnZoneChange()) {
+            copy = card;
+        }
+    }
+    ASSERT_NE(copy, nullptr) << "the creature spell was copied and remembered";
+    EXPECT_EQ(copy->getCopyOf(), QStringLiteral("Test Bear"));
+    bool buffed = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        buffed = buffed || ((buff.targetCard.data() == copy || buff.targetCardId == copy->getId()) &&
+                            buff.addKeywords.contains("Haste") && buff.addTriggers.contains("EOTSac"));
+    }
+    EXPECT_TRUE(buffed) << "the Animate buff is kept on the spell copy on the stack";
+    GameEventStorage copyGes;
+    ASSERT_EQ(resolve(players[0], copy, copyGes), Response::RespOk) << refusalOf(copyGes).toStdString();
+    Server_Card *token = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            token = card;
+        }
+    }
+    ASSERT_NE(token, nullptr) << "the copy became a token permanent";
+    EXPECT_TRUE(serverrules::factsOf(server.library, token, true).keywords.contains("Haste"));
+    game->setActivePhase(10);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Choreographed Sparks"));
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
+    GameEventStorage sacrificeGes;
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first(), sacrificeGes), Response::RespOk)
+        << refusalOf(sacrificeGes).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+}
+
+TEST_F(CopyTest, NoCopyRouteLeavesAnUnreadGrantedTrigger)
+{
+    startGame();
+    // CopyPermanent token copy with AtEOTTrig$ and AddTriggers$.
+    {
+        Server_Card *bear = nullptr;
+        Server_Card *token = nullptr;
+        ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
+        expectEveryGrantedTriggerIsRead(token, QStringLiteral("CopyPermanent"));
+        Server_Card *omenBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *omen = put(players[0], "Test Omen", ZoneNames::STACK);
+        ASSERT_NE(omenBear, nullptr);
+        ASSERT_NE(omen, nullptr);
+        ASSERT_EQ(arrow(players[0], omen, omenBear), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], omen, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        Server_Card *omenToken = nullptr;
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card != bear && card != omenBear && card->getName() == QLatin1String("Test Bear")) {
+                omenToken = card;
+            }
+        }
+        ASSERT_NE(omenToken, nullptr);
+        expectEveryGrantedTriggerIsRead(omenToken, QStringLiteral("CopyPermanent AddTriggers"));
+    }
+    // Clone as it enters: either the ETB copy stays manual with no T: line, or every T: line is read.
+    {
+        Server_Card *shifter = put(players[0], "Test Shifter", ZoneNames::HAND);
+        ASSERT_NE(shifter, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(shifter->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        expectEveryGrantedTriggerIsRead(shifter, QStringLiteral("Clone as it enters"));
+    }
+    // A copied spell gets its added trigger through the buff the watcher reads, not grantedAbility.
+    {
+        Server_Card *bearSpell = put(players[0], "Test Bear", ZoneNames::STACK);
+        Server_Card *sparks = put(players[0], "Choreographed Sparks", ZoneNames::STACK);
+        ASSERT_NE(bearSpell, nullptr);
+        ASSERT_NE(sparks, nullptr);
+        sparks->setCastModes({QStringLiteral("DBCopyCreature")});
+        ASSERT_EQ(arrow(players[0], sparks, bearSpell), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], sparks, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card != bearSpell && card->getDestroyOnZoneChange()) {
+                expectEveryGrantedTriggerIsRead(card, QStringLiteral("copied spell"));
+            }
+        }
+    }
 }
 
 } // namespace
