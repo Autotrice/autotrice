@@ -1,6 +1,7 @@
 /** @file t8_1048_excess_damage_trigger_test.cpp
- *  @brief t8-1048: Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon): t8-1048: Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon)
- *         Uses made-up scripts only.
+ *  @brief t8-1048: Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon):
+ * t8-1048: Mode$ ExcessDamage trigger (Toralf, God of Fury; Aegar; Fall of Cair Andros; Magmatic Galleon) Uses made-up
+ * scripts only.
  *  @ingroup Tests
  */
 
@@ -21,12 +22,12 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -36,7 +37,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // The global `RNG_Abstract *rng` is defined by the shared movecard_rng helper, not here.
 
@@ -99,8 +99,10 @@ const char *kScripts[][2] = {
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggerCount$DamageAmount\n"},
     {"brute", "Name:Test Brute\nManaCost:4 G\nTypes:Creature Beast\nPT:6/6\n"},
     {"wall", "Name:Test Wall\nManaCost:2\nTypes:Creature Wall\nPT:0/3\n"},
-    {"fiveblast", "Name:Test Fiveblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
-    {"threeblast", "Name:Test Threeblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
+    {"fiveblast",
+     "Name:Test Fiveblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 5\n"},
+    {"threeblast",
+     "Name:Test Threeblast\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
     {"gone", "Name:Test Gone\nManaCost:2\nTypes:Creature Elf\nPT:2/2\n"
              "T:Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl | Bogus$ True | Execute$ TrigGain\n"
              "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
@@ -112,7 +114,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast", "Test Gone"}) {
+    for (const char *name :
+         {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast", "Test Gone"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -235,21 +238,21 @@ protected:
 };
 
 /// Casts @p spell (players[0]) at @p target and resolves it.
-#define CAST_AT(spellName, target, ges)                                                                               \
-    do {                                                                                                              \
-        Server_Card *spell_ = put(players[0], spellName, ZoneNames::STACK);                                           \
-        ASSERT_NE(spell_, nullptr);                                                                                   \
-        Command_CreateArrow arrow_;                                                                                   \
-        arrow_.set_start_player_id(players[0]->getPlayerId());                                                        \
-        arrow_.set_start_zone(ZoneNames::STACK);                                                                      \
-        arrow_.set_start_card_id(spell_->getId());                                                                    \
-        arrow_.set_target_player_id(players[1]->getPlayerId());                                                       \
-        arrow_.set_target_zone(ZoneNames::TABLE);                                                                     \
-        arrow_.set_target_card_id((target)->getId());                                                                 \
-        ResponseContainer rcArrow_(0);                                                                                \
-        GameEventStorage gesArrow_;                                                                                   \
-        ASSERT_EQ(players[0]->cmdCreateArrow(arrow_, rcArrow_, gesArrow_), Response::RespOk);                         \
-        ASSERT_EQ(resolve(players[0], spell_, ges), Response::RespOk);                                                \
+#define CAST_AT(spellName, target, ges)                                                                                \
+    do {                                                                                                               \
+        Server_Card *spell_ = put(players[0], spellName, ZoneNames::STACK);                                            \
+        ASSERT_NE(spell_, nullptr);                                                                                    \
+        Command_CreateArrow arrow_;                                                                                    \
+        arrow_.set_start_player_id(players[0]->getPlayerId());                                                         \
+        arrow_.set_start_zone(ZoneNames::STACK);                                                                       \
+        arrow_.set_start_card_id(spell_->getId());                                                                     \
+        arrow_.set_target_player_id(players[1]->getPlayerId());                                                        \
+        arrow_.set_target_zone(ZoneNames::TABLE);                                                                      \
+        arrow_.set_target_card_id((target)->getId());                                                                  \
+        ResponseContainer rcArrow_(0);                                                                                 \
+        GameEventStorage gesArrow_;                                                                                    \
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow_, rcArrow_, gesArrow_), Response::RespOk);                          \
+        ASSERT_EQ(resolve(players[0], spell_, ges), Response::RespOk);                                                 \
     } while (false)
 
 static QList<Server_Card *> offersOf(Server_Player *player)
