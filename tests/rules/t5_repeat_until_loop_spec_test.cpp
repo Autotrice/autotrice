@@ -129,7 +129,7 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceIsAskedBetweenPasses)
                                              "RepeatOptional$ True | SpellDescription$ Exile a card.\n"
                                              "SVar:DBDig:DB$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | "
                                              "DestinationZone$ Exile\n"));
-    EXPECT_FALSE(r.contains(QStringLiteral("repeat:optional-no-pause"))) << r.join(',').toStdString();
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalBeforeACoinFlipAndMoreStaysManual)
