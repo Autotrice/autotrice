@@ -883,10 +883,18 @@ std::shared_ptr<const EffectHandler> makeDrawHandler();
 /// A body's Draw link only the Draw handler can plan (it remembers the drawn cards, or skips the players who must not
 /// draw); every other body Draw is planned by the resolver's chain draw.
 bool drawNeedsHandlerInBody(const rules::ScriptAbility &link);
-/// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
-std::shared_ptr<const EffectHandler> makeLifeEndHandler();
+/// GAME-END (effects/game_end_handler.cpp): LosesGame, WinsGame, GameDrawn and Poison.
+std::shared_ptr<const EffectHandler> makeGameEndHandler();
+/// LIFE (effects/life_handler.cpp): SetLife, ExchangeLife and ExchangeLifeVariant (GainLife and LoseLife are chain
+/// arms).
+std::shared_ptr<const EffectHandler> makeLifeHandler();
+/// The one player a single-target player effect (SetLife, Poison, LosesGame...) acts on: the target, or the Defined$
+/// players. Returns the refusal when it has several arrows or a card target; @p affected is empty for nobody.
+QString
+singleTargetPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &affected);
 
-/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724, effects/venture_handler.cpp).
+/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724,
+/// effects/designation_handler.cpp).
 inline const QString kInitiativeUpkeepSvar = QStringLiteral("__venture_undercity__");
 inline const QString kInitiativeStealSvar = QStringLiteral("__take_initiative__");
 inline const QString kMonarchStealSvar = QStringLiteral("__become_monarch__");

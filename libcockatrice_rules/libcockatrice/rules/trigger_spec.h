@@ -96,7 +96,7 @@ struct TriggerSpec
         TokenCreatedOnce, ///< one or more matching tokens were created together on a battlefield (same file)
         ManaExpend,       ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
         DungeonCompleted, ///< a player completed a dungeon: the dungeon left and its name is on the player
-                          ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
+                          ///< (designation_handler.cpp notes it; the mode is in trigger_mode.cpp)
         Attached,         ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
                           ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
         Crewed,           ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)

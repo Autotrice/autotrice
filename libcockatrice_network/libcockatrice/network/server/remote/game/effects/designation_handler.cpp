@@ -1,4 +1,6 @@
-// Venture: the resolve side. The support side is libcockatrice/rules/effects/venture.cpp.
+// Designations: Venture, TakeInitiative and BecomeMonarch, the resolve side. Initiative and Monarch are both player
+// designations, and taking the Initiative ventures into Undercity, so the three live together. The support side of
+// Venture is libcockatrice/rules/effects/venture.cpp.
 //
 // Venture into the dungeon (309.5, 701.49): with no dungeon in the caster's command zone the caster picks one of the
 // dungeon token scripts and enters its first room; otherwise the dungeon's marker moves to the next room (a pick when
@@ -42,7 +44,7 @@ using effecthandlers::findLivePlayer;
 namespace
 {
 
-const QString kFamily = QStringLiteral("Venture");
+const QString kFamily = QStringLiteral("Designation");
 const QString kRoomCounter = QStringLiteral("room");
 
 /// A dungeon token script: its rooms (SVar names, in K:Dungeon order), their names and where each leads.
@@ -510,7 +512,7 @@ QString planVentureFor(Server_Player *venturer, const EffectPlanContext &ctx, bo
     return {};
 }
 
-class VentureHandler : public EffectHandler
+class DesignationHandler : public EffectHandler
 {
 public:
     QString family() const override
@@ -670,9 +672,9 @@ public:
 namespace effecthandlers
 {
 
-std::shared_ptr<const EffectHandler> makeVentureHandler()
+std::shared_ptr<const EffectHandler> makeDesignationHandler()
 {
-    return std::make_shared<VentureHandler>();
+    return std::make_shared<DesignationHandler>();
 }
 
 namespace
