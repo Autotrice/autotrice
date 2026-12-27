@@ -1,0 +1,139 @@
+{
+    "cards": [
+        "Inscription of Abundance",
+        "Mountain",
+        "Island",
+        "Plains",
+        "Forest",
+        "Swamp"
+    ],
+    "name": "inscription-of-abundance-support-mismatch-8bca04f4",
+    "origin": "found by sim_runner --probe-card \"Inscription of Abundance\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Inscription of Abundance code 11: can't work out how many modes this spell takes (CharmNum$ Y); resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Inscription of Abundance"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 9
+    },
+    "steps": [
+        {
+            "card": "Inscription of Abundance",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Inscription of Abundance",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Inscription of Abundance",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "8bca04f4 support_mismatch (Inscription of Abundance): RESOLVE_REFUSED: Inscription of Abundance code 11: can't work out how many modes this spell takes (CharmNum$ Y); resolve it by hand"
+}

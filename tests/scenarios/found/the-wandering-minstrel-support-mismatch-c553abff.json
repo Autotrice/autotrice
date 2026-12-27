@@ -1,0 +1,200 @@
+{
+    "cards": [
+        "Island",
+        "Plains",
+        "Forest",
+        "The Wandering Minstrel",
+        "Swamp",
+        "Mountain"
+    ],
+    "name": "the-wandering-minstrel-support-mismatch-c553abff",
+    "origin": "found by sim_runner --probe-card \"The Wandering Minstrel\" --policy alt --seed 1: support_mismatch (RESOLVE_REFUSED: The Wandering Minstrel code 11: not automated yet ())",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "The Wandering Minstrel"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 21
+    },
+    "steps": [
+        {
+            "card": "The Wandering Minstrel",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "The Wandering Minstrel",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "u": 1
+            }
+        },
+        {
+            "card": "The Wandering Minstrel",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "The Wandering Minstrel",
+            "do": "resolve"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Forest#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "The Wandering Minstrel",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "The Wandering Minstrel"
+        }
+    ],
+    "tokens": [
+        "all_2_2_elemental"
+    ],
+    "xfail": "c553abff support_mismatch (The Wandering Minstrel): RESOLVE_REFUSED: The Wandering Minstrel code 11: not automated yet ()"
+}

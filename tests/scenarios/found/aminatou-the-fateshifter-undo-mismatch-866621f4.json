@@ -1,0 +1,229 @@
+{
+    "cards": [
+        "Plains",
+        "Aminatou, the Fateshifter",
+        "Swamp",
+        "Forest",
+        "Island",
+        "Mountain"
+    ],
+    "name": "aminatou-the-fateshifter-undo-mismatch-866621f4",
+    "origin": "found by sim_runner --probe-card \"Aminatou, the Fateshifter\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Aminatou, the Fateshifter did not restore the state:\n  - (lost) A.table#53 goo.gle/debugonly   id: 53 name: \"Grizzly Bears\" x: 54 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Aminatou, the Fateshifter"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 46
+    },
+    "steps": [
+        {
+            "card": "Aminatou, the Fateshifter",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Aminatou, the Fateshifter",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Aminatou, the Fateshifter#2",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 6
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-8"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-8"
+            },
+            "what": "resolve"
+        }
+    ],
+    "xfail": "866621f4 undo_mismatch (Aminatou, the Fateshifter): 5 undo probe: redo-resolve of Aminatou, the Fateshifter did not restore the state: - (lost) A.table#53 goo.gle/debugonly id: 53 name: \"Grizzly Bears\" "
+}

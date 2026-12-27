@@ -1,0 +1,220 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Mountain",
+        "Klauth, Unrivaled Ancient",
+        "Island",
+        "Forest"
+    ],
+    "name": "klauth-unrivaled-ancient-support-mismatch-4fba76b6",
+    "origin": "found by sim_runner --probe-card \"Klauth, Unrivaled Ancient\" --policy first --seed 1: support_mismatch (attack trigger resolved but no mana was added)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Klauth, Unrivaled Ancient"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 30
+    },
+    "skipped_commands": [
+        "oo.gle/debugproto  [Command_DeclareAttacker.ext: goo.gle/debugproto  [Command_DeclareAttacker.ext] { card_id: 20 defender_player_id: 1 defender_card_",
+        "oo.gle/debugproto  [Command_ConfirmCombat.ext: goo.gle/debugproto  [Command_ConfirmCombat.ext] { step: ATTACKERS unconfirm: false }",
+        "oo.gle/debugproto  [Command_PromptResponse.ext: goo.gle/debugproto  [Command_PromptResponse.ext] { prompt_id: 1 amount: 4 amount: 0 amount: 0 amount",
+        "oo.gle/debugproto  [Command_PromptResponse.ext: goo.gle/debugproto  [Command_PromptResponse.ext] { prompt_id: 2 amount: 4 amount: 0 amount: 0 amount",
+        "oo.gle/debugproto  [Command_ConfirmCombat.ext: goo.gle/debugproto  [Command_ConfirmCombat.ext] { step: BLOCKERS unconfirm: false }",
+        "oo.gle/debugproto  [Command_DealCombatDamage.ext: goo.gle/debugproto  [Command_DealCombatDamage.ext] { }",
+        "oo.gle/debugproto  [Command_DealCombatDamage.ext: goo.gle/debugproto  [Command_DealCombatDamage.ext] { }"
+    ],
+    "steps": [
+        {
+            "card": "Klauth, Unrivaled Ancient",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Klauth, Unrivaled Ancient",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "r": 1,
+                "u": 1,
+                "w": 4
+            }
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Klauth, Unrivaled Ancient"
+        }
+    ],
+    "xfail": "4fba76b6 support_mismatch (Klauth, Unrivaled Ancient): attack trigger resolved but no mana was added"
+}

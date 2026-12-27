@@ -1,0 +1,135 @@
+{
+    "cards": [
+        "Forest",
+        "Fog Patch",
+        "Swamp",
+        "Plains",
+        "Mountain",
+        "Island"
+    ],
+    "name": "fog-patch-support-mismatch-5d235803",
+    "origin": "found by sim_runner --probe-card \"Fog Patch\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Fog Patch code 11 Fog Patch can't be cast in this phase)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Fog Patch"
+            ],
+            "library_top": [
+                "Fog Patch",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 8
+    },
+    "steps": [
+        {
+            "card": "Fog Patch",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Fog Patch",
+            "do": "pay_cost",
+            "expect": {
+                "accepted": true
+            },
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "w": 1
+            }
+        }
+    ],
+    "xfail": "5d235803 support_mismatch (Fog Patch): unpaid: PAY_REFUSED: Fog Patch code 11 Fog Patch can't be cast in this phase"
+}

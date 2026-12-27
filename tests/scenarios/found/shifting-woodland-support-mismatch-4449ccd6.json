@@ -1,0 +1,124 @@
+{
+    "cards": [
+        "Plains",
+        "Mountain",
+        "Island",
+        "Forest",
+        "Swamp",
+        "Shifting Woodland"
+    ],
+    "name": "shifting-woodland-support-mismatch-4449ccd6",
+    "origin": "found by sim_runner --probe-card \"Shifting Woodland\" --policy first --seed 1: support_mismatch (ability 1 \"2 G G\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Shifting Woodland"
+            ],
+            "library_top": [
+                "Plains",
+                "Shifting Woodland",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 6
+    },
+    "steps": [
+        {
+            "card": "Shifting Woodland",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Forest#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Shifting Woodland",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 1,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "4449ccd6 support_mismatch (Shifting Woodland): ability 1 \"2 G G\" refused, code 11"
+}

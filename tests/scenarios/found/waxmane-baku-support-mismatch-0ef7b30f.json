@@ -1,0 +1,169 @@
+{
+    "cards": [
+        "Forest",
+        "Plains",
+        "Waxmane Baku",
+        "Island",
+        "Swamp",
+        "Mountain"
+    ],
+    "name": "waxmane-baku-support-mismatch-0ef7b30f",
+    "origin": "found by sim_runner --probe-card \"Waxmane Baku\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Waxmane Baku code 11: can't work out how many targets this spell takes (TargetMax$ X); resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Waxmane Baku",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Waxmane Baku"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 20
+    },
+    "steps": [
+        {
+            "card": "Waxmane Baku",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Waxmane Baku",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 3
+            },
+            "x": 1
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Waxmane Baku",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true,
+            "x": 1
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Waxmane Baku"
+        }
+    ],
+    "xfail": "0ef7b30f support_mismatch (Waxmane Baku): RESOLVE_REFUSED: Waxmane Baku code 11: can't work out how many targets this spell takes (TargetMax$ X); resolve it by hand"
+}

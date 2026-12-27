@@ -1,0 +1,160 @@
+{
+    "cards": [
+        "Forest",
+        "Mountain",
+        "Swamp",
+        "Titan's Presence",
+        "Island",
+        "Grizzly Bears",
+        "Plains"
+    ],
+    "name": "titan-s-presence-support-mismatch-d38dc27d",
+    "origin": "found by sim_runner --probe-card \"Titan's Presence\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Titan's Presence code 11 Reveal<1/Creature.Colorless> isn't there to pay with: pay by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Titan's Presence"
+            ],
+            "library_top": [
+                "Titan's Presence",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 12
+    },
+    "steps": [
+        {
+            "card": "Titan's Presence",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Titan's Presence",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Titan's Presence",
+            "do": "pay_cost",
+            "expect": {
+                "accepted": true
+            },
+            "from": "stack",
+            "payment": {
+                "w": 3
+            }
+        }
+    ],
+    "xfail": "d38dc27d support_mismatch (Titan's Presence): unpaid: PAY_REFUSED: Titan's Presence code 11 Reveal<1/Creature.Colorless> isn't there to pay with: pay by hand"
+}

@@ -1,0 +1,146 @@
+{
+    "cards": [
+        "Swamp",
+        "Zuko, Firebending Master",
+        "Forest",
+        "Plains",
+        "Island",
+        "Mountain"
+    ],
+    "name": "zuko-firebending-master-support-mismatch-4fba76b6",
+    "origin": "found by sim_runner --probe-card \"Zuko, Firebending Master\" --policy first --seed 1: support_mismatch (attack trigger resolved but no mana was added)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Zuko, Firebending Master"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 15
+    },
+    "skipped_commands": [
+        "oo.gle/debugonly    [Command_DeclareAttacker.ext: goo.gle/debugonly    [Command_DeclareAttacker.ext] { card_id: 46 defender_player_id: 1 defender_card",
+        "oo.gle/debugonly    [Command_ConfirmCombat.ext: goo.gle/debugonly    [Command_ConfirmCombat.ext] { step: ATTACKERS unconfirm: false }",
+        "oo.gle/debugonly    [Command_ConfirmCombat.ext: goo.gle/debugonly    [Command_ConfirmCombat.ext] { step: BLOCKERS unconfirm: false }",
+        "oo.gle/debugonly    [Command_DealCombatDamage.ext: goo.gle/debugonly    [Command_DealCombatDamage.ext] { }",
+        "oo.gle/debugonly    [Command_DealCombatDamage.ext: goo.gle/debugonly    [Command_DealCombatDamage.ext] { }"
+    ],
+    "steps": [
+        {
+            "card": "Zuko, Firebending Master",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Zuko, Firebending Master",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Zuko, Firebending Master"
+        }
+    ],
+    "xfail": "4fba76b6 support_mismatch (Zuko, Firebending Master): attack trigger resolved but no mana was added"
+}

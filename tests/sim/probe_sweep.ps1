@@ -50,7 +50,7 @@ function Invoke-Native([string]$exe, [string[]]$arguments) {
 
 function Read-Ledger {
     if (-not (Test-Path $ledger)) { return @() }
-    @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+    @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_ -and $_.id })
 }
 $before = Read-Ledger
 $seen = @{}
@@ -154,6 +154,7 @@ foreach ($f in $emitted) {
         # the ledger entry loses its scenario link (its signature stays until someone re-probes it)
         $lines = @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object {
             $e = $_ | ConvertFrom-Json
+            if (-not ($e -and $e.id)) { return }  # a stray {"id":null} line crashed the summary step and the next sweep (2026-12-27)
             if ($e.PSObject.Properties['scenario'] -and ([string]$e.scenario -replace '\\', '/').EndsWith($rel)) { $e.PSObject.Properties.Remove('scenario') }
             $e | ConvertTo-Json -Compress -Depth 8
         })

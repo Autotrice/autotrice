@@ -1,0 +1,156 @@
+{
+    "cards": [
+        "Forest",
+        "Swamp",
+        "Island",
+        "Mountain",
+        "Plains",
+        "Wings of Hubris"
+    ],
+    "name": "wings-of-hubris-support-mismatch-64f69b75",
+    "origin": "found by sim_runner --probe-card \"Wings of Hubris\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Wings of Hubris code 11: Wings of Hubris is not attached to anything; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Wings of Hubris"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 13
+    },
+    "steps": [
+        {
+            "card": "Wings of Hubris",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Wings of Hubris",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 2
+            }
+        },
+        {
+            "card": "Wings of Hubris",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Wings of Hubris",
+            "do": "resolve"
+        },
+        {
+            "card": "Wings of Hubris",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Wings of Hubris"
+        }
+    ],
+    "xfail": "64f69b75 support_mismatch (Wings of Hubris): RESOLVE_REFUSED: Wings of Hubris code 11: Wings of Hubris is not attached to anything; resolve it by hand"
+}

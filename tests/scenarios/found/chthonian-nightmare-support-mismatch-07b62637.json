@@ -1,0 +1,171 @@
+{
+    "cards": [
+        "Chthonian Nightmare",
+        "Mountain",
+        "Island",
+        "Plains",
+        "Forest",
+        "Swamp"
+    ],
+    "name": "chthonian-nightmare-support-mismatch-07b62637",
+    "origin": "found by sim_runner --probe-card \"Chthonian Nightmare\" --policy alt --seed 1: support_mismatch (RESOLVE_REFUSED: Chthonian Nightmare code 11: can't tell which targets are legal (Creature.YouCtrl+cmcEQX); resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Chthonian Nightmare"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Chthonian Nightmare",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Chthonian Nightmare",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "w": 1
+            },
+            "x": 1
+        },
+        {
+            "card": "Chthonian Nightmare",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Chthonian Nightmare",
+            "do": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Chthonian Nightmare"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Chthonian Nightmare"
+        },
+        {
+            "card": "Chthonian Nightmare",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true,
+            "x": 1
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Chthonian Nightmare"
+        }
+    ],
+    "xfail": "07b62637 support_mismatch (Chthonian Nightmare): RESOLVE_REFUSED: Chthonian Nightmare code 11: can't tell which targets are legal (Creature.YouCtrl+cmcEQX); resolve it by hand"
+}

@@ -1,0 +1,187 @@
+{
+    "cards": [
+        "Fiery Confluence",
+        "Forest",
+        "Ornithopter",
+        "Mountain",
+        "Swamp",
+        "Plains",
+        "Island"
+    ],
+    "name": "fiery-confluence-support-mismatch-92b7c678",
+    "origin": "found by sim_runner --probe-card \"Fiery Confluence\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Fiery Confluence code 11: Ornithopter is damaged and would also leave the battlefield; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Ornithopter"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Fiery Confluence"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Fiery Confluence",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0,
+                1,
+                2
+            ]
+        },
+        {
+            "card": "Fiery Confluence",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Ornithopter",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Fiery Confluence",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 2,
+                "w": 2
+            }
+        },
+        {
+            "card": "Fiery Confluence",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "92b7c678 support_mismatch (Fiery Confluence): RESOLVE_REFUSED: Fiery Confluence code 11: Ornithopter is damaged and would also leave the battlefield; resolve it by hand"
+}

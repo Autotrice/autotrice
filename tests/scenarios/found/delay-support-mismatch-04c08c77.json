@@ -1,0 +1,187 @@
+{
+    "cards": [
+        "Plains",
+        "Swamp",
+        "Mountain",
+        "Island",
+        "Forest",
+        "Delay",
+        "Lightning Bolt"
+    ],
+    "name": "delay-support-mismatch-04c08c77",
+    "origin": "found by sim_runner --probe-card \"Delay\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Delay code 11: Lightning Bolt is not in the battlefield; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Lightning Bolt",
+                "Delay"
+            ],
+            "library_top": [
+                "Delay",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Island",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Island",
+                "Island",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Mountain",
+                "Island",
+                "Forest",
+                "Plains",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Forest"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 63,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Lightning Bolt",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lightning Bolt",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1
+            }
+        },
+        {
+            "card": "Delay",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Delay",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Lightning Bolt",
+                "player": "A",
+                "zone": "stack"
+            }
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Delay",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Delay",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "04c08c77 support_mismatch (Delay): RESOLVE_REFUSED: Delay code 11: Lightning Bolt is not in the battlefield; resolve it by hand"
+}

@@ -1,0 +1,151 @@
+{
+    "cards": [
+        "Swamp",
+        "Mountain",
+        "Grizzly Bears",
+        "Island",
+        "Echoing Courage",
+        "Plains",
+        "Forest"
+    ],
+    "name": "echoing-courage-support-mismatch-52f24b74",
+    "origin": "found by sim_runner --probe-card \"Echoing Courage\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Echoing Courage code 11: can't tell whether Grizzly Bears is Targeted.Creature+Other+sameName; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Echoing Courage"
+            ],
+            "library_top": [
+                "Echoing Courage",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 10
+    },
+    "steps": [
+        {
+            "card": "Echoing Courage",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Echoing Courage",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Echoing Courage",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Echoing Courage",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "52f24b74 support_mismatch (Echoing Courage): RESOLVE_REFUSED: Echoing Courage code 11: can't tell whether Grizzly Bears is Targeted.Creature+Other+sameName; resolve it by hand"
+}

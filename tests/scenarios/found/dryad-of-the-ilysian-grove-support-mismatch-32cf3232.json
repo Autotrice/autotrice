@@ -1,0 +1,153 @@
+{
+    "cards": [
+        "Island",
+        "Dryad of the Ilysian Grove",
+        "Plains",
+        "Forest",
+        "Swamp",
+        "Mountain"
+    ],
+    "name": "dryad-of-the-ilysian-grove-support-mismatch-32cf3232",
+    "origin": "found by sim_runner --probe-card \"Dryad of the Ilysian Grove\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Dryad of the Ilysian Grove code 11 the pool has 0 G, not 1)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Dryad of the Ilysian Grove",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Dryad of the Ilysian Grove"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 11
+    },
+    "steps": [
+        {
+            "card": "Dryad of the Ilysian Grove",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Dryad of the Ilysian Grove",
+            "do": "pay_cost",
+            "expect": {
+                "accepted": true
+            },
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "w": 2
+            }
+        }
+    ],
+    "xfail": "32cf3232 support_mismatch (Dryad of the Ilysian Grove): unpaid: PAY_REFUSED: Dryad of the Ilysian Grove code 11 the pool has 0 G, not 1"
+}

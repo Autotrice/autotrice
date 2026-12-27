@@ -1,0 +1,125 @@
+{
+    "cards": [
+        "Island",
+        "Profane Tutor",
+        "Swamp",
+        "Plains",
+        "Mountain",
+        "Forest"
+    ],
+    "name": "profane-tutor-support-mismatch-700f5582",
+    "origin": "found by sim_runner --probe-card \"Profane Tutor\" --policy first --seed 1: support_mismatch (ability 1 \"1 B\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Profane Tutor",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Profane Tutor"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 10
+    },
+    "steps": [
+        {
+            "card": "Profane Tutor",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Profane Tutor",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+            }
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Profane Tutor",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 1,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "700f5582 support_mismatch (Profane Tutor): ability 1 \"1 B\" refused, code 11"
+}

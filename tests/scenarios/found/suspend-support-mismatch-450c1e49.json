@@ -1,0 +1,136 @@
+{
+    "cards": [
+        "Suspend",
+        "Grizzly Bears",
+        "Plains",
+        "Mountain",
+        "Swamp",
+        "Island",
+        "Forest"
+    ],
+    "name": "suspend-support-mismatch-450c1e49",
+    "origin": "found by sim_runner --probe-card \"Suspend\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Suspend code 11: this effect's condition depends on what an earlier part of it does; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Suspend"
+            ],
+            "library_top": [
+                "Plains",
+                "Suspend",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 7
+    },
+    "steps": [
+        {
+            "card": "Suspend",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Suspend",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Suspend",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "u": 1
+            }
+        },
+        {
+            "card": "Suspend",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "450c1e49 support_mismatch (Suspend): RESOLVE_REFUSED: Suspend code 11: this effect's condition depends on what an earlier part of it does; resolve it by hand"
+}

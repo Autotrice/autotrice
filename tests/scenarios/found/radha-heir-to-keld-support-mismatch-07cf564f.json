@@ -1,0 +1,150 @@
+{
+    "cards": [
+        "Island",
+        "Plains",
+        "Swamp",
+        "Radha, Heir to Keld",
+        "Mountain",
+        "Forest"
+    ],
+    "name": "radha-heir-to-keld-support-mismatch-07cf564f",
+    "origin": "found by sim_runner --probe-card \"Radha, Heir to Keld\" --policy first --seed 1: support_mismatch (attack trigger resolved but no mana was added)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Radha, Heir to Keld"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 14
+    },
+    "skipped_commands": [
+        "oo.gle/debugstr    [Command_DeclareAttacker.ext: goo.gle/debugstr    [Command_DeclareAttacker.ext] { card_id: 38 defender_player_id: 1 defender_card_",
+        "oo.gle/debugstr    [Command_ConfirmCombat.ext: goo.gle/debugstr    [Command_ConfirmCombat.ext] { step: ATTACKERS unconfirm: false }",
+        "oo.gle/debugstr    [Command_ConfirmCombat.ext: goo.gle/debugstr    [Command_ConfirmCombat.ext] { step: BLOCKERS unconfirm: false }",
+        "oo.gle/debugstr    [Command_DealCombatDamage.ext: goo.gle/debugstr    [Command_DealCombatDamage.ext] { }",
+        "oo.gle/debugstr    [Command_DealCombatDamage.ext: goo.gle/debugstr    [Command_DealCombatDamage.ext] { }"
+    ],
+    "steps": [
+        {
+            "card": "Radha, Heir to Keld",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Radha, Heir to Keld",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "r": 1
+            }
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Radha, Heir to Keld"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "accepted": true
+            },
+            "what": "resolve"
+        }
+    ],
+    "xfail": "07cf564f support_mismatch (Radha, Heir to Keld): attack trigger resolved but no mana was added"
+}

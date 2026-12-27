@@ -1,0 +1,119 @@
+{
+    "cards": [
+        "Swamp",
+        "Mountain",
+        "Plains",
+        "Lair of the Hydra",
+        "Forest",
+        "Island"
+    ],
+    "name": "lair-of-the-hydra-support-mismatch-cef5fa0c",
+    "origin": "found by sim_runner --probe-card \"Lair of the Hydra\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Lair of the Hydra code 11: this animation's power or toughness can't be worked out; apply it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Lair of the Hydra"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 6
+    },
+    "steps": [
+        {
+            "card": "Lair of the Hydra",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lair of the Hydra",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true,
+            "x": 1
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Lair of the Hydra"
+        }
+    ],
+    "xfail": "cef5fa0c support_mismatch (Lair of the Hydra): RESOLVE_REFUSED: Lair of the Hydra code 11: this animation's power or toughness can't be worked out; apply it by hand"
+}

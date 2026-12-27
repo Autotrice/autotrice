@@ -1,0 +1,156 @@
+{
+    "cards": [
+        "Swamp",
+        "Plains",
+        "Island",
+        "Lonis, Cryptozoologist",
+        "Mountain",
+        "Forest"
+    ],
+    "name": "lonis-cryptozoologist-support-mismatch-b905aa88",
+    "origin": "found by sim_runner --probe-card \"Lonis, Cryptozoologist\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Lonis, Cryptozoologist code 11: PeekAndReveal needs a number of cards the server can read; resolve it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                {
+                    "name": "Lonis, Cryptozoologist",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Lonis, Cryptozoologist"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 17
+    },
+    "steps": [
+        {
+            "card": "Lonis, Cryptozoologist",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Lonis, Cryptozoologist",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "u": 1
+            },
+            "x": 1
+        },
+        {
+            "card": "Lonis, Cryptozoologist",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Lonis, Cryptozoologist",
+            "do": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Lonis, Cryptozoologist"
+        }
+    ],
+    "xfail": "b905aa88 support_mismatch (Lonis, Cryptozoologist): RESOLVE_REFUSED: Lonis, Cryptozoologist code 11: PeekAndReveal needs a number of cards the server can read; resolve it by hand"
+}

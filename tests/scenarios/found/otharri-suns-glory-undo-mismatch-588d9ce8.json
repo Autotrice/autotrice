@@ -1,0 +1,248 @@
+{
+    "cards": [
+        "Mountain",
+        "Otharri, Suns' Glory",
+        "Forest",
+        "Plains",
+        "Swamp",
+        "Island"
+    ],
+    "name": "otharri-suns-glory-undo-mismatch-588d9ce8",
+    "origin": "found by sim_runner --probe-card \"Otharri, Suns' Glory\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Otharri, Suns' Glory did not restore the state:\n  + (extra) A.counter#9 = 0\n  + (extra) player 0 counter_list count: 0\n  + (extra))",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Otharri, Suns' Glory"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 36
+    },
+    "skipped_commands": [
+        "oo.gle/debugstr   [Command_DeclareAttacker.ext: goo.gle/debugstr   [Command_DeclareAttacker.ext] { card_id: 30 defender_player_id: 1 defender_card_i",
+        "oo.gle/debugstr   [Command_ConfirmCombat.ext: goo.gle/debugstr   [Command_ConfirmCombat.ext] { step: ATTACKERS unconfirm: false }",
+        "oo.gle/debugstr   [Command_ConfirmCombat.ext: goo.gle/debugstr   [Command_ConfirmCombat.ext] { step: BLOCKERS unconfirm: false }",
+        "oo.gle/debugstr   [Command_DealCombatDamage.ext: goo.gle/debugstr   [Command_DealCombatDamage.ext] { }"
+    ],
+    "steps": [
+        {
+            "card": "Otharri, Suns' Glory",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Otharri, Suns' Glory",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 4
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Otharri, Suns' Glory",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Otharri, Suns' Glory"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        }
+    ],
+    "tokens": [
+        "r_2_2_rebel"
+    ],
+    "xfail": "588d9ce8 undo_mismatch (Otharri, Suns' Glory): 5 undo probe: undo-resolve of Otharri, Suns' Glory did not restore the state: + (extra) A.counter#9 = 0 + (extra) player 0 counter_list count: 0 + (ex"
+}

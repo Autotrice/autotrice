@@ -1,0 +1,135 @@
+{
+    "cards": [
+        "Swamp",
+        "Mountain",
+        "Plains",
+        "Forest",
+        "Island",
+        "Suffocation"
+    ],
+    "name": "suffocation-support-mismatch-e115045a",
+    "origin": "found by sim_runner --probe-card \"Suffocation\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Suffocation code 11 Can't tell whether Suffocation's cast condition is met; cast it by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Suffocation"
+            ],
+            "library_top": [
+                "Plains",
+                "Suffocation",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 8
+    },
+    "steps": [
+        {
+            "card": "Suffocation",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Suffocation",
+            "do": "pay_cost",
+            "expect": {
+                "accepted": true
+            },
+            "from": "stack",
+            "payment": {
+                "u": 1,
+                "w": 1
+            }
+        }
+    ],
+    "xfail": "e115045a support_mismatch (Suffocation): unpaid: PAY_REFUSED: Suffocation code 11 Can't tell whether Suffocation's cast condition is met; cast it by hand"
+}

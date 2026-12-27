@@ -1,0 +1,135 @@
+{
+    "cards": [
+        "Plains",
+        "Island",
+        "Thrill of Possibility",
+        "Swamp",
+        "Forest",
+        "Mountain"
+    ],
+    "name": "thrill-of-possibility-support-mismatch-316bc560",
+    "origin": "found by sim_runner --probe-card \"Thrill of Possibility\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Thrill of Possibility code 11 Discard<1/Card> isn't there to pay with: pay by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Thrill of Possibility"
+            ],
+            "library_top": [
+                "Thrill of Possibility",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 60,
+        "steps": 8
+    },
+    "steps": [
+        {
+            "card": "Thrill of Possibility",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Thrill of Possibility",
+            "do": "pay_cost",
+            "expect": {
+                "accepted": true
+            },
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 1
+            }
+        }
+    ],
+    "xfail": "316bc560 support_mismatch (Thrill of Possibility): unpaid: PAY_REFUSED: Thrill of Possibility code 11 Discard<1/Card> isn't there to pay with: pay by hand"
+}

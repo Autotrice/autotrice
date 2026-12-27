@@ -1,0 +1,237 @@
+{
+    "cards": [
+        "Island",
+        "Swamp",
+        "Forest",
+        "Plains",
+        "Mountain",
+        "Mardu Siegebreaker"
+    ],
+    "name": "mardu-siegebreaker-undo-mismatch-786495cd",
+    "origin": "found by sim_runner --probe-card \"Mardu Siegebreaker\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Mardu Siegebreaker did not restore the state:\n  - (lost) A.stack#53 goo.gle/debugstr    id: 53 name: \"Mardu Siegebreaker\" x: 0 y: )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Mardu Siegebreaker"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 40
+    },
+    "skipped_commands": [
+        "oo.gle/debugstr    [Command_SetCardAttr.ext: goo.gle/debugstr    [Command_SetCardAttr.ext] { zone: \"table\" card_id: 21 attribute: AttrSummoningSi",
+        "oo.gle/debugstr    [Command_DeclareAttacker.ext: goo.gle/debugstr    [Command_DeclareAttacker.ext] { card_id: 21 defender_player_id: 1 defender_card_",
+        "oo.gle/debugstr    [Command_ConfirmCombat.ext: goo.gle/debugstr    [Command_ConfirmCombat.ext] { step: ATTACKERS unconfirm: false }",
+        "oo.gle/debugstr    [Command_ConfirmCombat.ext: goo.gle/debugstr    [Command_ConfirmCombat.ext] { step: BLOCKERS unconfirm: false }",
+        "oo.gle/debugstr    [Command_DealCombatDamage.ext: goo.gle/debugstr    [Command_DealCombatDamage.ext] { }"
+    ],
+    "steps": [
+        {
+            "card": "Mardu Siegebreaker",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mardu Siegebreaker",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1,
+                "r": 1,
+                "w": 2
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Mardu Siegebreaker",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Mardu Siegebreaker"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        }
+    ],
+    "xfail": "786495cd undo_mismatch (Mardu Siegebreaker): 5 undo probe: redo-resolve of Mardu Siegebreaker did not restore the state: - (lost) A.stack#53 goo.gle/debugstr id: 53 name: \"Mardu Siegebreaker\" x: "
+}

@@ -1,0 +1,177 @@
+{
+    "cards": [
+        "Grizzly Bears",
+        "Plains",
+        "Island",
+        "Swamp",
+        "Mountain",
+        "Forest",
+        "Mari, the Killing Quill"
+    ],
+    "name": "mari-the-killing-quill-invariant-3-7381b7e0",
+    "origin": "found by sim_runner --probe-card \"Mari, the Killing Quill\" --policy alt --seed 1: invariant:3 (3 lifecycle hygiene: Grizzly Bears#6 in B's rfg keeps: counters)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Mari, the Killing Quill"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 16
+    },
+    "steps": [
+        {
+            "card": "Mari, the Killing Quill",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mari, the Killing Quill",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 2,
+                "w": 1
+            }
+        },
+        {
+            "card": "Mari, the Killing Quill",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Mari, the Killing Quill",
+            "do": "resolve"
+        },
+        {
+            "by": "B",
+            "card": "Grizzly Bears",
+            "do": "move",
+            "from": "battlefield",
+            "to": "graveyard"
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "invariants": true
+            },
+            "source": "Mari, the Killing Quill"
+        }
+    ],
+    "tokens": [
+        "c_a_treasure_sac"
+    ],
+    "xfail": "7381b7e0 invariant:3 (Mari, the Killing Quill): 3 lifecycle hygiene: Grizzly Bears#6 in B's rfg keeps: counters"
+}
