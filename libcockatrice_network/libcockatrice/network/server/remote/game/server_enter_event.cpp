@@ -4579,28 +4579,32 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     return;
                 }
             }
-            // `... | SubAbility$ <ImmediateTrigger>` (Pharika's Spawn): the reflexive trigger is planned now, so an
-            // Execute$ chain the planner cannot read refuses before anything changes, and put on the stack once the
-            // card is on the battlefield with its counters (CR 603.12).
-            QList<std::shared_ptr<PlannedEffect>> reflexive;
-            if (!read.immediateSvar.isEmpty()) {
+            // The rest of the body's chain (`followUpSvar`; Pharika's Spawn's reflexive trigger) is planned now, so a
+            // chain the planner cannot read refuses before anything changes, and runs once the card is on the
+            // battlefield with its counters (CR 603.12). Like a Moved body's follow-ups, it reads the face's SVars
+            // with the replaced card named `Remembered`, which is the entering card.
+            QList<std::shared_ptr<PlannedEffect>> followUps;
+            if (!read.followUpSvar.isEmpty()) {
+                rules::CardFace bodyFace = lineFace;
+                bodyFace.svars = rules::replacementBodySvars(lineFace.svars);
                 EffectPlanContext outer;
                 outer.game = game;
                 outer.caster = controller;
                 outer.library = &library;
                 outer.spell = card;
                 outer.sourcePermanent = card;
-                outer.svars = &lineFace.svars;
+                outer.svars = &bodyFace.svars;
                 outer.players = live;
                 outer.ask = [](const PromptSpec &, QStringList &) { return false; };
                 rules::ReplacementSpec tailSpec;
                 tailSpec.runChain = rules::ReplacementSpec::RunChain{
-                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(lineFace.svars.value(read.immediateSvar)),
+                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(bodyFace.svars.value(read.followUpSvar)),
                     false};
-                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, lineFace, tailSpec};
+                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, bodyFace, tailSpec};
                 request.enforceAllowList = false;
-                const QString reason = effecthandlers::planReplacementBody(request, reflexive);
-                if (!reason.isEmpty() || reflexive.isEmpty()) {
+                request.seededRemembered = {card};
+                const QString reason = effecthandlers::planReplacementBody(request, followUps);
+                if (!reason.isEmpty() || followUps.isEmpty()) {
                     plan.manualFallback = true;
                     emitPreMoveRefusal(
                         game, controller, card,
@@ -4617,7 +4621,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
             QList<ResolveUndoStep> discarded;
-            for (const std::shared_ptr<PlannedEffect> &effect : reflexive) {
+            for (const std::shared_ptr<PlannedEffect> &effect : followUps) {
                 effect->execute(ges, undoSteps ? *undoSteps : discarded);
             }
         };

@@ -2205,10 +2205,7 @@ QString planMoveBodyFollowUp(Server_Game *game,
     // A replacement body names the moved card `Remembered`, and its controller `ReplacedPlayer`; the handlers read
     // the face's SVars with those names.
     rules::CardFace face = *followUp.face;
-    for (QString &value : face.svars) {
-        value.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-        value.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
-    }
+    face.svars = rules::replacementBodySvars(face.svars);
     const rules::ScriptAbility first = rules::ScriptAbility::parse(face.svars.value(followUp.svar));
     rules::ReplacementSpec spec;
     spec.runChain = rules::ReplacementSpec::RunChain{QString(), first, false};
