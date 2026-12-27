@@ -89,7 +89,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            bool hasTarget,
                                            bool loneParentTarget,
                                            const QString &numberChooser = {},
-                                           bool lateStore = false);
+                                           bool lateStore = false,
+                                           bool earlierMemory = false);
 
 namespace
 {
@@ -5226,8 +5227,12 @@ void checkChain(const CardFace &face,
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
     }
-    QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
-                                                      flow.parentTargets && flow.parentLoneTarget, flow.numberChooser);
+    const UnlessSpec memoryUnless = UnlessSpec::parse(ability, &chainSvars);
+    QStringList linkReasons =
+        checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
+                                flow.parentTargets && flow.parentLoneTarget, flow.numberChooser, false,
+                                flow.remembers || flow.imprints || flow.choseCard ||
+                                    (memoryUnless.readsEarlierMemory && readsStoredMemory(face)));
     if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
         const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
         if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
@@ -8130,18 +8135,20 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            bool hasTarget,
                                            bool loneParentTarget,
                                            const QString &numberChooser,
-                                           bool lateStore)
+                                           bool lateStore,
+                                           bool earlierMemory)
 {
     // A Branch arm link keeps its own gate under hidden keys (BranchPlan::armGateKeys): judge the Branch's gate with
     // the link, and the link's own gate as the plain one. Both must be readable (CR 608.2c).
     if (BranchPlan::hasArmGate(withUnless)) {
         QStringList both = checkAbilityLinkInChain(BranchPlan::withoutArmGate(withUnless), playerChosen, faceSvars,
-                                                   triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore);
+                                                   triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore,
+                                                   earlierMemory);
         ScriptAbility own = BranchPlan::armGateAsPlain(withUnless);
         own.params.removeIf(
             [](const QPair<QString, QString> &p) { return p.first == QLatin1String("BranchSideDescription"); });
         both.append(checkAbilityLinkInChain(own, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget,
-                                            numberChooser, lateStore));
+                                            numberChooser, lateStore, earlierMemory));
         both.removeDuplicates();
         return both;
     }
@@ -8239,27 +8246,32 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
         // t8-796a: with the picker of that number earlier in this chain, the amount is read when the plan reaches the
         // link (a late unless), which the shapes below can run; every other form stays manual.
-        if (unless.readsChosenNumber || unless.pricesEarlierCard) {
+        if (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) {
             bool conditioned = false;
             for (const auto &pair : withUnless.params) {
                 conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
                               pair.first == QLatin1String("Optional") ||
                               pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
+            const bool readsMemoryLate = unless.readsEarlierMemory && earlierMemory;
             const bool late =
-                (unless.pricesEarlierCard || (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
+                (unless.pricesEarlierCard || readsMemoryLate ||
+                 (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
                 !conditioned &&
                 // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
                 // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
                 // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
                 // after the loop, in the same plan, so its store may carry the late unless.
                 (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
-                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
+                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined ||
+                 (unless.readsEarlierMemory && unless.payer == UnlessSpec::Payer::Targeted)) &&
                 unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
                 !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
                 !withUnless.has(QStringLiteral("UnlessTriggerCost"));
             if (!late) {
-                reasons.append(unless.pricesEarlierCard && !unless.readsChosenNumber
+                reasons.append(unless.readsEarlierMemory && !unless.readsChosenNumber && !unless.pricesEarlierCard
+                                   ? QStringLiteral("unless:cost:EarlierMemory")
+                               : unless.pricesEarlierCard && !unless.readsChosenNumber
                                    ? QStringLiteral("unless:cost:DefinedCost")
                                    : QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
@@ -8891,7 +8903,7 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // known.
         return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true,
                                        UnlessSpec::parse(ability, svars).payerText,
-                                       lateUnless == LateUnless::LateStore);
+                                       lateUnless == LateUnless::LateStore, true);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
