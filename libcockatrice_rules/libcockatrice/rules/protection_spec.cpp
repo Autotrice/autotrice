@@ -53,8 +53,12 @@ void readExceptions(const QStringList &parts, ProtectionSpec &spec)
     for (int i = 3; i < parts.size(); ++i) {
         for (const QString &raw : parts[i].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString exception = raw.trimmed();
-            if (exception.isEmpty() || exception == QLatin1String("SBA")) {
-                continue; // a marker, not a selector
+            if (exception.isEmpty()) {
+                continue;
+            }
+            if (exception == QLatin1String("SBA")) {
+                spec.exceptionsAttachedOnly = true; // a marker, not a selector
+                continue;
             }
             if (exception == QLatin1String("Card.CardUID_HostCardUID")) {
                 spec.hostException = true; // the card granting the protection; only an attach check knows it

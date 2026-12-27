@@ -3,6 +3,7 @@
 // Regenerate: the support side. The resolve side is game/effects/regenerate_handler.cpp in the network library.
 
 #include "../defined_spec.h"
+#include "../replacement_spec.h"
 #include "../effect_registry.h"
 #include "../script_support.h"
 #include "../target_spec.h"
@@ -49,9 +50,7 @@ QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen, con
         } else {
             // The same rewrite the server does when the shield is used (regenerateCard in server_card_effects.cpp):
             // the regenerated card is ReplacedCard, which the chain reads as Remembered.
-            QString text = svars->value(followUp);
-            text.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-            text.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+            QString text = replacementBodyText(svars->value(followUp));
             ScriptAbility sub = ScriptAbility::parse(text);
             // A nested RegenerationAbility of the follow-up is not judged again (no cycle).
             sub.params.removeIf(

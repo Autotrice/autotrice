@@ -1121,6 +1121,9 @@ public:
     /// Remembers a ChangesZoneAll batch. Cards one command moves from and to the same zone names in several calls
     /// (an effect moving a graveyard one card at a time) are one batch.
     void noteZoneBatch(const TriggerEvent &batch);
+    /// The same for a created token, which no move brings: @p entered is its Entered event. All tokens one command
+    /// makes are one batch ("whenever one or more tokens enter").
+    void noteTokenBatch(const TriggerEvent &entered);
     /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
     /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
     /// play once the move is done). Defined here because the events are private to this class.
@@ -1277,6 +1280,10 @@ public:
     /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
     /// EffectStatics, ControlEffects, and EndOfTurnBuffs (1+; 0 means unstamped).
     quint64 nextTimestamp();
+    /// The next number in the order choices are made (1+; 0 means no choice). A ChooseDirection kept on a permanent
+    /// stores it, and the latest choice still on the battlefield is the one that applies. Never reused, so an undo
+    /// restores the permanent's own number and leaves the counter alone.
+    quint64 nextChoiceSequence();
     /// LAYER-2-CONTROL (CR 613.1b, 613.7): unified control-changing effects ordered by timestamp and Duration.
     const QList<ControlEffect> &getControlEffects() const;
     /// Adds @p entry under a fresh unique effectId (stamping nextTimestamp() if timestamp == 0) and returns it.

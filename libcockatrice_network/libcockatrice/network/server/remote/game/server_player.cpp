@@ -1998,11 +1998,17 @@ QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsur
     const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card);
     for (const QString &line : granted.keywords) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
-        if (spec.kind == rules::AltCastSpec::Miracle && spec.isSupported()) {
-            return line;
+        if (spec.kind == rules::AltCastSpec::Miracle) {
+            if (spec.isSupported()) {
+                return line;
+            }
+            unsure = true; // a granted miracle cost the server can't read (Aminatou, Veil Piercer)
         }
     }
-    unsure = unsure || granted.unknown;
+    // Only an undecided miracle counts: the grant of another keyword says nothing about this one.
+    for (const QString &line : granted.uncertainKeywords) {
+        unsure = unsure || rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Miracle;
+    }
     return {};
 }
 
@@ -2048,23 +2054,35 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     if (keyword.isEmpty() && !unsure) {
         return;
     }
-    QString why;
     if (keyword.isEmpty()) {
-        why = QStringLiteral("a miracle the server can't read or decide: cast it by hand");
+        gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {},
+                          QStringLiteral("a miracle the server can't read or decide: cast it by hand"),
+                          QStringLiteral("noteDrawEvents"));
+        if (miracleGes) {
+            tellUnsureMiracle(first, *miracleGes);
+        } else {
+            deferMiracle(first, keyword);
+        }
     } else if (!miracleGes || !openMiraclePrompt(first, keyword, *miracleGes)) {
         // A draw during a resolve (or another question) can't interrupt it: the offer waits for it to finish.
         deferMiracle(first, keyword);
-        return;
     }
-    if (!why.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {}, why,
-                          QStringLiteral("noteDrawEvents"));
-    }
+}
+
+void Server_Player::tellUnsureMiracle(const Server_Card *card, GameEventStorage &ges) const
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(card->getName().toStdString());
+    notice.set_reason("it may have miracle, but the server can't tell or can't work out the cost; if it does, you may "
+                      "cast it by hand for its miracle cost now");
+    // The drawn card is hidden: the others get nothing, and an aside doesn't change how their own events are split.
+    ges.enqueuePrivateAside(notice, playerId, playerId);
 }
 
 void Server_Player::deferMiracle(Server_Card *card, const QString &keyword)
 {
-    if (card && !keyword.isEmpty()) {
+    if (card) {
         deferredMiracles.append({card->getId(), keyword});
     }
 }
@@ -2079,6 +2097,11 @@ void Server_Player::openDeferredMiraclePrompt(GameEventStorage &ges)
     Server_Card *card = hand ? hand->getCard(next.cardId) : nullptr;
     if (!card) {
         openDeferredMiraclePrompt(ges); // it left the hand meanwhile (discarded, played): the next one
+        return;
+    }
+    if (next.keyword.isEmpty()) {
+        tellUnsureMiracle(card, ges);
+        openDeferredMiraclePrompt(ges); // a notice asks nothing: the next one
         return;
     }
     openMiraclePrompt(card, next.keyword, ges);
@@ -4160,7 +4183,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
             *library, serverrules::livePlayers(game), card, this, this, QStringLiteral("Hand"),
             QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, /*cycled=*/true);
-        toMadness = !verdict.blocker && verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
+        toMadness = effectsupport::madnessExile(verdict, card, false);
     }
     CardToMove move;
     move.set_card_id(cycledId);
@@ -4195,11 +4218,11 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                     .arg(check.cardType)
                     .left(MAX_TEXT_LENGTH);
             Server_Card *source = grave->getCards().isEmpty() || toMadness ? nullptr : grave->getCards().last();
-            Server_Card *token =
-                createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges,
-                                false, QString(), QString(),
-                                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
-                                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            Server_Card *token = effectsupport::createAbilityOffer(
+                this, stack, {cardName, providerId}, annotation,
+                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                 rules::kTypeCyclingOfferBase + check.searchIndex},
+                ges);
             token->setActiveFace(activeFace);
             token->setOfferedTriggerSvar(check.grantedLine);
         }
@@ -4223,9 +4246,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                 if (stack) {
                     const QString annotation =
                         QStringLiteral("Ability: Cycling: draw a card. Resolve to run it, or move it away to decline.");
-                    Server_Card *offer = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
-                                                         annotation, true, ges, false, QString(), QString(),
-                                                         AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+                    Server_Card *offer = effectsupport::createAbilityOffer(
+                        this, stack, {cardName, providerId}, annotation,
+                        AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer}, ges);
                     offer->setOfferedTriggerSvar(effecthandlers::kCyclingDrawSvar);
                     issues << QStringLiteral("the draw is on the stack");
                 } else {

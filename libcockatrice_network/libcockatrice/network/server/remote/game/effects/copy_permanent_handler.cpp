@@ -19,6 +19,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_enter_event.h"
 #include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -299,8 +300,8 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
     }
 }
 
-/// Why @p card can't be copied by the server, or an empty string.
-QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+/// Why @p card can't be copied by the server, or an empty string: it is not a plain printed card on a battlefield.
+QString plainCopyBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
         return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
@@ -320,6 +321,30 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
     return {};
+}
+
+/// CR 614.12: a token copy would be on the caster's battlefield before the opponent could be chosen, so every copy
+/// route refuses before any token exists. This is the one call of the check, for every kind and zone of source.
+QString chosenControlBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (EnterBatch::entersUnderChosenControl(library, card)) {
+        return QStringLiteral("%1 enters under an opponent's control of your choice, which a copy can't honour; copy "
+                              "it by hand")
+            .arg(nameOf(card));
+    }
+    return {};
+}
+
+/// Why @p card can't be copied by the server, or an empty string. @p sourceIsCopy: the caller copies a token or a copy
+/// on purpose and has checked zone, face and prototype itself, so only the check every source shares is made.
+QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *card, bool sourceIsCopy = false)
+{
+    if (!sourceIsCopy) {
+        if (const QString why = plainCopyBlock(library, card); !why.isEmpty()) {
+            return why;
+        }
+    }
+    return chosenControlBlock(library, card);
 }
 
 /// True when @p card is a token the server can name a copy of: a token made from a token script or a token copy.
@@ -355,7 +380,7 @@ QString tokenCopyBlock(const rules::CardScriptLibrary &library, const Server_Car
     if (!modsOf(spec).isEmpty()) {
         return QStringLiteral("copy exceptions on a copy of the token %1 are done by hand").arg(nameOf(card));
     }
-    return {};
+    return copyBlock(library, card, true); // the check every source shares
 }
 
 /// COPY-LKI (CR 608.2h): the event card once it is no longer the permanent that set the trigger off. Its copiable
@@ -621,43 +646,18 @@ public:
     }
 
 private:
-    /// IMPRINT-TOKENS: adds the tokens this execute() made to the source's imprinted set. The undo data uses the
-    /// keys the CreateTokens undo reads, so undoing the resolve takes them off again and restores the earlier set.
-    /// A RepeatEach pass adds to the set (every pass's tokens are the source's imprinted cards).
+    /// IMPRINT-TOKENS: the tokens this execute() made join the source's imprinted set
+    /// (effectsupport::imprintMadeTokens, the policy the Token link shares). A RepeatEach pass adds to the set, so
+    /// every pass's tokens are imprinted.
     void imprintMade(ResolveUndoStep &undoStep) const
     {
-        if (!imprintSource || undoStep.createdTokenIds.isEmpty() || !imprintSource->getZone() ||
-            imprintSource->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-            !imprintSource->getZone()->getPlayer()) {
-            return;
-        }
-        const QList<Server_Card *> earlier = imprintSource->getImprintedCards();
-        QList<Server_Card *> imprinted = earlier;
-        QVariantList earlierPlayerIds;
-        QVariantList earlierCardIds;
-        for (Server_Card *each : earlier) {
-            if (each->getZone() && each->getZone()->getPlayer()) {
-                earlierPlayerIds.append(each->getZone()->getPlayer()->getPlayerId());
-                earlierCardIds.append(each->getId());
-            }
-        }
-        QVariantList imprintedIds;
+        QList<Server_Card *> tokens;
         for (Server_Card *token : made) {
-            if (undoStep.createdTokenIds.contains(token->getId()) && !imprinted.contains(token)) {
-                imprinted.append(token);
-                imprintedIds.append(token->getId());
+            if (undoStep.createdTokenIds.contains(token->getId())) {
+                tokens.append(token);
             }
         }
-        if (imprintedIds.isEmpty()) {
-            return;
-        }
-        imprintSource->setImprintedCards(imprinted);
-        undoStep.data.insert(QStringLiteral("imprintEarlierPlayerIds"), earlierPlayerIds);
-        undoStep.data.insert(QStringLiteral("imprintEarlierCardIds"), earlierCardIds);
-        undoStep.data.insert(QStringLiteral("imprintSourcePlayerId"),
-                             imprintSource->getZone()->getPlayer()->getPlayerId());
-        undoStep.data.insert(QStringLiteral("imprintSourceId"), imprintSource->getId());
-        undoStep.data.insert(QStringLiteral("imprintTokenIds"), imprintedIds);
+        effectsupport::imprintMadeTokens(imprintSource, tokens, undoStep);
     }
 
     Server_Player *caster;
@@ -671,9 +671,9 @@ private:
     QString tokenScript; ///< set when a script token is copied (POPULATE)
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
-    CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
+    CardRulesState::CopyMods mods;        ///< copy exceptions (CR 707.9) of the new tokens
     Server_Card *imprintSource = nullptr; ///< armImprint: the permanent the new tokens are imprinted on
-    QList<Server_Card *> made;     ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
+    QList<Server_Card *> made; ///< the tokens execute() made, for a later link that reads them (RememberTokens$)
     Server_Game *game = nullptr;
     int attackPlayerId = -1;
     int attackCardId = -1;
@@ -978,10 +978,9 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeCopyTokensOfPermanent(const r
     if (!face) {
         return refuse(QStringLiteral("the server has no script for %1; create the tokens by hand").arg(nameOf(copied)));
     }
-    if (copied->getTokenScript().isEmpty() && copied->getCopyOf().isEmpty()) {
-        if (const QString why = copyBlock(library, copied); !why.isEmpty()) {
-            return refuse(why);
-        }
+    const bool sourceIsCopy = !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty();
+    if (const QString why = copyBlock(library, copied, sourceIsCopy); !why.isEmpty()) {
+        return refuse(why);
     }
     const rules::CardFacts copyFacts = serverrules::factsOf(library, copied, true);
     if (!copied->getTokenScript().isEmpty()) {
@@ -1287,7 +1286,7 @@ QString publicZoneCopyBlock(const rules::CardScriptLibrary &library, const Serve
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
-    return {};
+    return chosenControlBlock(library, card);
 }
 
 /// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all

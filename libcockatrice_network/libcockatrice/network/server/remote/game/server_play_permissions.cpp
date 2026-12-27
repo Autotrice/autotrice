@@ -1216,7 +1216,8 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                               limitedAttacked, mostPermanentsFor(spec))) {
                 continue;
             }
-            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
+            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp, buff.removeAllAbilities) !=
+                GrantedSurvival::Survives) {
                 continue; // lost, or only maybe kept: never grant a land play on a guess
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {

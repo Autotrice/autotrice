@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "trigger_attacks.h"
 
+#include "count_expr.h"
 #include "script_support.h"
 #include "triggers/event_params.h"
 
@@ -45,8 +46,12 @@ bool AttackTargets::accepts(const Facts &facts) const
 
 bool AttackTargets::isLifeProp(const QString &prop)
 {
-    static const QRegularExpression form(QStringLiteral("^life(GE|GT|LE|LT)[A-Za-z_][A-Za-z0-9_]*$"));
-    return form.match(prop).hasMatch();
+    // The shared reader, narrowed to the forms the server's attacked-player answer is proven on: an ordering against an
+    // SVar name. EQ / NE and a numeric or inline operand stay manual (t8-947 pins the refusal).
+    static const QRegularExpression svarName(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    const std::optional<LifeComparison> life = LifeComparison::parse(prop);
+    return life && life->op != QLatin1String("EQ") && life->op != QLatin1String("NE") &&
+           svarName.match(life->operand).hasMatch();
 }
 
 QStringList AttackTargets::lifeProps() const

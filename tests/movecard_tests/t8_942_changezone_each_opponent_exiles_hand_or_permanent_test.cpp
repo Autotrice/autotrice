@@ -107,6 +107,10 @@ const char *kScripts[][2] = {
     {"plus", "Name:Test Bolas Plus\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | Origin$ Battlefield,Hand | Destination$ Exile | DefinedPlayer$ Player.Opponent | "
              "ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
+    // review-G1 (#4386): `Player.Other` is the same "every opponent" word as `Player.Opponent`.
+    {"other", "Name:Test Bolas Other\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Battlefield,Hand | Destination$ Exile | DefinedPlayer$ Player.Other | "
+              "ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
     {"ult", "Name:Test Bolas Ult\nManaCost:B\nTypes:Sorcery\n"
             "A:SP$ LosesGame | Defined$ Player.Opponent+controlsLegendary.Creature_EQ0+controlsPlaneswalker_LE0\n"},
 };
@@ -114,7 +118,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolas Plus", "Test Bolas Ult", "Test Legend", "Test Walker"}) {
+    for (const char *name : {"Test Bolas Plus", "Test Bolas Other", "Test Bolas Ult", "Test Legend", "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -385,6 +389,39 @@ TEST_F(BolasTest, EachOpponentInTurnOrderExilesOneCardFromHandOrBattlefield)
     EXPECT_EQ(count(players[1], ZoneNames::HAND) + count(players[1], ZoneNames::TABLE), hand1)
         << "the bear or a hand card left, one card in all";
     EXPECT_EQ(count(players[2], ZoneNames::HAND), hand2 - 1);
+}
+
+// review-G1 (#4386): the rules gate reads `Player.Other` through PlayerSpec like the server does, so the same pick
+// runs: each opponent in turn order exiles one card, the caster is never asked, and undo puts both back.
+TEST_F(BolasTest, PlayerOtherIsReadLikePlayerOpponent)
+{
+    startGame();
+    drawThree(players[1]);
+    drawThree(players[2]);
+    CAST(spell, "Test Bolas Other", players[0]);
+    const auto hand1 = ids(players[1], ZoneNames::HAND);
+    const auto hand2 = ids(players[2], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    QList<int> responders;
+    int guard = 0;
+    while (game->getPendingResolve() && guard++ < 6) {
+        const int who = game->getPendingResolve()->responderId;
+        responders.append(who);
+        ASSERT_EQ(answer(who == players[1]->getPlayerId() ? players[1] : players[2],
+                         game->getPendingResolve()->promptId, {0}, ges),
+                  Response::RespOk);
+    }
+    EXPECT_EQ(responders, (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}));
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE), 1);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE), 0);
+    EXPECT_EQ(ids(players[1], ZoneNames::HAND), hand1);
+    EXPECT_EQ(ids(players[2], ZoneNames::HAND), hand2);
 }
 
 TEST_F(BolasTest, AnOpponentMayPickAPermanentInsteadOfAHandCard)

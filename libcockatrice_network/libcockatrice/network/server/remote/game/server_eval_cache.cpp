@@ -119,7 +119,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
         if (effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             cache.anyRemoveAllAbilities = true;
         }
-        if (effect.ability.has(QStringLiteral("RemoveKeyword"))) {
+        if (effect.ability.has(QStringLiteral("RemoveKeyword")) ||
+            (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword")))) {
             cache.anyRemoveKeyword = true;
         }
         if (effect.ability.has(QStringLiteral("AddTrigger"))) {
@@ -136,6 +137,13 @@ void ensureStaticIndex(BoardEvalCache &cache)
         }
         if (effect.face && rules::changesAbilityFacts(*effect.face, effect.ability)) {
             cache.anyAbilityChange = true;
+        }
+    }
+    // CS6: the effects bound to one spell on the stack are not in effectStaticSources, but a walk of that spell has
+    // them.
+    for (const EffectStaticSource &effect : scopedEffectStaticSources(cache.game, *cache.library)) {
+        if (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword"))) {
+            cache.anyRemoveKeyword = true;
         }
     }
     for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
@@ -190,7 +198,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
                 }
-                if (ability.has(QStringLiteral("RemoveKeyword"))) {
+                if (!cache.anyRemoveKeyword &&
+                    rules::staticMayCarry(*printed, ability, QStringLiteral("RemoveKeyword"))) {
                     cache.anyRemoveKeyword = true;
                 }
                 if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability)) {
@@ -270,7 +279,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
                             cache.anyAbilityChange = true;
                         }
-                        if (ability.has(QStringLiteral("RemoveKeyword"))) {
+                        if (!cache.anyRemoveKeyword &&
+                            rules::staticMayCarry(*printed, ability, QStringLiteral("RemoveKeyword"))) {
                             cache.anyRemoveKeyword = true;
                         }
                         if (ability.has(QStringLiteral("AddStaticAbility")) &&

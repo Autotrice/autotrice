@@ -585,8 +585,9 @@ struct ResolveRecord
     OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
-    bool spellBestowed = false;   ///< KW-BESTOW: the spell was bestowed; undo marks it again
-    QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
+    QList<VanishedTarget> spellVanishedFacts; ///< what each of them was, put back with the count
+    bool spellBestowed = false;               ///< KW-BESTOW: the spell was bestowed; undo marks it again
+    QList<ResolveArrowSnapshot> spellArrows;  ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
     /// own undo steps are in `steps`).

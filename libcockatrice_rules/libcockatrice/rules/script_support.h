@@ -69,6 +69,24 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// Whether @p face carries a CantAttack static reading the direction its permanent chose
+/// (`DefenderNotNearestToYouInChosenDirection$ True`).
+bool hasChosenDirectionStatic(const CardFace &face);
+
+/// Whether @p face is marked `SVar:NonStackingEffect:True`: a new copy of its effect replaces the older one
+/// (Mystic Barrier's "last chosen direction"), unlike a face that keeps its own (Pramikon).
+bool isNonStackingEffect(const CardFace &face);
+
+/// Whether @p trigger of @p face is an enters or battlefield Phase trigger that ends in a lone `DB$ ChooseDirection`
+/// (Mystic Barrier): the permanent keeps the choice. Dies, leaves and other Modes are not.
+bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger);
+
+/// Whether the trigger at @p triggerIndex of @p face (the index an offered trigger carries) keeps its closing
+/// direction choice for the face's own CantAttack `DefenderNotNearestToYouInChosenDirection` static. Decided per
+/// trigger, so the support check and the server's runtime agree: a face's other trigger ending in a lone
+/// `DB$ ChooseDirection` that is not kept (dies, leaves) stays refused even when the face has the static.
+bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex);
+
 /// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
 /// TRIG-CTX: the rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
 /// fills the record field a Triggered* name reads (player, card controller/owner, card, activator, amount).
@@ -118,6 +136,9 @@ struct TriggerScope
     bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
+    /// An offered trigger of a face with a CantAttack `DefenderNotNearestToYouInChosenDirection` static: a closing
+    /// `DB$ ChooseDirection` is kept on the source permanent for that static (Mystic Barrier).
+    bool keepsDirection = false;
     /// an AttackersDeclared trigger's own AttackedTarget$ `life<op><SVar>` properties (as written)
     QStringList attackedLifeProps;
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
@@ -158,15 +179,26 @@ class CountExpr;
 /// TRIG-CTX-b: every trigger value @p expr reads is one the trigger's event fills (@p scope).
 bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
 
+/// review-G6-L3: how the resolver plans a link's UnlessCost$ (the late markers are its own records, not params).
+enum class LateUnless
+{
+    No,       // judged as written
+    Late,     // t8-796a: asked when the plan reaches the link, the payer having picked the number it reads
+    LateStore // t8-796c: the same, in a pass body the chain walk judged, so a store link may carry it
+};
+
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
 /// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without
 /// them only plain integers pass.
+/// @p lateUnless: the resolver plans this link's UnlessCost$ late (when the plan reaches it); it is judged with the
+/// payer as the picker of the number it reads.
 QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen = false,
                              const QMap<QString, QString> *svars = nullptr,
                              const TriggerScope &triggerScope = {},
-                             bool hasTarget = false);
+                             bool hasTarget = false,
+                             LateUnless lateUnless = LateUnless::No);
 
 /// SPLICE (CR 702.46c): one card spliced onto a spell, read as part of that spell's chain.
 struct SplicedChain

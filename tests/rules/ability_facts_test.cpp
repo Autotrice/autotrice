@@ -205,3 +205,23 @@ TEST(AbilityFacts, CacheFollowsAnEditedFace)
     face.keywords.append(QStringLiteral("Equip:2"));
     EXPECT_TRUE(cachedAbilityFacts(face).hasActivated);
 }
+
+// #4319: only a line that has the key, may grant a static with it, or names a static that can't be read counts.
+TEST(AbilityFacts, StaticMayCarryFollowsGrantedStatics)
+{
+    const CardFace face = faceOf("SVar:Boost:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"
+                                 "SVar:Urge:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"
+                                 "SVar:Lender:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Urge\n"
+                                 "SVar:Loop:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Loop\n");
+    const auto may = [&face](const char *line) {
+        return staticMayCarry(face, ScriptAbility::parse(QString::fromUtf8(line)), QStringLiteral("Goad"));
+    };
+    EXPECT_FALSE(may("Mode$ Continuous | Affected$ Creature | AddPower$ 1"));
+    EXPECT_FALSE(may("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Boost"));
+    EXPECT_TRUE(may("Mode$ Continuous | Affected$ Creature | Goad$ True"));
+    EXPECT_TRUE(may("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Urge"));
+    EXPECT_TRUE(may("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Boost & Urge"));
+    EXPECT_TRUE(may("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Lender")) << "a grant in a grant";
+    EXPECT_TRUE(may("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Boost & Nowhere")) << "unreadable";
+    EXPECT_TRUE(may("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Loop")) << "never ends: undecided";
+}

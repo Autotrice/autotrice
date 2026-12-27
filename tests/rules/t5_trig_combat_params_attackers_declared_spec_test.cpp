@@ -52,12 +52,11 @@ TEST(TrainT5bTrigCombatParamsAttackersDeclared, EveryAttackedTargetFormTheCorpus
     }
 }
 
-TEST(TrainT5bTrigCombatParamsAttackersDeclared, LifeGreaterThanStaysManual)
+TEST(TrainT5bTrigCombatParamsAttackersDeclared, LifeGreaterThanIsRead)
 {
-    // `Opponent.lifeGTX` compares the attacked player's life with an SVar: not a fact the server hands the matcher.
-    EXPECT_EQ(
-        specOf("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X").attacks.unsupported,
-        QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
+    // `Opponent.lifeGTX` compares the attacked player's life with an SVar: the offer fills it since t8-947 (#4342).
+    EXPECT_TRUE(specOf("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X")
+                    .attacks.unsupported.isEmpty());
 }
 
 TEST(TrainT5bTrigCombatParamsAttackersDeclared, AttackingPlayerForms)

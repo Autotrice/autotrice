@@ -263,6 +263,35 @@ TEST(T81045Support, RememberedHiddenExileReturnUnderTheCastersControlIsSupported
                     .contains(QStringLiteral("param:ChangeZone.GainControl")));
 }
 
+// review-G4: the support check and the server's planChosen read the shape through this one helper.
+TEST(T81045Support, RememberedGainControlPickShape)
+{
+    const auto pick = [](const char *line) {
+        return rules::rememberedGainControlPick(rules::ScriptAbility::parse(line));
+    };
+    EXPECT_TRUE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | "
+                     "Hidden$ True | GainControl$ True"));
+    EXPECT_TRUE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | "
+                     "ChangeType$ Land.IsRemembered,Creature.IsRemembered | Hidden$ True | GainControl$ True"));
+    // One alternative not bounded by the remembered cards, or a negated one: not this pick.
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | "
+                      "ChangeType$ Land.IsRemembered,Creature | Hidden$ True | GainControl$ True"));
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.!IsRemembered | "
+                      "Hidden$ True | GainControl$ True"));
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | GainControl$ True | Hidden$ True"));
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | "
+                      "GainControl$ True"))
+        << "not Hidden$";
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Land.IsRemembered | "
+                      "Hidden$ True | GainControl$ True"));
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Land.IsRemembered | "
+                      "Hidden$ True | GainControl$ True"));
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | "
+                      "Hidden$ True | GainControl$ True | DefinedPlayer$ You"));
+    EXPECT_FALSE(pick("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | "
+                      "Hidden$ True | GainControl$ True | ChooseFromDefined$ Remembered"));
+}
+
 TEST_F(T81045HiddenGaincontrolRememberedTest, TheRememberedLandEntersUnderTheDamagedCardsControllersControl)
 {
     startGame();

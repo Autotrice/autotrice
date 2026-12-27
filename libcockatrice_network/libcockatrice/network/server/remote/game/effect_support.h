@@ -25,6 +25,8 @@
 class Event_GameLogNotice;
 class GameEventStorage;
 class Server_AbstractPlayer;
+struct AbilityTokenMark;
+struct TokenCardRef;
 class Server_Card;
 class Server_CardZone;
 class Server_Game;
@@ -71,11 +73,55 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
 /// shares no name and is skipped.
 void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
 
+/// The name @p card has right now: the one an effect gives it, else the copied card's for a copy (CR 707.2), else that
+/// of the face that is up for a transformed or modal double-faced permanent (CR 712.8), else its own. Empty for a
+/// face-down card, which has no name (CR 708.2).
+QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Gives @p facts, a face-up permanent's, the name currentNameOf reads. factsOf leaves a copy's name unknown and keeps
+/// the front face's name after a transform; a sweep comparing names needs the current one. Other zones are left alone.
+void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Why a sweep over @p valid stops when it can't judge @p card. One that compares names with the target says so in
+/// plain words, without the script text.
+QString sweepUnknownReason(const Server_Card *card, const QString &valid);
+
+/// The current names (currentNameOf) of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative
+/// to the base word the script writes, such as `TargetedCard.sameName`). A face-down card adds none. Known only when
+/// every face-up card's name is.
+rules::CardFacts::NameRef
+nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &cards, bool known);
+
 /// #2527: the players this resolve remembered (a RepeatEach pass frames its player as one), for `RememberedPlayerCtrl`
 /// on a card @p controller controls. Left Unknown when nothing remembered a player.
 void applyRememberedPlayers(rules::CardFacts &facts,
                             const RememberedCards *remembered,
                             const Server_Player *controller);
+
+/// One replacement line a battlefield permanent holds, as liveReplacementLines hands it out.
+struct ReplacementHolder
+{
+    const rules::CardFace *face = nullptr;
+    const rules::ScriptAbility *line = nullptr; ///< points into face->replacements
+    rules::ReplacementSpec spec;
+    Server_Player *controller = nullptr; ///< the player whose battlefield holds the permanent
+    const Server_Card *holder = nullptr;
+};
+
+/// Which permanents liveReplacementLines skips beyond the always-skipped face-down and phased-out ones.
+struct ReplacementScanGuards
+{
+    bool skipOffered = false;  ///< skip trigger-offer pseudo-cards
+    bool skipConceded = false; ///< skip a conceded player's battlefield
+};
+
+/// Every replacement line about @p events (any of its bits) held by a face-up, phased-in battlefield permanent of
+/// @p players, in player then zone order. Effect-held and granted lines (serverrules::effectReplacementSources) are not
+/// included: their per-line side data differs by event, so each caller reads them itself.
+QList<ReplacementHolder> liveReplacementLines(const QList<Server_Player *> &players,
+                                              const rules::CardScriptLibrary &library,
+                                              int events,
+                                              ReplacementScanGuards guards = {});
 
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
@@ -388,6 +434,13 @@ void restoreCardState(Server_Player *owner,
 Server_Card *
 recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges);
 
+/// IMPRINT-TOKENS: `ImprintTokens$ True` on a Token or CopyPermanent link. The @p tokens a CreateTokens step made
+/// join @p source's imprinted set, as Forge's TokenEffectBase does (`host.addImprintedCard`): a set is never cleared
+/// here, only by the script's own `Cleanup | ClearImprinted$`. Only a source on the battlefield holds them. Writes the
+/// undo keys the CreateTokens undo reads into @p undoStep, so undoing the step takes the tokens off again and puts the
+/// earlier set back. Does nothing when no token is added.
+void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, ResolveUndoStep &undoStep);
+
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
 
@@ -472,16 +525,18 @@ inline QString replacementRefusal(const EffectPlanContext &ctx,
 }
 
 /// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
-/// changes @p event for @p card (null = any card). @p closing is the ending of the sentence ("send the damage by
-/// hand"). Records no gap: the caller does. Empty when nothing blocks.
+/// changes @p event for @p card (null = any card). The sentence reads "<card> changes @p what; @p closing", e.g. what
+/// "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
+/// blocks.
 inline QString replacementRefusal(const rules::CardScriptLibrary &library,
                                   const QList<Server_Player *> &players,
                                   int event,
                                   const Server_Card *card,
+                                  const QString &what,
                                   const QString &closing)
 {
     const Server_Card *replacer = blockingReplacer(library, players, event, card);
-    return replacer ? QStringLiteral("%1 changes how this happens; %2").arg(effecthandlers::nameOf(replacer), closing)
+    return replacer ? QStringLiteral("%1 changes %2; %3").arg(effecthandlers::nameOf(replacer), what, closing)
                     : QString();
 }
 
@@ -522,6 +577,9 @@ struct KeywordDamage
 {
     bool minusCounters = false; ///< a creature victim gets -1/-1 counters instead of marked damage
     bool poison = false;        ///< a player victim gets poison counters instead of losing life
+    bool lifelink = false;      ///< the source's controller gains the damage dealt (CR 702.15)
+    bool deathtouch = false;    ///< any damage it deals to a creature is lethal (CR 702.2)
+    bool protection = false;    ///< any Protection from ...: damage to it from some sources is prevented (CR 702.16)
 };
 KeywordDamage keywordDamageOf(const QStringList &sourceKeywords);
 
@@ -678,6 +736,36 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const MoveFollowUpPlanner &planFollowUp = {},
                         int causeControllerId = -1,
                         bool foundSearching = false);
+
+/// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
+bool exileRedirect(const MoveVerdict &verdict);
+
+/// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
+/// requireMadnessFlag also asks that the redirect is flagged as madness (a cycled card's discard is read without it).
+bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag = true);
+
+/// R4: what judging a cost's move of one card found.
+struct CostMoveJudgement
+{
+    /// findOwner's reason the card can't be moved by the server; empty when it can.
+    QString ownerProblem;
+    /// The replacer that leaves this cost to the player: a blocker, or a redirect the caller does not apply. Null when
+    /// the move may go ahead.
+    const Server_Card *culprit = nullptr;
+    MoveVerdict verdict;
+};
+
+/// R4: paying a cost moves @p card from @p origin to @p destination. Finds its owner (@p lookUpOwner; else @p payer is
+/// the owner) and judges the move. @p allowExile: a redirect to exile is applied (COST-LEAVE-EXILE, CR 118.11) and
+/// is no culprit; every other redirect and any blocker is. The caller words its own refusal.
+CostMoveJudgement costMoveRefusal(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  Server_Player *payer,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  bool allowExile = false,
+                                  bool lookUpOwner = true);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
@@ -1104,6 +1192,36 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 /// Tests only: treat any parsed `ReplaceWith$ <DB$>` body as supported, since the production allow-list is empty
 /// until an enabling slice adds APIs to it.
 void setDrawBodiesTrustedForTest(bool trusted);
+
+/// R9: puts an ability offer on @p stack as a token of @p ref marked with @p mark (the face and offered SVar are set
+/// by the caller, which differs per site). The token goes on top of the stack and is removed when it changes zone.
+Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
+                                Server_CardZone *stack,
+                                const TokenCardRef &ref,
+                                const QString &annotation,
+                                const AbilityTokenMark &mark,
+                                GameEventStorage &ges);
+
+/// R13: the context a resolve built outside the stack (an entering permanent, a combat redirect) starts from: the game,
+/// library, caster, @p spell, source permanent, the SVars of the face read and the players still in the game.
+inline EffectPlanContext makePlanContext(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         Server_Player *caster,
+                                         Server_Card *spell,
+                                         Server_Card *sourcePermanent,
+                                         const QMap<QString, QString> *svars,
+                                         const QList<Server_Player *> &players)
+{
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = caster;
+    ctx.library = &library;
+    ctx.spell = spell;
+    ctx.sourcePermanent = sourcePermanent;
+    ctx.svars = svars;
+    ctx.players = players;
+    return ctx;
+}
 
 /// B1: asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
 /// return an empty string, as for ask(). Otherwise true for `yes`, false for any other answer.

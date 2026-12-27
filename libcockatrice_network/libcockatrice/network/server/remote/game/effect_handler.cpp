@@ -13,7 +13,7 @@ namespace effecthandlers
 std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 // RING-VENTURE
-std::shared_ptr<const EffectHandler> makeVentureHandler();
+std::shared_ptr<const EffectHandler> makeDesignationHandler();
 // RING-TEMPTS
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 // W11: defined in effects/animate_handler.cpp
@@ -96,7 +96,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeSeekHandler());
-    add(effecthandlers::makeVentureHandler());
+    add(effecthandlers::makeDesignationHandler());
     add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
@@ -128,7 +128,9 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());
-    add(effecthandlers::makeLifeEndHandler());
+    add(effecthandlers::makeDrawHandler());
+    add(effecthandlers::makeGameEndHandler());
+    add(effecthandlers::makeLifeHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeExchangePowerHandler());
     add(effecthandlers::makeFogHandler());

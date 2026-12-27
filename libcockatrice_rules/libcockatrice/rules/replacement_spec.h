@@ -192,6 +192,12 @@ struct ReplacementSpec
         /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife |
         /// LifeAmount$ N | Count$YourLifeTotal>` (Lich): as the card enters, its controller loses that much life.
         EnterLoseLifeLine,
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | Layer$ Control | ReplaceWith$ <SVar:
+        /// DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent>` then `DB$ ChangeZone | Defined$ ReplacedCard |
+        /// GainControl$ ChosenPlayer` (Abby, Xantcha, Captive Audience): the controller picks an opponent and the
+        /// permanent enters under that player's control. The enter plan asks and the permanent spell path moves it onto
+        /// that player's battlefield; any other route refuses.
+        EnterUnderChosenControl,
         /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
         /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
         /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
@@ -1134,9 +1140,17 @@ struct ReplacementSpec
         /// keywords it gains and `staticAbilities$` SVars of its own face it keeps.
         QStringList animateKeywords;
         QStringList animateStatics;
-        /// The body then makes a reflexive trigger (`DB$ ImmediateTrigger | Execute$ <SVar>`, Pharika's Spawn): the
-        /// name of the link's SVar. The card's own line only; the server puts the offer on the stack after it enters.
-        QString immediateSvar;
+        /// The rest of the chain, after the links the enter batch applies itself (the tap, the Animate, the self-exile
+        /// tail): the SVar of its first link, empty when there is none. The card's own line only. The links are checked
+        /// like a Moved body's follow-ups (replacementBodySvars names), and only APIs whose planned effects run once
+        /// the card is on the battlefield are offered: today a reflexive trigger (`DB$ ImmediateTrigger | Execute$
+        /// <SVar>`, Pharika's Spawn), which the server puts on the stack after the card enters (CR 603.12).
+        QString followUpSvar;
+        /// Why the body's follow-up chain was not read (`enterFollowUp.<link>...`, or the `followUp.<api>...` reason
+        /// the replacement-body chain check gives): empty when it was read or there is none. Set only by the
+        /// follow-up gate, so a line refused earlier (its counters, its subject) leaves it empty. A line refused for
+        /// it is labelled `<Event>.<followUpReason>`, the reason checkSupport vetoes the card with.
+        QString followUpReason;
     } rememberedCounters;
 
     /**
@@ -1361,11 +1375,11 @@ struct ReplacementSpec
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
                kind == EnchantedDestroySacrificeLine || kind == DamageRedirectLine || kind == DamageBodyLine ||
                kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
-               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine ||
-               kind == EffectEnterCopyLine;
+               kind == EnterUnderChosenControl || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine || kind == ConniveDrawLine || kind == CopySpellAmountLine ||
+               kind == ScryAmountLine || kind == RepeatEventLine || kind == CascadeLandLine ||
+               kind == LearnReturnLine || kind == EffectEnterCopyLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -1414,6 +1428,13 @@ struct ReplacementSpec
     static Match
     matchEnterCause(const QStringList &causes, const QString &fromZone, bool cardIsLand, bool causeControllerIsHolder);
 };
+
+/// @p svars with the names a replacement body gives the replaced card rewritten: `ReplacedCard` is the moved card,
+/// which the replacement body planner names `Remembered`, and `ReplacedCardController` is `ReplacedPlayer`. The parser
+/// checks a body's follow-up links against these SVars, and the server plans them from the same.
+QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars);
+/// One SVar text rewritten the way replacementBodySvars does (the single place the two renames live).
+QString replacementBodyText(QString text);
 
 } // namespace rules
 
