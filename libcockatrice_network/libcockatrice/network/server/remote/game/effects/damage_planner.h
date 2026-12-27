@@ -78,6 +78,39 @@ struct DamageHit
     int amount = 0;
 };
 
+/// RESOLVER-SPLIT 19a: one assignment of a combat damage step, as the checks below read it. @p index is the position in
+/// the step's plan; the victim card is null for damage to a player.
+struct CombatHit
+{
+    int index = 0;
+    const Server_Card *source = nullptr;
+    Server_Player *controller = nullptr;
+    Server_Player *victim = nullptr;
+    Server_Card *victimCard = nullptr;
+    int amount = 0;
+};
+
+/// The redirects of a combat damage step, found before anything changes. All the damage of the step is one event, so a
+/// once-only Effect line that two hits would both redirect is refused. @p hasRemoval says whether a counter-removal
+/// line applies to a victim card (a redirect with one is refused). @p onRedirect may refuse a redirect that applies
+/// (non-empty return). The redirects that apply are put in @p redirects by hit index. Returns the refusal, or empty.
+QString
+planCombatRedirects(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const QList<CombatHit> &hits,
+                    const std::function<bool(const Server_Player *, const Server_Card *)> &hasRemoval,
+                    const std::function<QString(const CombatHit &, const effectsupport::DamageRedirect &)> &onRedirect,
+                    QMap<int, effectsupport::DamageRedirect> &redirects);
+
+/// #2837: refuses when a "put counters instead" line's result on one of @p hits depends on the order a player picks, or
+/// a line changes how the counters are put. Empty when the step can be planned.
+QString
+planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits);
+
+/// RX1: refuses when a once-only Effect line would stop the damage of more than one of @p hits, or competes with
+/// another prevention. Empty when the step can be planned.
+QString planCombatOnceOnly(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits);
+
 class DamagePlanner
 {
 public:
