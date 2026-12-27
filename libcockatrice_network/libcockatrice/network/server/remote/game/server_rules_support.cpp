@@ -5996,6 +5996,12 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
     game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
 }
 
+void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card)
+{
+    game->noteSacrificed(card, controller->getPlayerId());
+    noteSacrificeHistory(game, controller, card);
+}
+
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
