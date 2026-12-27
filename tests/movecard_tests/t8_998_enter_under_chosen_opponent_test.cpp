@@ -245,8 +245,11 @@ protected:
         server.library.addScript("cloner", kScripts[5][1]);
         server.library.addScript("separator", kScripts[8][1]);
         server.library.addScript("humility", kScripts[7][1]);
-        server.library.addScript("doom", "Name:Test Doom\nManaCost:B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n");
-        server.library.addScript("warp", "Name:Test Warp\nManaCost:B\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Library\n");
+        server.library.addScript("doom", "Name:Test Doom\nManaCost:B\nTypes:Instant\n"
+                                           "A:SP$ Destroy | ValidTgts$ Creature\n");
+        server.library.addScript("warp", "Name:Test Warp\nManaCost:B\nTypes:Instant\n"
+                                           "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
+                                           "Destination$ Library\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
