@@ -339,6 +339,48 @@ TEST_F(T81048ExcessDamageTriggerTest, PlaneswalkerTargetTermIsRefused)
     EXPECT_FALSE(spec("Card.OppCtrl").unsupported.isEmpty());
 }
 
+TEST_F(T81048ExcessDamageTriggerTest, DamagedByTargetTermIsRefused)
+{
+    // The offer path never fills in the damaged-by facts, so such a term could only silently never fire.
+    const auto spec = rules::DamageDoneSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl+DamagedBy | Execute$ X")));
+    EXPECT_FALSE(spec.unsupported.isEmpty());
+}
+
+TEST_F(T81048ExcessDamageTriggerTest, UnknownToughnessWithoutAWatcherRecordsNothing)
+{
+    startGame();
+    Server_Card *star = put(players[1], "Test Star");
+    GameEventStorage ges;
+    CAST_AT("Test Fiveblast", star, ges);
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        EXPECT_FALSE(gap.code.contains(QStringLiteral("excess"))) << "no ExcessDamage watcher is in play";
+    }
+}
+
+TEST_F(T81048ExcessDamageTriggerTest, UndoRestoresDamageDeathAndLife)
+{
+    startGame();
+    put(players[0], "Test Furnace");
+    Server_Card *wall = put(players[1], "Test Wall");
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    CAST_AT("Test Fiveblast", wall, ges);
+    GameEventStorage g2;
+    ASSERT_EQ(undoResolve(players[0], g2), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    bool onTable = false;
+    for (const Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        onTable = onTable || card == wall;
+    }
+    EXPECT_TRUE(onTable) << "the wall is back on the battlefield";
+    for (const Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Wall")) {
+            EXPECT_EQ(card->getDamage(), 0);
+        }
+    }
+}
+
 TEST_F(T81048ExcessDamageTriggerTest, UnknownToughnessIsRecordedAsARefusalNotDropped)
 {
     startGame();

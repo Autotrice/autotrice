@@ -258,11 +258,13 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     }
     // CR 120.3c: a planeswalker (or battle) loses loyalty (defense) rather than marking damage, and the excess is
     // only modelled against a creature's marked damage. Any target that is not written as a creature stays manual
-    // rather than silently never firing.
+    // rather than silently never firing. A DamagedBy term needs damaged-by facts the offer never fills in, so it
+    // could never match either.
     if (spec.excess) {
         for (const QString &raw : target.split(QLatin1Char(','))) {
             const QString term = raw.trimmed();
-            if (!term.isEmpty() && !term.startsWith(QLatin1String("Creature"))) {
+            if (!term.isEmpty() &&
+                (!term.startsWith(QLatin1String("Creature")) || term.contains(QLatin1String("DamagedBy")))) {
                 spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
             }
         }

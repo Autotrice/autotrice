@@ -5991,6 +5991,25 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     // only counts what the first left over. The excess is its own event (`excessDamage`), seen only by ExcessDamage
     // watchers and never tallied as damage again.
     QList<TriggerEvent> excessEvents;
+    const auto hasWatcher = [game]() {
+        Server_Room *room = game->getRoom();
+        const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (!library) {
+            return false;
+        }
+        for (Server_Player *owner : serverrules::livePlayers(game)) {
+            const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = serverrules::faceOf(*library, card);
+                if (face &&
+                    std::any_of(face->triggers.cbegin(), face->triggers.cend(),
+                                [](const rules::ScriptAbility &t) { return t.api == QLatin1String("ExcessDamage"); })) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
     QHash<const QObject *, int> batchDamage; // per damaged creature: this deal's damage, then what is left to place
     for (const TriggerEvent &event : events) {
         if (!event.damageToPlayer && event.damagedCard && event.eventAmount > 0 && event.damagedFacts.powerKnown) {
@@ -6019,7 +6038,10 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
         }
         if (!event.damagedFacts.powerKnown) {
             // The excess can't be judged without the toughness, so an ExcessDamage watcher would silently miss it:
-            // report it (the planner refuses the same case with "resolve it by hand").
+            // report it, but only when such a watcher is actually in play and the victim is a creature.
+            if (!hasWatcher() || !event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
+                continue;
+            }
             gaplog::recordGap(
                 game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
                 QStringLiteral("ExcessDamage"),
