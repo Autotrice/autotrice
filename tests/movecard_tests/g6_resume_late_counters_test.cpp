@@ -1,10 +1,12 @@
 /** @file g6_resume_late_counters_test.cpp
  *  @brief review-G6-L2: a link the plan expands late (a late vote, a late unless, a late Repeat pass) carries on
- *         from the roll counter the chain's earlier links left, so a die it rolls is a new die, not a replay of an
- *         earlier one. Uses made-up scripts only.
+ *         from the counters the segment holds (linkexpand::resumeLate / commitLate): a die it rolls is a new die, not
+ *         a replay of an earlier one, and a question it asks is an answer the segment used. Uses made-up scripts
+ *         only.
  *  @ingroup Tests
  */
 
+#include "game/effects/link_expand.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -361,6 +363,46 @@ TEST_F(G6ResumeLateCountersTest, AChoiceInALaterRepeatPassIsCountedAsAnAnswer)
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+/// Every counter a late expansion carries on from is read from the segment and written back to it, and the answers
+/// the late expansion took count as the segment's.
+TEST(G6ResumeLateCounters, EveryCounterIsCopiedAndCommittedBack)
+{
+    const rules::CardScriptLibrary library;
+    resolvesegment::SegmentContext seg{nullptr, nullptr, library};
+    seg.rollsPlanned = 3;
+    seg.offersPlanned = 4;
+    seg.randomCharmsPlanned = 5;
+    seg.unlessPoolLeft.insert(7, rules::ManaPool());
+    seg.unlessGraveTaken.insert(7, 2);
+    seg.unlessQuestions = 6;
+    seg.answersUsed = 2;
+
+    linkexpand::ExpansionState state{nullptr, nullptr, library, nullptr};
+    linkexpand::copyLateCounters(seg, state);
+    EXPECT_EQ(state.rollsPlanned, 3);
+    EXPECT_EQ(state.offersPlanned, 4);
+    EXPECT_EQ(state.randomCharmsPlanned, 5);
+    EXPECT_EQ(state.unlessPoolLeft.keys(), QList<int>({7}));
+    EXPECT_EQ(state.unlessGraveTaken.value(7), 2);
+    EXPECT_EQ(state.unlessQuestions, 6);
+
+    state.rollsPlanned = 13;
+    state.offersPlanned = 14;
+    state.randomCharmsPlanned = 15;
+    state.unlessPoolLeft.insert(8, rules::ManaPool());
+    state.unlessGraveTaken.insert(8, 1);
+    state.unlessQuestions = 16;
+    state.answersTaken = 3;
+    linkexpand::commitLate(seg, state);
+    EXPECT_EQ(seg.rollsPlanned, 13);
+    EXPECT_EQ(seg.offersPlanned, 14);
+    EXPECT_EQ(seg.randomCharmsPlanned, 15);
+    EXPECT_EQ(seg.unlessPoolLeft.keys(), QList<int>({7, 8}));
+    EXPECT_EQ(seg.unlessGraveTaken.value(8), 1);
+    EXPECT_EQ(seg.unlessQuestions, 16);
+    EXPECT_EQ(seg.answersUsed, 2 + 3);
 }
 
 } // namespace

@@ -175,14 +175,8 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
                               QStringLiteral("repeat:late-pass:limit"), QStringLiteral("resolve"));
             return QStringLiteral("this repeats too many times to plan; resolve it by hand");
         }
-        linkexpand::ExpansionState lateState = linkexpand::resumeExpansion(seg, prompts, ges);
-        lateState.rollsPlanned = seg.rollsPlanned;
-        lateState.offersPlanned = seg.offersPlanned;
-        lateState.randomCharmsPlanned = seg.randomCharmsPlanned;
-        lateState.unlessPoolLeft = seg.unlessPoolLeft;
-        lateState.unlessGraveTaken = seg.unlessGraveTaken;
-        lateState.unlessQuestions = seg.unlessQuestions;
-        lateState.expansionRemembered = remembered;
+        linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+            seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
         QMap<QString, QString> planned = face.svars;
         if (handlerContext.svars) {
             for (auto it = handlerContext.svars->cbegin(); it != handlerContext.svars->cend(); ++it) {
@@ -194,7 +188,7 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
         const rules::ScriptAbility head = rules::ScriptAbility::parse(
             face.svars.value(markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed()));
         linkexpand::expandLink(lateState, head, 0);
-        seg.answersUsed += lateState.answersTaken; // review-G6-L2: the pass's questions are answers this segment used
+        linkexpand::commitLate(seg, lateState); // the pass's questions are answers this segment used
         if (lateState.halted) {
             return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
         }
@@ -205,12 +199,6 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
                               QStringLiteral("repeat:late-pass:tables"), QStringLiteral("resolve"));
             return QStringLiteral("this repeated effect can't be planned; resolve it by hand");
         }
-        seg.rollsPlanned = lateState.rollsPlanned;
-        seg.offersPlanned = lateState.offersPlanned;
-        seg.randomCharmsPlanned = lateState.randomCharmsPlanned;
-        seg.unlessPoolLeft = lateState.unlessPoolLeft;
-        seg.unlessGraveTaken = lateState.unlessGraveTaken;
-        seg.unlessQuestions = lateState.unlessQuestions;
         // t8-818c: the payments the pass's unless links made run first, at the marker's place in the plan.
         for (const auto &payment : std::as_const(lateState.unlessPayments)) {
             addPayment(payment.first, payment.second);
