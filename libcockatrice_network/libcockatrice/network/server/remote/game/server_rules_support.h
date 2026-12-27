@@ -17,6 +17,8 @@
 class GameEventStorage;
 class CombatState;
 class Server_Card;
+class Server_ArrowTarget;
+class Server_CardZone;
 struct DepartedEventCard;
 class Server_Game;
 class Server_Player;
@@ -49,6 +51,13 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
+
+/// Seat offset (in player-id order) of the next player in a chosen direction, as Forge reads it: Left is the seat
+/// after (+1, the default turn order), Right the seat before (-1). Every ChooseDirection reader goes through this.
+inline int chosenDirectionSeatStep(bool right)
+{
+    return right ? -1 : 1;
+}
 
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
@@ -155,7 +164,9 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
 /// (or the card itself) and, for a swap with no source, the partner still there.
 /// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
 /// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
-const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game, quintptr cardKey, int zoneChangesThen,
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
+                                                    quintptr cardKey,
+                                                    int zoneChangesThen,
                                                     const QList<std::pair<quintptr, int>> &sameEvent);
 
 /// printedFaceOf with a live text-box exchange applied (no ability-loss stripping, so the loss walk itself may read
@@ -498,6 +509,17 @@ bool isGrantingTypes();
 /// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
 bool readingHalfway();
 
+/// The walk states above, and the others that change what factsOf answers, as one number: two reads of a board with the
+/// same number see the same facts. -1 while a resolving ability lends the facts its objects (those are never shared).
+int factsWalkFlags();
+
+/// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
+quint64 factsBuiltCount();
+
+/// Whether some static or effect in force has the parameter @p key, or may grant a static that has it
+/// (rules::staticMayCarry). Reads the script text only, so it is cheap outside a BoardEvalScope too.
+bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key);
+
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);
@@ -545,6 +567,15 @@ std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
 /// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
 /// permanent.
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+
+/// CR 608.2b: @p target of the stack object @p spell has left (its arrow went with it): counts it in the spell's
+/// vanished targets and remembers what it was, call before the move so the card is still in its zone. The facts decide
+/// which link of a multi-link spell it can excuse (a link's shortfall is excused only by its own vanished targets).
+/// @p leftZone is the zone @p target left when it is already out of it.
+void noteTargetVanished(Server_Game *game,
+                        Server_Card *spell,
+                        Server_ArrowTarget *target,
+                        const Server_CardZone *leftZone = nullptr);
 
 } // namespace serverrules
 

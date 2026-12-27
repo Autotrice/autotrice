@@ -1295,6 +1295,12 @@ public:
         if (origin.isEmpty() || !from || !to || !from->getCards().contains(card)) {
             return; // the card isn't where the earlier link was to leave it; nothing is moved
         }
+        // "Enters under the control of an opponent of your choice" can't be honoured by this move: planPreMove refuses
+        // it first, and this is the last stop for a plan that reached here without it. The card stays where it is.
+        if (destination == QLatin1String(ZoneNames::TABLE) &&
+            EnterBatch::refuseUnhonourableHandEntry(game, enterer, card, ges)) {
+            return;
+        }
         const int slot = int(from->getCards().indexOf(card));
         const QString name = card->getName();
         // A card that lay face down in exile goes back face down on undo, shown to the players who could look at it.
@@ -1774,7 +1780,18 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
                          bool leaveExile = false)
 {
     pending = false;
-    if (enterItems.isEmpty() || !ctx.game || !ctx.library || !ctx.ask) {
+    if (enterItems.isEmpty() || !ctx.game) {
+        return {};
+    }
+    if (!ctx.library || !ctx.ask) {
+        // Nothing here can plan the enter, so a card that must enter under a chosen player's control can't be moved.
+        for (const PreMoveEnterItem &item : enterItems) {
+            if (ctx.library && EnterBatch::entersUnderChosenControl(*ctx.library, item.card)) {
+                return QStringLiteral(
+                           "%1 enters under an opponent's control of its caster's choice; resolve it by hand")
+                    .arg(item.displayName);
+            }
+        }
         return {};
     }
     QSet<const Server_Card *> excludedFromBoard;
@@ -2822,10 +2839,10 @@ public:
                               (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
         // B2: another chooser (`You` or `Opponent`) searches the named player's library; planSearchBy narrows the
         // shapes.
-        const bool ownSearch = !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
-                               (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
-                                spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Opponent") ||
-                                spec.chooser == QLatin1String("Player.Opponent"));
+        const bool ownSearch =
+            !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
+            (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
+             spec.chooser == QLatin1String("You") || rules::PlayerSpec::parse(spec.chooser).isOpponentsOnly());
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
         // T8-908: `Chooser$ TargetedController` is read the same way: the targeted card's controller answers the "may"
         // before the plan (server_card_effects.cpp), so the move itself needs no chooser.
@@ -2840,8 +2857,8 @@ public:
         const bool targetedSearch =
             playerPick && origin == QLatin1String(ZoneNames::DECK) &&
             (spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Targeted") ||
-             spec.chooser == QLatin1String("TargetedPlayer") || spec.chooser == QLatin1String("Opponent") ||
-             spec.chooser == QLatin1String("Player.Opponent"));
+             spec.chooser == QLatin1String("TargetedPlayer") ||
+             rules::PlayerSpec::parse(spec.chooser).isOpponentsOnly());
         // R1b: a battlefield pick (Glorious Protector) or a hand pick (Brain Maggot) into exile carries the link.
         const bool hostPick = (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::HAND)) &&
                               destination == QLatin1String(ZoneNames::EXILE);
@@ -6750,14 +6767,8 @@ void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,
         return;
     }
     rules::reportGap(QStringLiteral("manual:enter-notice"), reason);
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-    notice.set_card_id(card ? card->getId() : -1);
-    notice.set_card_name(nameOf(card).toStdString());
-    notice.set_zone_name(ZoneNames::TABLE);
-    notice.set_value(0);
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, casterPlayerId);
+    effecthandlers::notice(ges, casterPlayerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card), reason, 0,
+                           card ? card->getId() : -1, ZoneNames::TABLE);
 }
 
 std::shared_ptr<PlannedEffect>

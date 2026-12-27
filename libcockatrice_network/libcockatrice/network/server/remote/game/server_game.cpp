@@ -731,11 +731,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         enqueuePromptNotice(
             pending, why,
             [](const QString &cardName, const QString &reasonText) {
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name(cardName.toStdString());
-                notice.set_reason(reasonText.toStdString());
-                return notice;
+                return effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, cardName, reasonText);
             },
             ges);
     }
@@ -831,10 +827,8 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
-        Event_GameLogNotice offerNotice;
-        offerNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        offerNotice.set_card_name(offer.cardName.toStdString());
-        offerNotice.set_reason(why.toStdString());
+        const Event_GameLogNotice offerNotice =
+            effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, offer.cardName, why);
         ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
     }
     rules->spliceOfferHidden = true;
@@ -5207,7 +5201,7 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                     Server_Card *start = arrow->getStartCard();
                     if (start && start != targetCard && arrow->countsWhenTargetLeaves() && start->getZone() &&
                         start->getZone()->getName() == ZoneNames::STACK) {
-                        start->setVanishedTargets(start->getVanishedTargets() + 1);
+                        serverrules::noteTargetVanished(this, start, arrow->getTargetItem());
                     }
                 }
             } else if (arrow->getTargetItem() == player) {
@@ -5216,7 +5210,7 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                 Server_Card *start = arrow->getStartCard();
                 if (start && arrow->countsWhenTargetLeaves() && start->getZone() &&
                     start->getZone()->getName() == ZoneNames::STACK) {
-                    start->setVanishedTargets(start->getVanishedTargets() + 1);
+                    serverrules::noteTargetVanished(this, start, arrow->getTargetItem());
                 }
             }
 
@@ -9436,7 +9430,7 @@ void removeCardFromGameZone(Server_Game *game,
                 if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
                     arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                     arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                    arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                    serverrules::noteTargetVanished(game, arrow->getStartCard(), arrow->getTargetItem(), zone);
                 }
             }
         }
@@ -10631,6 +10625,11 @@ const QList<EndOfTurnBuff> &Server_Game::getEotBuffs() const
 quint64 Server_Game::nextTimestamp()
 {
     return ++rules->nextTimestamp;
+}
+
+quint64 Server_Game::nextChoiceSequence()
+{
+    return ++rules->nextChoiceSequence;
 }
 
 const QList<ControlEffect> &Server_Game::getControlEffects() const

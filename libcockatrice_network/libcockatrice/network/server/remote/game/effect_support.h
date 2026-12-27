@@ -479,16 +479,18 @@ inline QString replacementRefusal(const EffectPlanContext &ctx,
 }
 
 /// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
-/// changes @p event for @p card (null = any card). @p closing is the ending of the sentence ("send the damage by
-/// hand"). Records no gap: the caller does. Empty when nothing blocks.
+/// changes @p event for @p card (null = any card). The sentence reads "<card> changes @p what; @p closing", e.g. what
+/// "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
+/// blocks.
 inline QString replacementRefusal(const rules::CardScriptLibrary &library,
                                   const QList<Server_Player *> &players,
                                   int event,
                                   const Server_Card *card,
+                                  const QString &what,
                                   const QString &closing)
 {
     const Server_Card *replacer = blockingReplacer(library, players, event, card);
-    return replacer ? QStringLiteral("%1 changes how this happens; %2").arg(effecthandlers::nameOf(replacer), closing)
+    return replacer ? QStringLiteral("%1 changes %2; %3").arg(effecthandlers::nameOf(replacer), what, closing)
                     : QString();
 }
 
@@ -529,6 +531,9 @@ struct KeywordDamage
 {
     bool minusCounters = false; ///< a creature victim gets -1/-1 counters instead of marked damage
     bool poison = false;        ///< a player victim gets poison counters instead of losing life
+    bool lifelink = false;      ///< the source's controller gains the damage dealt (CR 702.15)
+    bool deathtouch = false;    ///< any damage it deals to a creature is lethal (CR 702.2)
+    bool protection = false;    ///< any Protection from ...: damage to it from some sources is prevented (CR 702.16)
 };
 KeywordDamage keywordDamageOf(const QStringList &sourceKeywords);
 
@@ -685,6 +690,36 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const MoveFollowUpPlanner &planFollowUp = {},
                         int causeControllerId = -1,
                         bool foundSearching = false);
+
+/// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
+bool exileRedirect(const MoveVerdict &verdict);
+
+/// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
+/// requireMadnessFlag also asks that the redirect is flagged as madness (a cycled card's discard is read without it).
+bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag = true);
+
+/// R4: what judging a cost's move of one card found.
+struct CostMoveJudgement
+{
+    /// findOwner's reason the card can't be moved by the server; empty when it can.
+    QString ownerProblem;
+    /// The replacer that leaves this cost to the player: a blocker, or a redirect the caller does not apply. Null when
+    /// the move may go ahead.
+    const Server_Card *culprit = nullptr;
+    MoveVerdict verdict;
+};
+
+/// R4: paying a cost moves @p card from @p origin to @p destination. Finds its owner (@p lookUpOwner; else @p payer is
+/// the owner) and judges the move. @p allowExile: a redirect to exile is applied (COST-LEAVE-EXILE, CR 118.11) and
+/// is no culprit; every other redirect and any blocker is. The caller words its own refusal.
+CostMoveJudgement costMoveRefusal(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  Server_Player *payer,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  bool allowExile = false,
+                                  bool lookUpOwner = true);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the

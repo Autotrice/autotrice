@@ -4160,7 +4160,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
             *library, serverrules::livePlayers(game), card, this, this, QStringLiteral("Hand"),
             QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, /*cycled=*/true);
-        toMadness = !verdict.blocker && verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
+        toMadness = effectsupport::madnessExile(verdict, card, false);
     }
     CardToMove move;
     move.set_card_id(cycledId);

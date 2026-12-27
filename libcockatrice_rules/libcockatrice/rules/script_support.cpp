@@ -7562,16 +7562,41 @@ bool staticLineRuns(const CardFace &face,
     return chainReasons.isEmpty() && targeted == 0 && playerChosen == enteredChoosing;
 }
 
+/// Whether @p trigger of @p face is one the server offers for a permanent that is on the battlefield (an enters trigger
+/// of the face itself, or a Phase trigger that fires from the battlefield) and executes a lone `DB$ ChooseDirection`
+/// (no SubAbility): Mystic Barrier's "when it enters or at the beginning of your upkeep, choose left or right". Dies,
+/// leaves and every other Mode are not: the permanent is gone by then, so it has nowhere to keep the choice.
+bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigger)
+{
+    const QString mode = trigger.api; // a `T:Mode$ X` line parses with kind "Mode" and api X
+    const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+    const bool enters = mode == QLatin1String("ChangesZone") &&
+                        trigger.param(QStringLiteral("Destination")) == QLatin1String("Battlefield") &&
+                        trigger.param(QStringLiteral("Origin")) != QLatin1String("Battlefield") &&
+                        trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+    // Only "at the beginning of your upkeep": any other step, or a trigger for another player, stays refused.
+    const bool phase = mode == QLatin1String("Phase") && (zones.isEmpty() || zones == QLatin1String("Battlefield")) &&
+                       trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("Upkeep") &&
+                       trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
+    if (!enters && !phase) {
+        return false;
+    }
+    const ScriptAbility execute = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute"))));
+    return execute.isValid() && execute.kind == QLatin1String("DB") &&
+           execute.api == QLatin1String("ChooseDirection") &&
+           execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
+}
+
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
-void checkTrigger(const CardFace &face,
-                  const ScriptAbility &trigger,
-                  QStringList &reasons,
-                  bool remembers = false,
-                  bool allowStaticRun = true,
-                  bool effectHosted = false,
-                  bool remembersPlayers = false,
-                  bool delayed = false)
+void checkTriggerImpl(const CardFace &face,
+                      const ScriptAbility &trigger,
+                      QStringList &reasons,
+                      bool remembers,
+                      bool allowStaticRun,
+                      bool effectHosted,
+                      bool remembersPlayers,
+                      bool delayed)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -7859,7 +7884,47 @@ void checkTrigger(const CardFace &face,
     checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope);
 }
 
+void checkTrigger(const CardFace &face,
+                  const ScriptAbility &trigger,
+                  QStringList &reasons,
+                  bool remembers = false,
+                  bool allowStaticRun = true,
+                  bool effectHosted = false,
+                  bool remembersPlayers = false,
+                  bool delayed = false)
+{
+    checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed);
+}
+
 } // namespace
+
+bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger)
+{
+    return loneDirectionChoiceTrigger(face, trigger);
+}
+
+bool hasChosenDirectionStatic(const CardFace &face)
+{
+    for (const ScriptAbility &s : face.statics) {
+        if (CombatRestriction::parse(s, face.svars).defenderNotNearestChosen) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex)
+{
+    return triggerIndex >= 0 && triggerIndex < face.triggers.size() &&
+           triggerKeepsDirection(face, face.triggers[triggerIndex]) && hasChosenDirectionStatic(face);
+}
+
+bool isNonStackingEffect(const CardFace &face)
+{
+    return face.svars.value(QStringLiteral("NonStackingEffect"))
+               .trimmed()
+               .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+}
 
 bool isWitherDamageStatic(const ScriptAbility &ability)
 {
@@ -8794,8 +8859,8 @@ bool chooserNamesOnePlayer(const QString &who)
         return false;
     }
     // One opponent at the table: the server asks the caster which one when several are left (chooserOrAsk). The
-    // PlayerSpec form is a set (all opponents), so it is read here instead.
-    if (form == QLatin1String("Opponent") || form == QLatin1String("Player.Opponent")) {
+    // PlayerSpec form is a set (all opponents), so it is read here instead (review-G1: any every-opponent word).
+    if (PlayerSpec::parse(form).isOpponentsOnly()) {
         return true;
     }
     // The server reads Forge's spelling of the attacked player as the trigger's defending player.
@@ -11044,6 +11109,12 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
         checkTrigger(face, face.triggers[i], entry.reasons);
+        // Only the face's own trigger keeps its closing direction choice for the face's own static: a granted or
+        // Effect-hosted trigger runs on a permanent whose face need not carry that static. The server's runtime asks
+        // the same helper about the trigger it resolves.
+        if (offeredTriggerKeepsDirection(face, i)) {
+            entry.reasons.removeAll(QStringLiteral("choosedirection:unused"));
+        }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);
     }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "ability_facts.h"
 
+#include "ability_grant.h"
 #include "cost.h"
 
 #include <QSet>
@@ -133,6 +134,24 @@ bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line
         }
     }
     return false;
+}
+
+bool staticMayCarry(const CardFace &face, const ScriptAbility &line, const QString &key, int depth)
+{
+    if (line.has(key)) {
+        return true;
+    }
+    if (!line.has(QStringLiteral("AddStaticAbility"))) {
+        return false;
+    }
+    const QStringList names = namesIn(line, QStringLiteral("AddStaticAbility"));
+    if (names.isEmpty() || depth > 3) {
+        return true; // nothing to read, or a chain too long to follow (it may name itself)
+    }
+    return std::any_of(names.cbegin(), names.cend(), [&](const QString &name) {
+        const ScriptAbility granted = grantedAbilityLine(face, name);
+        return !granted.isValid() || staticMayCarry(face, granted, key, depth + 1);
+    });
 }
 } // namespace
 
@@ -547,6 +566,11 @@ bool changesLandTypes(const ScriptAbility &line)
 bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line)
 {
     return grantsAbilityChangingStatic(face, line, 0);
+}
+
+bool staticMayCarry(const CardFace &face, const ScriptAbility &line, const QString &key)
+{
+    return staticMayCarry(face, line, key, 0);
 }
 
 bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line)

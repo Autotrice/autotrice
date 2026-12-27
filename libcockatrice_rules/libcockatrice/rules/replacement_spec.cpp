@@ -5,6 +5,7 @@
 #include "animate_spec.h"
 #include "choose_spec.h"
 #include "count_expr.h"
+#include "effect_registry.h"
 #include "player_spec.h"
 #include "script_support.h"
 #include "set_state_spec.h"
@@ -106,37 +107,173 @@ bool readableAtEntryExpr(const CountExpr &expr, const QString &svarExpr)
            !svarExpr.contains(QLatin1String("ValidHand")) && !svarExpr.contains(QLatin1String("ChosenNumber"));
 }
 
+/// What an entering body's reflexive trigger @p link may not carry beyond what checkAbilityLink judges. The enter batch
+/// seeds only the entering card as Remembered: there is no earlier link of this resolve whose number, announced count
+/// or target a reflexive trigger could carry, so the keys that read one (`TriggerAmount$`, `RememberSVarAmount$`,
+/// `RememberEach$`, `Announce$`/`AnnounceMax$`, `RememberDiscarded$`) and a `RememberObjects$` other than the
+/// remembered card are refused. The trigger resolves apart from the enter batch and keeps no remembered cards of its
+/// own, so an `Execute$` chain that reads the carried objects needs `RememberObjects$ Remembered`, and one that reads
+/// the trigger's event amount (`TriggerCount$`) has none to read. The conditions (`ConditionDefined$`/`Present$`/
+/// `Compare$`/`Zone$`) read the entering card and stay read. Returns a reason, empty when the link is fine.
+QString enterImmediateTriggerReason(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    static const QStringList unread = {"TriggerAmount", "RememberSVarAmount", "RememberEach",
+                                       "Announce",      "AnnounceMax",        "RememberDiscarded"};
+    for (const QString &key : unread) {
+        if (link.has(key)) {
+            return QStringLiteral("enterFollowUp.ImmediateTrigger.") + key;
+        }
+    }
+    const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
+    if (!remember.isEmpty() && remember != QLatin1String("Remembered") && remember != QLatin1String("RememberedCard")) {
+        return QStringLiteral("enterFollowUp.ImmediateTrigger.RememberObjects");
+    }
+    const ImmediateExecuteReads reads = immediateExecuteReads(link.param(QStringLiteral("Execute")), svars);
+    if (reads.triggerCount) {
+        return QStringLiteral("enterFollowUp.ImmediateTrigger.TriggerCount");
+    }
+    if (remember.isEmpty() && reads.carried) {
+        return QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered");
+    }
+    return {};
+}
+
+/// The links of a replacement body's follow-up chain from @p first, read from @p svars (already rewritten by
+/// replacementBodySvars). Each link must be a `DB$` of an API in @p apis (the planner plans each one), with no target
+/// of its own and no last-known-information controller, and pass checkAbilityLink. Returns a reason when one cannot
+/// run there, empty when the whole chain can. The Moved follow-ups and the entering follow-ups differ in @p apis and
+/// @p entering: an entering body's reflexive triggers are judged by enterImmediateTriggerReason too, and their
+/// `Execute$` chains are walked for a second reflexive trigger (the planner's order for two offers on enter is not
+/// pinned, so the chain stays manual). An `Execute$` link is the reflexive trigger's own resolve, not a body link: it
+/// is not held to @p apis, but every link of that chain (over SubAbility$ too) passes checkAbilityLink, so a link
+/// the trigger's resolve could not run refuses the enter here, before the card enters with its counters
+/// (`enterFollowUp.ImmediateTrigger.Execute.<api>(<link reasons>)`, the shape of a body link's `followUp.<api>(...)`),
+/// and a link SVar missing anywhere in that chain refuses it as a missing body link does (`followUp.<SVar>`).
+/// The last-known-information controller check (`RememberedLKIController`, `ReplacedCardLKIController`) is for body
+/// links only. A body link runs while the replacement is applying, before the card is on the battlefield, so the
+/// controller it would read is the replaced event's; an `Execute$` link runs when the reflexive trigger resolves,
+/// after the card has entered, so there is no last-known state of the replacement to read. An `Execute$` link naming
+/// either form is still refused, by checkAbilityLink, because no resolver reads it
+/// (`enterFollowUp.ImmediateTrigger.Execute.<api>(defined:<api>.RememberedLKIController)`).
+/// The `Execute$` links are judged with no trigger objects in scope, as the reflexive trigger's resolve has none: the
+/// offer the enter makes carries only its players (no event card), so `TriggeredCard` and its LKI copy refuse.
+QString bodyFollowUpReason(const QMap<QString, QString> &svars,
+                           const QString &first,
+                           const QSet<QString> &apis,
+                           bool entering = false)
+{
+    TriggerScope scope;
+    scope.replacementBody = true;
+    QSet<QString> seen;     // the body's own links (over SubAbility$)
+    QSet<QString> executed; // links reached over an Execute$
+    int triggers = 0;
+    // Each entry is a link's SVar and whether it was reached over an Execute$ (only walked when @p entering).
+    QList<QPair<QString, bool>> queue = {{first.trimmed(), false}};
+    while (!queue.isEmpty()) {
+        const auto [next, inExecute] = queue.takeFirst();
+        if (next.isEmpty()) {
+            continue;
+        }
+        if (inExecute) {
+            if (executed.contains(next)) {
+                continue;
+            }
+            executed.insert(next);
+        } else {
+            if (seen.contains(next) || seen.size() >= 8) {
+                return QStringLiteral("followUp.loop");
+            }
+            seen.insert(next);
+        }
+        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
+        if (!link.isValid()) {
+            // A missing or unparsable SVar, in the body or anywhere in an Execute$ chain (a SubAbility$ there too).
+            return QStringLiteral("followUp.") + next;
+        }
+        const bool reflexive = entering && link.api == QLatin1String("ImmediateTrigger");
+        if (reflexive && ++triggers > 1) {
+            return QStringLiteral("enterFollowUp.ImmediateTrigger.twice");
+        }
+        if (inExecute) {
+            // The reflexive trigger's resolve runs this link. It is judged with no trigger objects in scope: the
+            // objects the trigger carries (RememberObjects$) are judged by checkImmediateTrigger.
+            const QStringList why = checkAbilityLink(link, false, &svars);
+            if (!why.isEmpty()) {
+                return QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.") + link.api + QLatin1Char('(') +
+                       why.join(QLatin1Char(';')) + QLatin1Char(')');
+            }
+        } else {
+            if (link.kind != QLatin1String("DB") || !apis.contains(link.api) || link.has(QStringLiteral("ValidTgts"))) {
+                return QStringLiteral("followUp.") + link.api;
+            }
+            if (reflexive) {
+                const QString why = enterImmediateTriggerReason(link, svars);
+                if (!why.isEmpty()) {
+                    return why;
+                }
+            }
+            for (const auto &param : link.params) {
+                // The last-known-information controller is not read by a replacement body.
+                if (param.second.contains(QLatin1String("RememberedLKIController")) ||
+                    param.second.contains(QLatin1String("ReplacedCardLKIController"))) {
+                    return QStringLiteral("followUp.LKIController");
+                }
+            }
+            const QStringList why = checkAbilityLink(link, false, &svars, scope);
+            if (!why.isEmpty()) {
+                return QStringLiteral("followUp.") + link.api + QLatin1Char('(') + why.join(QLatin1Char(';')) +
+                       QLatin1Char(')');
+            }
+        }
+        if (reflexive) {
+            queue.append({link.param(QStringLiteral("Execute")).trimmed(), true});
+        }
+        queue.append({link.param(QStringLiteral("SubAbility")).trimmed(), inExecute});
+    }
+    return {};
+}
+
+/// The follow-up APIs an entering body may chain after the links the enter batch applies itself: their planned
+/// effects run once the card is on the battlefield with its counters. A reflexive trigger only, for now.
+const QSet<QString> &enterFollowUpApis()
+{
+    static const QSet<QString> apis = {"ImmediateTrigger"};
+    return apis;
+}
+
 /// Reads the follow-up links an entering body's `SubAbility$` names, the ones the enter batch can apply itself: a
 /// `DB$ Tap | ETB$ True` (optionally gated by `ConditionCheckSVar$`/`ConditionSVarCompare$`), a `DB$ Animate |
 /// Defined$ Self | Duration$ Permanent` that only grants keywords or `staticAbilities$`, and the self-exile tail of a
-/// once-only Effect. Anything else (a trigger, an imprint, a type or P/T animation) is not read, so the line stays
-/// manual instead of dropping part of what it does.
-bool parseEnterFollowUp(const CardFace &face,
-                        const QString &svar,
-                        ReplacementSpec::RememberedCounters &out,
-                        bool selfIsCard,
-                        int depth = 0)
+/// once-only Effect. On the card's own line, the first other link starts the rest of the chain (`followUpSvar`), which
+/// bodyFollowUpReason checks with enterFollowUpApis. Anything else (an imprint, a type or P/T animation, a link on an
+/// Effect's line) is not read, so the line stays manual instead of dropping part of what it does. Returns why the chain
+/// is not read (RememberedCounters::followUpReason), empty when it is.
+QString parseEnterFollowUp(const CardFace &face,
+                           const QString &svar,
+                           ReplacementSpec::RememberedCounters &out,
+                           bool selfIsCard,
+                           int depth = 0)
 {
     if (svar.trimmed().isEmpty()) {
-        return true;
+        return {};
     }
     if (depth >= 4) {
-        return false;
+        return QStringLiteral("enterFollowUp.depth");
     }
     const ScriptAbility link = ScriptAbility::parse(face.svars.value(svar.trimmed()));
     if (!link.isValid() || link.kind != QLatin1String("DB")) {
-        return false;
+        return QStringLiteral("enterFollowUp.") + svar.trimmed();
     }
     if (link.api == QLatin1String("Tap")) {
         static const QSet<QString> keys = {"Defined", "ETB", "ConditionCheckSVar", "ConditionSVarCompare",
                                            "SubAbility"};
         if (!onlyKeys(link, keys) || link.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True")) {
-            return false;
+            return QStringLiteral("enterFollowUp.Tap.keys");
         }
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed();
         // In an Effect's body `Self` is the Effect, not the entering card.
         if ((defined != QLatin1String("Self") || !selfIsCard) && defined != QLatin1String("ReplacedCard")) {
-            return false;
+            return QStringLiteral("enterFollowUp.Tap.Defined");
         }
         out.tapAfter = true;
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
@@ -146,18 +283,19 @@ bool parseEnterFollowUp(const CardFace &face,
             if (!parseLiteralCompare(link.param(QStringLiteral("ConditionSVarCompare")), compare) ||
                 !CountExpr::parseAmount(checkExpr, face.svars).isSupported() ||
                 (selfIsCard && !readableAtEntryExpr(CountExpr::parseAmount(checkExpr, face.svars), checkExpr))) {
-                return false;
+                return QStringLiteral("enterFollowUp.Tap.condition");
             }
             out.tapCheckSvar = check;
             out.tapCompare = compare;
         } else if (link.has(QStringLiteral("ConditionSVarCompare"))) {
-            return false;
+            return QStringLiteral("enterFollowUp.Tap.condition");
         }
         return parseEnterFollowUp(face, link.param(QStringLiteral("SubAbility")), out, selfIsCard, depth + 1);
     }
     if (link.api == QLatin1String("Animate")) {
         if (!selfIsCard) {
-            return false; // the Animate's SVars would be looked up on the Effect's face, not the card's
+            // the Animate's SVars would be looked up on the Effect's face, not the card's
+            return QStringLiteral("enterFollowUp.Animate.effectLine");
         }
         const AnimateSpec spec = AnimateSpec::parse(link, face.svars);
         const bool onlyGrants =
@@ -171,7 +309,7 @@ bool parseEnterFollowUp(const CardFace &face,
             spec.abilities.isEmpty() && spec.atEot == TokenEffect::EndStep::None && !spec.exileIfLeaves &&
             (!spec.keywords.isEmpty() || !spec.statics.isEmpty());
         if (!onlyGrants) {
-            return false;
+            return QStringLiteral("enterFollowUp.Animate.notGrantsOnly");
         }
         out.animateKeywords.append(spec.keywords);
         out.animateStatics.append(spec.statics);
@@ -183,27 +321,28 @@ bool parseEnterFollowUp(const CardFace &face,
             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
             link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
             out.afterSelfExile = true;
-            return true;
+            return {};
         }
-        return false;
-    }
-    if (link.api == QLatin1String("ImmediateTrigger")) {
-        // Only the card's own line, a bare reflexive trigger as the last link: the server plans the Execute$ chain
-        // as the card enters and refuses when it cannot read it.
-        static const QSet<QString> keys = {"Execute"};
-        const QString execute = link.param(QStringLiteral("Execute")).trimmed();
-        if (!selfIsCard || !out.immediateSvar.isEmpty() || !onlyKeys(link, keys) || execute.isEmpty() ||
-            !ScriptAbility::parse(face.svars.value(execute)).isValid()) {
-            return false;
-        }
-        out.immediateSvar = svar.trimmed();
-        return true;
+        return QStringLiteral("enterFollowUp.ChangeZone");
     }
     if (link.api == QLatin1String("Cleanup")) {
         static const QSet<QString> keys = {"ClearRemembered"};
-        return onlyKeys(link, keys) && link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
+        if (onlyKeys(link, keys) && link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+            return {};
+        }
+        return QStringLiteral("enterFollowUp.Cleanup");
     }
-    return false;
+    // The rest of the chain: the server plans it through planReplacementBody as the card enters, and refuses when it
+    // cannot. An Effect's line would read the links on the Effect's face, so only the card's own line has one.
+    if (!selfIsCard) {
+        return QStringLiteral("enterFollowUp.notOwnLine");
+    }
+    const QString why = bodyFollowUpReason(replacementBodySvars(face.svars), svar, enterFollowUpApis(), true);
+    if (!why.isEmpty()) {
+        return why;
+    }
+    out.followUpSvar = svar.trimmed();
+    return {};
 }
 
 /// The `DB$ PutCounter` first link of an entering body: the counter types and amount, plus the follow-up links
@@ -247,7 +386,12 @@ bool parseEnterCounterBody(const CardFace &face,
         out.counterNum = literal;
     } else if (face.svars.value(amount).trimmed() == QLatin1String("CastSA>Returned$CardManaCost") ||
                amount == QLatin1String("CastSA>Returned$CardManaCost")) {
-        // WEB-SLINGING: the mana value of the creature returned as the cast's cost, recorded by the server.
+        // WEB-SLINGING: the mana value of the creature returned as the cast's cost, recorded by the server on the
+        // card that was cast. Only the card's own line (@p definedSelf) reads its own cast: on an Effect's line
+        // about a remembered card, `CastSA` is the Effect host's cast, which the server does not record.
+        if (!definedSelf) {
+            return false;
+        }
         out.counterReturnedMv = true;
     } else {
         // A computed amount is read at apply time by the count expressions (the entering card's X and the
@@ -257,7 +401,8 @@ bool parseEnterCounterBody(const CardFace &face,
         }
         out.counterExpr = amount;
     }
-    return parseEnterFollowUp(face, put.param(QStringLiteral("SubAbility")), out, definedSelf);
+    out.followUpReason = parseEnterFollowUp(face, put.param(QStringLiteral("SubAbility")), out, definedSelf);
+    return out.followUpReason.isEmpty();
 }
 
 /// D3: the tail that ends a once-only Effect's replacement body: `DB$ ChangeZone | Defined$ Self | Origin$ Command |
@@ -1459,6 +1604,59 @@ bool parseEnterLoseLife(const CardFace &face, const ScriptAbility &r, Replacemen
     return true;
 }
 
+/// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | Layer$ Control | ReplaceWith$ <SVar>` whose body
+/// is `DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent` followed by `DB$ ChangeZone | Origin$ All |
+/// Destination$ Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer` and an optional
+/// `DB$ Cleanup | ClearChosenPlayer$ True`: the permanent enters under an opponent's control of the controller's
+/// choice.
+bool parseEnterUnderChosenControl(const CardFace &face, const ScriptAbility &r)
+{
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith", "Layer",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("Control")) {
+        return false;
+    }
+    const ScriptAbility choose =
+        ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> chooseKeys = {"Defined", "Choices", "ChoiceTitle", "AILogic", "SubAbility"};
+    if (!choose.isValid() || choose.kind != QLatin1String("DB") || choose.api != QLatin1String("ChoosePlayer") ||
+        !onlyKeys(choose, chooseKeys) || choose.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+        choose.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Player.Opponent")) {
+        return false;
+    }
+    const ScriptAbility move =
+        ScriptAbility::parse(face.svars.value(choose.param(QStringLiteral("SubAbility")).trimmed()));
+    static const QSet<QString> moveKeys = {"Hidden", "Origin", "Destination", "Defined", "GainControl", "SubAbility"};
+    if (!move.isValid() || move.kind != QLatin1String("DB") || move.api != QLatin1String("ChangeZone") ||
+        !onlyKeys(move, moveKeys) || move.param(QStringLiteral("Origin")).trimmed() != QLatin1String("All") ||
+        move.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        move.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+        move.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("ChosenPlayer")) {
+        return false;
+    }
+    // A face that also moves cards by an owner-defined player (`DefinedPlayer$ CardOwner`, Pendant of Prosperity) needs
+    // owner-versus-controller handling the server does not have, so the whole face stays out.
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        const ScriptAbility other = ScriptAbility::parse(it.value());
+        if (other.api == QLatin1String("ChangeZone") && other.has(QStringLiteral("DefinedPlayer"))) {
+            return false;
+        }
+    }
+    const QString tail = move.param(QStringLiteral("SubAbility")).trimmed();
+    if (!tail.isEmpty()) {
+        const ScriptAbility cleanup = ScriptAbility::parse(face.svars.value(tail));
+        static const QSet<QString> cleanupKeys = {"ClearChosenPlayer"};
+        if (!cleanup.isValid() || cleanup.api != QLatin1String("Cleanup") || !onlyKeys(cleanup, cleanupKeys) ||
+            cleanup.param(QStringLiteral("ClearChosenPlayer")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$ <SVar:
 /// DB$ DayTime | Value$ Day|Night>`: as the card enters, it becomes day (or night) if it is neither (Brimstone
 /// Vandal, Firmament Sage, The Celestus). The line is the card's own and changes the game's day/night state.
@@ -1766,47 +1964,14 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, boo
                                        "Pump",           "Effect",           "AlterAttribute", "AddTurn",
                                        "ChangeZone",     "GainLife",         "Cleanup"};
     // The planner reads the face's SVars with these names rewritten to what a replacement body names.
-    QMap<QString, QString> svars = face.svars;
-    for (QString &value : svars) {
-        value.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
-        value.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
-    }
-    TriggerScope scope;
-    scope.replacementBody = true;
-    QSet<QString> seen;
+    const QMap<QString, QString> svars = replacementBodySvars(face.svars);
     QString next = change.param(QStringLiteral("SubAbility")).trimmed();
     // The self-exile tail of a once-only Effect's body only ends the Effect: there is no link to run.
     if (retiresEffect && isSelfExileTailValue(svars.value(next))) {
         next.clear();
     }
     firstSvar = next;
-    while (!next.isEmpty()) {
-        if (seen.contains(next) || seen.size() >= 8) {
-            return QStringLiteral("followUp.loop");
-        }
-        seen.insert(next);
-        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
-        if (!link.isValid()) {
-            return QStringLiteral("followUp.") + next;
-        }
-        if (link.kind != QLatin1String("DB") || !apis.contains(link.api) || link.has(QStringLiteral("ValidTgts"))) {
-            return QStringLiteral("followUp.") + link.api;
-        }
-        for (const auto &param : link.params) {
-            // The last-known-information controller is not read by a replacement body.
-            if (param.second.contains(QLatin1String("RememberedLKIController")) ||
-                param.second.contains(QLatin1String("ReplacedCardLKIController"))) {
-                return QStringLiteral("followUp.LKIController");
-            }
-        }
-        const QStringList why = checkAbilityLink(link, false, &svars, scope);
-        if (!why.isEmpty()) {
-            return QStringLiteral("followUp.") + link.api + QLatin1Char('(') + why.join(QLatin1Char(';')) +
-                   QLatin1Char(')');
-        }
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
-    }
-    return {};
+    return bodyFollowUpReason(svars, next, apis);
 }
 
 /// S2a1: see ReplacementSpec::MoveBody. `Event$ Moved` lines whose body is a single `DB$ ChangeZone` to Exile or
@@ -5658,6 +5823,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    if (parseEnterUnderChosenControl(face, line)) {
+        spec.kind = EnterUnderChosenControl;
+        return spec;
+    }
+
     // T5B: an entering permanent that asks something first (what to devour, copy or become). The detailed shape is
     // read by the Etb*Spec parsers; a recognized shape with reasons stays Unsupported so the ETB stays vetoed (and
     // falls through so the label keeps the ReplaceWith$ name).
@@ -5877,6 +6047,13 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
     if (spec.kind == Unsupported) {
         spec.enterRedirect = parseEnterRedirect(face, line);
+    }
+
+    // An enter-with-counters line refused only for its follow-up chain is labelled by that refusal
+    // (`<Event>.<followUpReason>`): checkSupport vetoes the card with it, so a refused enter says why.
+    if (spec.kind == Unsupported && !spec.rememberedCounters.followUpReason.isEmpty()) {
+        spec.label = line.api + QLatin1Char('.') + spec.rememberedCounters.followUpReason;
+        return spec;
     }
 
     // Anything else is Unsupported; the label says what would be needed. A body is labelled by the first API the
@@ -6258,6 +6435,21 @@ bool ReplacementSpec::matchesMove(const QString &origin, const QString &destinat
                wanted.contains(QStringLiteral("Any"));
     };
     return ok(origins, origin) && ok(destinations, destination);
+}
+
+QString replacementBodyText(QString text)
+{
+    text.replace(QLatin1String("ReplacedCardController"), QLatin1String("ReplacedPlayer"));
+    text.replace(QLatin1String("ReplacedCard"), QLatin1String("Remembered"));
+    return text;
+}
+
+QMap<QString, QString> replacementBodySvars(QMap<QString, QString> svars)
+{
+    for (QString &value : svars) {
+        value = replacementBodyText(value);
+    }
+    return svars;
 }
 
 } // namespace rules

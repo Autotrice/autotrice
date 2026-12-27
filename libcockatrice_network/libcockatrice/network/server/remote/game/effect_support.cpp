@@ -68,6 +68,41 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using serverrules::faceOf;
 
+Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
+                                               const QString &cardName,
+                                               const QString &reason,
+                                               std::optional<int> value,
+                                               int cardId,
+                                               const char *zone)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(type);
+    if (cardId != effecthandlers::kNoticeCardIdUnset) {
+        notice.set_card_id(cardId);
+    }
+    notice.set_card_name(cardName.toStdString());
+    if (zone && *zone) {
+        notice.set_zone_name(zone);
+    }
+    if (value) {
+        notice.set_value(*value);
+    }
+    notice.set_reason(reason.toStdString());
+    return notice;
+}
+
+void effecthandlers::notice(GameEventStorage &ges,
+                            int playerId,
+                            Event_GameLogNotice::NoticeType type,
+                            const QString &cardName,
+                            const QString &reason,
+                            std::optional<int> value,
+                            int cardId,
+                            const char *zone)
+{
+    ges.enqueueGameEvent(makeNotice(type, cardName, reason, value, cardId, zone), playerId);
+}
+
 namespace effectsupport
 {
 
@@ -3348,6 +3383,12 @@ KeywordDamage keywordDamageOf(const QStringList &sourceKeywords)
             kind.poison = true;
         } else if (name == QLatin1String("Wither")) {
             kind.minusCounters = true;
+        } else if (name == QLatin1String("Lifelink")) {
+            kind.lifelink = true;
+        } else if (name == QLatin1String("Deathtouch")) {
+            kind.deathtouch = true;
+        } else if (name.section(QLatin1Char(' '), 0, 0) == QLatin1String("Protection")) {
+            kind.protection = true;
         }
     }
     return kind;
@@ -3601,6 +3642,43 @@ QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFo
         verdict.blocker = verdict.redirector;
     }
     return reason;
+}
+
+bool exileRedirect(const MoveVerdict &verdict)
+{
+    return !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE);
+}
+
+bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag)
+{
+    return exileRedirect(verdict) && verdict.redirector == card && (!requireMadnessFlag || verdict.madness);
+}
+
+CostMoveJudgement costMoveRefusal(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  Server_Player *payer,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  bool allowExile,
+                                  bool lookUpOwner)
+{
+    CostMoveJudgement out;
+    Server_Player *owner = payer;
+    if (lookUpOwner) {
+        owner = nullptr;
+        out.ownerProblem = findOwner(game, card, payer, owner);
+        if (!out.ownerProblem.isEmpty()) {
+            return out;
+        }
+    }
+    out.verdict = moveVerdict(library, serverrules::livePlayers(game), card, payer, owner, origin, destination);
+    if (out.verdict.blocker) {
+        out.culprit = out.verdict.blocker;
+    } else if (out.verdict.redirector && !(allowExile && out.verdict.zone == QLatin1String(ZoneNames::EXILE))) {
+        out.culprit = out.verdict.redirector;
+    }
+    return out;
 }
 
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
@@ -4355,13 +4433,9 @@ void noticeEffectPrevented(GameEventStorage &ges,
                            int amount,
                            const QString &effectName)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
-    notice.set_card_id(victimCard ? victimCard->getId() : -1);
-    notice.set_card_name(victimCard ? victimCard->getName().toStdString() : std::string());
-    notice.set_value(amount);
-    notice.set_reason(effectName.toStdString());
-    ges.enqueueGameEvent(notice, noticePlayerId);
+    effecthandlers::notice(ges, noticePlayerId, Event_GameLogNotice::DAMAGE_PREVENTED,
+                           victimCard ? victimCard->getName() : QString(), effectName, amount,
+                           victimCard ? victimCard->getId() : -1);
 }
 
 namespace
