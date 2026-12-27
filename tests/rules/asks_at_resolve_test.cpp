@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/paused_pick.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -80,6 +81,17 @@ QList<ScriptAbility> variants(const QString &api)
     out.append(ScriptAbility::parse(base + QStringLiteral(" | Optional$ True")));
     out.append(ScriptAbility::parse(base + QStringLiteral(" | UnlessCost$ 2")));
     out.append(ScriptAbility::parse(base + QStringLiteral(" | Optional$ True | UnlessCost$ 2")));
+    return out;
+}
+
+/// The support check's reasons for @p link as a sorcery's spell ability (empty: supported).
+QStringList spellReasons(const QString &link)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + link + QLatin1Char('\n');
+    QStringList out;
+    for (const AbilitySupport &a : checkSupport(CardScript::parse(text).faces[0]).abilities) {
+        out.append(a.reasons);
+    }
     return out;
 }
 
@@ -210,5 +222,40 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
         const ScriptAbility link = ScriptAbility::parse(text);
         EXPECT_FALSE(asksAtResolve(link)) << text.toStdString();
         EXPECT_TRUE(voteWaitsFor(link)) << text.toStdString(); // unchanged: the vote still waits (old whitelist)
+    }
+}
+
+/// review-G6: the Discard Mode$ forms the list above leaves out. LookYouChoose and RevealTgtChoose leave the cards to
+/// someone's choice (Forge's DiscardEffect), so they ask at resolve and the vote waits for them; both are supported.
+/// A missing Mode$ and a mode with no reader ask too (discardModeAsks: the safe default), and the support check refuses
+/// both with param:Discard.Mode. Only RevealTgtChoose pauses cleanly behind an earlier link (pausedPick); LookYouChoose
+/// stays manual there.
+TEST(AsksAtResolve, ChosenPicksAskAtResolveDiscardModes)
+{
+    struct Form
+    {
+        const char *link;
+        bool supported;
+        bool paused;
+    };
+    const Form forms[] = {
+        {"Discard | ValidTgts$ Opponent | NumCards$ 1 | Mode$ LookYouChoose", true, false},
+        {"Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose", true, true},
+        {"Discard | Defined$ You | NumCards$ 1", false, false},
+        {"Discard | Defined$ You | NumCards$ 1 | Mode$ NoSuchMode", false, false},
+    };
+    for (const Form &form : forms) {
+        const QString text = QString::fromLatin1(form.link);
+        const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ ") + text);
+        EXPECT_TRUE(asksAtResolve(link)) << form.link;
+        EXPECT_TRUE(voteWaitsFor(link)) << form.link;
+        EXPECT_EQ(pausedPick(link), form.paused) << form.link;
+        const QStringList reasons = spellReasons(text);
+        if (form.supported) {
+            EXPECT_TRUE(reasons.isEmpty()) << form.link << ": " << reasons.join(' ').toStdString();
+        } else {
+            EXPECT_EQ(reasons, QStringList{QStringLiteral("param:Discard.Mode")})
+                << form.link << ": " << reasons.join(' ').toStdString();
+        }
     }
 }
