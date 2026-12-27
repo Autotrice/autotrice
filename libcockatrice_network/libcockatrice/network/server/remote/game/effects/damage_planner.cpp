@@ -857,9 +857,9 @@ planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &lib
             return reason;
         }
         if (const Server_Card *replacer =
-                counters > 0 ? effectsupport::counterBlocker(
-                                   library, serverrules::livePlayers(game),
-                                   effectsupport::CounterPlacement::onCard(hit.victimCard, hit.victim, kind, hit.controller))
+                counters > 0 ? effectsupport::counterBlocker(library, serverrules::livePlayers(game),
+                                                             effectsupport::CounterPlacement::onCard(
+                                                                 hit.victimCard, hit.victim, kind, hit.controller))
                              : nullptr) {
             return QStringLiteral("%1 changes how counters are put; send the damage by hand").arg(nameOf(replacer));
         }

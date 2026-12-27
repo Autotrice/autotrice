@@ -181,7 +181,10 @@ std::string makeDeck(const QStringList &extra = {})
     for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Oddity", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
+    for (const char *name :
+         {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker",
+          "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Oddity", "Test Lifehydra",
+          "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {

@@ -139,8 +139,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Plague Rat", "main");
         deck.addCard("Test Banner", "main");
-        for (const char *name :
-             {"Test Snake", "Test Cure", "Test Oddity", "Test Outcast", "Test Winder", "Test Ram", "Test Guard", "Test Backfire"}) {
+        for (const char *name : {"Test Snake", "Test Cure", "Test Oddity", "Test Outcast", "Test Winder", "Test Ram",
+                                 "Test Guard", "Test Backfire"}) {
             deck.addCard(name, "main");
         }
     }
