@@ -5,6 +5,7 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -1017,4 +1018,24 @@ TEST_F(DelayedTriggerTest, AnOpponentTakesTheSourceWhenItsDelayedTriggerResolves
     ASSERT_EQ(resolve(players[0], offer, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(refusalOf(ges2), QString());
     EXPECT_EQ(efreet->getZone()->getPlayer(), players[1]) << "the opponent gained control of the source";
+}
+
+TEST_F(DelayedTriggerTest, LinkTargetsFallsBackToTheSingleTarget)
+{
+    startGame();
+    EffectPlanContext ctx;
+    EXPECT_TRUE(effectsupport::linkTargets(ctx).isEmpty());
+
+    ctx.targetPlayer = players[1];
+    ctx.targetController = players[1];
+    const QList<EffectTarget> single = effectsupport::linkTargets(ctx);
+    ASSERT_EQ(single.size(), 1);
+    EXPECT_EQ(single[0].player, players[1]);
+    EXPECT_EQ(single[0].card, nullptr);
+    EXPECT_EQ(single[0].controller, players[1]);
+
+    ctx.targets.append({players[0], nullptr, players[0]});
+    const QList<EffectTarget> listed = effectsupport::linkTargets(ctx);
+    ASSERT_EQ(listed.size(), 1);
+    EXPECT_EQ(listed[0].player, players[0]) << "the list wins over the single target";
 }

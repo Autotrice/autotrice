@@ -1,6 +1,7 @@
 #ifndef SERVER_RESOLVE_PAUSE_H
 #define SERVER_RESOLVE_PAUSE_H
 
+#include "effects/late_link.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_prompt.h"
@@ -134,6 +135,8 @@ struct PauseResumeState
     int rollsPlanned = 0;
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
+    /// review-G6-L3: which of the links the plan expands late (by index into links).
+    QList<resolvesegment::LateLink> lateLinks;
 };
 
 struct PausedResolve

@@ -239,15 +239,10 @@ void applyEtbCounters(Server_Game *game,
             game->addEndStepDuty(duty);
         }
     }
-    EffectPlanContext ctx;
-    ctx.game = game;
-    ctx.caster = controller;
-    ctx.library = &library;
-    ctx.spell = card; // carries the X and kicker count the server recorded when it was cast
-    ctx.sourcePermanent = card;
+    // spell carries the X and kicker count the server recorded when it was cast
+    EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, card, &face.svars,
+                                                           serverrules::livePlayers(game));
     ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
-    ctx.svars = &face.svars;
-    ctx.players = serverrules::livePlayers(game);
     // Compleated: the starting loyalty was put on first; 2 fewer for each Phyrexian symbol paid with life (never below
     // 0). A copy or token was not cast, so it keeps all of it; a manual cast says nothing about how it was paid.
     if (face.keywords.contains(QStringLiteral("Compleated"))) {
@@ -519,3 +514,38 @@ void applyBackupCounters(Server_Game *game,
     }
     effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps);
 }
+
+namespace effecthandlers
+{
+
+QList<Server_Card *> createTokens(GameEventStorage &ges,
+                                  Server_Player *owner,
+                                  Server_CardZone *table,
+                                  const rules::TokenAppearance &look,
+                                  const QString &script,
+                                  int count,
+                                  QList<ResolveUndoStep> *undoSteps,
+                                  const QString &pt)
+{
+    QList<Server_Card *> made;
+    if (count <= 0 || !table) {
+        return made;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CreateTokens;
+    step.playerId = owner->getPlayerId();
+    for (int i = 0; i < count; ++i) {
+        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+        Server_Card *token =
+            owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+                                   true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+        made.append(token);
+        step.createdTokenIds.append(token->getId());
+    }
+    if (undoSteps) {
+        undoSteps->append(step);
+    }
+    return made;
+}
+
+} // namespace effecthandlers

@@ -104,6 +104,10 @@ const char *kScripts[][2] = {
     {"askopp", "Name:Test Askopp\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                "DefinedPlayer$ You | Chooser$ Opponent | Shuffle$ True\n"},
+    // review-G1 (#4386): `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
+    {"askother", "Name:Test Askother\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+                 "DefinedPlayer$ You | Chooser$ Player.Other | Shuffle$ True\n"},
     {"fieldsnatch", "Name:Test Fieldsnatch\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
                     "ChangeNum$ 1 | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
@@ -154,8 +158,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck",
-                             "Test Fieldsnatch", "Test Each", "Test Chosen", "Test Chosub", "Test Cantsub"}) {
+    for (const char *name :
+         {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck", "Test Fieldsnatch", "Test Each",
+          "Test Chosen", "Test Chosub", "Test Cantsub", "Test Askother"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -458,6 +463,42 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the shuffle is taken back
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_EQ(libraryIds(players[0]), beforeA) << "the order the shuffle replaced is back";
+}
+
+// review-G1 (#4386): `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
+// searches the caster's library, and only that opponent answers the search.
+TEST_F(ChangezoneChooserPlayerTest, PlayerOtherChooserIsReadLikeOpponent)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Askother", ZoneNames::STACK);
+    const QList<int> beforeA = libraryIds(players[0]);
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    const Event_PromptRequest who = requestOf(asked);
+    ASSERT_EQ(who.prompt().options_size(), 2) << "one option per opponent";
+
+    Command_PromptResponse pick;
+    pick.set_prompt_id(who.prompt().prompt_id());
+    pick.add_option(1); // the second opponent
+    GameEventStorage chosen;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, chosen), Response::RespOk);
+
+    const Event_PromptRequest search = requestOf(chosen);
+    ASSERT_GE(search.prompt().options_size(), 1);
+    Command_PromptResponse take;
+    take.set_prompt_id(search.prompt().prompt_id());
+    take.add_option(0);
+    GameEventStorage notChooser;
+    EXPECT_NE(players[1]->cmdPromptResponse(take, rc, notChooser), Response::RespOk) << "not the other opponent";
+    GameEventStorage done;
+    ASSERT_EQ(players[2]->cmdPromptResponse(take, rc, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(libraryIds(players[0]), beforeA);
 }
 
 // B2: the caster picks two cards from each opponent's library and orders them on top of that library.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// Venture: the support side. The resolve side is game/effects/venture_handler.cpp in the network library.
+// Venture: the support side. The resolve side is game/effects/designation_handler.cpp in the network library.
 //
 // "Venture into the dungeon" takes no parameters beyond `Defined$`: You, or one player the server resolves from the
 // ability's context (a chosen player or a trigger's player; several players stay manual). The dungeons themselves are
@@ -37,7 +37,7 @@ bool singlePlayerForm(const QString &defined)
 
 /// The player forms that always name exactly one player once the trigger or the chain supplies it. Every other form
 /// (every player, the opponents, "the players who ...", a negated remembered form) may name several, which
-/// venture_handler refuses.
+/// designation_handler refuses.
 bool onePlayerForm(const QString &defined)
 {
     if (defined == QLatin1String("ParentTarget")) {
@@ -110,7 +110,7 @@ void registerVentureChecks(EffectRegistry &registry)
         return checkVenture(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkVenture;
-    // #2283: venture_handler needs exactly one player; a form that may name several keeps its reason.
+    // #2283: designation_handler needs exactly one player; a form that may name several keeps its reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) { return onePlayerForm(form); };
     check.definedNamesPlayers = true; // a damaged permanent is no venturing player
     registry.add(QStringLiteral("Venture"), check);

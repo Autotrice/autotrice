@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -751,6 +752,21 @@ TEST_F(T8691Test, UndoingAResolveThatPrunedTheSourcelessEffectPutsItBack)
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(bear->getPhasedOutHeld());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(T8691Test, OnBattlefieldIsFalseForAPhasedOutPermanentAndOffTheTable)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(serverrules::onBattlefield(bear));
+    EXPECT_FALSE(serverrules::onBattlefield(nullptr));
+    bear->setPhasedOut(true);
+    EXPECT_FALSE(serverrules::onBattlefield(bear));
+    bear->setPhasedOut(false);
+    Server_Card *inHand = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    EXPECT_FALSE(serverrules::onBattlefield(inHand));
 }
 
 } // namespace

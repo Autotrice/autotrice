@@ -339,10 +339,13 @@ TEST(T8308S1Support, OtherShapesStayManual)
         line.replace("Exile", destination);
         EXPECT_FALSE(linkReasons(line).isEmpty()) << destination;
     }
-    for (const char *extra : {" | AtRandom$ True", " | Chooser$ Opponent", " | DefinedPlayer$ Opponent",
+    for (const char *extra : {" | AtRandom$ True", " | Chooser$ Opponent", " | DefinedPlayer$ TriggeredPlayer",
                               " | Tapped$ True", " | Shuffle$ True", " | Hidden$ False", " | RememberChanged$ True"}) {
         EXPECT_FALSE(linkReasons(kPickLine + extra).isEmpty()) << extra;
     }
+    // review-G1: every opponent acting is read since t8-942 (Nicol Bolas, Dragon-God); see
+    // zone_opponent_word_gate_test.
+    EXPECT_EQ(linkReasons(kPickLine + QStringLiteral(" | DefinedPlayer$ Opponent")), QStringList());
     QString optional = kPickLine;
     optional.replace(" | Mandatory$ True", "");
     EXPECT_FALSE(linkReasons(optional).isEmpty());

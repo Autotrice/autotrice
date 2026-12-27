@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
 // LosesGame, WinsGame, GameDrawn (a notice only, like the two before it), SetLife, Poison and ExchangeLife: the support
-// side. The resolve side is game/effects/life_end_handler.cpp in the network library.
+// side. The resolve side is game/effects/game_end_handler.cpp (game end, Poison) and game/effects/life_handler.cpp
+// (SetLife, ExchangeLife) in the network library.
 //
 // All four act on players: `Defined$` (You when absent) or a player `ValidTgts$`. LosesGame and WinsGame never end the
 // game themselves; the handler only posts a notice and offers a concede. SetLife needs `LifeAmount$` and Poison `Num$`,

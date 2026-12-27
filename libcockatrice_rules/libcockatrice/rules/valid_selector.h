@@ -75,6 +75,9 @@ struct BoardSummary
  */
 struct CardFacts
 {
+    /// The server card these facts were read from (0 when unknown): a recorded snapshot is matched to a live card
+    /// by it (`Creature.TriggeredAttackers`).
+    quintptr identity = 0;
     bool typesKnown = false;
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
@@ -929,6 +932,9 @@ struct CardFacts
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
     int sourceControllerId = -1;
+    /// The player who holds the card: its controller on the battlefield, its owner in any other zone (Forge reads a
+    /// card's controller as its owner there). -1 when not read; `sharesControllerWith Imprinted` counts compare it.
+    int holderId = -1;
     /// Compared by the undo snapshots (#3313): defaulted, so no field can be forgotten. The shared facts compare by
     /// address, which can only call equal facts different.
     bool operator==(const CardFacts &) const = default;
