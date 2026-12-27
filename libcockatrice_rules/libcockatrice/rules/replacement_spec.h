@@ -192,6 +192,12 @@ struct ReplacementSpec
         /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ LoseLife |
         /// LifeAmount$ N | Count$YourLifeTotal>` (Lich): as the card enters, its controller loses that much life.
         EnterLoseLifeLine,
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | Layer$ Control | ReplaceWith$ <SVar:
+        /// DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent>` then `DB$ ChangeZone | Defined$ ReplacedCard |
+        /// GainControl$ ChosenPlayer` (Abby, Xantcha, Captive Audience): the controller picks an opponent and the
+        /// permanent enters under that player's control. The enter plan asks and the permanent spell path moves it onto
+        /// that player's battlefield; any other route refuses.
+        EnterUnderChosenControl,
         /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
         /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
         /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
@@ -1369,11 +1375,11 @@ struct ReplacementSpec
                kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == SelfRegeneration ||
                kind == EnchantedDestroySacrificeLine || kind == DamageRedirectLine || kind == DamageBodyLine ||
                kind == MoveBodyLine || kind == EnterDayTimeLine || kind == EnterLoseLifeLine ||
-               kind == LoseManaConvertLine || kind == ManaProduceLine || kind == GameLossShieldLine ||
-               kind == GameWinShieldLine || kind == LifeReducedLine || kind == EnterPromptLine ||
-               kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine ||
-               kind == RepeatEventLine || kind == CascadeLandLine || kind == LearnReturnLine ||
-               kind == EffectEnterCopyLine;
+               kind == EnterUnderChosenControl || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == GameWinShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine || kind == ConniveDrawLine || kind == CopySpellAmountLine ||
+               kind == ScryAmountLine || kind == RepeatEventLine || kind == CascadeLandLine ||
+               kind == LearnReturnLine || kind == EffectEnterCopyLine;
     }
     [[nodiscard]] QString reason() const
     {

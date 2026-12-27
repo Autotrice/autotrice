@@ -5102,6 +5102,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     attachNestedFacts(library, facts, card, source, youControl);
     fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
+    if (zone && zone->getPlayer()) {
+        facts.holderId = zone->getPlayer()->getPlayerId(); // controller on the battlefield, owner elsewhere
+    }
     return facts;
 }
 
@@ -6777,6 +6780,39 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
         }
         invalidateActiveEvalCache(game);
     }
+}
+
+void noteTargetVanished(Server_Game *game,
+                        Server_Card *spell,
+                        Server_ArrowTarget *target,
+                        const Server_CardZone *leftZone)
+{
+    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
+    VanishedTarget gone;
+    if (qobject_cast<Server_Player *>(target)) {
+        gone.player = true;
+        gone.known = true;
+    } else if (const auto *card = qobject_cast<Server_Card *>(target)) {
+        const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
+                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                      : nullptr;
+        const Server_CardZone *zone = card->getZone() ? card->getZone() : leftZone;
+        const Server_CardZone *spellZone = spell->getZone();
+        if (library && zone && zone->getPlayer() && spellZone && spellZone->getPlayer()) {
+            const bool youControl = zone->getPlayer() == spellZone->getPlayer();
+            gone.facts = factsOf(*library, card, youControl);
+            if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                gone.facts.ownerKnown = true; // every other zone belongs to its owner
+                gone.facts.youOwn = youControl;
+            }
+            gone.zone = zone->getName();
+            gone.controllerId = zone->getPlayer()->getPlayerId();
+            gone.known = true;
+        }
+    }
+    QList<VanishedTarget> all = spell->getVanishedFacts();
+    all.append(gone);
+    spell->setVanishedFacts(all);
 }
 
 } // namespace serverrules

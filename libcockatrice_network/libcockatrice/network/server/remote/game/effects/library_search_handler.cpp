@@ -16,6 +16,7 @@
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_enter_event.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -234,6 +235,12 @@ public:
             const QString origin = from->getName();
             int pickedId = cardId; // the card's id where it ends up: a move may give it a new one
             if (mode != SearchMode::Remember) {
+                // An "enters under the control of an opponent of your choice" card can't be put onto a battlefield by
+                // a search: refuse before it moves rather than leave it under the searcher.
+                if (to->getName() == QLatin1String(ZoneNames::TABLE) &&
+                    EnterBatch::refuseUnhonourableHandEntry(game, receiver, card, ges)) {
+                    continue;
+                }
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id
                 move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? pos : cardId);

@@ -53,7 +53,7 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
                 if (a->getTargetItem() == card && a->getStartCard() != card && a->getStartCard() &&
                     a->countsWhenTargetLeaves() && a->getStartCard()->getZone() &&
                     a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                    a->getStartCard()->setVanishedTargets(a->getStartCard()->getVanishedTargets() + 1);
+                    serverrules::noteTargetVanished(game, a->getStartCard(), a->getTargetItem());
                 }
             }
         }

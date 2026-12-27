@@ -98,6 +98,10 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
             }
             // A card in a graveyard is always its plain printed self; it only needs a script to be copied.
             const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
+            if (EnterBatch::entersUnderChosenControl(library, card)) {
+                blocked = true;
+                continue;
+            }
             const bool copyable = grave ? (!card->getFaceDown() && card->getCopyOf().isEmpty() && graveFace &&
                                            graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
                                         : effecthandlers::copyBlockReason(library, card).isEmpty();
