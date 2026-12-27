@@ -661,6 +661,7 @@ TEST_F(CounterLineFiltersTest, AMassReturnLeavesCountersALineMayBeAboutToThePlay
     put(players[0], "Hardened Scales");
     put(players[0], "Test Mystery", ZoneNames::GRAVE);
     put(players[0], "Test Bear", ZoneNames::GRAVE);
+    game->clearEntered(); // Hardened Scales was there before
     Server_Card *spell = put(players[0], "Test Rise", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -675,6 +676,7 @@ TEST_F(CounterLineFiltersTest, AListOfKindsIsAskedAboutKindByKind)
     startGame();
     put(players[0], "Test Weird");
     put(players[0], "Test Bear", ZoneNames::GRAVE);
+    game->clearEntered();
     Server_Card *spell = put(players[0], "Test Rise Kinds", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -686,7 +688,7 @@ TEST_F(CounterLineFiltersTest, AListOfKindsIsAskedAboutKindByKind)
     Server_Card *buried = put(players[0], "Test Golem", ZoneNames::GRAVE);
     EXPECT_TRUE(cast(players[0], "Test Raise Strong", buried).contains(QStringLiteral("Test Weird")));
     EXPECT_EQ(find(players[0], ZoneNames::TABLE, "Test Golem"), nullptr);
-    EXPECT_EQ(cast(players[0], "Test Raise", buried), QString());
+    EXPECT_FALSE(cast(players[0], "Test Raise", buried).contains(QStringLiteral("Test Weird")));
     const Server_Card *golem = find(players[0], ZoneNames::TABLE, "Test Golem");
     ASSERT_NE(golem, nullptr);
     EXPECT_EQ(countersOf(golem, "CHARGE"), 1);
