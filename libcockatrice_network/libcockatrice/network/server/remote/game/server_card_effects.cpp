@@ -1209,9 +1209,8 @@ rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLi
 /// it can't be paid): a face-down object, whose hidden face is not read (CR 708.2a), a copy made without one, a face
 /// with no `ManaCost:`. Nothing when the card is gone or its cost can't be read. A card an earlier link of the resolve
 /// puts onto the battlefield is read as what it will be there (@p planned): a Clone has the copied creature's cost.
-std::optional<rules::ManaCost> manaCostToPrice(const rules::CardScriptLibrary &library,
-                                               const Server_Card *card,
-                                               const RememberedCards *planned)
+std::optional<rules::ManaCost>
+manaCostToPrice(const rules::CardScriptLibrary &library, const Server_Card *card, const RememberedCards *planned)
 {
     if (!card) {
         return std::nullopt;
@@ -4629,24 +4628,55 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         return Drawn::Unknown;
     }
     const rules::CardFace &face = choice.script->faces[choice.face];
-    rules::ScriptAbility first;
     Server_Card *sourcePermanent = nullptr;
+    // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
+    const auto chainLegality = [&](const rules::ScriptAbility &first) -> Drawn {
+        bool anyLegal = false;
+        bool allIllegal = false;
+        bool sawTargeted = false;
+        rules::ScriptAbility link = first;
+        for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+            if (link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice")) {
+                return Drawn::Unknown;
+            }
+            if (link.has(QStringLiteral("ValidTgts"))) {
+                const QStringList otherZones = targetZonesOf(link);
+                Server_Arrow probe(-1, startCard, target, color(), 0, 0);
+                Target read;
+                QString reason;
+                const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe, read,
+                                                     otherZones, reason, hasComputableX(face.svars));
+                allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
+                anyLegal = anyLegal || legality == Legality::Legal;
+                sawTargeted = true;
+            }
+            const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+            if (sub.isEmpty() || !face.svars.contains(sub)) {
+                break;
+            }
+            link = rules::ScriptAbility::parse(face.svars.value(sub));
+        }
+        if (!sawTargeted) {
+            return Drawn::Unknown;
+        }
+        return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
+    };
     if (startCard->isOfferedAbility()) {
+        rules::ScriptAbility first;
         if (!rules::AttachSpec::activatedAbility(face, startCard->getOfferedAbility(), first) ||
             first.kind != QLatin1String("AB")) {
             return Drawn::Unknown;
         }
         sourcePermanent = startCard->getOfferedTriggerSource();
-    } else {
-        int spell = -1;
-        for (int i = 0; i < face.abilities.size(); ++i) {
-            if (face.abilities[i].kind == QLatin1String("SP")) {
-                if (spell != -1) {
-                    return Drawn::Unknown; // several modes
-                }
-                spell = i;
-            }
+        return chainLegality(first);
+    }
+    const auto lineLegality = [&](bool cleave) -> Drawn {
+        bool multiple = false;
+        const int spell = rules::spellAbilityIndexForCast(face, cleave, &multiple);
+        if (multiple || (spell < 0 && cleave)) {
+            return Drawn::Unknown; // several modes
         }
+        rules::ScriptAbility first;
         if (spell == -1) {
             // An Aura spell targets what its `K:Enchant:<restriction>` keyword says (303.4a).
             QString restriction;
@@ -4665,37 +4695,29 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
         } else {
             first = face.abilities[spell];
         }
+        return chainLegality(first);
+    };
+    if (rules::spellAbilityIndexForCast(face, true) < 0) {
+        return lineLegality(false);
     }
-    // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
-    bool anyLegal = false;
-    bool allIllegal = false;
-    bool sawTargeted = false;
-    rules::ScriptAbility link = first;
-    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
-        if (link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice")) {
-            return Drawn::Unknown;
-        }
-        if (link.has(QStringLiteral("ValidTgts"))) {
-            const QStringList otherZones = targetZonesOf(link);
-            Server_Arrow probe(-1, startCard, target, color(), 0, 0);
-            Target read;
-            QString reason;
-            const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe, read,
-                                                 otherZones, reason, hasComputableX(face.svars));
-            allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
-            anyLegal = anyLegal || legality == Legality::Legal;
-            sawTargeted = true;
-        }
-        const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
-        if (sub.isEmpty() || !face.svars.contains(sub)) {
-            break;
-        }
-        link = rules::ScriptAbility::parse(face.svars.value(sub));
+    if (startCard->isCleaveCast()) {
+        return lineLegality(true);
     }
-    if (!sawTargeted) {
+    if (startCard->getAltCostPaid() < 0) {
+        // Unpaid: the normal line is the fallback. Only a target that is legal for the normal line is stored as
+        // Legal; a target legal only on the cleave line stays Unknown until the payment rejudges the arrows.
+        const Drawn normal = lineLegality(false);
+        if (normal == Drawn::Legal) {
+            return Drawn::Legal;
+        }
+        const Drawn cleave = lineLegality(true);
+        if (normal == Drawn::Illegal && cleave == Drawn::Illegal) {
+            return Drawn::Illegal;
+        }
         return Drawn::Unknown;
     }
-    return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
+    // A payment was recorded for the normal cost or another alternative cost: the normal line runs.
+    return lineLegality(false);
 }
 
 void snapshotArrowsOf(Server_Game *game, const Server_Card *card, QList<ResolveArrowSnapshot> &out)
@@ -5980,6 +6002,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     rules::LateUnless judgedLate = rules::LateUnless::No;
     if (link.has(QStringLiteral("UnlessCost")) &&
         (!state.lateUnlessAllowed || rules::UnlessSpec::parse(link, &linkSvars).pricesEarlierCard ||
+         rules::UnlessSpec::parse(link, &linkSvars).readsEarlierMemory ||
          std::any_of(chain.cbegin(), chain.cend(),
                      [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); }))) {
         // t8-796c: the late step only runs a link the chain walk already judged (a RepeatEach pass body reads the SVar
@@ -8604,16 +8627,18 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
         std::optional<resolvesegment::LateLink::Why> toRunLate;
-        const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                                unless.payer != rules::UnlessSpec::Payer::Targeted &&
-                                (unless.readsChosenNumber || unless.pricesEarlierCard) && state.lateUnlessAllowed;
+        const bool lateUnless =
+            run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+            (unless.payer != rules::UnlessSpec::Payer::Targeted || unless.readsEarlierMemory) &&
+            (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) &&
+            state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
             // when it reaches this link. The link stays whole, recorded as late; the plan asks the payer then.
             toRunLate = unlessPerPass ? resolvesegment::LateLink::Why::UnlessPerPass
                                       : resolvesegment::LateLink::Why::UnlessReadsPick;
         } else if (run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-                   unless.payer != rules::UnlessSpec::Payer::Targeted) {
+                   (unless.payer != rules::UnlessSpec::Payer::Targeted || state.lateTargetedPayer)) {
             // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
             // happens only if they do). A payer who has left the game never pays.
             toRun = rules::UnlessSpec::stripped(link);
@@ -8621,6 +8646,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (unless.payer == rules::UnlessSpec::Payer::Triggering) {
                 singlePayer =
                     card->getOfferedEventPlayer() >= 0 ? findLivePlayer(game, card->getOfferedEventPlayer()) : nullptr;
+            } else if (unless.payer == rules::UnlessSpec::Payer::Targeted) {
+                singlePayer = state.lateTargetedPayer;
             }
             QList<Server_Player *> payers;
             if (unless.payer == rules::UnlessSpec::Payer::Any || unless.payer == rules::UnlessSpec::Payer::Defined) {
@@ -8690,6 +8717,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
                 unlessContext.players = players;
                 unlessContext.plannedAscend = spellAscends;
+                if (unless.payer == rules::UnlessSpec::Payer::Targeted) {
+                    unlessContext.targetCard = state.lateTargetedTargetCard;
+                    unlessContext.targetController = state.lateTargetedTargetController;
+                    unlessContext.targetPlayer = state.lateTargetedTargetPlayer;
+                }
                 rules::Cost owedCost;
                 QString costText;
                 bool owedFree = false;
@@ -9037,9 +9069,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 spec.kind = PromptSpec::UnlessPay;
                 spec.responderId = payer->getPlayerId();
                 spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
-                spec.text = unless.switched
-                                ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                if (link.api == QLatin1String("Counter") &&
+                    (state.lateTargetedTargetCard || state.lateTargetedTargetPlayer)) {
+                    // A late counter-unless names the spell whose controller is asked (not the card doing the countering).
+                    const QString what = state.lateTargetedTargetCard
+                                             ? nameOf(state.lateTargetedTargetCard)
+                                             : state.lateTargetedTargetPlayer->getPlayerName();
+                    spec.text =
+                        unless.switched
+                            ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
+                            : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
+                } else {
+                    spec.text = unless.switched
+                                    ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                    : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                }
                 spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                 {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                 if (askedBefore) {
@@ -9840,14 +9884,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             delayedPlayers = card->getRememberedPlayers();
             castRemembersPlayers = true;
         }
-        int spell = -1;
-        for (int i = 0; i < face.abilities.size(); ++i) {
-            if (face.abilities[i].kind == QLatin1String("SP")) {
-                if (spell != -1) {
-                    return QStringLiteral("this spell has several modes; resolve it by hand");
-                }
-                spell = i;
-            }
+        bool multipleSpells = false;
+        const bool cleaveCast = card->isCleaveCast() && rules::spellAbilityIndexForCast(face, true) >= 0;
+        const int spell = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
+        if (multipleSpells) {
+            return QStringLiteral("this spell has several modes; resolve it by hand");
         }
         if (cursor && cursor->castProbe && (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
             return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
@@ -11503,6 +11544,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
             continue;
         }
+        if (unless.readsEarlierMemory) {
+            continue; // planned late as a marker, once the earlier links have produced the remembered value
+        }
         supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
         QList<Target> found = linkTargets.value(index);
         if (found.isEmpty() && !withUnless.has(QStringLiteral("ValidTgts"))) {
@@ -12409,7 +12453,7 @@ QString runResolveSegment(SegmentContext &seg,
         QSet<const Server_Card *> plannedDiscarded;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
-        QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
+        QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
         QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
@@ -12938,6 +12982,26 @@ QString runResolveSegment(SegmentContext &seg,
                 seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
             lateState.lateUnlessAllowed = false;
             lateState.noFollowSubs = true;
+            if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer ==
+                rules::UnlessSpec::Payer::Targeted) {
+                QList<Target> found = linkTargets.value(linkIndex);
+                if (found.isEmpty() && !lateLink.has(QStringLiteral("ValidTgts"))) {
+                    found = latestTargets;
+                }
+                if (found.size() == 1) {
+                    const Target &paidFor = found.first();
+                    lateState.lateTargetedPayer =
+                        paidFor.card ? paidFor.controller : (paidFor.player ? paidFor.player : paidFor.controller);
+                    if (!lateState.lateTargetedPayer) {
+                        return QStringLiteral("can't tell who may pay for this effect; resolve it by hand");
+                    }
+                    lateState.lateTargetedTargetCard = paidFor.card;
+                    lateState.lateTargetedTargetController = paidFor.controller;
+                    lateState.lateTargetedTargetPlayer = paidFor.player;
+                } else if (found.size() > 1) {
+                    return QStringLiteral("each target's controller may pay for this effect; resolve it by hand");
+                }
+            }
             linkexpand::expandLink(lateState, lateLink, 0);
             linkexpand::commitLate(seg, lateState);
             if (lateState.halted) {
@@ -18069,16 +18133,14 @@ static bool targetedLinks(const rules::CardFace &face,
                           Response_ValidTargets::Status &status,
                           QString &reason)
 {
-    int spellIdx = -1;
-    for (int i = 0; i < face.abilities.size(); ++i) {
-        if (face.abilities[i].kind == QLatin1String("SP")) {
-            if (spellIdx != -1) {
-                status = Response_ValidTargets::UNSUPPORTED;
-                reason = QStringLiteral("this spell has several modes");
-                return false;
-            }
-            spellIdx = i;
-        }
+    bool multipleSpells = false;
+    const bool hasCleaveLine = rules::spellAbilityIndexForCast(face, true) >= 0;
+    const bool cleaveCast = spell && hasCleaveLine && (spell->isCleaveCast() || spell->getAltCostPaid() < 0);
+    const int spellIdx = rules::spellAbilityIndexForCast(face, cleaveCast, &multipleSpells);
+    if (multipleSpells) {
+        status = Response_ValidTargets::UNSUPPORTED;
+        reason = QStringLiteral("this spell has several modes");
+        return false;
     }
     status = Response_ValidTargets::NO_TARGETS;
     if (spellIdx == -1) {

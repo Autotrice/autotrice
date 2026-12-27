@@ -564,8 +564,9 @@ namespace
 /// MANA-SPENT-TRIGGER (CR 106.6, 603.2, 605.1a): a spell paid with mana its source tagged with `TriggersWhenSpent$`
 /// raises that source's SpellCast line once per mana spent, controlled by the caster, when the line's `ValidCard$` and
 /// `ValidActivatingPlayer$` accept the spell. The offer is a granted-trigger token named for the source (the face
-/// holding the SVars). Only mana tapped for this very payment is counted (low > 0); mana floated earlier, and a
-/// payment made by hand, tag nothing.
+/// holding the SVars). A source is counted only when it is certain its tagged mana was spent (low > 0): mana tapped for
+/// this payment, or floating mana that was all spent. A mixed pool that can't tell which mana went, and a payment made
+/// by hand, offer nothing.
 void offerSpentManaTriggers(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const QList<TriggerEvent> &events,

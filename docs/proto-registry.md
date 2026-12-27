@@ -10,6 +10,7 @@ Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-
 
 | Extendee / enum | Numbers | Messages |
 |---|---|---|
+| `Response.ResponseCode` | 40 | `RespAccountHasNoEmail` |
 | `extend GameCommand` | 1206 | `Command_SetPlayerOrder` |
 | | 1300 | `Command_SetDesignation` |
 | | 1301 | `Command_ResolveCard` |

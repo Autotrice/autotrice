@@ -202,7 +202,10 @@ MemoryUse compute(const CardFace &face)
                     }
                 }
                 const ScriptAbility entering = ScriptAbility::parse(face.svars.value(kparts.value(2).trimmed()));
-                if (!keywordOk || kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty()) {
+                probing = true;
+                const bool manual = kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty();
+                probing = false;
+                if (!keywordOk || manual) {
                     use.writerUnsupported = true;
                 }
                 continue;
