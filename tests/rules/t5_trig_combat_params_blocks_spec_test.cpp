@@ -95,7 +95,7 @@ TEST(TrainT5bTrigCombatParamsBlocks, UnreadableValuesStayManual)
     EXPECT_EQ(
         specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Creature | Execute$ X").unsupported,
         QStringList{"trigger-param:AttackerUnblocked.ValidDefender"});
-    // A life compare needs an SVar the offer cannot measure.
+    // A life compare stays manual: the AttackerUnblocked offer never reads the defender's life (it would never fire).
     EXPECT_EQ(specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Opponent.lifeGTX | Execute$ X")
                   .unsupported,
               QStringList{"trigger-param:AttackerUnblocked.ValidDefender"});

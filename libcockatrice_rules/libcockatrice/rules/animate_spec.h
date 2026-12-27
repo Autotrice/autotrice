@@ -202,6 +202,10 @@ struct AnimateSpec
     /// ValidPlayer$ Opponent | Layer$ CantHappen` (The Book of Exalted Deeds): while the permanent stays on the
     /// battlefield its controller can't lose the game and their opponents can't win it.
     bool grantsCantLoseShield = false;
+    /// A `Replacements$` `Event$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | IsCombat$ True |
+    /// Prevent$ True | ReplaceWith$ <chain>` line (Sokrates): the SVar names, held by the buff (EndOfTurnBuff::
+    /// addDamageLines) and offered as the permanent's own DamageDone body line until the buff ends.
+    QStringList damageDrawReplacements;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,

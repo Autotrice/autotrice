@@ -11,6 +11,7 @@
 #include "../keyword_grant.h"
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
+#include "../play_permission_static.h"
 #include "../pt_static.h"
 #include "../script_support.h"
 #include "../static_condition.h"
@@ -227,6 +228,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
     // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
     const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability, face.svars);
+    // PLOT-ZONE: `AffectedZone$ Library | AddKeyword$ Plot:CardManaCost` is read by the plot special action.
+    const LibraryPlotGrant libraryPlot = LibraryPlotGrant::parse(ability);
+    if (libraryPlot.present && !libraryPlot.isSupported()) {
+        reasons.append(libraryPlot.reasons);
+    }
     if (zoneGrant.present && !zoneGrant.supported()) {
         for (const QString &why : zoneGrant.unsupported) {
             if (why.startsWith(QLatin1String("zone-keyword:"))) {
@@ -608,7 +614,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("AddKeyword")) {
             // A refused grant: grant.unsupported or the other keys say why. A grant the keyword reader took is
             // read even when a P/T reader on the same line defines the card's own P/T.
-            genericAddKeyword = !grant.supported();
+            genericAddKeyword = !grant.supported() && !libraryPlot.isSupported();
         } else if (key == QLatin1String("AffectedZone")) {
             // ZONE-CLAIM: this reason names only the zones no reader on the line walks. A reader that owns a zone is
             // judged by its own reasons (an unread keyword, a parameter it cannot take), so it claims its zone even
@@ -641,6 +647,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness"));
                 if (!ptKeys && (color.present || hasAddColor) && zones.names(QStringLiteral("Battlefield"))) {
                     everyZone = true;
+                }
+                if (libraryPlot.isSupported()) {
+                    claimed.insert(QStringLiteral("Library"));
                 }
                 if (zones.all) {
                     // `All` is read by the cross-zone type reader and the colour walk, and a keyword grant is

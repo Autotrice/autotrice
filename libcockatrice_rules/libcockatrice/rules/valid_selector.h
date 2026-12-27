@@ -75,6 +75,9 @@ struct BoardSummary
  */
 struct CardFacts
 {
+    /// The server card these facts were read from (0 when unknown): a recorded snapshot is matched to a live card
+    /// by it (`Creature.TriggeredAttackers`).
+    quintptr identity = 0;
     bool typesKnown = false;
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
@@ -88,12 +91,12 @@ struct CardFacts
     /// the selector. -1 means that player is not known there, so the property answers Unknown, never No.
     struct OwnedByIds
     {
-        int chosen = -1;            ///< the player an earlier ChoosePlayer picked
-        int targeted = -1;          ///< the effect's targeted player
-        int parentTarget = -1;      ///< the player an earlier link targeted
-        int triggered = -1;         ///< the offered trigger's event player
-        int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
-        int triggeredDefender = -1; ///< the player an attacker is attacking
+        int chosen = -1;             ///< the player an earlier ChoosePlayer picked
+        int targeted = -1;           ///< the effect's targeted player
+        int parentTarget = -1;       ///< the player an earlier link targeted
+        int triggered = -1;          ///< the offered trigger's event player
+        int triggeredTarget = -1;    ///< the player a DamageDone trigger's damage went to
+        int triggeredDefender = -1;  ///< the player an attacker is attacking
         int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
         /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
         /// players of the trigger that spawned a reflexive trigger (-1 outside one).
@@ -424,6 +427,9 @@ struct CardFacts
     /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
     bool warpedKnown = false;
     bool warped = false;
+    /// KW-WEBSLINGING: `webSlinged`: the spell was cast for its web-slinging cost; known as evokedKnown is.
+    bool webSlingedKnown = false;
+    bool webSlinged = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -853,6 +859,9 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// `sharesCreatureTypeWith Commander` (CR 205.3m, 903.3): the creature types of the creature cards that are the
+    /// judging player's commanders, any shared subtype counting. Unknown unless a SpellCast event supplies it.
+    CreatureTypeRef commanderTypeRef;
     /// Q1b: one reference set for the shares-<Attr> properties (`sharesCardTypeWith Remembered`, ...): the names
     /// and types of the cards the reference holds. Both stay unknown when the resolve did not supply it, so the
     /// property answers Unknown rather than matching everything.

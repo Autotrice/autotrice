@@ -1032,7 +1032,7 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         if (spec.enterPrompt.choosePlayer) {
             // The same pick `K:ETBReplacement` asks: the opponents (or everyone) answer to the controller.
             out.playerChoice = true;
-            out.opponentsOnly = out.link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player.Opponent");
+            out.opponentsOnly = PlayerSpec::parse(out.link.param(QStringLiteral("Choices"))).isOpponentsOnly();
         }
         out.branchSvars = spec.enterPrompt.choices;
         out.coinFlip = spec.enterPrompt.coinFlip;

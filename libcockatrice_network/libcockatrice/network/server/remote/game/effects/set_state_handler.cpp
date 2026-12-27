@@ -23,6 +23,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "replacement_body.h"
 
 #include <QRegularExpression>
 #include <array>
@@ -30,9 +31,11 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -664,8 +667,9 @@ public:
             return planUnlockDoor(link, ctx, out);
         }
         rules::SetStateSpec spec;
-        const bool parsed = rules::SetStateSpec::parseAbility(nullptr, link, spec);
-        // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it.
+        // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it. That holds
+        // for a Branch arm link's own gate too (t8-1006 hidden keys, measured by the plan loop: Primal Amulet).
+        const bool parsed = rules::SetStateSpec::parseAbility(nullptr, rules::BranchPlan::withoutArmGate(link), spec);
         spec.reasons.removeAll(QStringLiteral("condition:CheckSVar"));
         if (parsed && spec.mode == rules::SetStateSpec::Meld) {
             return planMeld(link, spec, ctx, out);
@@ -892,6 +896,38 @@ public:
                 return QStringLiteral("%1 has no other face to turn to; do it by hand").arg(nameOf(card));
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
+            if (!flip) {
+                // t8-1052: the face it turns to may hold `Event$ Transform | ValidCard$ Card.Self | ReplaceWith$
+                // <body>` (CR 614.1: the body runs as the permanent transforms, an emblem or a chosen player). It runs
+                // after the turn and undoes with it.
+                int current = layout.faceNames.indexOf(card->getActiveFace());
+                if (current < 0) {
+                    current = qMax(0, int(layout.faceNames.indexOf(card->getName())));
+                }
+                const int to = lookup.script->faceIndex(layout.faceNames.value(1 - current));
+                auto *player = qobject_cast<Server_Player *>(controller);
+                if (to >= 0 && to < lookup.script->faces.size() && player) {
+                    const rules::CardFace &toFace = lookup.script->faces.at(to);
+                    for (const rules::ScriptAbility &line : toFace.replacements) {
+                        if (line.api != QLatin1String("Transform")) {
+                            continue;
+                        }
+                        const rules::ReplacementSpec lineSpec = rules::ReplacementSpec::parse(toFace, line);
+                        if (!(lineSpec.events & rules::ReplacementSpec::TransformEvent) || !lineSpec.runChain ||
+                            !lineSpec.bodySupported(toFace)) {
+                            continue;
+                        }
+                        effecthandlers::ReplacementBodyRequest request{ctx, card, player, player, toFace, lineSpec};
+                        request.enforceAllowList = false; // bodySupported was checked just above
+                        QList<std::shared_ptr<PlannedEffect>> body;
+                        if (const QString why = effecthandlers::planReplacementBody(request, body); !why.isEmpty()) {
+                            planned.clear();
+                            return why;
+                        }
+                        planned.append(body);
+                    }
+                }
+            }
             return {};
         };
         for (const EffectTarget &subject : subjects) {
@@ -1385,8 +1421,8 @@ private:
                 return refuse(QStringLiteral("%1 is not a %2; meld by hand").arg(otherName, secondaryType));
             }
         }
-        const auto isTrue = [&](const char *param) {
-            return link.param(QLatin1String(param)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        const auto isTrue = [&link](const char *key) {
+            return link.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
         };
         out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName,
                                                         isTrue("Tapped"), isTrue("Attacking")));

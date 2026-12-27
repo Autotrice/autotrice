@@ -57,6 +57,18 @@ struct ScriptAbility
     [[nodiscard]] bool has(const QString &key) const;
     [[nodiscard]] QString param(const QString &key, const QString &fallback = {}) const;
 
+    /// A True/False parameter: true only when the trimmed value is `True` (exact case unless `cs` says otherwise).
+    [[nodiscard]] bool flag(const QString &key, Qt::CaseSensitivity cs = Qt::CaseSensitive) const;
+
+    /// For support checks: Absent (no key), True, or Other (present and not `True`, which the check refuses).
+    enum class FlagState
+    {
+        Absent,
+        True,
+        Other
+    };
+    [[nodiscard]] FlagState flagState(const QString &key, Qt::CaseSensitivity cs = Qt::CaseSensitive) const;
+
     /// Parses `SP$ Draw | NumCards$ 2`. Returns an ability with an empty kind when the text is
     /// not in that form (a plain SVar such as `Count$Valid Creature.YouCtrl` is not).
     static ScriptAbility parse(const QString &text);
