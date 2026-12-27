@@ -160,6 +160,7 @@ public:
     int effectDamageSourceController;
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; ///< the most one damage hit (one source) puts on a creature in this plan
+    QSet<Server_Card *> plannedDeathtouch;     ///< creatures the plan damaged from a source with deathtouch (CR 702.2b)
     QMap<Server_Card *, int> plannedPrevented; ///< REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; ///< the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       ///< F2-7: +1/+1 counters lost to prevented damage in this plan

@@ -97,6 +97,8 @@ const char *kScripts[][2] = {
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"venom", "Name:Test Venom\nManaCost:1 B\nTypes:Instant\nK:Wither\nK:Deathtouch\n"
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
+    {"leech", "Name:Test Leech\nManaCost:B\nTypes:Instant\nK:Lifelink\n"
+              "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"swarm", "Name:Test Swarm\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Creature\n"},
     {"plague", "Name:Test Plague\nManaCost:2 B\nTypes:Sorcery\n"
@@ -149,8 +151,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Ram", "Test Elf", "Test Blast", "Test Spray", "Test Venom",
-                             "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall", "Test Cure",
-                             "Test Balm", "Test Shell", "Test Reflector", "Test Martyrdom"}) {
+                             "Test Leech", "Test Swarm", "Test Plague", "Test Doubler", "Test Guard", "Test Mirrorwall",
+                             "Test Cure", "Test Balm", "Test Shell", "Test Reflector", "Test Martyrdom"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -271,6 +273,17 @@ protected:
     static int countersOf(const Server_Card *card, const char *kind)
     {
         return card->getCounter(card->counterIdForType(QString::fromLatin1(kind)));
+    }
+
+    static int countNamed(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            if (card->getName() == name) {
+                ++n;
+            }
+        }
+        return n;
     }
 
     static int poisonOf(Server_Player *player)
@@ -418,10 +431,21 @@ TEST_F(T8_543Test, OtherDamageKeywordsAreStillRefused)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
     ASSERT_NE(bear, nullptr);
-    const QString refusal = castAndResolve("Test Venom", bear);
-    EXPECT_TRUE(refusal.contains("Deathtouch")) << refusal.toStdString();
+    const QString refusal = castAndResolve("Test Leech", bear);
+    EXPECT_TRUE(refusal.contains("Lifelink")) << refusal.toStdString();
     EXPECT_EQ(countersOf(bear, "M1M1"), 0);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(T8_543Test, DeathtouchWithWitherIsLethalButPutsCounters)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE, "3/3");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(castAndResolve("Test Venom", bear), QString());
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
 TEST_F(T8_543Test, EachDamageFromAnInfectCreatureToACreatureIsMinusCounters)

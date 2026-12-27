@@ -101,6 +101,19 @@ const char *kScripts[][2] = {
     {"spark",
      "Name:Test Spark\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
      "| ExcessSVar$ Excess | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"sparkany",
+     "Name:Test Spark Any\nManaCost:1 R\nTypes:Sorcery\n"
+     "A:SP$ DealDamage | ValidTgts$ Creature,Planeswalker,Battle | NumDmg$ 7 | ExcessSVar$ Excess "
+     "| SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"basilisk", "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:3/6\nK:Deathtouch\n"},
+    {"sourcedspark",
+     "Name:Test Sourced Spark\nManaCost:1 R\nTypes:Sorcery\n"
+     "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDamage\n"
+     "SVar:DBDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 3 | DamageSource$ ParentTarget "
+     "| ExcessSVar$ Excess | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Tester\nLoyalty:4\n"},
+    {"siege", "Name:Test Siege\nManaCost:3 R\nTypes:Battle Siege\nDefense:5\n"},
     {"spill", "Name:Test Spill\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
               "| ExcessDamage$ TargetedController\n"},
     {"clash", "Name:Test Clash\nManaCost:1 G\nTypes:Sorcery\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 "
@@ -177,7 +190,8 @@ std::string makeDeck()
           "Test Phyrex",     "Test Banner",   "Test Spark",     "Test Spill",     "Test Clash",     "Test Phantom",
           "Test Barrage",    "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",    "Test Brancher",
           "Test Torture",    "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
-          "Test Battleward", "Test Fury",     "Test Hydra"}) {
+          "Test Battleward", "Test Fury",     "Test Hydra",     "Test Spark Any", "Test Basilisk",  "Test Sourced Spark",
+          "Test Walker",     "Test Siege"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -497,6 +511,54 @@ TEST_F(FightKeywordsTest, FightExcessIsStoredAndUndoTakesTheLifeBack)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(FightKeywordsTest, ExcessDamageFromADeathtouchSourceIsEverythingPastOnePoint)
+{
+    startGame();
+    Server_Card *basilisk = put(players[0], "Test Basilisk");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Sourced Spark", {basilisk, golem}, ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2); // 3 deathtouch damage to a 4/4: 1 lethal, 2 excess
+    EXPECT_FALSE(onTable(players[2], golem));
+    EXPECT_TRUE(onTable(players[0], basilisk));
+}
+
+TEST_F(FightKeywordsTest, FightExcessWithDeathtouchIsEverythingPastOnePoint)
+{
+    startGame();
+    Server_Card *basilisk = put(players[1], "Test Basilisk");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Clash", {golem, basilisk}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2); // Basilisk's 3 deathtouch damage on a 4/4: 2 excess
+    EXPECT_FALSE(onTable(players[2], golem));
+    EXPECT_TRUE(onTable(players[1], basilisk)); // it took 4 of its 6 toughness
+}
+
+TEST_F(FightKeywordsTest, ExcessDamageToAPlaneswalkerAndBattleUsesLoyaltyAndDefenseLeft)
+{
+    startGame();
+    Server_Card *walker = put(players[2], "Test Walker");
+    ASSERT_NE(walker, nullptr);
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 4));
+    Server_Card *siege = put(players[2], "Test Siege");
+    ASSERT_NE(siege, nullptr);
+    ASSERT_TRUE(siege->setCounterByType(QStringLiteral("defense"), 5));
+    const int before = life(players[0]);
+    GameEventStorage g1;
+    ASSERT_EQ(cast("Test Spark Any", {walker}, g1), Response::RespOk) << refusalOf(g1).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3); // 7 damage to 4 loyalty: 3 excess
+    EXPECT_EQ(walker->getCounter(walker->counterIdForType(QStringLiteral("loyalty"))), 0);
+    const int middle = life(players[0]);
+    GameEventStorage g2;
+    ASSERT_EQ(cast("Test Spark Any", {siege}, g2), Response::RespOk) << refusalOf(g2).toStdString();
+    EXPECT_EQ(life(players[0]), middle + 2); // 7 damage to 5 defense: 2 excess
+    EXPECT_EQ(siege->getCounter(siege->counterIdForType(QStringLiteral("defense"))), 0);
 }
 
 TEST_F(FightKeywordsTest, FightIntoAFlameCounterCreatureRemovesACounterAndUndoRestoresIt)

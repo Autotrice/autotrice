@@ -11,6 +11,7 @@
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_counter.h"
@@ -6469,10 +6470,14 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             best = qMax(best, victim->getDamage());
         }
     }
+    Server_Room *room = game->getRoom();
+    const rules::CardScriptLibrary *library = room && room->getServer() ? room->getServer()->getCardScriptLibrary()
+                                                                        : nullptr;
     QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
+    QHash<const QObject *, bool> lethalTaken; // whether an earlier event of this deal already dealt lethal damage
     for (const TriggerEvent &event : events) {
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
-        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || event.excessDamage) {
+        if (event.damageToPlayer || !victim || event.eventAmount <= 0 || event.excessDamage || !library) {
             continue;
         }
         if (!event.damagedFacts.powerKnown) {
@@ -6488,10 +6493,36 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
                 QStringLiteral("offerDamage"));
             continue;
         }
+        const bool deathtouchSource =
+            event.facts.keywordsKnown && effectsupport::keywordDamageOf(event.facts.keywords).deathtouch;
+        if (!event.facts.keywordsKnown && hasWatcher() &&
+            event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
+            gaplog::recordGap(
+                game, QStringLiteral("refused:excess-damage-keywords-unknown"), victim->getName(), {},
+                QStringLiteral("ExcessDamage"),
+                QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(event.name),
+                QStringLiteral("offerDamage"));
+            continue;
+        }
         const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
-        const int room = qMax(0, event.damagedFacts.toughness - before);
+        const creaturedamage::LethalLeft lethal =
+            creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, lethalTaken.value(victim));
+        if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
+            if (hasWatcher() && event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
+                gaplog::recordGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(),
+                                  {}, QStringLiteral("ExcessDamage"), lethal.reason,
+                                  QStringLiteral("offerDamage"));
+            }
+            continue;
+        }
         placed[victim] += event.eventAmount;
-        const int excess = event.eventAmount - qMin(event.eventAmount, room);
+        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known
+                               ? qMax(0, event.eventAmount - lethal.left)
+                               : 0;
+        if (lethal.status == creaturedamage::LethalLeftStatus::Known &&
+            (lethal.left == 0 || event.eventAmount >= lethal.left)) {
+            lethalTaken[victim] = true;
+        }
         if (excess > 0) {
             TriggerEvent extra = event;
             extra.excessDamage = true;

@@ -110,6 +110,12 @@ const char *kScripts[][2] = {
     {"gone", "Name:Test Gone\nManaCost:2\nTypes:Creature Elf\nPT:2/2\n"
              "T:Mode$ ExcessDamage | ValidTarget$ Creature.OppCtrl | Bogus$ True | Execute$ TrigGain\n"
              "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
+    {"adder", "Name:Test Adder\nManaCost:1 G\nTypes:Creature Snake\nPT:3/3\nK:Deathtouch\n"},
+    {"bulwark", "Name:Test Bulwark\nManaCost:4\nTypes:Creature Wall\nPT:0/5\n"},
+    {"sourcedblast",
+     "Name:Test Sourced Blast\nManaCost:G\nTypes:Sorcery\n"
+     "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDamage\n"
+     "SVar:DBDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 3 | DamageSource$ ParentTarget\n"},
 };
 
 std::string makeDeck()
@@ -120,7 +126,8 @@ std::string makeDeck()
     }
     deck.addCard("Test Twoblast", "main");
     for (const char *name : {"Test Furnace", "Test Wall", "Test Brute", "Test Fiveblast", "Test Threeblast",
-                             "Test Twoblast", "Test Gone", "Test Star"}) {
+                             "Test Twoblast", "Test Gone", "Test Star", "Test Adder", "Test Bulwark",
+                             "Test Sourced Blast"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -294,6 +301,38 @@ TEST_F(T81048ExcessDamageTriggerTest, ExactlyLethalDamageOffersNothing)
     GameEventStorage ges;
     CAST_AT("Test Threeblast", wall, ges);
     EXPECT_TRUE(offersOf(players[0]).isEmpty());
+}
+
+TEST_F(T81048ExcessDamageTriggerTest, FallOfCairAndrosCountsDeathtouchExcessPastOnePoint)
+{
+    startGame();
+    put(players[0], "Test Furnace");
+    Server_Card *adder = put(players[0], "Test Adder");
+    Server_Card *bulwark = put(players[1], "Test Bulwark");
+    Server_Card *spell = put(players[0], "Test Sourced Blast", ZoneNames::STACK);
+    ASSERT_TRUE(spell && adder && bulwark);
+    const auto addArrow = [&](Server_Card *target) {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowGes;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+    };
+    addArrow(adder);
+    addArrow(bulwark);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> offers = offersOf(players[0]);
+    ASSERT_EQ(offers.size(), 1) << "3 deathtouch damage to a 5-toughness creature has 2 excess";
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], offers[0], g2), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2); // 3 damage: 1 is lethal from deathtouch, 2 excess
 }
 
 TEST_F(T81048ExcessDamageTriggerTest, UndoRemovesTheOffer)

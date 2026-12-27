@@ -16439,10 +16439,11 @@ QString runResolveSegment(SegmentContext &seg,
                 toughness += planned;
             }
             const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
+            const bool deathtouch = damage.plannedDeathtouch.contains(creature);
             const creaturedamage::LethalVerdict verdict =
-                toughnessKnown && total > 0
+                toughnessKnown && (total > 0 || deathtouch)
                     ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
-                                                    plannedMaxSingle.value(creature), false)
+                                                    plannedMaxSingle.value(creature), deathtouch)
                     : creaturedamage::LethalVerdict::Survives;
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
@@ -20043,9 +20044,43 @@ QString umbraSave(Server_Game *game,
 }
 } // namespace
 
-bool creaturedamage::lethalDamageReached(int damage, int toughness)
+creaturedamage::LethalLeft creaturedamage::lethalLeft(const rules::CardScriptLibrary &library,
+                                                       const Server_Card *card,
+                                                       bool deathtouchSource,
+                                                       int damageAlready,
+                                                       int toughnessDelta,
+                                                       bool alreadyLethal)
 {
-    return toughness > 0 && damage >= toughness;
+    LethalLeft result;
+    if (!card) {
+        result.status = LethalLeftStatus::Unknown;
+        result.reason = QStringLiteral("there is no permanent to judge lethal damage for; resolve it by hand");
+        return result;
+    }
+    if (int counterId = 0; loyaltyCounterOf(library, card, counterId)) {
+        result.status = LethalLeftStatus::Known;
+        result.left = alreadyLethal ? 0 : qMax(0, card->getCounter(counterId));
+        return result;
+    }
+    int toughness = 0;
+    if (!toughnessOf(library, card, toughness)) {
+        if (isCreature(library, card)) {
+            result.status = LethalLeftStatus::Unknown;
+            result.reason = QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(nameOf(card));
+        }
+        return result;
+    }
+    result.status = LethalLeftStatus::Known;
+    const int effectiveToughness = toughness + toughnessDelta;
+    const int dealt = qMax(0, damageAlready < 0 ? card->getDamage() : damageAlready);
+    if (alreadyLethal || effectiveToughness <= 0 || dealt >= effectiveToughness) {
+        result.left = 0;
+    } else if (deathtouchSource) {
+        result.left = 1; // CR 702.2c: any nonzero damage from a deathtouch source is lethal
+    } else {
+        result.left = effectiveToughness - dealt;
+    }
+    return result;
 }
 
 creaturedamage::LethalVerdict creaturedamage::lethalVerdict(const rules::CardScriptLibrary &library,
