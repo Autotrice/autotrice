@@ -52,7 +52,8 @@ A coverage PR refreshes three things, and its body gives old → new figures for
    is still played by hand, so also report the honest figure: fully automated faces minus faces blocked by a
    keyword that isn't really automated.
 3. **Still manual.** Refresh the wiki `Still-Manual` page against the PRs merged since the last regen: close the rows
-   they resolved, keep the rest, and summarise both in the PR body's `## Still manual` section.
+   they resolved, keep the rest, and summarise both in the PR body's `## Still manual` section. That section lists
+   only rules still played by hand; put other unfinished work under `## Not done in this PR`.
 
 ## Building reusable pieces
 - A block is one game event (sacrifice, damage, leaving the battlefield, tokens...) plus the guarantees it enforces:
