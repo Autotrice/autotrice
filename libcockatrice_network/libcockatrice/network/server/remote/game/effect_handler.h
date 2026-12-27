@@ -19,6 +19,10 @@
 class GameEventStorage;
 class Response_ValidTargets;
 class LibraryLedger;
+namespace effectsupport
+{
+struct DrawCheckContext;
+} // namespace effectsupport
 namespace effecthandlers
 {
 struct ChainLibraryUse;
@@ -327,6 +331,9 @@ struct EffectPlanContext
     /// #2054: what the Draw and Mill links of replacement bodies already planned in this resolve take, per player. A
     /// draw adds to it and its draw check reads it; null where no plan keeps one.
     effecthandlers::ChainLibraryUse *chainUse = nullptr;
+    /// A Draw planned inside a replacement body: fills the draw check for one drawer with what the body's chain already
+    /// used (the lines it came from, how deep it is, the cards earlier links took). Empty outside a body.
+    std::function<void(const Server_Player *, effectsupport::DrawCheckContext &)> bodyDrawCheck;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
@@ -850,6 +857,9 @@ enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *control
 std::shared_ptr<const EffectHandler> makePlayHandler();
 /// DRAW (effects/draw_handler.cpp): Draw.
 std::shared_ptr<const EffectHandler> makeDrawHandler();
+/// A body's Draw link only the Draw handler can plan (it remembers the drawn cards, or skips the players who must not
+/// draw); every other body Draw is planned by the resolver's chain draw.
+bool drawNeedsHandlerInBody(const rules::ScriptAbility &link);
 /// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
 std::shared_ptr<const EffectHandler> makeLifeEndHandler();
 

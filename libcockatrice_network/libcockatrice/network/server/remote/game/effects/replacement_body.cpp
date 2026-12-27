@@ -894,6 +894,34 @@ std::optional<rules::ReplacementSpec> redirectSpecOf(const rules::CardFace &face
     return std::nullopt;
 }
 
+/// The draw check for a Draw of a body chain: the line this body came from (and the lines already used) can't apply
+/// again (CR 614.5), the body's depth, and the cards the chain already planned off the drawer's library and hand.
+void fillBodyDrawCheck(const ReplacementBodyRequest &request,
+                       const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn,
+                       const ChainLibraryUse &use,
+                       const Server_Player *p,
+                       effectsupport::DrawCheckContext &dctx)
+{
+    const int planned = plannedDrawn ? int(plannedDrawn->value(p).size()) : 0;
+    if (request.usedReplacements) {
+        dctx.usedReplacements = *request.usedReplacements;
+    }
+    if (request.source) {
+        // The line this body came from is used for the new draw too, whether it is one of the face's
+        // replacements or a held line (-1: an Effect's or a static's grant).
+        dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
+    }
+    dctx.bodyDepth = 1;
+    dctx.handSizeDelta = planned + use.drawn.value(p);
+    const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+    dctx.librarySizeDelta = -(takenBefore + use.drawn.value(p) + use.milled.value(p));
+    dctx.drawnThisTurnDelta = planned + use.drawn.value(p);
+    // The body runs in place of another event, so whether this is a player's first draw of the draw step, or what
+    // their hand holds when it happens, is not read from the board.
+    dctx.assumeUnknownDrawStep = true;
+    dctx.assumeUnknownHand = true;
+}
+
 /// #2054: plans a Draw link of a body chain through the draw gate, like any other draw instruction: the line this body
 /// came from is already used (CR 614.5), and a replacement of the new draw applies. A draw the gate leaves manual, or
 /// that another body or a life loss would change, refuses the chain.
@@ -917,25 +945,8 @@ QString planChainDraw(const ReplacementBodyRequest &request,
         return nullptr;
     };
     for (Server_Player *p : named) {
-        const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
         effectsupport::DrawCheckContext dctx;
-        if (request.usedReplacements) {
-            dctx.usedReplacements = *request.usedReplacements;
-        }
-        if (request.source) {
-            // The line this body came from is used for the new draw too, whether it is one of the face's
-            // replacements or a held line (-1: an Effect's or a static's grant).
-            dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
-        }
-        dctx.bodyDepth = 1;
-        dctx.handSizeDelta = planned + use.drawn.value(p);
-        const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
-        dctx.librarySizeDelta = -(takenBefore + use.drawn.value(p) + use.milled.value(p));
-        dctx.drawnThisTurnDelta = planned + use.drawn.value(p);
-        // The body runs in place of another event, so whether this is a player's first draw of the draw step, or what
-        // their hand holds when it happens, is not read from the board.
-        dctx.assumeUnknownDrawStep = true;
-        dctx.assumeUnknownHand = true;
+        fillBodyDrawCheck(request, ctx.plannedDrawn, use, p, dctx);
         const effectsupport::DrawReplacementPlan plan = effectsupport::planDrawReplacement(
             ctx.game, *ctx.library, p, amount, dctx, effectsupport::DrawBodies::Allow);
         if (plan.refusedBy) {
@@ -1457,6 +1468,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // #2054: shared with the other bodies of this resolve when the caller keeps one.
     ChainLibraryUse ownChainUse;
     ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
+    // A Draw of this body the Draw handler plans reads its draw check the way the chain's own draws do.
+    ctx.bodyDrawCheck = [&request, &chainUse, plannedDrawn = ctx.plannedDrawn](const Server_Player *p,
+                                                                               effectsupport::DrawCheckContext &dctx) {
+        fillBodyDrawCheck(request, plannedDrawn, chainUse, p, dctx);
+    };
     QSet<QString> seen;
     // t8-963: what a gated graveyard exile was asked for and managed, read by the loss link after it.
     int gatedExileWanted = 0;
@@ -1999,13 +2015,14 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     std::make_shared<DiscardBodyEffect>(outer.game, who, picked, controller->getPlayerId())));
             }
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
-                   link.api == QLatin1String("Draw") ||
+                   (link.api == QLatin1String("Draw") && !drawNeedsHandlerInBody(link)) ||
                    ((link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
                      link.api == QLatin1String("PutCounter") || link.api == QLatin1String("RemoveCounter") ||
                      link.api == QLatin1String("DealDamage") || link.api == QLatin1String("HealDamage")) &&
                     (!plain || !plain->handles(link)))) {
             // t5b: the links the resolver runs itself have no handler family to plan them. A body's Draw is planned
-            // here (planChainDraw reads the draw replacements with the body's used lines), not by the Draw handler.
+            // here (planChainDraw reads the draw replacements with the body's used lines); a Draw that remembers or skips
+            // players goes to the Draw handler, which reads the same used lines through ctx.bodyDrawCheck.
             if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
                 return refuse(request, link.api, reason);
             }

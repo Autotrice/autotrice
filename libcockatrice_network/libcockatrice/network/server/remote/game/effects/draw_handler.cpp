@@ -98,6 +98,12 @@ private:
     bool reveal = false; ///< DRAW-REVEAL: the drawn cards are shown to everyone
 };
 
+/// "Each opponent of the remembered owner draws": the players it skips are asked nothing and draw nothing.
+bool drawsAbstainers(const rules::ScriptAbility &link)
+{
+    return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
+}
+
 class DrawHandler : public EffectHandler
 {
 public:
@@ -156,11 +162,6 @@ public:
     }
 
 private:
-    static bool drawsAbstainers(const rules::ScriptAbility &link)
-    {
-        return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
-    }
-
     /// One drawer that really draws: what it draws, and the effects its replacements plan (none for a plain draw).
     struct Drawer
     {
@@ -399,6 +400,9 @@ private:
                 check = ctx.libraryPlan->checkFor(p, ctx.chainUse ? ctx.chainUse->drawn.value(p) : 0,
                                                   ctx.chainUse ? ctx.chainUse->milled.value(p) : 0);
             }
+            if (ctx.bodyDrawCheck) {
+                ctx.bodyDrawCheck(p, check); // a body's draw: its used lines and what the chain already took
+            }
             check.isCycling = ctx.spell && ctx.spell->isOfferedTrigger() &&
                               ctx.spell->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                               ctx.spell->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
@@ -477,4 +481,9 @@ private:
 std::shared_ptr<const EffectHandler> effecthandlers::makeDrawHandler()
 {
     return std::make_shared<DrawHandler>();
+}
+
+bool effecthandlers::drawNeedsHandlerInBody(const rules::ScriptAbility &link)
+{
+    return link.has(QStringLiteral("RememberDrawn")) || drawsAbstainers(link);
 }
