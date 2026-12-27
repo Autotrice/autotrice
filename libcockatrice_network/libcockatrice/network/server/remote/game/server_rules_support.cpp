@@ -3098,6 +3098,9 @@ private:
 /// again, and those nested fills must neither read nor write the per-command caches (see BoardEvalCache).
 thread_local bool goadFillActive = false;
 
+/// See factsBuiltCount().
+thread_local quint64 factsBuilt = 0;
+
 struct GoadFillGuard
 {
     GoadFillGuard()
@@ -3113,37 +3116,14 @@ struct GoadFillGuard
 };
 
 /// Whether any static or effect on the board is a `Goad$` line (or may grant one). Worked out once per evaluation
-/// cache, so a board with no goad pays no ContinuousWalk per facts read.
+/// cache. A board with no goad pays no ContinuousWalk per facts read, whatever other statics are granted there.
 bool boardMayGoad(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
     if (cache && cache->anyGoadStatic) {
         return *cache->anyGoadStatic;
     }
-    auto mayGoad = [](const rules::ScriptAbility &ability) {
-        return ability.has(QStringLiteral("Goad")) || ability.has(QStringLiteral("AddStaticAbility"));
-    };
-    auto faceMayGoad = [&](const rules::CardFace *face) {
-        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), mayGoad);
-    };
-    bool found = false;
-    if (cache) {
-        ensureStaticIndex(*cache);
-        found = cache->anyStaticGrantor;
-        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            found = found || faceMayGoad(ref.printedFace);
-        }
-        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
-            found = found || faceMayGoad(ref.printedFace);
-        }
-    } else {
-        found = true;
-    }
-    if (!found) {
-        const QList<EffectStaticSource> effects = effectStaticSources(game, library);
-        found = std::any_of(effects.cbegin(), effects.cend(),
-                            [&](const EffectStaticSource &e) { return e.face && mayGoad(e.ability); });
-    }
+    const bool found = boardStaticMayCarry(game, library, QStringLiteral("Goad"));
     if (cache) {
         cache->anyGoadStatic = found;
     }
@@ -3228,6 +3208,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
     if (!baseHit) {
+        ++factsBuilt;
         // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
         // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A
         // line that can't be read for certain leaves the fact unknown when nothing else goads the card. The walk's
@@ -3252,29 +3233,31 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 if (!goaded && !card->getFaceDown() && exists(card) && boardMayGoad(game, library)) {
                     const GoadFillGuard guard;
                     ContinuousWalk walk(game, library, card);
-                    walk.forEach([&](const ContinuousStatic &line) {
-                        if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
-                            return;
-                        }
-                        const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-                        if (!goad.supported()) {
-                            unreadable = true;
-                            return;
-                        }
-                        if (goad.condition.conditional) {
-                            const rules::Match gate = walk.gate(line, goad.condition);
-                            if (gate != rules::Match::Yes) {
-                                unreadable = unreadable || gate == rules::Match::Unknown;
+                    walk.forEach(
+                        [&](const ContinuousStatic &line) {
+                            if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
                                 return;
                             }
-                        }
-                        const rules::Match affected = walk.affects(line, goad.affected);
-                        if (affected == rules::Match::Yes) {
-                            goaded = true;
-                        } else if (affected == rules::Match::Unknown) {
-                            unreadable = true;
-                        }
-                    });
+                            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                            if (!goad.supported()) {
+                                unreadable = true;
+                                return;
+                            }
+                            if (goad.condition.conditional) {
+                                const rules::Match gate = walk.gate(line, goad.condition);
+                                if (gate != rules::Match::Yes) {
+                                    unreadable = unreadable || gate == rules::Match::Unknown;
+                                    return;
+                                }
+                            }
+                            const rules::Match affected = walk.affects(line, goad.affected);
+                            if (affected == rules::Match::Yes) {
+                                goaded = true;
+                            } else if (affected == rules::Match::Unknown) {
+                                unreadable = true;
+                            }
+                        },
+                        QStringLiteral("Goad"));
                 }
                 facts.combat.goadedKnown = goaded || !unreadable;
                 facts.combat.goaded = goaded;
@@ -6334,6 +6317,61 @@ bool isGrantingTypes()
 bool readingHalfway()
 {
     return keywordRemovalWalkActive() || checkingPair;
+}
+
+int factsWalkFlags()
+{
+    if (RefCardsScope::current() || TriggeredObjectsScope::current()) {
+        return -1;
+    }
+    return (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) | (grantingTypes ? 4 : 0) |
+           (judgingAbilityChanges ? 8 : 0) | (keywordRemovalWalkActive() ? 16 : 0) | (checkingPair ? 32 : 0) |
+           (goadFillActive ? 64 : 0) | (matchingNameStatic ? 128 : 0) | (fillingPowerExtremes ? 256 : 0) |
+           (unscopedAbilityRead ? 512 : 0);
+}
+
+quint64 factsBuiltCount()
+{
+    return factsBuilt;
+}
+
+bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key)
+{
+    const auto faceMay = [&key](const rules::CardFace *face) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [&](const rules::ScriptAbility &line) {
+                   return rules::staticMayCarry(*face, line, key);
+               });
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            if (faceMay(ref.printedFace)) {
+                return true;
+            }
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            if (faceMay(ref.printedFace)) {
+                return true;
+            }
+        }
+    } else {
+        for (const Server_Player *player : livePlayers(game)) {
+            for (const char *name :
+                 {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK}) {
+                const Server_CardZone *zone = player->getZones().value(name, nullptr);
+                for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (!card->getFaceDown() && exists(card) && faceMay(textBoxFaceOf(library, card))) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    const QList<EffectStaticSource> effects =
+        effectStaticSources(game, library) + scopedEffectStaticSources(game, library);
+    return std::any_of(effects.cbegin(), effects.cend(), [&key](const EffectStaticSource &effect) {
+        return effect.face && rules::staticMayCarry(*effect.face, effect.ability, key);
+    });
 }
 
 namespace
