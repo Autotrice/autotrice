@@ -200,6 +200,17 @@ struct CopySpec
     ValidSelector cloneTargetSelector;
     bool cloneTargetIsValid = false;
     bool cloneExcludesTarget = false;
+    /// `ChoiceOptional$ True` (Clone): the `Choices$` pick may be declined, and then nothing changes.
+    bool choiceOptional = false;
+    /// `ExcludeChosen$ True` (Clone): the `Choices$` pick is not itself one of the permanents that become copies.
+    bool excludeChosen = false;
+    /// `Choices$` picks the card and `CloneTarget$ Valid <selector>` names every permanent that becomes a copy of
+    /// it (no target of its own, no `Defined$`): "choose a token; each other token becomes a copy of it".
+    bool clonesChosenOntoAll() const
+    {
+        return api == Api::Clone && cloneTargetIsValid && !choices.isEmpty() && defined.isEmpty() &&
+               validTgts.isEmpty() && choicesSelector.isSupported() && cloneTargetSelector.isSupported();
+    }
     /// `TargetUnique$ True`: this link's target can't be a target of an earlier link ("another target").
     bool targetUnique = false;
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
