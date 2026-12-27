@@ -167,7 +167,9 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
     }
     QList<rules::ScriptAbility> spliced;
     std::unique_ptr<linkexpand::ExpansionState> lateExpansion;
-    if (verdict == effectsupport::RepeatVerdict::Again && markerLink.has(QStringLiteral("__RepeatLate"))) {
+    const bool markerLate =
+        resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::RepeatPass);
+    if (verdict == effectsupport::RepeatVerdict::Again && markerLate) {
         // t8-818a: the next pass holds a coin, die or choice: it is expanded now, like the first, with the
         // roll and question counters where the expansion left them and the SVars the plan has stored so far.
         if (passes >= effectsupport::kMaxOptionalPasses || links > 64) {
@@ -248,6 +250,12 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
                                     "resolve it by hand");
     }
     spliceAt(linkIndex, spliced, nullptr, 0);
+    if (lateExpansion) {
+        // review-G6-L3: the pass's own late links move up by the marker's index, and the marker again stays late.
+        resolvesegment::addLateLinks(seg.lateLinks, lateExpansion->lateLinks, linkIndex);
+        resolvesegment::setLateLink(seg.lateLinks, linkIndex + int(spliced.size()) - 1,
+                                    resolvesegment::LateLink::Why::RepeatPass);
+    }
     if (lateExpansion) {
         // t8-818b: the late pass was expanded from index 0, so each of its RepeatEach tables moves up by the
         // marker's index, and its groups get ids above every group the segment already holds.

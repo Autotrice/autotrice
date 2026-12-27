@@ -306,6 +306,68 @@ inline bool unpromptedPick(const ScriptAbility &ability)
     return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
+/// G6-L1: an `Optional$` ("may") or an `UnlessCost$` asks its question when the step runs, whatever the link's API.
+inline bool asksByModifier(const ScriptAbility &link)
+{
+    return link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost"));
+}
+
+/// G6-L1: whether a Discard's `Mode$` leaves the cards to someone's choice when it resolves (Forge's DiscardEffect).
+/// `Hand` (the whole hand), `Defined` (the named cards), `RevealDiscardAll` (every card of the revealed type) and
+/// `Random` (a random draw, whatever its `NumCards$` or `Defined$` player) choose nothing; `TgtChoose`,
+/// `RevealYouChoose`, `RevealTgtChoose`, `YouChoose`, `LookYouChoose` and any other or missing mode ask.
+inline bool discardModeAsks(const ScriptAbility &link)
+{
+    static const QSet<QString> quiet = {QStringLiteral("Hand"), QStringLiteral("Defined"),
+                                        QStringLiteral("RevealDiscardAll"), QStringLiteral("Random")};
+    return !quiet.contains(link.param(QStringLiteral("Mode")).trimmed());
+}
+
+/// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard whose
+/// `Mode$` asks (discardModeAsks), a Sacrifice that is not unpromptedPick (the source itself) nor a
+/// randomSacrificeAsksNobody draw, or a ChangeZone pick (`ChangeType$`, `Chooser$` or `ChooseFromDefined$`; `Hidden$`
+/// alone only says the move is not announced, so a `Defined$` card moved with it asks nobody). It runs straight
+/// through a pause (plainBeforePause), yet asks its question when its step runs.
+inline bool chosenPickAtResolve(const ScriptAbility &link)
+{
+    if (link.api == QLatin1String("Discard")) {
+        return discardModeAsks(link);
+    }
+    if (link.api == QLatin1String("Sacrifice")) {
+        return !unpromptedPick(link) && !randomSacrificeAsksNobody(link);
+    }
+    return link.api == QLatin1String("ChangeZone") &&
+           (link.has(QStringLiteral("ChangeType")) || link.has(QStringLiteral("Chooser")) ||
+            link.has(QStringLiteral("ChooseFromDefined")));
+}
+
+/// G6-L1: whether @p link may ask a question when the chain runs instead of running straight through. plainBeforePause
+/// is the list of links that run straight through; a chosen Discard / Sacrifice / ChangeZone pick
+/// (chosenPickAtResolve), a "may" or an `UnlessCost$` (asksByModifier), a Charm or a GenericChoice asks whatever its
+/// API. An API missing from plainBeforePause counts as asking, the safe default.
+inline bool asksAtResolve(const ScriptAbility &link)
+{
+    return !plainBeforePause(link.api) || asksByModifier(link) || chosenPickAtResolve(link) ||
+           link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice");
+}
+
+/// t8-995b (CR 608.2c): whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
+/// may ask its question when the chain runs. It keeps #4251's answer: the vote waits for every link except seven quiet
+/// APIs, and for those only when asksByModifier. That list is kept here, apart from asksAtResolve, because the two
+/// disagree until a behaviour slice decides each case with a test:
+/// - BlankLine, Planeswalk and ChaosEnsues are not plainBeforePause (asksAtResolve says they ask), but the vote
+///   does not wait for them.
+/// - Every plainBeforePause API other than GainLife, LoseLife, Draw and Cleanup that asksAtResolve calls quiet (a
+///   Destroy, a Dig, a defined ChangeZone, a whole-hand Discard, Scry, Surveil, ChooseCard ...) still makes the vote
+///   wait.
+inline bool voteWaitsFor(const ScriptAbility &earlier)
+{
+    static const QSet<QString> quiet = {
+        QStringLiteral("BlankLine"),  QStringLiteral("GainLife"),    QStringLiteral("LoseLife"), QStringLiteral("Draw"),
+        QStringLiteral("Planeswalk"), QStringLiteral("ChaosEnsues"), QStringLiteral("Cleanup")};
+    return !quiet.contains(earlier.api) || asksByModifier(earlier);
+}
+
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
 /// any-number / remembered-discard / self-sacrifice / other non-TgtChoose discards stay manual behind earlier
 /// hand/board changes; single- and multi-player Mode$ TgtChoose, RevealYouChoose, RevealTgtChoose or Random Discard
