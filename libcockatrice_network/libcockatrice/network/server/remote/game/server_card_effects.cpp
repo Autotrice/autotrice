@@ -5254,8 +5254,7 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
 bool voteWaitsForEarlierQuestion(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
 {
     if (link.api != QLatin1String("Vote") || link.has(QStringLiteral("VoteCard")) ||
-        link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote")) ||
-        link.has(QStringLiteral("__VoteLate"))) {
+        link.has(QStringLiteral("VotePlayer")) || link.has(QStringLiteral("EachVote"))) {
         return false;
     }
     return std::any_of(chain.cbegin(), chain.cend(),
