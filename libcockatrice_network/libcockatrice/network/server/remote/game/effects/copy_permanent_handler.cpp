@@ -1771,10 +1771,8 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
 /// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
 /// choice the copy doesn't happen and the rest of the chain goes on. @p blocked: a permanent matches (or may), but the
 /// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused.
-QString planNothingToCopy(const rules::CopySpec &spec,
-                          const EffectPlanContext &ctx,
-                          const Server_Card *becomer,
-                          bool blocked)
+QString
+planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, const Server_Card *becomer, bool blocked)
 {
     if (spec.optional) {
         if (!blocked) {
