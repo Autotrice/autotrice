@@ -1,6 +1,7 @@
 // Mill: the resolve side of Step::Mill (top cards of a library to the graveyard, or where a redirect sends them) and
 // the check and undo of the ResolveUndoStep::Mill and MillExile it records. The support side is in libcockatrice/rules.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../resolve_pause.h"
@@ -9,7 +10,6 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
-#include "../../server_response_containers.h"
 #include "resolve_arms.h"
 
 #include <QMap>
@@ -74,8 +74,8 @@ void executeMillStep(Server_Game *game,
         for (int i = 0; i < n; ++i) {
             Server_Card *milled = deck->getCards().at(0);
             // Judged against the board as it is now, card by card.
-            const effectsupport::MoveVerdict verdict = moveVerdict(
-                library, players, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+            const effectsupport::MoveVerdict verdict =
+                moveVerdict(library, players, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
             // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
             const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
             Server_CardZone *to = nullptr;
@@ -88,20 +88,17 @@ void executeMillStep(Server_Game *game,
             CardToMove top;
             top.set_card_id(0); // the library is addressed by position, not card id
             if (mutators::moveCard(p, ges, deck, {&top}, isRedirected ? to : grave,
-                                   isRedirected && toLibrary && !verdict.shuffle ? -1 : 0,
-                                   0) != Response::RespOk) {
+                                   isRedirected && toLibrary && !verdict.shuffle ? -1 : 0, 0) != Response::RespOk) {
                 break; // record only the cards that actually moved
             }
-            stepRemaps.insert(milled, {p->getPlayerId(),
-                                       isRedirected ? verdict.zone : QString::fromLatin1(ZoneNames::GRAVE),
-                                       milled->getId()});
+            stepRemaps.insert(milled,
+                              {p->getPlayerId(), isRedirected ? verdict.zone : QString::fromLatin1(ZoneNames::GRAVE),
+                               milled->getId()});
             // One undo step per run of cards with the same destination, so undoing them in reverse
             // order rebuilds the library as it was.
-            const ResolveUndoStep::Kind kind =
-                isRedirected ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
+            const ResolveUndoStep::Kind kind = isRedirected ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
             const QString zoneName = isRedirected ? verdict.zone : QString();
-            if ((undoStep.kind != kind ||
-                 undoStep.data.value(QStringLiteral("zone")).toString() != zoneName) &&
+            if ((undoStep.kind != kind || undoStep.data.value(QStringLiteral("zone")).toString() != zoneName) &&
                 !undoStep.milledCardIds.isEmpty()) {
                 record.append(undoStep);
                 undoStep.milledCardIds.clear();
@@ -164,11 +161,10 @@ QString checkMillUndo(Server_Game *game, const ResolveUndoStep &step)
         if (milledCardRef(holder, cardId) < 0) {
             const QString zoneName = milledZone(step);
             return QStringLiteral("a card milled from %1's library is no longer in their %2")
-                .arg(p->getPlayerName(),
-                     zoneName == QLatin1String(ZoneNames::EXILE)  ? QStringLiteral("exile")
-                     : zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("hand")
-                     : zoneName == QLatin1String(ZoneNames::DECK) ? QStringLiteral("library")
-                                                                  : QStringLiteral("graveyard"));
+                .arg(p->getPlayerName(), zoneName == QLatin1String(ZoneNames::EXILE)  ? QStringLiteral("exile")
+                                         : zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("hand")
+                                         : zoneName == QLatin1String(ZoneNames::DECK) ? QStringLiteral("library")
+                                                                                      : QStringLiteral("graveyard"));
         }
     }
     return {};
