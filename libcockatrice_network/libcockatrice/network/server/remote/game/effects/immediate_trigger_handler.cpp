@@ -511,7 +511,7 @@ public:
         }
         if (!deferControl &&
             (link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-            link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone")))) {
+             link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone")))) {
             QStringList zones;
             for (const QString &raw : link.param(QStringLiteral("ConditionZone")).split(QLatin1Char(','))) {
                 const QString zone = raw.trimmed();

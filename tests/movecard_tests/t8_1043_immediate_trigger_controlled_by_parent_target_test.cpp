@@ -1,6 +1,7 @@
 /** @file t8_1043_immediate_trigger_controlled_by_parent_target_test.cpp
- *  @brief t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link (Yes Man, Personal Securitron): t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link (Yes Man, Personal Securitron)
- *         Uses made-up scripts only.
+ *  @brief t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link (Yes Man,
+ * Personal Securitron): t8-1043: ImmediateTrigger gated on `Card.ControlledBy ParentTarget` after a GainControl link
+ * (Yes Man, Personal Securitron) Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -20,10 +21,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -89,23 +90,21 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"robot",
-     "Name:Test Robot\nManaCost:2 W\nTypes:Legendary Artifact Creature Robot\nPT:2/2\n"
-     "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent | SubAbility$ DBImmediateTrigger | "
-     "SpellDescription$ Target opponent gains control of CARDNAME. When they do, you draw two cards and put a "
-     "quest counter on it.\n"
-     "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
-     "ConditionPresent$ Card.ControlledBy ParentTarget | Execute$ DBDraw\n"
-     "SVar:DBDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBCounter\n"
-     "SVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ QUEST | CounterNum$ 1\n"},
+    {"robot", "Name:Test Robot\nManaCost:2 W\nTypes:Legendary Artifact Creature Robot\nPT:2/2\n"
+              "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent | SubAbility$ DBImmediateTrigger | "
+              "SpellDescription$ Target opponent gains control of CARDNAME. When they do, you draw two cards and put a "
+              "quest counter on it.\n"
+              "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
+              "ConditionPresent$ Card.ControlledBy ParentTarget | Execute$ DBDraw\n"
+              "SVar:DBDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBCounter\n"
+              "SVar:DBCounter:DB$ PutCounter | Defined$ Self | CounterType$ QUEST | CounterNum$ 1\n"},
     // Another control-reading gate (a compare beside it) is not the deferred shape and stays refused.
-    {"robot2",
-     "Name:Test Robot Two\nManaCost:2 W\nTypes:Legendary Artifact Creature Robot\nPT:2/2\n"
-     "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent | SubAbility$ DBImmediateTrigger | "
-     "SpellDescription$ Target opponent gains control of CARDNAME.\n"
-     "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
-     "ConditionPresent$ Card.ControlledBy ParentTarget | ConditionCompare$ GE1 | Execute$ DBDraw\n"
-     "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
+    {"robot2", "Name:Test Robot Two\nManaCost:2 W\nTypes:Legendary Artifact Creature Robot\nPT:2/2\n"
+               "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent | SubAbility$ DBImmediateTrigger | "
+               "SpellDescription$ Target opponent gains control of CARDNAME.\n"
+               "SVar:DBImmediateTrigger:DB$ ImmediateTrigger | ConditionDefined$ Self | "
+               "ConditionPresent$ Card.ControlledBy ParentTarget | ConditionCompare$ GE1 | Execute$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
 };
 
 std::string makeDeck()
@@ -230,8 +229,8 @@ protected:
     }
 
     /// Activates the robot's ability, aims it at @p target player (or nobody when null), and resolves it.
-    static Response::ResponseCode activate(Server_Player *player, Server_Card *source, Server_Player *target,
-                                           GameEventStorage &ges)
+    static Response::ResponseCode
+    activate(Server_Player *player, Server_Card *source, Server_Player *target, GameEventStorage &ges)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());

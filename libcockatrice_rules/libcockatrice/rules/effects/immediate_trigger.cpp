@@ -258,8 +258,7 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         const bool deferredControl = defined == QLatin1String("Self") &&
                                      present == QLatin1String("Card.ControlledBy ParentTarget") && !hasCondCmp &&
                                      !hasCondZone;
-        const bool controlRead =
-            !deferredControl && present.contains(QLatin1String("ControlledBy ParentTarget"));
+        const bool controlRead = !deferredControl && present.contains(QLatin1String("ControlledBy ParentTarget"));
         if (present.isEmpty() || (!sel.isSupported() && !rememberedPlayer) || controlRead) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionPresent"));
         }
