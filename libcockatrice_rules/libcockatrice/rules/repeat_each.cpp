@@ -2450,16 +2450,15 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
                            ? sub.param(QStringLiteral("Defined")).trimmed()
                            : QString();
         }
-        ScriptAbility judged = sub;
-        if (plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
-            sub.has(QStringLiteral("UnlessCost")) && sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
-            UnlessSpec::parse(sub, svars).readsChosenNumber) {
-            judged.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
-            judged.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
-        }
+        const LateUnless late = plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
+                                        sub.has(QStringLiteral("UnlessCost")) &&
+                                        sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
+                                        UnlessSpec::parse(sub, svars).readsChosenNumber
+                                    ? LateUnless::LateStore
+                                    : LateUnless::No;
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
-        reasons.append(checkAbilityLink(judged, playerChosen, svars, scope, hasTarget));
+        reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget, late));
         if (sub.api == QLatin1String("GenericChoice")) {
             // The link check above reads only the choice itself: every Choices$ branch (and the SubAbility$ chain
             // under it) is judged link by link here, as a chain walk would.

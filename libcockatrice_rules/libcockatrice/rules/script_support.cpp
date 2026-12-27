@@ -8772,18 +8772,16 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen,
                              const QMap<QString, QString> *svars,
                              const TriggerScope &triggerScope,
-                             bool hasTarget)
+                             bool hasTarget,
+                             LateUnless lateUnless)
 {
-    if (ability.has(QStringLiteral("__UnlessLate"))) {
-        // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
-        // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
-        ScriptAbility plain = ability;
-        const bool lateStore = ability.has(QStringLiteral("__UnlessLateEach"));
-        plain.params.removeIf([](const QPair<QString, QString> &p) {
-            return p.first == QLatin1String("__UnlessLate") || p.first == QLatin1String("__UnlessLateEach");
-        });
-        return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(plain, svars).payerText, lateStore);
+    if (lateUnless != LateUnless::No) {
+        // t8-796a: the resolver plans late a link whose UnlessCost$ reads the number an earlier ChooseNumber link of
+        // the same chain picks (the chain walk judged that the picker is the payer); it is judged with that picker
+        // known.
+        return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true,
+                                       UnlessSpec::parse(ability, svars).payerText,
+                                       lateUnless == LateUnless::LateStore);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
