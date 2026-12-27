@@ -2484,12 +2484,21 @@ void offerTriggers(Server_Game *game,
                 if (spec.validCard.usesX() && prep.face && watcher.card) {
                     const QString hostStat = prep.face->svars.value(spec.validCard.xVar).trimmed();
                     const rules::CardFacts host = serverrules::factsOf(*library, watcher.card.data(), true, true);
-                    if (host.powerKnown && hostStat == QLatin1String("Count$CardPower")) {
+                    const bool hostChosen = hostStat == QLatin1String("Count$ChosenNumber") ||
+                                            (spec.validCard.xVar == QLatin1String("ChosenNumber") && hostStat.isEmpty());
+                    if (hostChosen) {
+                        // `powerEQChosen`: the number the watcher kept as it entered (none chosen: Unknown).
+                        const std::optional<int> kept = watcher.card ? watcher.card->getChosenNumber() : std::nullopt;
+                        context.facts.xValue = kept;
+                    } else if (host.powerKnown && hostStat == QLatin1String("Count$CardPower")) {
                         context.facts.xValue = host.power;
                     } else if (host.powerKnown && hostStat == QLatin1String("Count$CardToughness")) {
                         context.facts.xValue = host.toughness;
                     } else {
                         context.facts.xValue.reset();
+                    }
+                    for (rules::CardFacts &declared : context.declared) {
+                        declared.xValue = context.facts.xValue; // ValidAttackersAmount counts judge the same X
                     }
                 }
                 // A printed trigger fires only from the zones it names (TriggerZones$, the battlefield by default; a
@@ -2869,6 +2878,7 @@ void offerTriggers(Server_Game *game,
                             }
                             onceKey.append(QStringLiteral("/player%1").arg(scopePlayer));
                         }
+                        fprintf(stderr,"DBGKEY %s has=%d\n",qPrintable(onceKey),int(offeredOnce.contains(onceKey)));
                         if (offeredOnce.contains(onceKey)) {
                             // A further event of the same trigger (another creature blocking the attacker) joins the
                             // offer's record: the plural Defined$ forms name every one.

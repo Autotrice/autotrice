@@ -75,6 +75,9 @@ struct BoardSummary
  */
 struct CardFacts
 {
+    /// The server card these facts were read from (0 when unknown): a recorded snapshot is matched to a live card
+    /// by it (`Creature.TriggeredAttackers`).
+    quintptr identity = 0;
     bool typesKnown = false;
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;

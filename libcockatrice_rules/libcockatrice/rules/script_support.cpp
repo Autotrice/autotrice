@@ -7481,9 +7481,22 @@ void checkTrigger(const CardFace &face,
     // so, and an Effect-hosted trigger has no watcher card to read it from.
     if (spec.validCard.usesX()) {
         const QString value = face.svars.value(spec.validCard.xVar).trimmed();
-        if (effectHosted ||
-            (value != QLatin1String("Count$CardPower") && value != QLatin1String("Count$CardToughness"))) {
-            const QString reason = QStringLiteral("valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed();
+        // `powerEQChosen` / `cmcEQChosen` (and `Count$ChosenNumber` as the SVar): the number the watcher kept as it
+        // entered, like the spell filter above; only a printed trigger of a face that stores it can answer.
+        const bool chosen = (spec.validCard.xVar == QLatin1String("ChosenNumber") && value.isEmpty()) ||
+                            value == QLatin1String("Count$ChosenNumber");
+        const bool chosenReadable = chosen && !effectHosted && !delayed && entersChoosingNumber(face);
+        if (!chosenReadable && (effectHosted || chosen ||
+                                (value != QLatin1String("Count$CardPower") &&
+                                 value != QLatin1String("Count$CardToughness")))) {
+            QString validText = trigger.param(QStringLiteral("ValidCard")).trimmed();
+            if (validText.isEmpty()) {
+                validText = trigger.param(QStringLiteral("ValidAttackers")).trimmed();
+            }
+            if (validText.isEmpty()) {
+                validText = spec.validCard.source;
+            }
+            const QString reason = QStringLiteral("valid:") + validText;
             if (!reasons.contains(reason)) {
                 reasons.append(reason);
             }
