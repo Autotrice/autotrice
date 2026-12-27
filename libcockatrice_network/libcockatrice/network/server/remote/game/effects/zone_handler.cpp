@@ -1259,7 +1259,7 @@ public:
         // it first, and this is the last stop for a plan that reached here without it. The card stays where it is.
         if (destination == QLatin1String(ZoneNames::TABLE) && game->getRoom() && game->getRoom()->getServer()) {
             const rules::CardScriptLibrary *guardLibrary = game->getRoom()->getServer()->getCardScriptLibrary();
-            if (guardLibrary && EnterBatch::refuseUnhonourableHandEntry(game, *guardLibrary, owner, card, ges)) {
+            if (guardLibrary && EnterBatch::refuseUnhonourableHandEntry(game, *guardLibrary, enterer, card, ges)) {
                 return;
             }
         }

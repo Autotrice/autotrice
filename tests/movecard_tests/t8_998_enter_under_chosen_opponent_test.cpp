@@ -123,6 +123,8 @@ const char *kScripts[][2] = {
     {"revive", "Name:Test Revive\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
                "Battlefield | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"humantutor", "Name:Test Human Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                   "Destination$ Battlefield | ChangeType$ Creature.Human | ChangeNum$ 1\n"},
 };
 
 const char *kRealCaptive =
@@ -154,6 +156,7 @@ std::string makeDeck()
     deck.addCard("Captive Audience", "main");
     deck.addCard("Test Clone", "main");
     deck.addCard("Test Revive", "main");
+    deck.addCard("Test Human Tutor", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -188,6 +191,7 @@ protected:
         server.library.addScript("clone", kScripts[2][1]);
         server.library.addScript("revive", kScripts[3][1]);
         server.library.addScript("bear", kScripts[4][1]);
+        server.library.addScript("humantutor", kScripts[5][1]);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -573,4 +577,19 @@ TEST_F(EnterUnderChosenTest, AReanimationSpellLeavesTheCardInTheGraveyard)
         EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "never entered under the wrong player";
     }
     EXPECT_EQ(dead->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(EnterUnderChosenTest, ASearchedCardIsRefusedBeforeItEntersUnderTheSearcher)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Human Tutor", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    if (pendingId() != 0) {
+        answer(0); // the searcher picks the one Human
+    }
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "a tutored card must not enter under the wrong player";
+    }
 }

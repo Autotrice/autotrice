@@ -10,12 +10,15 @@
 // the resolve is planned again. Undo keeps the library order from before every shuffle, restores it, and then puts the
 // picked cards back where they were.
 
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_enter_event.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -242,6 +245,16 @@ public:
             const QString origin = from->getName();
             int pickedId = cardId; // the card's id where it ends up: a move may give it a new one
             if (mode != SearchMode::Remember) {
+                // An "enters under the control of an opponent of your choice" card can't be put onto a battlefield by
+                // a search: refuse before it moves rather than leave it under the searcher.
+                if (to->getName() == QLatin1String(ZoneNames::TABLE) && game && game->getRoom() &&
+                    game->getRoom()->getServer()) {
+                    const rules::CardScriptLibrary *guardLibrary = game->getRoom()->getServer()->getCardScriptLibrary();
+                    if (guardLibrary &&
+                        EnterBatch::refuseUnhonourableHandEntry(game, *guardLibrary, receiver, card, ges)) {
+                        continue;
+                    }
+                }
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id
                 move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? pos : cardId);
@@ -382,7 +395,7 @@ private:
     bool shuffle;
     int libraryX;
     bool announceEmpty;
-    int castFirstId = -1; ///< cast-in-search: the library card put on the stack first
+    int castFirstId = -1;                   ///< cast-in-search: the library card put on the stack first
     QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
     Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
@@ -940,7 +953,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
                     facts.sourceChosenName = ctx.sourcePermanent->getChosenName();
                 }
             }
-            effectsupport::applyRememberedRef(facts, ctx.remembered);   // `Remembered.sameName`
+            effectsupport::applyRememberedRef(facts, ctx.remembered); // `Remembered.sameName`
             if (references && !references->contains(card->getName())) {
                 continue;
             }
