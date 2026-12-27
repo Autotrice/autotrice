@@ -4,9 +4,9 @@
 #define SERVER_LEAVE_PLANNER_H
 
 // RESOLVER-SPLIT B5: the leave-the-battlefield planning of CardEffectResolver::resolve(): which cards already leave,
-// where each goes, the cards a regeneration shield saves, the steps a graveyard redirect splits off, and leaveStep(),
-// the one place a permanent is planned to leave. It is the resolver's own code moved out as is, its captured locals now
-// members. The resolver keeps references to the state it reads afterwards.
+// where each goes, the cards a regeneration shield saves (claimSave), saveByUmbra, the steps a graveyard redirect
+// splits off, and leave(), the one place a permanent is planned to leave. It is the resolver's own code moved out as
+// is, its captured locals now members. The resolver keeps references to the state it reads afterwards.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -62,6 +62,37 @@ public:
     /// pending, or empty when the card now leaves.
     QString leave(Server_Card *permanent, Server_Player *battlefield, Step &step, bool mayAsk = false);
 
+    /// What saveByUmbra needs from the resolver: the umbra step builder, the indestructible and "could itself be saved"
+    /// checks, whether a conditional (guarded) link is pending, and whether a question has halted the plan.
+    struct UmbraHooks
+    {
+        std::function<Step(Server_Card *, Server_Player *, Server_Card *, bool)> umbraStep;
+        std::function<bool(const Server_Card *)> indestructible;
+        std::function<bool(Server_Player *, Server_Card *)> couldBeSaved;
+        std::function<bool()> guardActive;
+        std::function<bool()> halted;
+    };
+    void bindUmbra(UmbraHooks _hooks)
+    {
+        hooks = std::move(_hooks);
+    }
+
+    /// Umbra armor (CR 702.89a) in a Destroy link: @p aura joins @p step, so it is destroyed at the same time as the
+    /// rest and only once when the link destroys it too; @p card only loses its damage, by a step in @p saves (kept
+    /// apart so a replacement choice can still be asked while nothing changed). @p leavingBefore: what the earlier
+    /// links already move (an Aura in it is gone by now, so that stays manual). Check `halted` after it.
+    QString saveByUmbra(Server_Card *card,
+                        Server_Player *controller,
+                        Server_Card *aura,
+                        Step &step,
+                        QList<Step> &saves,
+                        const QSet<const Server_Card *> &leavingBefore,
+                        bool sacrifice);
+
+    /// Claims the one save (regeneration, shield or umbra) a card gets in this resolve. Returns the refusal when it
+    /// was already claimed, or, with @p checkDamage, when the plan has marked damage on it; empty when claimed.
+    QString claimSave(const Server_Card *card, bool checkDamage, bool regenerate = false);
+
 private:
     Server_Game *game;
     const rules::CardScriptLibrary &library;
@@ -69,6 +100,7 @@ private:
     QList<Step> &steps;
     std::function<bool(const PromptSpec &, QStringList &)> ask;
     const QMap<Server_Card *, int> *plannedDamage = nullptr;
+    UmbraHooks hooks;
 };
 
 } // namespace leaveplanner

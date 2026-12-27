@@ -10810,7 +10810,6 @@ QString runResolveSegment(SegmentContext &seg,
     auto &effectDamageSourceController = damage.effectDamageSourceController;
     auto linkRetired = [&damage]() { return damage.linkRetired(); };
     bool &lethalPhase = leavePlanner.lethalPhase;
-    auto &regenerating = leavePlanner.regenerating;       // cards a shield saves in this resolve (once each)
     QList<Step> regenerateSteps;                          // run after the lethal pass
     auto &redirectedSteps = leavePlanner.redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
     // F2-5: LeavePlanner::leave(); with @p mayAsk, a move that two replacement lines change in different ways asks the
@@ -11219,46 +11218,16 @@ QString runResolveSegment(SegmentContext &seg,
         }
         pendingGuard = PendingGuard();
     };
-    // Umbra armor (CR 702.89a) in a Destroy link: @p aura joins @p step, so it is destroyed at the same time as the
-    // rest and only once when the link destroys it too; @p card only loses its damage, by a step in @p saves (kept
-    // apart so a replacement choice can still be asked while nothing changed). @p leavingBefore: what the
-    // earlier links already move (an Aura in it is gone by now, so that stays manual). Check `halted` after it.
+    leavePlanner.bindUmbra(
+        {[](Server_Card *c, Server_Player *ctl, Server_Card *aura, bool sac) { return umbraStep(c, ctl, aura, sac); },
+         [&](const Server_Card *c) { return isIndestructible(library, c); },
+         [&](Server_Player *ctl, Server_Card *aura) {
+             return destructionSave(game, library, ctl, aura, true).kind != DestructionSave::None;
+         },
+         [&]() { return pendingGuard.from >= 0; }, [&]() { return halted; }});
     auto saveByUmbra = [&](Server_Card *card, Server_Player *controller, Server_Card *aura, Step &step,
-                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore,
-                           bool sacrifice) -> QString {
-        if (sacrifice) {
-            // The Aura is sacrificed by its own step (umbraSave), apart from this destroy: it is not destroyed.
-            if (leaving.contains(aura)) {
-                return QStringLiteral("%1 also leaves in this effect; resolve it by hand").arg(nameOf(aura));
-            }
-            // Planned as leaving: a later target, sweep match or link that would move the Aura too is refused as
-            // leaving twice instead of destroying it a second time.
-            leaving.insert(aura);
-            saves.append(umbraStep(card, controller, aura, true));
-            return {};
-        }
-        if (!isIndestructible(library, aura)) {
-            auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
-            if (!auraController) {
-                return QStringLiteral("%1 has no controller to move it; resolve it by hand").arg(nameOf(aura));
-            }
-            if (destructionSave(game, library, auraController, aura, true).kind != DestructionSave::None) {
-                return QStringLiteral("%1 could itself be saved from destruction; resolve it by hand")
-                    .arg(nameOf(aura));
-            }
-            if (!leaving.contains(aura) || leavingBefore.contains(aura)) {
-                if (const QString reason = leaveAsking(aura, auraController, step); halted || !reason.isEmpty()) {
-                    return reason;
-                }
-            }
-            if (pendingGuard.from >= 0 && leavingTo.value(aura) != step.destination) {
-                // Left to the players: a conditional destroy whose Aura leaves apart from the rest.
-                return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
-                    .arg(nameOf(aura));
-            }
-        }
-        saves.append(umbraStep(card, controller, nullptr));
-        return {};
+                           QList<Step> &saves, const QSet<const Server_Card *> &leavingBefore, bool sacrifice) {
+        return leavePlanner.saveByUmbra(card, controller, aura, step, saves, leavingBefore, sacrifice);
     };
     // F1-5: planning state a Branch's arms must not share (only one runs), and where each arm's steps are.
     struct ArmSnapshot
@@ -14451,11 +14420,9 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         if (save.kind == DestructionSave::Regenerate || save.kind == DestructionSave::Umbra ||
                             save.kind == DestructionSave::Shield) {
-                            if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
-                                return QStringLiteral("%1 would be saved twice; resolve it by hand")
-                                    .arg(nameOf(permanent));
+                            if (const QString twice = leavePlanner.claimSave(permanent, true); !twice.isEmpty()) {
+                                return twice;
                             }
-                            regenerating.insert(permanent);
                             if (save.kind == DestructionSave::Umbra) {
                                 const QString reason = saveByUmbra(permanent, p, save.umbra, step, umbraSteps,
                                                                    leavingBefore, save.sacrifice);
@@ -14588,10 +14555,9 @@ QString runResolveSegment(SegmentContext &seg,
                         return save.reason;
                     }
                     if (save.kind != DestructionSave::None) {
-                        if (regenerating.contains(each.card) || plannedDamage.contains(each.card)) {
-                            return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(each.card));
+                        if (const QString twice = leavePlanner.claimSave(each.card, true); !twice.isEmpty()) {
+                            return twice;
                         }
-                        regenerating.insert(each.card);
                         if (save.kind == DestructionSave::Umbra) {
                             const QString reason = saveByUmbra(each.card, each.controller, save.umbra, step, umbraSteps,
                                                                leavingBefore, save.sacrifice);
@@ -16913,23 +16879,20 @@ QString runResolveSegment(SegmentContext &seg,
                            save.kind == DestructionSave::Ambiguous) {
                     return save.reason;
                 } else if (save.kind == DestructionSave::Umbra) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
+                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
+                        return twice;
                     }
-                    regenerating.insert(creature);
                     regenerateSteps.append(
                         umbraStep(creature, damageController.value(creature), save.umbra, save.sacrifice));
                 } else if (save.kind == DestructionSave::Shield) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would be saved twice; resolve it by hand").arg(nameOf(creature));
+                    if (const QString twice = leavePlanner.claimSave(creature, false); !twice.isEmpty()) {
+                        return twice;
                     }
-                    regenerating.insert(creature);
                     regenerateSteps.append(shieldStep(creature, damageController.value(creature)));
                 } else if (save.kind == DestructionSave::Regenerate) {
-                    if (regenerating.contains(creature)) {
-                        return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
+                    if (const QString twice = leavePlanner.claimSave(creature, false, true); !twice.isEmpty()) {
+                        return twice;
                     }
-                    regenerating.insert(creature);
                     Step regen{Step::Regenerate, {}, 0};
                     regen.card = creature;
                     regen.controller = damageController.value(creature);

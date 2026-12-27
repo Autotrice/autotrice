@@ -86,4 +86,58 @@ QString LeavePlanner::leave(Server_Card *permanent, Server_Player *battlefield, 
     return reason;
 }
 
+QString LeavePlanner::claimSave(const Server_Card *card, bool checkDamage, bool regenerate)
+{
+    if (regenerating.contains(card) ||
+        (checkDamage && plannedDamage && plannedDamage->contains(const_cast<Server_Card *>(card)))) {
+        return (regenerate ? QStringLiteral("%1 would regenerate twice; resolve it by hand")
+                           : QStringLiteral("%1 would be saved twice; resolve it by hand"))
+            .arg(nameOf(card));
+    }
+    regenerating.insert(card);
+    return {};
+}
+
+QString LeavePlanner::saveByUmbra(Server_Card *card,
+                                  Server_Player *controller,
+                                  Server_Card *aura,
+                                  Step &step,
+                                  QList<Step> &saves,
+                                  const QSet<const Server_Card *> &leavingBefore,
+                                  bool sacrifice)
+{
+    if (sacrifice) {
+        // The Aura is sacrificed by its own step (umbraSave), apart from this destroy: it is not destroyed.
+        if (leaving.contains(aura)) {
+            return QStringLiteral("%1 also leaves in this effect; resolve it by hand").arg(nameOf(aura));
+        }
+        // Planned as leaving: a later target, sweep match or link that would move the Aura too is refused as
+        // leaving twice instead of destroying it a second time.
+        leaving.insert(aura);
+        saves.append(hooks.umbraStep(card, controller, aura, true));
+        return {};
+    }
+    if (!hooks.indestructible(aura)) {
+        auto *auraController = qobject_cast<Server_Player *>(aura->getZone()->getPlayer());
+        if (!auraController) {
+            return QStringLiteral("%1 has no controller to move it; resolve it by hand").arg(nameOf(aura));
+        }
+        if (hooks.couldBeSaved(auraController, aura)) {
+            return QStringLiteral("%1 could itself be saved from destruction; resolve it by hand").arg(nameOf(aura));
+        }
+        if (!leaving.contains(aura) || leavingBefore.contains(aura)) {
+            if (const QString reason = leave(aura, auraController, step, true); hooks.halted() || !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        if (hooks.guardActive() && leavingTo.value(aura) != step.destination) {
+            // Left to the players: a conditional destroy whose Aura leaves apart from the rest.
+            return QStringLiteral("%1 would go to another zone and the effect has a condition; resolve it by hand")
+                .arg(nameOf(aura));
+        }
+    }
+    saves.append(hooks.umbraStep(card, controller, nullptr, false));
+    return {};
+}
+
 } // namespace leaveplanner
