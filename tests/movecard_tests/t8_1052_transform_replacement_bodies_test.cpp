@@ -107,6 +107,21 @@ const char *kScripts[][2] = {
                "Name:Test Dragon\nManaCost:no cost\nTypes:Creature Dragon\nPT:6/6\n"
                "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ DBChoose\n"
                "SVar:DBChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent\n"},
+    // review-B3: `Choices$` names players other than the opponents (the controller included).
+    {"wyrm", "Name:Test Hatchling\nManaCost:2 R\nTypes:Creature Human\nPT:3/3\n"
+             "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
+             "AlternateMode:DoubleFaced\n"
+             "\nALTERNATE\n\n"
+             "Name:Test Wyrm\nManaCost:no cost\nTypes:Creature Dragon\nPT:6/6\n"
+             "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ DBChoose\n"
+             "SVar:DBChoose:DB$ ChoosePlayer | Defined$ You | Choices$ Player\n"},
+    {"drake", "Name:Test Egg\nManaCost:2 R\nTypes:Creature Human\nPT:3/3\n"
+              "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
+              "AlternateMode:DoubleFaced\n"
+              "\nALTERNATE\n\n"
+              "Name:Test Drake\nManaCost:no cost\nTypes:Creature Dragon\nPT:6/6\n"
+              "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ DBChoose\n"
+              "SVar:DBChoose:DB$ ChoosePlayer | Defined$ You | Choices$ You\n"},
 };
 
 std::string makeDeck()
@@ -117,6 +132,8 @@ std::string makeDeck()
     }
     deck.addCard("Test Soldier", "main");
     deck.addCard("Test Zenos", "main");
+    deck.addCard("Test Hatchling", "main");
+    deck.addCard("Test Egg", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -296,6 +313,60 @@ TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesAnOpponent)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(card->getChosenPlayerId(), -1);
     EXPECT_NE(card->getActiveFace(), "Test Dragon");
+}
+
+// review-B3: a body's ChoosePlayer offers the players `Choices$` names, read by the shared player reader. `Player`
+// includes the controller, who can pick themself.
+TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesFromEveryPlayerTheChoicesName)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Hatchling");
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activateTransform(players[0], card, game, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const auto &options = game->getPendingResolve()->spec.options;
+    QList<int> offered;
+    int self = -1;
+    for (int i = 0; i < options.size(); ++i) {
+        offered.append(options[i].playerId);
+        if (options[i].playerId == players[0]->getPlayerId()) {
+            self = i;
+        }
+    }
+    EXPECT_EQ(offered.size(), 3);
+    ASSERT_GE(self, 0) << "the controller is one of the players Choices$ Player names";
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    cmd.add_option(self);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, done), Response::RespOk);
+    EXPECT_EQ(card->getActiveFace(), "Test Wyrm");
+    EXPECT_EQ(card->getChosenPlayerId(), players[0]->getPlayerId());
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(card->getChosenPlayerId(), -1);
+    EXPECT_NE(card->getActiveFace(), "Test Wyrm");
+}
+
+// review-B3: `Choices$ You` names only the controller: the one candidate is picked without a question.
+TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesTheControllerWhenChoicesIsYou)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Egg");
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    Server_Card *token = activateTransform(players[0], card, game, ges);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(card->getActiveFace(), "Test Drake");
+    EXPECT_EQ(card->getChosenPlayerId(), players[0]->getPlayerId());
 }
 
 } // namespace

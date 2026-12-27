@@ -1510,16 +1510,18 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 remembered->amount.reset();
             }
         } else if (link.api == QLatin1String("ChoosePlayer")) {
-            // t8-1051: "choose an opponent" inside a body: the body's controller picks one of the live opponents (no
-            // prompt when only one is left); a later GainControl reads it as `NewController$ ChosenPlayer`.
+            // t8-1051: "choose a player" inside a body: the body's controller picks one of the live players
+            // `Choices$` names (no prompt when only one is left); a later GainControl reads it as
+            // `NewController$ ChosenPlayer`. review-B3: the list is read by the shared player reader, as the
+            // resolver's ChoosePlayer reads it; a form it refuses stays manual, never a shorter list.
             QList<Server_Player *> choosable;
-            for (Server_Player *p : players) {
-                if (p != controller && !p->getConceded()) {
-                    choosable.append(p);
-                }
+            if (const QString reason = definedresolver::resolvePlayers(
+                    rules::PlayerSpec::parse(link.param(QStringLiteral("Choices")).trimmed()), ctx, choosable);
+                !reason.isEmpty()) {
+                return refuse(request, link.api, reason);
             }
             if (choosable.isEmpty()) {
-                return refuse(request, link.api, QStringLiteral("there is no opponent to choose"));
+                return refuse(request, link.api, QStringLiteral("there is no player to choose"));
             }
             Server_Player *picked = choosable.size() == 1 ? choosable.first() : nullptr;
             if (!picked) {
@@ -1528,7 +1530,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 prompt.responderId = controller->getPlayerId();
                 prompt.min = 1;
                 prompt.max = 1;
-                prompt.text = QStringLiteral("Choose an opponent");
+                prompt.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
                 for (Server_Player *p : choosable) {
                     prompt.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                            QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
@@ -1548,7 +1550,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     }
                 }
                 if (!picked) {
-                    return refuse(request, link.api, QStringLiteral("no opponent was chosen; resolve it by hand"));
+                    return refuse(request, link.api, QStringLiteral("no player was chosen; resolve it by hand"));
                 }
             }
             ctx.chosenPlayer = picked;
