@@ -14247,8 +14247,8 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             resolvearms::ArmOutcome outcome;
-            const QString armReason = resolvearms::planLifeArm(armContext, link, api, defined, targeted,
-                                                               supportedLinks, linkIndex, outcome);
+            const QString armReason =
+                resolvearms::planLifeArm(armContext, link, api, defined, targeted, supportedLinks, linkIndex, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {
                 return armReason;
             }
