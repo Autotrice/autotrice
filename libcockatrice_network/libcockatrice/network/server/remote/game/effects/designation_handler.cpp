@@ -40,6 +40,7 @@
 #include <utility>
 
 using effecthandlers::findLivePlayer;
+using effectsupport::sendAnnotation;
 
 namespace
 {
@@ -167,18 +168,6 @@ void noteDungeonCompleted(Server_Game *game, Server_Player *player)
     if (game && player) {
         game->notePlayerEvent(rules::TriggerSpec::Event::DungeonCompleted, player->getPlayerId());
     }
-}
-
-void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
-{
-    // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
-    card->setAnnotation(text);
-    Event_SetCardAttr event;
-    event.set_zone_name(zone->getName().toStdString());
-    event.set_card_id(card->getId());
-    event.set_attribute(AttrAnnotation);
-    event.set_attr_value(text.toStdString());
-    ges.enqueueGameEvent(event, playerId);
 }
 
 /// Panharmonicon-style `ValidMode$ RoomEntered` statics (Hama Pashar, Ruin Seeker): how many of them cover the room

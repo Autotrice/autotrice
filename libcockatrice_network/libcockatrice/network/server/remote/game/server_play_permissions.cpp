@@ -36,6 +36,38 @@
 namespace serverrules
 {
 
+bool samePlayPermission(const PlayPermission &a, const PlayPermission &b)
+{
+    return a.playerId == b.playerId && a.cardPlayerId == b.cardPlayerId && a.zone == b.zone && a.cardId == b.cardId &&
+           a.sourcePlayerId == b.sourcePlayerId && a.sourceCardId == b.sourceCardId;
+}
+
+QString playPermissionKey(const PlayPermission &g)
+{
+    return QStringLiteral("%1,%2,%3,%4,%5,%6")
+        .arg(g.playerId)
+        .arg(g.cardPlayerId)
+        .arg(g.zone)
+        .arg(g.cardId)
+        .arg(g.sourcePlayerId)
+        .arg(g.sourceCardId);
+}
+
+PlayPermission playPermissionFromKey(const QString &key)
+{
+    PlayPermission g;
+    const QStringList parts = key.split(QLatin1Char(','));
+    if (parts.size() == 6) {
+        g.playerId = parts[0].toInt();
+        g.cardPlayerId = parts[1].toInt();
+        g.zone = parts[2];
+        g.cardId = parts[3].toInt();
+        g.sourcePlayerId = parts[4].toInt();
+        g.sourceCardId = parts[5].toInt();
+    }
+    return g;
+}
+
 namespace
 {
 constexpr int kMaxPermissionsPerPlayer = 200; // bounded output (design principle 8)
@@ -573,10 +605,7 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
 void PlayPermissionBook::remove(const PlayPermission &grant)
 {
     for (int i = grants.size() - 1; i >= 0; --i) {
-        const PlayPermission &g = grants[i];
-        if (g.playerId == grant.playerId && g.cardPlayerId == grant.cardPlayerId && g.zone == grant.zone &&
-            g.cardId == grant.cardId && g.sourcePlayerId == grant.sourcePlayerId &&
-            g.sourceCardId == grant.sourceCardId) {
+        if (samePlayPermission(grants[i], grant)) {
             grants.removeAt(i);
         }
     }
@@ -585,10 +614,7 @@ void PlayPermissionBook::remove(const PlayPermission &grant)
 void PlayPermissionBook::add(const PlayPermission &grant)
 {
     for (PlayPermission &existing : grants) {
-        if (existing.playerId == grant.playerId && existing.cardPlayerId == grant.cardPlayerId &&
-            existing.zone == grant.zone && existing.cardId == grant.cardId &&
-            existing.sourcePlayerId == grant.sourcePlayerId && existing.sourceCardId == grant.sourceCardId &&
-            (existing.limitGroup > 0) == (grant.limitGroup > 0) &&
+        if (samePlayPermission(existing, grant) && (existing.limitGroup > 0) == (grant.limitGroup > 0) &&
             (grant.limitGroup == 0 || existing.limitGroup == grant.limitGroup)) {
             existing = grant;
             return;

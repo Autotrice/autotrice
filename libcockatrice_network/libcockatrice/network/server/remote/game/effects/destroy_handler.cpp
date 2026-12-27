@@ -23,19 +23,11 @@
 #include <memory>
 
 using effecthandlers::nameOf;
+using serverrules::cantRegenerate;
 using serverrules::factsOf;
 
 namespace resolvearms
 {
-
-namespace
-{
-/// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
-bool cantRegenerate(const rules::ScriptAbility &link)
-{
-    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
-}
-} // namespace
 
 QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link, bool targeted, const DestroyDeps &deps)
 {

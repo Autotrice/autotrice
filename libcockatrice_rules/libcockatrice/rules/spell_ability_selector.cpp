@@ -13,14 +13,6 @@ namespace rules
 namespace
 {
 
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return a == Match::Unknown || b == Match::Unknown ? Match::Unknown : Match::Yes;
-}
-
 /// Cast modes a `Spell.<mode>` term can name: the mode is running, not running, or (a mode the server cannot see
 /// chosen) unknown. Later parts add modes here with the fact their caller can read. `MayPlaySource` is the cast
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.

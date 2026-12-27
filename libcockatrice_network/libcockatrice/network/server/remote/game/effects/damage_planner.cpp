@@ -20,44 +20,12 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::blockingReplacer;
 using serverrules::factsOf;
+using serverrules::hasType;
+using serverrules::isCreature;
+using serverrules::loyaltyCounterOf;
 
 namespace damageplanner
 {
-
-namespace
-{
-
-bool hasType(const rules::CardFace *face, const QString &type)
-{
-    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
-}
-
-/// A creature for damage purposes: face-down, scripted with the Creature type, or a token with P/T.
-bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    if (card->getFaceDown()) {
-        return true;
-    }
-    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
-    return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
-}
-
-/// The one counter a planeswalker or battle carries, or false when it has none or several kinds.
-bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
-{
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
-        return false;
-    }
-    if (card->getCounters().size() != 1) {
-        return false;
-    }
-    counterId = card->getCounters().cbegin().key();
-    return true;
-}
-
-} // namespace
 
 void RetireEffectEffect::execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps)
 {

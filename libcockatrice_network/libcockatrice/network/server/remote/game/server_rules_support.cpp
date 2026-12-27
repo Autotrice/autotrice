@@ -918,6 +918,60 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     return store(card->isPrototyped() ? prototypeFaceFor(chosen) : chosen);
 }
 
+bool hasType(const rules::CardFace *face, const QString &type)
+{
+    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
+}
+
+bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (card->getFaceDown()) {
+        return true;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
+    return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
+}
+
+bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
+    if (!face || hasType(face, QStringLiteral("Creature")) ||
+        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+        return false;
+    }
+    if (card->getCounters().size() != 1) {
+        return false;
+    }
+    counterId = card->getCounters().cbegin().key();
+    return true;
+}
+
+bool isPermanentFace(const rules::CardFace &face)
+{
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
+        return false;
+    }
+    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
+        if (types.contains(QLatin1String(type))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool cantRegenerate(const rules::ScriptAbility &link)
+{
+    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
+}
+
+Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    return table ? table->getCard(cardId) : nullptr;
+}
+
 namespace
 {
 

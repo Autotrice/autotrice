@@ -73,11 +73,6 @@ bool isCardRef(const QString &v)
     return refs.contains(v);
 }
 
-bool isTrue(const ScriptAbility &a, const char *key)
-{
-    return a.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
-}
-
 void addReason(ControlSpec &s, const QString &reason)
 {
     if (!s.reasons.contains(reason)) {

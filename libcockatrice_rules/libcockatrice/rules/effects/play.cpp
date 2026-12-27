@@ -13,7 +13,6 @@
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
-#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 
@@ -36,14 +35,6 @@ bool validPlayZones(const QString &text)
         }
     }
     return true;
-}
-
-/// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
-bool namesTerm(const QString &valid, const QString &term)
-{
-    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
-                                QStringLiteral("(?![A-Za-z0-9_])"));
-    return re.match(valid).hasMatch();
 }
 
 } // namespace

@@ -3,12 +3,17 @@
 #ifndef COCKATRICE_RULES_EFFECTS_ADD_PHASE_H
 #define COCKATRICE_RULES_EFFECTS_ADD_PHASE_H
 
+#include <QList>
 #include <QString>
 
 namespace rules
 {
 namespace addphase
 {
+
+/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases. Returns false when any
+/// name is unknown. Fills @p out when given.
+bool parseConditionPhases(const QString &list, QList<int> *out);
 
 /// The phase number Forge's `ExtraPhase$`/`AfterPhase$`/`FollowedBy$` name (`Upkeep` 1, `Draw` 2, `Main1`/`Main` 3,
 /// `BeginCombat`/`Combat` 4, `DeclareAttackers` 5, `DeclareBlockers` 6, `CombatDamage` 7, `EndCombat` 8, `Main2` 9,

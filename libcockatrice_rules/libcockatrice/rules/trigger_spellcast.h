@@ -137,6 +137,11 @@ private:
 /// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec);
 
+/// `SnowSpentForCardsColor$ True`: snow mana of one of the spell's colours was spent on it. The provenance ledger
+/// knows snow per mana type (a colour), so each of the spell's colours is asked; an unsure one keeps the answer
+/// Unknown, which never offers the trigger.
+[[nodiscard]] Match snowOfSpellColors(const SpellFacts &spell);
+
 /// Whether mana provenance prop @p prop (`ManaFromTreasure`, `ManaFromCreature_2`, `ManaFromCard.StrictlySelf`)
 /// holds for @p spent. @p hostKnown/@p hostId/@p hostZoneChanges name the watcher's own permanent for `StrictlySelf`.
 [[nodiscard]] Match manaFromPropMatches(const QString &prop,

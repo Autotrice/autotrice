@@ -5686,21 +5686,6 @@ QList<Server_Card *> sneakAttackers(Server_Game *game, Server_Player *player)
     return result;
 }
 
-/// Whether @p face is a permanent card (anything but an instant or sorcery), as the resolver decides it.
-bool isPermanentSpellFace(const rules::CardFace &face)
-{
-    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
-        return false;
-    }
-    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
-        if (types.contains(QLatin1String(type))) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// BEHOLD-EXILE: what can be beheld and exiled: matching cards in the payer's hand (never the spell itself) and
 /// matching permanents the payer controls that can be exiled. `inHand` gets the ids of the hand ones.
 QList<Server_Card *> beholdCards(Server_Game *game,
@@ -7259,7 +7244,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     return refusedPayment(result, pickProblem);
                 }
                 if (chosen->sneak && !altNeeded.needed && !altChosen.isEmpty() && spellFace &&
-                    isPermanentSpellFace(*spellFace)) {
+                    serverrules::isPermanentFace(*spellFace)) {
                     // KW-SNEAK: the permanent enters tapped and attacking, so the defender of the returned attacker
                     // must still be there for that enter state.
                     const CombatAttack *attack = game->getCombat().findAttack(player->getPlayerId(), altChosen.first());
@@ -7740,7 +7725,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                         offeredPower < pick.minTotalPower)
+                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -7776,8 +7761,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
-                                                         .arg(pick.minTotalPower)
+                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
+                                                          .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")

@@ -53,14 +53,6 @@ bool isTypeOnly(const QString &prop, bool negated, const QString &word)
     return probe(prop, {word}) == Match::Yes && probe(prop, {}) == Match::No;
 }
 
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
-}
-
 Match extraTypeMatch(const CardFacts &facts, const QString &word)
 {
     if (facts.typesMutable || facts.changeling) {

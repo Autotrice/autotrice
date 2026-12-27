@@ -29,6 +29,7 @@ namespace rules
 class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
+struct ScriptAbility;
 struct StaticCondition;
 struct TriggerContext;
 struct TurnHistory;
@@ -135,6 +136,24 @@ bool mergeCardInto(Server_Game *game,
 /// or an unpicked half of a split card. Serves layers 2-5 (including Changeling/Devoid), the removal check itself,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Whether @p face's printed type line includes @p type (a space-separated word).
+bool hasType(const rules::CardFace *face, const QString &type);
+
+/// A creature for damage purposes: face-down, scripted with the Creature type, or a token with P/T.
+bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// The one counter a planeswalker or battle carries, or false when it has none or several kinds.
+bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId);
+
+/// Whether @p face is a permanent card (anything but an instant or sorcery).
+bool isPermanentFace(const rules::CardFace &face);
+
+/// `NoRegen$ True` on a Destroy or DestroyAll link: the permanent is destroyed even through a shield.
+bool cantRegenerate(const rules::ScriptAbility &link);
+
+/// The card on @p game's battlefield owned by @p playerId with @p cardId, or nullptr.
+Server_Card *tableCard(Server_Game *game, int playerId, int cardId);
 
 /// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in
 /// its type line (@p tokenTypes, "Creature Elf") and the chosen colour letter in @p color (w/u/b/r/g). Folds both into

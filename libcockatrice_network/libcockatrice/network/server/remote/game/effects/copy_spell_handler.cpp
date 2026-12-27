@@ -39,6 +39,8 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::stackKindOf;
+using serverrules::isPermanentFace;
 
 namespace
 {
@@ -46,18 +48,6 @@ namespace
 const QString kFamily = QStringLiteral("CopySpell");
 const QString kCopyIds = QStringLiteral("copyIds");
 constexpr int kMaxCopies = 20;
-
-/// What kind of stack object @p card is, as TargetType$ names it.
-QString stackKindOf(const Server_Card *card)
-{
-    if (card->isOfferedTrigger()) {
-        return QStringLiteral("Triggered");
-    }
-    if (card->isOfferedAbility()) {
-        return QStringLiteral("Activated");
-    }
-    return QStringLiteral("Spell");
-}
 
 /// Whether @p card on @p controller's stack is admitted by @p type (empty: a spell), with @p targetCount arrows
 /// drawn from it. Card words are judged on a spell's facts.
@@ -76,22 +66,6 @@ bool targetTypeAllows(const rules::StackTargetKinds &type,
         facts.card = serverrules::factsOf(*library, card, facts.youControl);
     }
     return rules::targetTypeMatches(type, facts);
-}
-
-/// Whether @p face is a permanent card (anything but an instant or sorcery), as the resolver's permanent-spell path
-/// decides it (server_card_effects.cpp isPermanentFace).
-bool isPermanentSpellFace(const rules::CardFace &face)
-{
-    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
-        return false;
-    }
-    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
-        if (types.contains(QLatin1String(type))) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /// The players who make the copies (`Controller$`), through the shared player reader. A link with no target of its
@@ -255,7 +229,7 @@ public:
             // exceptions included) of what it copies, read from this snapshot when the original is gone (LKI).
             // An ability token is not a permanent spell, whatever the face of the card that made it says.
             const rules::CardFace *face = library ? serverrules::faceOf(*library, original) : nullptr;
-            if (face && isPermanentSpellFace(*face) && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
+            if (face && isPermanentFace(*face) && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 copy->setCopyOf(original->getCopyOf().isEmpty() ? original->getName() : original->getCopyOf());
                 CardRulesState::CopyMods mods = original->getCopyMods();
                 if (nonLegendary) {

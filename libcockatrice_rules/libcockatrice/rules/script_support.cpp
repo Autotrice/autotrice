@@ -3633,7 +3633,7 @@ void checkParams(const ScriptAbility &ability,
                     continue;
                 }
                 const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                                             : bindsX ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
                                                       : ValidSelector::parse(set, false, false, combatRefs).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -11218,6 +11218,33 @@ bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString,
         seen.insert(next);
         current = ScriptAbility::parse(svars.value(next));
     }
+}
+
+bool isTrue(const ScriptAbility &ability, const char *key)
+{
+    return ability.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
+}
+
+bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys)
+{
+    for (const auto &pair : ability.params) {
+        if (!keys.contains(pair.first) && !isIgnoredParam(pair.first)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
+{
+    bool isInteger = false;
+    ability.param(key).trimmed().toInt(&isInteger);
+    if (isInteger || !svars) {
+        return false;
+    }
+    const CountExpr num = CountExpr::parseAmount(ability.param(key), *svars);
+    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
+           !num.usesTriggerAmount() && !num.usesTriggeredCard();
 }
 
 } // namespace rules

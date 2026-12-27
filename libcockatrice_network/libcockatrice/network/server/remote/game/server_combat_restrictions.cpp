@@ -1,5 +1,6 @@
 #include "server_combat_restrictions.h"
 
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -26,6 +27,8 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 #include <vector>
+
+using effecthandlers::nameOf;
 
 /// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
 /// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
@@ -175,12 +178,6 @@ int declarationController(Server_Game *game, const rules::CardScriptLibrary &lib
 
 namespace
 {
-
-/// A face-down permanent is a nameless 2/2: never name its face.
-QString nameOf(const Server_Card *card)
-{
-    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
-}
 
 /// Whether a live permanent or Effect carries a `Mode$ @p api` static; those ("can block creatures with shadow as
 /// though ...") are not read, so a keyword verdict that one could change stays unknown.

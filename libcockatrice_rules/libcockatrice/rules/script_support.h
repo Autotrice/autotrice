@@ -330,6 +330,16 @@ bool isWitherDamageStatic(const ScriptAbility &ability);
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
+/// `Flag$ True` on a script ability: @p key is a case-insensitive true flag.
+bool isTrue(const ScriptAbility &ability, const char *key);
+
+/// Whether @p ability carries only @p keys and ignored parameters.
+bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys);
+
+/// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
+/// that reads nothing the effect context lacks (a target or a trigger's amounts).
+bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars);
+
 /// REBLAME: @p reason attributed to the API that emitted it. A bare `param:<key>` becomes `param:<api>.<key>`, and a
 /// family prefix (`token-param:<key>`, ...) keeps its prefix with the API after it (`token-param:Token.<key>`). Reasons
 /// that already name something after the prefix (a dot) and non-parameter reasons are returned unchanged, so a

@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -7535,6 +7536,29 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 
 namespace effectsupport
 {
+
+QString stackKindOf(const Server_Card *card)
+{
+    if (card->isOfferedTrigger()) {
+        return QStringLiteral("Triggered");
+    }
+    if (card->isOfferedAbility()) {
+        return QStringLiteral("Activated");
+    }
+    return QStringLiteral("Spell");
+}
+
+void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
+{
+    // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
+    card->setAnnotation(text);
+    Event_SetCardAttr event;
+    event.set_zone_name(zone->getName().toStdString());
+    event.set_card_id(card->getId());
+    event.set_attribute(AttrAnnotation);
+    event.set_attr_value(text.toStdString());
+    ges.enqueueGameEvent(event, playerId);
+}
 
 QString liveSubjects(const EffectPlanContext &ctx,
                      const QList<EffectTarget> &in,

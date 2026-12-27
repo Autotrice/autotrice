@@ -28,16 +28,6 @@ const QSet<QString> &ReplacementSpec::inertEvents()
 
 namespace
 {
-bool onlyKeys(const ScriptAbility &a, const QSet<QString> &allowed)
-{
-    for (const auto &[key, value] : a.params) {
-        if (!allowed.contains(key) && !isIgnoredParam(key)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// S2a2: `Count$StartingPlayer.<a>.<b>` (a for the starting player, b for anyone else), alone or added to the
 /// controller's own turn count (`Count$YourTurns/Plus.<expr or n>`): Captivating Crossroads, Desert Cenote.
 bool parseStartingPlayerTurns(const CardFace &face,

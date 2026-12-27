@@ -64,15 +64,6 @@ bool isTypeWord(const QString &word)
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
 
-/// Three-valued AND.
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
-}
-
 /// COMPAT-DAMAGE: `dealtCombatDamageThisTurn` names the combat damage the card dealt this turn, and Forge glues a
 /// recipient selector on with a space (`dealtCombatDamageThisTurn Creature`). Only the creature recipient is read
 /// here, plus the ` Player` (any player) and ` You` (the resolving player) recipients; the bare
@@ -2099,6 +2090,13 @@ Match manaFromMatch(int fact, int atLeast, const CardFacts &card)
 }
 
 } // namespace
+
+bool namesTerm(const QString &valid, const QString &term)
+{
+    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
+                                QStringLiteral("(?![A-Za-z0-9_])"));
+    return re.match(valid).hasMatch();
+}
 
 ValidSelector keywordQualitySelector(const QString &quality)
 {

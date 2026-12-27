@@ -1325,6 +1325,12 @@ QString liveSubjects(const EffectPlanContext &ctx,
                      const QString &verb,
                      QList<EffectTarget> &kept);
 
+/// What kind of stack object @p card is, as TargetType$ names it: Triggered, Activated or Spell.
+QString stackKindOf(const Server_Card *card);
+
+/// Sends an annotation for @p card in @p zone (setCardAttrHelper refuses annotations outside the table and stack).
+void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text);
+
 } // namespace effectsupport
 
 #endif

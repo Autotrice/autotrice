@@ -6,6 +6,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -14,20 +15,6 @@ namespace rules
 
 namespace
 {
-
-/// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
-/// that reads nothing the effect context lacks (a target or a trigger's amounts).
-bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
-{
-    bool isInteger = false;
-    ability.param(key).trimmed().toInt(&isInteger);
-    if (isInteger || !svars) {
-        return false;
-    }
-    const CountExpr num = CountExpr::parseAmount(ability.param(key), *svars);
-    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
-           !num.usesTriggerAmount() && !num.usesTriggeredCard();
-}
 
 /// The caster's own effect with an `Amount$` that is a number or an amount worked out at resolve time (or none).
 /// `Defined$ Remembered` manifests the cards an earlier link remembered; other `Defined$` forms, `Choices$` and

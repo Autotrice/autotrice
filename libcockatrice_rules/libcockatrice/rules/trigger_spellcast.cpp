@@ -9,6 +9,7 @@
 #include "trigger_spec.h"
 #include "triggers/event_params.h"
 
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -188,9 +189,25 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
     return spell.colors.contains(prop) ? Match::Yes : Match::No;
 }
 
-/// `SnowSpentForCardsColor$ True`: snow mana of one of the spell's colours was spent on it. The ledger knows snow
-/// per mana type (a colour), so each of the spell's colours is asked; an unsure one keeps the answer Unknown, which
-/// never offers the trigger.
+/// An alternative-cost kind of the cast (`Spell.Warp` on a ValidSA$, `CastSa Spell.Mayhem`, `prowled`, ...). The
+/// cast path records no such kind yet (CardFacts::altCostKind is never filled), so the selector would answer Unknown
+/// for every cast and the trigger would never be offered: the prop stays unsupported until it is recorded (#2447).
+bool readsUnrecordedAltCostKind(const QString &raw)
+{
+    static const QSet<QString> words = {"Mayhem",  "Warp",    "Prowl",   "Sneak",    "Spectacle",
+                                        "Madness", "prowled", "sneaked", "spectacle"};
+    QString prop = raw.trimmed();
+    if (prop.startsWith(QLatin1Char('!'))) {
+        prop = prop.mid(1);
+    }
+    if (prop.startsWith(QLatin1String("CastSa Spell."))) {
+        prop = prop.mid(13);
+    }
+    return words.contains(prop);
+}
+
+} // namespace
+
 Match snowOfSpellColors(const SpellFacts &spell)
 {
     if (!spell.colorsKnown) {
@@ -218,25 +235,6 @@ Match snowOfSpellColors(const SpellFacts &spell)
     }
     return result;
 }
-
-/// An alternative-cost kind of the cast (`Spell.Warp` on a ValidSA$, `CastSa Spell.Mayhem`, `prowled`, ...). The
-/// cast path records no such kind yet (CardFacts::altCostKind is never filled), so the selector would answer Unknown
-/// for every cast and the trigger would never be offered: the prop stays unsupported until it is recorded (#2447).
-bool readsUnrecordedAltCostKind(const QString &raw)
-{
-    static const QSet<QString> words = {"Mayhem",  "Warp",    "Prowl",   "Sneak",    "Spectacle",
-                                        "Madness", "prowled", "sneaked", "spectacle"};
-    QString prop = raw.trimmed();
-    if (prop.startsWith(QLatin1Char('!'))) {
-        prop = prop.mid(1);
-    }
-    if (prop.startsWith(QLatin1String("CastSa Spell."))) {
-        prop = prop.mid(13);
-    }
-    return words.contains(prop);
-}
-
-} // namespace
 
 Match manaFromPropMatches(const QString &prop,
                           const SpentProvenance &spent,

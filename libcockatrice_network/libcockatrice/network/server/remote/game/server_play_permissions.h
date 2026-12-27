@@ -111,6 +111,15 @@ struct PlayPermission
     int imprintHostChanges = -1;
 };
 
+/// The fields that identify a grant: who may play which card from which zone, and its source.
+bool samePlayPermission(const PlayPermission &a, const PlayPermission &b);
+
+/// Serializes a grant's identity for an undo step ("player,cardPlayer,zone,card,srcPlayer,srcCard").
+QString playPermissionKey(const PlayPermission &g);
+
+/// Reads back the identity serialized by playPermissionKey; fields stay at their defaults when malformed.
+PlayPermission playPermissionFromKey(const QString &key);
+
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
 /// this turn. Kept apart from the grants: those end as soon as the card leaves the zone, which is when this starts.
 struct CastKeyword

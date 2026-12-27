@@ -19,6 +19,10 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
+using serverrules::playPermissionFromKey;
+using serverrules::playPermissionKey;
+using serverrules::samePlayPermission;
+
 namespace
 {
 
@@ -52,39 +56,6 @@ rules::ScriptAbility exileLink(const rules::ScriptAbility &link)
     move.params.append({QStringLiteral("Destination"), QStringLiteral("Exile")});
     move.params.append({QStringLiteral("RememberChanged"), QStringLiteral("True")});
     return move;
-}
-
-/// "player,cardPlayer,zone,card,srcPlayer,srcCard": what PlayPermissionBook::remove matches on.
-QString grantKey(const serverrules::PlayPermission &g)
-{
-    return QStringLiteral("%1,%2,%3,%4,%5,%6")
-        .arg(g.playerId)
-        .arg(g.cardPlayerId)
-        .arg(g.zone)
-        .arg(g.cardId)
-        .arg(g.sourcePlayerId)
-        .arg(g.sourceCardId);
-}
-
-serverrules::PlayPermission grantOfKey(const QString &key)
-{
-    serverrules::PlayPermission g;
-    const QStringList parts = key.split(QLatin1Char(','));
-    if (parts.size() == 6) {
-        g.playerId = parts[0].toInt();
-        g.cardPlayerId = parts[1].toInt();
-        g.zone = parts[2];
-        g.cardId = parts[3].toInt();
-        g.sourcePlayerId = parts[4].toInt();
-        g.sourceCardId = parts[5].toInt();
-    }
-    return g;
-}
-
-bool sameGrant(const serverrules::PlayPermission &a, const serverrules::PlayPermission &b)
-{
-    return a.playerId == b.playerId && a.cardPlayerId == b.cardPlayerId && a.zone == b.zone && a.cardId == b.cardId &&
-           a.sourcePlayerId == b.sourcePlayerId && a.sourceCardId == b.sourceCardId;
 }
 
 /// The play permission of an airbent card: its owner may play it from exile, for {2} instead of its mana cost, while
@@ -123,7 +94,7 @@ public:
             grant.card = card;
             grant.cardZoneChanges = card->getZoneChanges();
             game->getPlayBook().add(grant);
-            keys.append(grantKey(grant));
+            keys.append(playPermissionKey(grant));
         }
         if (keys.isEmpty()) {
             return;
@@ -223,10 +194,10 @@ public:
     {
         for (const QString &key :
              step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            const serverrules::PlayPermission wanted = grantOfKey(key);
+            const serverrules::PlayPermission wanted = playPermissionFromKey(key);
             bool found = false;
             for (const serverrules::PlayPermission &grant : game->getPlayBook().all()) {
-                found = found || sameGrant(grant, wanted);
+                found = found || samePlayPermission(grant, wanted);
             }
             if (!found) {
                 return QStringLiteral("the airbent card's play permission has already been used or undone");
@@ -239,7 +210,7 @@ public:
     {
         for (const QString &key :
              step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            game->getPlayBook().remove(grantOfKey(key));
+            game->getPlayBook().remove(playPermissionFromKey(key));
         }
     }
 
