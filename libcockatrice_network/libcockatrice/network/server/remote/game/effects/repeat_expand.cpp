@@ -341,19 +341,24 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
     return {};
 }
 
-QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links, int marker, const QList<Server_Card *> &cards)
+QString imprintedRepeatBlocker(const QList<rules::ScriptAbility> &links,
+                               int marker,
+                               const QList<Server_Card *> &cards,
+                               bool typesLoop)
 {
     for (int i = 0; i < marker && i < links.size(); ++i) {
         const rules::ScriptAbility &link = links.at(i);
         for (const auto &param : link.params) {
             if (param.first.startsWith(QLatin1String("Imprint")) &&
                 param.second.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) != 0 &&
-                !(link.api == QLatin1String("DigUntil") && param.first == QLatin1String("ImprintFound"))) {
+                !(link.api == QLatin1String("DigUntil") && param.first == QLatin1String("ImprintFound")) &&
+                !(typesLoop && link.api == QLatin1String("PeekAndReveal") &&
+                  param.first == QLatin1String("ImprintRevealed"))) {
                 return QStringLiteral("repeat:RepeatEach.imprinted-from:%1.%2").arg(link.api, param.first);
             }
         }
     }
-    if (!rules::imprintedPoolSplicable(links, marker)) {
+    if (!rules::imprintedPoolSplicable(links, marker, {}, typesLoop)) {
         return QStringLiteral("repeat:RepeatEach.imprinted-no-producer");
     }
     for (const Server_Card *card : cards) {
