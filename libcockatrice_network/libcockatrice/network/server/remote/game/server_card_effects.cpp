@@ -20304,6 +20304,14 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             {
                 // Back on the slot it had, not the first free slot of its column.
                 Server_CardZone::ExactPlacementScope exact(controllerTable);
+                // An undo restores the old controller; it is not a new enter that picks one (issue #4434).
+                const Server_Card *undoneCard = destName == QLatin1String(ZoneNames::DECK)
+                                                    ? nullptr
+                                                    : destZone->getCard(ret.card_id());
+                std::optional<Server_AbstractPlayer::EnterControlHonoured> honoured;
+                if (undoneCard) {
+                    honoured.emplace(owner, undoneCard);
+                }
                 mutators::moveCard(owner, ges, destZone, {&ret}, controllerTable, snap.x, snap.y, false);
             }
             for (Server_Card *c : controllerTable->getCards()) {
