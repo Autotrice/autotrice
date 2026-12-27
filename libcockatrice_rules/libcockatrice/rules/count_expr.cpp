@@ -152,6 +152,7 @@ struct CountExpr::Node
         CastFromLibrary,   ///< Count$wasCastFromYourLibrary.A.B
         CastOwnMainPhase,  ///< Count$IfCastInOwnMainPhase.A.B
         CommanderCasts,    ///< Count$TotalCommanderCastFromCommandZone
+        TriggeredCommanderCasts, ///< TriggeredCard$CommanderCastFromCommandZone: the cast commander's own count
         YouCastThisGame,   ///< Count$YouCastThisGame
         HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
         HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
@@ -3029,6 +3030,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::CommanderCasts:
             value = board.commanderCasts;
             break;
+        case Node::TriggeredCommanderCasts:
+            value = board.triggeredCommanderCasts;
+            break;
         case Node::YouCastThisGame:
             value = board.spellsCastThisGame;
             break;
@@ -4526,9 +4530,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         if (prop == QLatin1String("CommanderCastFromCommandZone")) {
             // How often the commander that set a SpellCast trigger off was cast from the command zone this game (CR
-            // 903.8), read from the commander tax counters like Count$CommanderCastFromCommandZone (this cast is
-            // already counted: the tax is raised as the spell goes onto the stack).
-            node->kind = Node::CommanderCasts;
+            // 903.8), read from that commander's own tax counter (this cast is already counted: the tax is raised as
+            // the spell goes onto the stack). Unknown unless the trigger names the cast commander.
+            node->kind = Node::TriggeredCommanderCasts;
             return node;
         }
         if (prop == QLatin1String("CastTotalManaSpent")) {

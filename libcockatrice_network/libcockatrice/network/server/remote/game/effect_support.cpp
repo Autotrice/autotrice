@@ -684,6 +684,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
+        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+            // CR 903.8: the cast commander's own tax counter, not the sum over a partner pair.
+            const Server_Card *cast = ctx.spell->getOfferedEvent().spellPtr();
+            if (cast && ctx.caster->ownsCommander(cast)) {
+                if (const Server_Counter *tax =
+                        ctx.caster->getCounters().value(ctx.caster->getCommanderTaxCounterId(cast), nullptr)) {
+                    board.triggeredCommanderCasts = tax->getCount() / Server_Player::COMMANDER_TAX_PER_CAST;
+                }
+            }
+        }
         if (ctx.game->getAutomateCardEffects()) {
             board.turnHistory = serverrules::turnHistoryFor(ctx.game);
             board.viewerId = ctx.caster->getPlayerId();

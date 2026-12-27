@@ -183,6 +183,7 @@ const char *kScripts[][2] = {
                   "Execute$ TrigScry\nSVar:TrigScry:DB$ Scry | ScryNum$ 2\n"},
     // MANA-SPENT-COMMANDER (t8-1002): the commander-reading shapes of Path of Ancestry and Study Hall.
     {"cmdr", "Name:Test Elf Commander\nManaCost:1 G\nTypes:Legendary Creature Elf Warrior\nPT:2/2\n"},
+    {"cmdr2", "Name:Test Elf Partner\nManaCost:1 G\nTypes:Legendary Creature Elf Cleric\nPT:2/2\n"},
     {"elfscout", "Name:Test Elf Scout\nManaCost:1 G\nTypes:Creature Elf Scout\nPT:1/1\n"},
     {"ancestry", "Name:Test Ancestry Land\nTypes:Land\n"
                  "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigScry\n"
@@ -267,6 +268,7 @@ std::string makeDeck()
                              "Test Big Spell",
                              "Test Mid Spell",
                              "Test Elf Commander",
+                             "Test Elf Partner",
                              "Test Elf Scout",
                              "Test Ancestry Land",
                              "Test Study Land",
@@ -1236,6 +1238,44 @@ TEST_F(SpentCommanderTest, StudyHallOffersNothingForAnotherCard)
     Server_Card *source = place(players[0], "Test Study Land", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Elf Scout", source, 1), nullptr);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "only the commander counts";
+}
+
+TEST_F(SpentCommanderTest, StudyHallCountsOnlyTheCastCommanderNotItsPartner)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *first = commanderInCommandZone();
+    ASSERT_NE(first, nullptr);
+    Server_Card *partnerHand = place(players[0], "Test Elf Partner", ZoneNames::HAND);
+    ASSERT_NE(partnerHand, nullptr);
+    GameEventStorage reg;
+    players[0]->registerCommander(partnerHand, &reg, false);
+    ASSERT_EQ(moveCmd(players[0], partnerHand, ZoneNames::HAND, ZoneNames::COMMAND), Response::RespOk);
+    Server_Card *partner = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::COMMAND)->getCards()) {
+        if (c->getName() == QLatin1String("Test Elf Partner")) {
+            partner = c;
+        }
+    }
+    ASSERT_NE(partner, nullptr);
+    // The first commander has been cast three times before; the partner never.
+    Server_Counter *tax = players[0]->getCounters().value(players[0]->getCommanderTaxCounterId(first), nullptr);
+    ASSERT_NE(tax, nullptr);
+    GameCommand setTax;
+    auto *setCmd = setTax.MutableExtension(Command_SetCounter::ext);
+    setCmd->set_counter_id(tax->getId());
+    setCmd->set_value(3 * Server_Player::COMMANDER_TAX_PER_CAST);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(setTax, rc, ges), Response::RespOk);
+    Server_Card *source = place(players[0], "Test Study Land", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], partner, ZoneNames::COMMAND, ZoneNames::STACK), Response::RespOk);
+    Server_Card *spell = onStack(players[0], "Test Elf Partner");
+    ASSERT_NE(spell, nullptr);
+    QList<Server_Card *> sources{source, place(players[0], "Forest", ZoneNames::TABLE)};
+    ASSERT_EQ(payWith(players[0], spell, sources), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(scryOptions(mine[0]), 1) << "the partner's first cast scries 1, not the sum over both commanders";
 }
 
 TEST(SpentCommanderCoverage, TheRealPathOfAncestryAndStudyHallNoLongerReportTheSpentTag)
