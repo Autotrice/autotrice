@@ -3121,7 +3121,11 @@ public:
             // it). planCards reads the zone each card is in (or the exile a battlefield card is about to reach).
             return planCards(spec, ctx, ctx.remembered->imprinted, QString(), destination, libraryX(spec), out);
         }
-        if (!ctx.targeted &&
+        // t8-940: an imprinted set listed over the graveyard and exile (Queen Kayla bin-Kroog) is read from both zones
+        // by the anywhere reader below; this one-zone read would refuse a card that sits in the other zone.
+        const bool imprintedZoneList =
+            spec.defined == QLatin1String("Imprinted") && definedAnywhere && spec.origins.size() > 1;
+        if (!ctx.targeted && !imprintedZoneList &&
             (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
              spec.defined == QLatin1String("ExiledWith") || defined.kind == rules::DefinedSpec::ValidGraveyard ||
              defined.kind == rules::DefinedSpec::ValidZone) &&

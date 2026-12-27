@@ -21,6 +21,7 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -28,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -100,13 +102,15 @@ const char *kScripts[][2] = {
      "ConditionDefined$ Remembered | ConditionPresent$ Card | RememberObjects$ Remembered\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard,Exile | "
      "Destination$ Battlefield\n"},
+    {"kayla",
+     "Name:Test Kayla\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:2/2\n"
+     "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Card | ChoiceZone$ Graveyard,Exile | Amount$ 2 | "
+     "Mandatory$ True | ImprintChosen$ True | SubAbility$ DBChangeZoneAll\n"
+     "SVar:DBChangeZoneAll:DB$ ChangeZone | Defined$ Imprinted | Origin$ Graveyard,Exile | "
+     "Destination$ Battlefield\n"},
 };
 
-const char *kKayla =
-    "Name:Test Kayla\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:2/2\n"
-    "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Card | ChoiceZone$ Graveyard,Exile | ImprintChosen$ True | "
-    "SubAbility$ DBChangeZoneAll\n"
-    "SVar:DBChangeZoneAll:DB$ ChangeZone | Defined$ Imprinted | Origin$ Graveyard,Exile | Destination$ Battlefield\n";
+const char *kKayla = kScripts[2][1];
 
 std::string makeDeck()
 {
@@ -115,7 +119,8 @@ std::string makeDeck()
         deck.addCard("Test Guard", "main");
         deck.addCard("Test Guard", "main");
     }
-    for (int i = 0; i < 30; ++i) {
+    deck.addCard("Test Kayla", "main");
+    for (int i = 0; i < 29; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -269,6 +274,15 @@ protected:
         return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
     }
 
+    static Response::ResponseCode activate(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        return player->cmdActivateAbility(cmd, rc, ges);
+    }
+
     static Server_Card *offerOn(Server_Player *player)
     {
         for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -385,4 +399,38 @@ TEST_F(DelayedReturnTest, ACardThatMovedElsewhereIsNotReturned)
     }
     EXPECT_EQ(count(0, ZoneNames::TABLE), 0);
     EXPECT_EQ(count(0, ZoneNames::HAND), hand);
+}
+
+TEST_F(DelayedReturnTest, KaylaReturnsTheChosenCardsFromGraveyardAndExileTogether)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *kayla = enter(p, "Test Kayla");
+    ASSERT_NE(kayla, nullptr);
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    put(p, "Test Bear", ZoneNames::EXILE);
+    const int table = count(0, ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(p, kayla, ges), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : p->getZones().value(ZoneNames::STACK)->getCards()) {
+        token = card;
+    }
+    ASSERT_NE(token, nullptr);
+    Command_ResolveCard rcmd;
+    rcmd.set_card_id(token->getId());
+    ResponseContainer rrc(0);
+    GameEventStorage rges;
+    const auto code = p->cmdResolveCard(rcmd, rrc, rges);
+    std::string why;
+    for (const auto *item : rges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            why += item->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason() + "; ";
+        }
+    }
+    ASSERT_EQ(code, Response::RespOk) << "error: " << why;
+    EXPECT_EQ(count(0, ZoneNames::GRAVE), 0);
+    EXPECT_EQ(count(0, ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(0, ZoneNames::TABLE), table + 2);
+    EXPECT_EQ(kayla->getImprintedCards().size(), 2);
 }
