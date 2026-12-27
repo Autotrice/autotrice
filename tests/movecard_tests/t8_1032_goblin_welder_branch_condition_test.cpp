@@ -128,10 +128,14 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
+        const QString welder = welderText();
+        if (welder.isEmpty()) {
+            GTEST_SKIP() << "Forge cardsfolder not found; set FORGE_CARDSFOLDER";
+        }
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addScript("goblin_welder", welderText().toStdString().c_str());
+        server.library.addScript("goblin_welder", welder.toStdString().c_str());
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -271,9 +275,10 @@ protected:
 
 QString welderText()
 {
-    const QString dir = QProcessEnvironment::systemEnvironment().value(
-        QStringLiteral("FORGE_CARDSFOLDER"),
-        QStringLiteral("C:/Users/Danie/Documents/Projects/forge/forge-gui/res/cardsfolder"));
+    const QString dir = QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER"));
+    if (dir.isEmpty()) {
+        return {};
+    }
     QFile f(dir + QStringLiteral("/g/goblin_welder.txt"));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return {};
