@@ -312,3 +312,58 @@ TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
     EXPECT_TRUE(LinkGate::ownsForgePresence(link("DB$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
     EXPECT_TRUE(LinkGate::ownsForgePresence(link("Mode$ ChangesZone | IsPresent$ Creature.YouCtrl")));
 }
+
+// G7: the Self-gate refusal label (script_support.cpp, t8-1050) used to skip a hand-coded list of APIs before asking
+// which earlier link's own writes conflict: Token and the five neutral APIs. disturbsBesidesTokens() asks the write
+// table instead. Every API of the old list is passed over, and every other link gets the old answer (its own writes).
+TEST(LinkFacts, DisturbsBesidesTokensPassesOverTheOldSkipList)
+{
+    const auto link = [](const char *text) { return ScriptAbility::parse(QString::fromLatin1(text)); };
+    linkfacts::Reads selfGate;
+    selfGate.facts.bits = linkfacts::Members;
+    selfGate.facts.kinds = {QStringLiteral("P1P1")};
+    selfGate.selfOnly = true;
+    const linkfacts::Reads everything = linkfacts::Reads::everything();
+    const QList<ScriptAbility> skipped = {
+        link("DB$ Token | TokenScript$ b_2_2_zombie"),
+        link("DB$ Token | TokenScript$ b_2_2_zombie | TokenAmount$ 3 | TokenOwner$ Targeted | ValidTgts$ Player"),
+        link("DB$ TargetOnly | ValidTgts$ Creature"),
+        link("DB$ ChoosePlayer | Choices$ Player"),
+        link("DB$ Cleanup | ClearRemembered$ True"),
+        link("DB$ DamageResolve"),
+        link("DB$ Nothing")};
+    for (const ScriptAbility &earlier : skipped) {
+        EXPECT_FALSE(linkfacts::disturbsBesidesTokens(selfGate, earlier)) << earlier.api.toStdString();
+        EXPECT_FALSE(linkfacts::disturbsBesidesTokens(everything, earlier)) << earlier.api.toStdString();
+    }
+    // The tokens themselves still conflict: only the label passes them over.
+    linkfacts::Writes token;
+    token.add(skipped.first());
+    EXPECT_TRUE(linkfacts::conflicts(selfGate, token));
+
+    const QList<ScriptAbility> judged = {
+        link("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"),
+        link("DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1"),
+        link("DB$ Pump | Defined$ Self | NumAtt$ 1"),
+        link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2"),
+        link("DB$ GainLife | LifeAmount$ 2"),
+        link("DB$ Draw | NumCards$ 1"),
+        link("DB$ Mill | NumCards$ 2"),
+        link("DB$ Sacrifice | SacValid$ Creature"),
+        link("DB$ Destroy | ValidTgts$ Creature"),
+        link("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature"),
+        link("DB$ Amass | Type$ Zombie | Num$ 2"),
+        link("DB$ BidLife | BidSubAbility$ X"),
+        link("DB$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3")};
+    for (const linkfacts::Reads &reads : {selfGate, everything}) {
+        for (const ScriptAbility &earlier : judged) {
+            linkfacts::Writes own;
+            own.add(earlier);
+            EXPECT_EQ(linkfacts::disturbsBesidesTokens(reads, earlier), linkfacts::conflicts(reads, own))
+                << earlier.api.toStdString();
+        }
+    }
+    // A link that writes the gated counter kind is still named.
+    EXPECT_TRUE(linkfacts::disturbsBesidesTokens(selfGate, judged.first()));
+    EXPECT_FALSE(linkfacts::disturbsBesidesTokens(selfGate, judged.at(1)));
+}

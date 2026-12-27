@@ -22,7 +22,6 @@
 
 #include <QHash>
 #include <QMap>
-#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -2447,27 +2446,16 @@ void offerTriggers(Server_Game *game,
                                 const rules::BoardView lifeBoard = serverrules::buildBoard(
                                     lifePlayers, *library, watcher.controller, watcher.card.data(),
                                     serverrules::anyTypeChangingStatic(lifePlayers, *library));
-                                static const QRegularExpression lifeForm(
-                                    QStringLiteral("^life(EQ|NE|GE|GT|LE|LT)(.+)$"));
                                 for (const QString &prop : lifeProps) {
-                                    const QRegularExpressionMatch m = lifeForm.match(prop);
-                                    if (!m.hasMatch()) {
+                                    const std::optional<rules::LifeComparison> life =
+                                        rules::LifeComparison::parse(prop);
+                                    if (!life) {
                                         continue;
                                     }
                                     const std::optional<int> against =
-                                        rules::CountExpr::parseAmount(m.captured(2), prep.face->svars)
+                                        rules::CountExpr::parseAmount(life->operand, prep.face->svars)
                                             .evaluate(lifeBoard);
-                                    if (!against) {
-                                        continue;
-                                    }
-                                    const int life = defender->getLifeTotal();
-                                    const QString op = m.captured(1);
-                                    if (op == QLatin1String("EQ")   ? life == *against
-                                        : op == QLatin1String("NE") ? life != *against
-                                        : op == QLatin1String("GE") ? life >= *against
-                                        : op == QLatin1String("GT") ? life > *against
-                                        : op == QLatin1String("LE") ? life <= *against
-                                                                    : life < *against) {
+                                    if (against && life->holds(defender->getLifeTotal(), *against)) {
                                         into.attackedLifeHolds.append(prop);
                                     }
                                 }

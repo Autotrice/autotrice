@@ -1086,6 +1086,24 @@ bool picksOneOfEachFromGraveyard(const ScriptAbility &ability)
            !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
 }
 
+/// t8-1045: `Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | Hidden$ True | GainControl$
+/// True` (Rona, Tolarian Obliterator): the pick is bounded by the cards an earlier link remembered (every alternative
+/// of ChangeType$ names `IsRemembered`), wherever those are exiled, and the one picked enters under the caster's
+/// control (CR 110.2a). The server reads the pool in planChosen.
+bool rememberedGainControlPick(const ScriptAbility &ability)
+{
+    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("ChooseFromDefined"))) {
+        return false;
+    }
+    const QStringList alternatives = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
+    return std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
+        return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
+    });
+}
+
 namespace
 {
 
@@ -1494,24 +1512,6 @@ bool triggeredPickerForm(const ScriptAbility &ability)
            (destination == QLatin1String("Battlefield") || destination == QLatin1String("Hand")) &&
            !ability.has(QStringLiteral("GainControl")) && !ability.has(QStringLiteral("AtRandom")) &&
            !ability.has(QStringLiteral("ChooseFromDefined"));
-}
-
-/// t8-1045: `Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | Hidden$ True | GainControl$
-/// True` (Rona, Tolarian Obliterator): the pick is bounded by the cards an earlier link remembered (every alternative
-/// of ChangeType$ names `IsRemembered`), wherever those are exiled, and the one picked enters under the caster's
-/// control (CR 110.2a). The server reads the pool in planChosen.
-bool rememberedGainControlPick(const ScriptAbility &ability)
-{
-    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
-        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
-        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
-        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("ChooseFromDefined"))) {
-        return false;
-    }
-    const QStringList alternatives = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
-    return std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
-        return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
-    });
 }
 
 QStringList

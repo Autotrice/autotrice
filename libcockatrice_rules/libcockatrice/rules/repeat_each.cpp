@@ -1369,8 +1369,43 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
 
 } // namespace
 
-RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
+namespace
 {
+
+/// A GainControl whose `Choices$` names the iteration player's cards (`Creature.RememberedPlayerCtrl`, Seize the
+/// Spotlight) is "the caster chooses one of that player's permanents, then takes it". The take has no pool of its own,
+/// so the SVar is split into the pick the ChooseCard link already makes for the iteration player's cards (mandatory,
+/// asked of the caster, nothing when the player has none) and a GainControl of the card it chose.
+QMap<QString, QString> withGainControlPicksSplit(const QMap<QString, QString> &svars)
+{
+    QMap<QString, QString> out = svars;
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        const ScriptAbility sub = ScriptAbility::parse(it.value());
+        if (!sub.isValid() || sub.api != QLatin1String("GainControl") || !sub.has(QStringLiteral("Choices")) ||
+            sub.has(QStringLiteral("ValidTgts")) || sub.has(QStringLiteral("Defined")) ||
+            !sub.param(QStringLiteral("Choices")).contains(QLatin1String("RememberedPlayerCtrl"))) {
+            continue;
+        }
+        const QString pickName = it.key() + QStringLiteral("__Pick");
+        QString take = QStringLiteral("DB$ GainControl | Defined$ ChosenCard");
+        for (const auto &[key, value] : sub.params) {
+            if (key != QLatin1String("Choices")) {
+                take += QStringLiteral(" | %1$ %2").arg(key, value);
+            }
+        }
+        out.insert(pickName, take);
+        QString pick = QStringLiteral("DB$ ChooseCard | Defined$ You | Choices$ %1 | Mandatory$ True | SubAbility$ %2")
+                           .arg(sub.param(QStringLiteral("Choices")).trimmed(), pickName);
+        out.insert(it.key(), pick);
+    }
+    return out;
+}
+
+} // namespace
+
+RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QString, QString> &originalSvars)
+{
+    const QMap<QString, QString> svars = withGainControlPicksSplit(originalSvars);
     RepeatEachPlan plan;
     QStringList &r = plan.reasons;
     if (!link.isValid() || link.api != QLatin1String("RepeatEach")) {
@@ -2450,16 +2485,15 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
                            ? sub.param(QStringLiteral("Defined")).trimmed()
                            : QString();
         }
-        ScriptAbility judged = sub;
-        if (plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
-            sub.has(QStringLiteral("UnlessCost")) && sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
-            UnlessSpec::parse(sub, svars).readsChosenNumber) {
-            judged.params.append({QStringLiteral("__UnlessLate"), QStringLiteral("1")});
-            judged.params.append({QStringLiteral("__UnlessLateEach"), QStringLiteral("1")});
-        }
+        const LateUnless late = plan.over == RepeatEachPlan::Over::Players && !pickedBy.isEmpty() &&
+                                        sub.has(QStringLiteral("UnlessCost")) &&
+                                        sub.param(QStringLiteral("UnlessPayer")).trimmed() == pickedBy &&
+                                        UnlessSpec::parse(sub, svars).readsChosenNumber
+                                    ? LateUnless::LateStore
+                                    : LateUnless::No;
         // @p hasTarget: the chain's latest target, which the resolver keeps as the parent target of a body link
         // with no target of its own (`UnlessPayer$ Targeted`, Sirocco).
-        reasons.append(checkAbilityLink(judged, playerChosen, svars, scope, hasTarget));
+        reasons.append(checkAbilityLink(sub, playerChosen, svars, scope, hasTarget, late));
         if (sub.api == QLatin1String("GenericChoice")) {
             // The link check above reads only the choice itself: every Choices$ branch (and the SubAbility$ chain
             // under it) is judged link by link here, as a chain walk would.

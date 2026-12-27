@@ -221,7 +221,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // as Player.NotedFor<name>, and ClearNotedCardsFor$ drops the names. NoteNumber$ stays manual.
         {"Bookkeeping",
          {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility",
-          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor"}},
+          "NoteCards", "NoteCardsFor", "ClearNotedCardsFor",
+          // Set by the resolver when a choice splices the branch: the chooser leaves the other branches' notes.
+          "__DropNotedFor"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -4614,6 +4616,7 @@ struct ChainFlow
     bool choseColor = false;   ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool lostLifePlanned = false;   ///< an earlier LoseLife link records the life it took (`Count$AFLifeLost`)
     bool insideSpellCast = false;   ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool insideDies = false;        ///< the chain is the Execute$ of a Mode$ ChangesZone dies trigger
     bool triggerLifeAmount = false; ///< the host trigger carries TriggerCount$LifeAmount (LifeGained/LifeLost/PayLife)
     bool sacRecorded = false;       ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool returnRecorded = false;    ///< ... and the card it returns to hand (Returned)
@@ -5412,17 +5415,7 @@ void checkChain(const CardFace &face,
                 QString notTheToken;
                 if (gate.reads.selfOnly) {
                     for (const ScriptAbility &earlierLink : flow.links) {
-                        if (earlierLink.api == QLatin1String("Token") ||
-                            earlierLink.api == QLatin1String("TargetOnly") ||
-                            earlierLink.api == QLatin1String("ChoosePlayer") ||
-                            earlierLink.api == QLatin1String("Cleanup") ||
-                            earlierLink.api == QLatin1String("DamageResolve") ||
-                            earlierLink.api == QLatin1String("Nothing")) {
-                            continue;
-                        }
-                        linkfacts::Writes own;
-                        own.add(earlierLink);
-                        if (linkfacts::conflicts(gate.reads, own)) {
+                        if (linkfacts::disturbsBesidesTokens(gate.reads, earlierLink)) {
                             notTheToken = earlierLink.api.toLower();
                             break;
                         }
@@ -5584,13 +5577,13 @@ void checkChain(const CardFace &face,
             // by the trigger event, but the answer is re-read live at resolution (intervening-if), so it is only
             // stable when no earlier link writes life; a change made in response is covered by that live re-read.
             const auto attackedLifeStable = [&flow, &triggerScope](const QString &text) {
-                static const QRegularExpression form(QStringLiteral(
-                    "^PlayerCountDefinedTriggeredAttackedTarget\\$HasProperty(life(?:GE|GT|LE|LT)[A-Za-z_]\\w*)$"));
+                static const QLatin1String prefix("PlayerCountDefinedTriggeredAttackedTarget$HasProperty");
                 linkfacts::Reads lifeRead;
                 lifeRead.facts.bits = linkfacts::Life;
-                // The condition must restate one of this trigger's own AttackedTarget$ life comparisons.
-                const QRegularExpressionMatch m = form.match(text.trimmed());
-                return m.hasMatch() && triggerScope.attackedLifeProps.contains(m.captured(1)) &&
+                // The condition must restate one of this trigger's own AttackedTarget$ life comparisons (each one
+                // already passed AttackTargets::isLifeProp, so the life form is not read again here).
+                const QString read = text.trimmed();
+                return read.startsWith(prefix) && triggerScope.attackedLifeProps.contains(read.mid(prefix.size())) &&
                        !linkfacts::conflicts(lifeRead, flow.writes);
             };
             const auto stable = [&](const QString &text) {
@@ -5778,11 +5771,15 @@ void checkChain(const CardFace &face,
         const QString &api = ability.api;
         const QString name = api.toLower();
         const EffectCheck *registered = EffectRegistry::instance().find(api);
-        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about; any other
-        // chain has no such spell for the server to remember.
+        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about, or the card
+        // a dies trigger is about (as the object it became, once an earlier link moved it); any other chain has no
+        // such card for the server to remember.
         if (api == QLatin1String("Effect") &&
             ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCard") &&
-            !flow.insideSpellCast) {
+            !flow.insideSpellCast &&
+            // The dying card is judged in the zone it ends in when the effect applies, by the zone `ForgetOnMoved$`
+            // watches: a dies trigger whose effect does not watch exile has nothing to keep it to.
+            !(flow.insideDies && ability.param(QStringLiteral("ForgetOnMoved")).trimmed() == QLatin1String("Exile"))) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
         // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.
@@ -7516,6 +7513,7 @@ bool staticLineRuns(const CardFace &face,
     flow.remembers = remembers;
     flow.remembersCards = remembers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.insideDies = spec.event == TriggerSpec::Event::Dies;
     flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     checkChain(scratch, UnlessSpec::fromTriggerCost(ScriptAbility::parse(scratch.svars.value(execute))), chainReasons,
                targeted, playerChosen, flow, 0, triggerScopeForSpec(spec));
@@ -7626,7 +7624,7 @@ void checkTrigger(const CardFace &face,
     }
     // `AttackedTarget$ Opponent.lifeGTX`: the SVar the life is compared with must be one the server can evaluate.
     for (const QString &prop : spec.attacks.attacked.lifeProps()) {
-        const QString operand = prop.mid(6);
+        const QString operand = LifeComparison::parse(prop)->operand; // lifeProps() holds only parsed comparisons
         bool isNumber = false;
         operand.toInt(&isNumber);
         if (!isNumber &&
@@ -7798,6 +7796,7 @@ void checkTrigger(const CardFace &face,
     // exactly (TriggerScope::hasRememberedPlayer) and refuses when no player was carried.
     flow.remembersPlayers = remembers || remembersPlayers;
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
+    flow.insideDies = spec.event == TriggerSpec::Event::Dies;
     flow.triggerLifeAmount = triggerScopeForSpec(spec).hasLifeAmount;
     // P3b: the Effect exiling itself is a retirement the server plans, so the chain is judged without that link.
     CardFace chainFace = face;
@@ -8782,18 +8781,16 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen,
                              const QMap<QString, QString> *svars,
                              const TriggerScope &triggerScope,
-                             bool hasTarget)
+                             bool hasTarget,
+                             LateUnless lateUnless)
 {
-    if (ability.has(QStringLiteral("__UnlessLate"))) {
-        // t8-796a: the resolver tags a link whose UnlessCost$ reads the number an earlier ChooseNumber link of the same
-        // chain picks (the chain walk judged that the picker is the payer); it is judged with that picker known.
-        ScriptAbility plain = ability;
-        const bool lateStore = ability.has(QStringLiteral("__UnlessLateEach"));
-        plain.params.removeIf([](const QPair<QString, QString> &p) {
-            return p.first == QLatin1String("__UnlessLate") || p.first == QLatin1String("__UnlessLateEach");
-        });
-        return checkAbilityLinkInChain(plain, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(plain, svars).payerText, lateStore);
+    if (lateUnless != LateUnless::No) {
+        // t8-796a: the resolver plans late a link whose UnlessCost$ reads the number an earlier ChooseNumber link of
+        // the same chain picks (the chain walk judged that the picker is the payer); it is judged with that picker
+        // known.
+        return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true,
+                                       UnlessSpec::parse(ability, svars).payerText,
+                                       lateUnless == LateUnless::LateStore);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);

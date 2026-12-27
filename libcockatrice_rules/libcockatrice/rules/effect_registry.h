@@ -184,6 +184,10 @@ QString attackingDefenderOrPlaneswalkerForm();
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// t8-1045: an untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
+/// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
+/// server's planChosen both read this one helper.
+bool rememberedGainControlPick(const ScriptAbility &ability);
 /// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);

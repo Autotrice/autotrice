@@ -5,6 +5,7 @@
 #include "animate_spec.h"
 #include "choose_spec.h"
 #include "count_expr.h"
+#include "player_spec.h"
 #include "script_support.h"
 #include "set_state_spec.h"
 #include "target_spec.h"
@@ -34,33 +35,6 @@ bool onlyKeys(const ScriptAbility &a, const QSet<QString> &allowed)
         }
     }
     return true;
-}
-
-bool parseLiteralCompare(const QString &text, ConditionCompare &out)
-{
-    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
-    const QRegularExpressionMatch match = form.match(text.trimmed());
-    if (!match.hasMatch()) {
-        return false;
-    }
-    const QString op = match.captured(1);
-    if (op == QLatin1String("GE")) {
-        out.op = ConditionCompare::GE;
-    } else if (op == QLatin1String("GT")) {
-        out.op = ConditionCompare::GT;
-    } else if (op == QLatin1String("LE")) {
-        out.op = ConditionCompare::LE;
-    } else if (op == QLatin1String("LT")) {
-        out.op = ConditionCompare::LT;
-    } else if (op == QLatin1String("EQ")) {
-        out.op = ConditionCompare::EQ;
-    } else {
-        out.op = ConditionCompare::NE;
-    }
-    bool ok = false;
-    out.value = match.captured(2).toInt(&ok);
-    out.operandSVar.clear();
-    return ok;
 }
 
 /// S2a2: `Count$StartingPlayer.<a>.<b>` (a for the starting player, b for anyone else), alone or added to the
@@ -980,7 +954,7 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         out.svar = svar;
         if (!onlyKeys(body, playerKeys) ||
             body.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
-            body.param(QStringLiteral("Choices")).trimmed() != QLatin1String("Player.Opponent")) {
+            !PlayerSpec::parse(body.param(QStringLiteral("Choices"))).isOpponentsOnly()) {
             out.reasons.append(QStringLiteral("etbchoose:player"));
             return true;
         }
@@ -2713,7 +2687,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                 out.targetYou = true;
             } else if (alt == QLatin1String("Player")) {
                 out.targetPlayer = true;
-            } else if (alt == QLatin1String("Opponent") || alt == QLatin1String("Player.Opponent")) {
+            } else if (PlayerSpec::parse(alt).isOpponentsOnly()) {
                 out.targetOpponent = true;
             } else if (alt == QLatin1String("Player.EnchantedBy")) {
                 // The player the holder (a Curse) enchants: only a permanent's own line has one, so an Effect's line
@@ -3077,7 +3051,7 @@ static bool parseMillAmount(const CardFace &face, const ScriptAbility &r, Replac
     const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
     if (who == QLatin1String("You")) {
         out.you = true;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+    } else if (PlayerSpec::parse(who).isOpponentsOnly()) {
         out.opponent = true;
     } else if (!who.isEmpty() && who != QLatin1String("Player")) {
         return false;
@@ -4255,7 +4229,7 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         static const QSet<QString> keys = {"Choices", "SubAbility", "SpellDescription", "StackDescription"};
         const QString choices = link.param(QStringLiteral("Choices")).trimmed();
         return onlyKeys(link, keys) && !link.has(QStringLiteral("Defined")) &&
-               (choices == QLatin1String("Opponent") || choices == QLatin1String("Player.Opponent"));
+               PlayerSpec::parse(choices).isOpponentsOnly();
     }
     if (link.api == QLatin1String("GainControl")) {
         // t8-1051: the damaged card (the line's holder) goes to the player an earlier ChoosePlayer link picked, with
@@ -4286,10 +4260,10 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
         // `Defined$ CardController & ReplacedTarget` (Sokrates): both players draw. The controller of the card that
         // holds the line is the line's controller ("You") and the damaged player is ReplacedTarget.
         bool whoRead = whoOk(forms);
-        if (!whoRead && who.contains(QLatin1Char('&'))) {
+        const QStringList joined = PlayerSpec::joinedParts(who);
+        if (!whoRead && !joined.isEmpty()) {
             whoRead = true;
-            for (const QString &part : who.split(QLatin1Char('&'))) {
-                const QString word = part.trimmed();
+            for (const QString &word : joined) {
                 whoRead = whoRead && (word == QLatin1String("CardController") || forms.contains(word));
             }
         }
@@ -4404,9 +4378,13 @@ static bool drawChainPlayerOk(const QString &who)
     if (who.isEmpty()) {
         return true;
     }
-    static const QSet<QString> forms = {"You",      "ReplacedPlayer",  "ReplacedTarget", "ReplacedSourceController",
-                                        "Opponent", "Player.Opponent", "Player"};
-    return forms.contains(who);
+    // review-G1: the `Replaced*` words are the replacement's own; the rest are PlayerSpec words.
+    static const QSet<QString> replaced = {"ReplacedPlayer", "ReplacedTarget", "ReplacedSourceController"};
+    if (replaced.contains(who)) {
+        return true;
+    }
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    return spec.kind == PlayerSpec::Kind::You || spec.kind == PlayerSpec::Kind::Each || spec.isOpponentsOnly();
 }
 
 /// t5b: one link of a Draw run chain: an API the draw gate's body planner can run, with no target of its own, no
@@ -5937,8 +5915,8 @@ std::optional<ReplacementSpec::DrawBody> ReplacementSpec::parseDrawBody(const Ca
     }
     DrawBody out;
     const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    for (const QString &raw : defined.split(QLatin1Char('&'))) {
-        const QString who = raw.trimmed();
+    const QStringList joined = PlayerSpec::joinedParts(defined);
+    for (const QString &who : joined.isEmpty() ? QStringList{defined} : joined) {
         if (who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) {
             return std::nullopt;
         }
