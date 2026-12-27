@@ -578,7 +578,8 @@ void offerSpentManaTriggers(Server_Game *game,
             const rules::ScriptAbility line = rules::effectTriggerLine(face->svars.value(source.spentSvar));
             const rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
             if (!spec.unsupported.isEmpty() || !rules::checkTriggerLine(*face, line).isEmpty() ||
-                !spec.matches(rules::TriggerSpec::Event::SpellCast)) {
+                !spec.matches(event.abilityPaidEvent ? rules::TriggerSpec::Event::AbilityActivated
+                                                     : rules::TriggerSpec::Event::SpellCast)) {
                 continue;
             }
             rules::TriggerContext context;
@@ -589,7 +590,9 @@ void offerSpentManaTriggers(Server_Game *game,
             context.turnPlayerKnown = event.turnPlayerId >= 0;
             context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
             context.controllerIsTurnPlayer = context.casterIsTurnPlayer;
-            if (!rule->matches(spec, context)) {
+            // An activated ability: the line is `ValidSA$ Spell,Activated` for You (mana_ability.cpp), already
+            // checked against AbilityActivated above, and the caster is the activator.
+            if (!event.abilityPaidEvent && !rule->matches(spec, context)) {
                 continue;
             }
             for (int n = 0; n < source.low; ++n) {
@@ -617,11 +620,11 @@ void offerSpentManaTriggers(Server_Game *game,
 } // namespace
 
 void offerTriggers(Server_Game *game,
-                   const QList<TriggerEvent> &rawEvents,
+                   const QList<TriggerEvent> &allEvents,
                    GameEventStorage &ges,
                    QList<QPair<int, int>> *createdOut)
 {
-    if (rawEvents.isEmpty() || !game->getAutomateCardEffects()) {
+    if (allEvents.isEmpty() || !game->getAutomateCardEffects()) {
         return;
     }
     Server_Room *room = game->getRoom();
@@ -632,7 +635,18 @@ void offerTriggers(Server_Game *game,
 
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, *library);
-    offerSpentManaTriggers(game, *library, rawEvents, ges, createdOut);
+    offerSpentManaTriggers(game, *library, allEvents, ges, createdOut);
+    // The ability-cost-paid event exists only for the spent-mana triggers above; no other trigger judges it.
+    QList<TriggerEvent> judgedEvents;
+    for (const TriggerEvent &event : allEvents) {
+        if (!event.abilityPaidEvent) {
+            judgedEvents.append(event);
+        }
+    }
+    const QList<TriggerEvent> &rawEvents = judgedEvents;
+    if (rawEvents.isEmpty()) {
+        return;
+    }
 
     // KW-HAUNT: pruneEffectStatics keeps a haunt link past the death of its haunted creature so the offers below can
     // still see it (a state-based death prunes before it offers). Once they have judged this batch, drop the links

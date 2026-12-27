@@ -2567,6 +2567,43 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    // MANA-SPENT-TRIGGER (`Mode$ SpellAbilityCast`): the cost of an activated ability on the stack was paid. Only the
+    // spent-mana triggers read this event; never for a mana ability (CR 605.3b).
+    if (spell && spell->isOfferedAbility()) {
+        if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
+            !spell->getSpentFrom().known) {
+            return;
+        }
+        Server_Card *source = spell->getOfferedTriggerSource();
+        const int index = spell->getOfferedAbility();
+        rules::ScriptAbility line;
+        const rules::CardFace *face = nullptr;
+        if (index == rules::kGrantedAbilityOffer) {
+            const GrantedAbilityLine granted = grantedAbilityLineOf(*library, spell);
+            face = granted.face;
+            line = granted.line;
+        } else if (source && index >= 0) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, source);
+            if (choice) {
+                face = &choice.script->faces[choice.face];
+                rules::AttachSpec::activatedAbility(*face, index, line);
+            }
+        }
+        if (!face || !line.isValid() || rules::isManaAbility(*face, line)) {
+            return;
+        }
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::SpellCast;
+        event.spellPaidEvent = true;
+        event.abilityPaidEvent = true;
+        event.subject = spell;
+        event.name = spell->getName();
+        event.controllerId = caster->getPlayerId();
+        event.turnPlayerId = getActivePlayer();
+        event.spell.spentFrom = spell->getSpentFrom();
+        noteTriggerEvent(event);
+        return;
+    }
     const QString &origin = spell ? spell->getCastFromZone() : QString();
     // The same spells the cast event covers (see noteSpellTargeted).
     if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
