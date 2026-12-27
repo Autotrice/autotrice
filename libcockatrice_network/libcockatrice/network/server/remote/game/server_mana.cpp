@@ -1806,8 +1806,8 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
         providerId = QString();
     }
     Server_Card *token =
-        player->createTokenCard(stack, {faceName, providerId}, stack->getCards().size(), 0, QString(), true, ges, false,
-                                QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
+        effectsupport::createAbilityOffer(player, stack, {faceName, providerId}, QString(),
+                                          AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer}, ges);
     token->setActiveFace(activeFace);
     token->setOfferedTriggerSvar(record.riderSvar);
     token->setRiderActivationIndex(record.limitIndex); // ConditionActivationLimit$ counts this mana ability's turn
@@ -1870,9 +1870,9 @@ void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) co
                             QStringLiteral("its extra effect could not be put on the stack; do it by hand"));
             continue;
         }
-        Server_Card *token = player->createTokenCard(
-            stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0, QString(), true, ges,
-            false, QString(), QString(), AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer});
+        Server_Card *token =
+            effectsupport::createAbilityOffer(player, stack, {source->getName(), source->getProviderId()}, QString(),
+                                              AbilityTokenMark{source, -1, rules::kImmediateTriggerOffer}, ges);
         token->setActiveFace(source->getActiveFace());
         token->setOfferedTriggerSvar(rider.svar);
         TriggerEventRecord riderEvent;

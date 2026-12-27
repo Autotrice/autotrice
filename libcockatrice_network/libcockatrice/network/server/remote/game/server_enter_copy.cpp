@@ -1025,14 +1025,8 @@ QString planBackupGrant(Server_Game *game,
         return QStringLiteral("Animate is not available");
     }
     const rules::ScriptAbility link = rules::ScriptAbility::parse(face.svars.value(backup.svar));
-    EffectPlanContext ctx;
-    ctx.game = game;
-    ctx.caster = controller;
-    ctx.library = &library;
-    ctx.spell = card;
-    ctx.sourcePermanent = target;
-    ctx.svars = &face.svars;
-    ctx.players = serverrules::livePlayers(game);
+    EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, target, &face.svars,
+                                                           serverrules::livePlayers(game));
     ctx.targeted = true;
     ctx.targetCard = target;
     ctx.targetController = qobject_cast<Server_Player *>(target->getZone()->getPlayer());

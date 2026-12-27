@@ -1,5 +1,6 @@
 #include "server_abilities.h"
 
+#include "effect_support.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -927,10 +928,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token =
-        player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
-                                annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
-                                AbilityTokenMark{source, abilityIndex, -1});
+    Server_Card *token = effectsupport::createAbilityOffer(player, stack, {source->getName(), source->getProviderId()},
+                                                           annotationFor(ability, source->getName()),
+                                                           AbilityTokenMark{source, abilityIndex, -1}, ges);
     token->setActiveFace(source->getActiveFace());
     // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
     // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
@@ -1113,10 +1113,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token = player->createTokenCard(
-        stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
-        annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
-        AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)});
+    Server_Card *token = effectsupport::createAbilityOffer(
+        player, stack, {source->getName(), source->getProviderId()}, annotationFor(granted.line, source->getName()),
+        AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)}, ges);
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     // COMBAT-SAC-SOURCE: the same copy as a printed ability, before a cost that may sacrifice the source is paid.

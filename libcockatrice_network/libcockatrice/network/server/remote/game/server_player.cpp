@@ -4195,11 +4195,11 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                     .arg(check.cardType)
                     .left(MAX_TEXT_LENGTH);
             Server_Card *source = grave->getCards().isEmpty() || toMadness ? nullptr : grave->getCards().last();
-            Server_Card *token =
-                createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges,
-                                false, QString(), QString(),
-                                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
-                                                 rules::kTypeCyclingOfferBase + check.searchIndex});
+            Server_Card *token = effectsupport::createAbilityOffer(
+                this, stack, {cardName, providerId}, annotation,
+                AbilityTokenMark{source && source->getName() == cardName ? source : nullptr, -1,
+                                 rules::kTypeCyclingOfferBase + check.searchIndex},
+                ges);
             token->setActiveFace(activeFace);
             token->setOfferedTriggerSvar(check.grantedLine);
         }
@@ -4223,9 +4223,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                 if (stack) {
                     const QString annotation =
                         QStringLiteral("Ability: Cycling: draw a card. Resolve to run it, or move it away to decline.");
-                    Server_Card *offer = createTokenCard(stack, {cardName, providerId}, stack->getCards().size(), 0,
-                                                         annotation, true, ges, false, QString(), QString(),
-                                                         AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+                    Server_Card *offer = effectsupport::createAbilityOffer(
+                        this, stack, {cardName, providerId}, annotation,
+                        AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer}, ges);
                     offer->setOfferedTriggerSvar(effecthandlers::kCyclingDrawSvar);
                     issues << QStringLiteral("the draw is on the stack");
                 } else {

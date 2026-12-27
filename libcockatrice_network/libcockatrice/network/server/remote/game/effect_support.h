@@ -25,6 +25,8 @@
 class Event_GameLogNotice;
 class GameEventStorage;
 class Server_AbstractPlayer;
+struct AbilityTokenMark;
+struct TokenCardRef;
 class Server_Card;
 class Server_CardZone;
 class Server_Game;
@@ -1146,6 +1148,36 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
 /// Tests only: treat any parsed `ReplaceWith$ <DB$>` body as supported, since the production allow-list is empty
 /// until an enabling slice adds APIs to it.
 void setDrawBodiesTrustedForTest(bool trusted);
+
+/// R9: puts an ability offer on @p stack as a token of @p ref marked with @p mark (the face and offered SVar are set
+/// by the caller, which differs per site). The token goes on top of the stack and is removed when it changes zone.
+Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
+                                Server_CardZone *stack,
+                                const TokenCardRef &ref,
+                                const QString &annotation,
+                                const AbilityTokenMark &mark,
+                                GameEventStorage &ges);
+
+/// R13: the context a resolve built outside the stack (an entering permanent, a combat redirect) starts from: the game,
+/// library, caster, @p spell, source permanent, the SVars of the face read and the players still in the game.
+inline EffectPlanContext makePlanContext(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         Server_Player *caster,
+                                         Server_Card *spell,
+                                         Server_Card *sourcePermanent,
+                                         const QMap<QString, QString> *svars,
+                                         const QList<Server_Player *> &players)
+{
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = caster;
+    ctx.library = &library;
+    ctx.spell = spell;
+    ctx.sourcePermanent = sourcePermanent;
+    ctx.svars = svars;
+    ctx.players = players;
+    return ctx;
+}
 
 /// B1: asks a yes/no question through ctx.ask. Empty when the question was asked (or is stale): stop planning and
 /// return an empty string, as for ask(). Otherwise true for `yes`, false for any other answer.
