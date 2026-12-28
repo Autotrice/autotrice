@@ -32,7 +32,7 @@ steps[]        by ("A"), do, ui (documentation of the client gesture), expect
                life {"A":39}, refused "substring" (the command must be refused with that reason)
 ```
 
-4-player Commander (design-4p-simulator Suite 1) lives in `commander4p/`. Extra keys: `players` (2 default; 4 seats A-D),
+4-player Commander scenarios live in `commander4p/` (see [docs/sim-runner.md](../../docs/sim-runner.md)). Extra keys: `players` (2 default; 4 seats A-D),
 `commander` (true turns on commander rules: command zone, tax and commander-damage counters; life is 40 either way), setup
 `command` (cards put in the command zone, which designates them commanders). Extra verbs: `next_turn`, `set_phase {phase}`,
 `next_phase`, `concede`, `pay_cost {card, from?, preview?, sources:[{card,index,choice[]}]}`, `declare_blocker {card, attacker,

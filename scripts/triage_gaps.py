@@ -43,7 +43,7 @@ import time
 from urllib.parse import urlsplit
 
 DEFAULT_PLAN = "C:/Users/Dan/projects/cockatrice-commander.wiki/Plan.md"
-DEFAULT_AUDIT = "C:/Users/Dan/projects/cockatrice-plans/deck-audit.md"
+DEFAULT_AUDIT = "deck-audit.md"
 LABELS = ["gap-report", "needs-triage"]
 # Labels a new gap issue is filed with: the search labels plus its default priority (docs/labels.md).
 FILE_LABELS = LABELS + ["p2:medium"]

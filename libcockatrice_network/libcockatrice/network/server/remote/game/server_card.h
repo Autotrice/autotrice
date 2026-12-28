@@ -961,8 +961,8 @@ private:
     bool facedown;
     QString color;
     QString ptString;
-    // Automated P/T (docs/forge-rules.md): the client's base for cards with no script P/T, and whether a
-    // manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
+    // Automated P/T (docs/forge-rules.md, "Automated P/T"): the client's base for cards with no script P/T, and
+    // whether a manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
     QString basePT;
     bool ptOverride;
     /// #1212: what the player's P/T edits added on top of the automated P/T; statics still apply under it.

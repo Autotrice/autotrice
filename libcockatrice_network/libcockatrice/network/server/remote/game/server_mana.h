@@ -67,7 +67,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 int chosenColor = -1);
 } // namespace manareplace
 
-/// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
+/// One reversible mana action by a player, kept in that player's own history (docs/forge-rules.md, "Mana and
+/// costs").
 struct ManaRecord
 {
     enum Kind
@@ -671,8 +672,8 @@ struct CostPayResult
 };
 
 /**
- * Pays the cost of a spell on the player's own stack from their pool (plan-mana-costs.md decisions 3, 4, 7,
- * 9; MANA-S3b), using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
+ * Pays the cost of a spell on the player's own stack from their pool (docs/forge-rules.md, "Mana and costs"),
+ * using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
  * match the cost, and the mismatch becomes an issue; the one exception is F4-S4 (CostPayRequest::understandsRefusal):
  * restricted mana its restriction forbids is refused unless the request is forced. Recomputes everything from the
  * board on each call; the only remembered state is the undo record, kept in the player's mana history. Knows nothing
