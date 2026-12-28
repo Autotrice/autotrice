@@ -29,6 +29,12 @@ constexpr const char *kRememberedController = "RepeatEachController";
 /// True for `RepeatEachPlayer` and `RepeatEachPlayer:<id>`.
 bool isRememberedPlayer(const QString &defined);
 
+/// The parameter keys whose value names the player a RepeatEach pass is on (the iteration's player over players,
+/// the iteration card's controller over cards): the keys of the shared pass-player table. The support check, the
+/// parse rewrite and instantiate()/instantiateCard() all read that table, so every key support accepts as a
+/// pass-player read is rewritten per pass by instantiate().
+QStringList passPlayerKeys();
+
 /// A `ChoosePlayer` link a RepeatEach over cards can ask once per pass (Dack Fayden, Helping Hand): the caster picks
 /// from `Choices$ Opponent.!IsRemembered` (the opponents not picked by an earlier pass), `RememberChosen$ True`,
 /// nothing random and no branch of its own. The server asks it from the pass loop and gives the pick to the pass's
