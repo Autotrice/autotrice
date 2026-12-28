@@ -36,10 +36,16 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -153,12 +159,20 @@ public:
                 reasons +=
                     QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()) + QLatin1Char('\n');
             }
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                prompts.append(event.GetExtension(Event_PromptRequest::ext).prompt());
+            }
+            if (event.HasExtension(Event_GameStateChanged::ext)) {
+                states.append(event.GetExtension(Event_GameStateChanged::ext));
+            }
         }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
     }
     QString reasons;
+    QList<ServerInfo_Prompt> prompts;
+    QList<Event_GameStateChanged> states;
 };
 
 class ScriptedServer : public FakeServer
@@ -195,7 +209,10 @@ protected:
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     ServerInfo_User users[kPlayers];
+    ServerInfo_User spectatorUser;
     RecordingUserInterface *uis[kPlayers] = {};
+    RecordingUserInterface *spectatorUi = nullptr;
+    Server_AbstractParticipant *spectator = nullptr;
     Server_Game *game = nullptr;
     Server_Player *players[kPlayers] = {};
     Server_Player *a = nullptr; ///< the active player, who controls the Agent
@@ -211,9 +228,10 @@ protected:
         for (auto *ui : uis) {
             delete ui;
         }
+        delete spectatorUi;
     }
 
-    void startGame()
+    void startGame(bool withSpectator = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -223,7 +241,7 @@ protected:
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
-                          .spectatorsAllowed = false,
+                          .spectatorsAllowed = true,
                           .spectatorsNeedPassword = false,
                           .spectatorsCanTalk = false,
                           .spectatorsSeeEverything = false,
@@ -235,6 +253,17 @@ protected:
         game = new Server_Game(config, &room);
         for (auto *ui : uis) {
             game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        if (withSpectator) {
+            spectatorUi = new RecordingUserInterface(&server, spectatorUser);
+            game->addPlayer(spectatorUi, rc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
+            for (auto *participant : game->getParticipants()) {
+                if (participant->getUserInterface() == spectatorUi) {
+                    spectator = participant;
+                    break;
+                }
+            }
+            ASSERT_NE(spectator, nullptr);
         }
         const auto all = game->getPlayers();
         for (int i = 0; i < kPlayers; ++i) {
@@ -464,6 +493,8 @@ inline void OppositionAgentTest::SetUp()
         users[i].set_user_level(ServerInfo_User::IsRegistered);
         uis[i] = new RecordingUserInterface(&server, users[i]);
     }
+    spectatorUser.set_name("Spectator");
+    spectatorUser.set_user_level(ServerInfo_User::IsRegistered);
 }
 
 } // namespace opposition_agent_test

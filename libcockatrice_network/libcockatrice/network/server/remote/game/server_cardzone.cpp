@@ -413,14 +413,16 @@ bool Server_CardZone::mayKnowCard(const Server_Card *card, const Server_Abstract
         return false; // nobody knows where in a library a card is
     }
     const Server_Game *game = holder->getGame();
-    if (card->mayLookFaceDown(viewer->getPlayerId()) || card->mayLookFaceDown(game->turnControlledBy(viewer))) {
+    if (card->mayLookFaceDown(viewer->getPlayerId()) || card->mayLookFaceDown(game->turnControlledBy(viewer)) ||
+        card->mayLookFaceDown(game->searchControlledBy(viewer))) {
         return true;
     }
     if (zone->getType() == ServerInfo_Zone::PublicZone && zone->getName() != QLatin1String(ZoneNames::TABLE)) {
         return false; // face down in exile: only with permission to look
     }
     return viewer == holder || game->controlsTestPlayer(viewer, holder->getPlayerId()) ||
-           game->controlsTurnOf(viewer, holder->getPlayerId());
+           game->controlsTurnOf(viewer, holder->getPlayerId()) ||
+           game->controlsSearchOf(viewer, holder->getPlayerId());
 }
 
 void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient)
@@ -433,25 +435,30 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     info->set_always_look_at_top_card(getAlwaysLookAtTopCard());
 
     // #2325: the admin controlling a test player sees its zones as that player would.
+    const Server_Game *game = recipient && player ? player->getGame() : nullptr;
+    const bool controlledView =
+        game && name != QLatin1String(ZoneNames::SIDEBOARD) &&
+        // CR 722/724.4: the turn's controller and the controller of a search see what that player can see, but nothing
+        // outside the game.
+        (game->controlsTurnOf(recipient, player->getPlayerId()) ||
+         game->controlsSearchOf(recipient, player->getPlayerId()));
     const bool selfPlayerAsking =
         recipient == player || omniscient ||
-        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId())) ||
-        // CR 722: the turn's controller sees what that player can see, but nothing outside the game.
-        (recipient && player && name != QLatin1String(ZoneNames::SIDEBOARD) &&
-         player->getGame()->controlsTurnOf(recipient, player->getPlayerId()));
+        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId())) || controlledView;
     const bool zonesSelfCanSee = type != ServerInfo_Zone::HiddenZone;
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;
     if ((selfPlayerAsking && zonesSelfCanSee) || (otherPlayerAsking && zonesOthersCanSee)) {
         // DIG-WITHMAYLOOK: a player a Dig let look at a face-down exiled card sees its face in their zone view.
         const int recipientId = recipient ? recipient->getPlayerId() : -1;
+        const int turnControlled = game ? game->turnControlledBy(recipient) : -1;
+        const int searchControlled = game ? game->searchControlledBy(recipient) : -1;
         QListIterator<Server_Card *> cardIterator(cards);
         while (cardIterator.hasNext()) {
             Server_Card *card = cardIterator.next();
-            // CR 722.2: a turn controller also sees what the controlled player may look at, in whichever zone it is.
-            const bool mayLook =
-                card->mayLookFaceDown(recipientId) ||
-                (recipient && player && card->mayLookFaceDown(player->getGame()->turnControlledBy(recipient)));
+            // CR 722.2/724.4: a controller also sees what the controlled player may look at, in whichever zone it is.
+            const bool mayLook = card->mayLookFaceDown(recipientId) || card->mayLookFaceDown(turnControlled) ||
+                                 card->mayLookFaceDown(searchControlled);
             const bool knowsSource =
                 card->isOfferedTrigger() && (omniscient || mayKnowCard(card->getOfferedTriggerSource(), recipient));
             card->getInfo(info->add_card_list(), mayLook, knowsSource);

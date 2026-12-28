@@ -590,13 +590,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // `FoundSearchingLibrary$` lines concern a player searching their own library (not one whose library another
     // player searches): judged before the control static below swaps the chooser.
     const bool searchesOwnLibrary = !chooser || chooser == searcher;
-    // SEARCH-CONTROL (CR 722.2): while a player searches their own library, a battlefield static (Opposition Agent)
-    // makes its controller answer the choices; the searcher still shuffles.
+    // SEARCH-CONTROL (CR 722.2/724.2): while a player searches their own library, a battlefield static (Opposition
+    // Agent) makes its controller answer the choices; the searcher still shuffles (CR 724.5). The controller also sees
+    // the searcher's view while the search question is open (CR 724.4).
+    Server_Player *searchController = nullptr;
     if (ctx.game && searcher && (!chooser || chooser == searcher)) {
         if (Server_Player *controller = ctx.game->searchControllerOf(searcher)) {
             chooser = controller;
+            searchController = controller;
         }
     }
+    const auto markSearchPrompt = [&](PromptSpec &prompt) {
+        if (!searchController) {
+            return;
+        }
+        prompt.responderId = searchController->getPlayerId();
+        prompt.searchSearcherId = searcher->getPlayerId();
+    };
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
     const bool otherChooser = chooser && chooser != searcher;
@@ -683,6 +693,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            markSearchPrompt(prompt);
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
@@ -702,6 +713,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
         prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+        markSearchPrompt(prompt);
         prompt.min = 1;
         prompt.max = 1;
         prompt.text = QStringLiteral("Put the found card into your hand or graveyard?");
@@ -877,6 +889,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = searcher->getPlayerId();
+            markSearchPrompt(prompt);
             prompt.hidesAmounts = true; // the offer and its size say what the library holds
             prompt.text = QStringLiteral("While searching your library you may cast a card from it: cast it now?");
             PromptOption decline;
@@ -1069,6 +1082,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = (otherChooser ? chooser : searcher)->getPlayerId(); // only the chooser sees the cards
+            markSearchPrompt(prompt);
             prompt.min = required; // failing to find is always allowed, unless the cards are known
             prompt.max = qMin(wanted, int(candidates.size()));
             QString where =
@@ -1164,6 +1178,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 PromptSpec order;
                 order.kind = PromptSpec::OrderCards;
                 order.responderId = (otherChooser ? chooser : searcher)->getPlayerId(); // the chooser orders
+                markSearchPrompt(order);
                 order.min = order.max = int(chosenCards.size());
                 order.text =
                     spec.libraryPosition == -1
@@ -1216,6 +1231,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = searcher->getPlayerId();
+        markSearchPrompt(prompt);
         prompt.min = 1;
         prompt.max = 1;
         prompt.text = QStringLiteral("Choose a permanent to attach the found card to");
@@ -1380,8 +1396,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool restricted = valid != QLatin1String("Card");
     const bool revealOptOut = paramTrue(link, QStringLiteral("NoReveal")) ||
                               link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("False");
-    // The Agent's replacement exiles the found card face up, so `ExileFaceDown$ True` no longer applies once it takes
-    // the find. The Agent's ruling also says the search's other effects cannot see the found card in exile.
+    // Opposition Agent's static ability makes the searching opponent exile each card they find instead of the spell
+    // or ability putting it where it says. Its effect does not say face down, so CR 406.3 keeps the found card face up
+    // (the source's `ExileFaceDown$ True` is the replaced instruction). The official ruling also says the search's
+    // other effects cannot see the found card in exile.
     const bool exileFaceDown = spec.exileFaceDown && !foundRedirected;
     const bool reveal = !exileFaceDown && !revealOptOut &&
                         (paramTrue(link, QStringLiteral("Reveal")) ||
