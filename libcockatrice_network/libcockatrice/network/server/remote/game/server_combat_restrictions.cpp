@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/goad_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -55,8 +56,7 @@ bool landwalkIgnored(Server_Game *game,
                 if (ability.api != QLatin1String("IgnoreLandWalk")) {
                     continue;
                 }
-                const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
-                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield")) {
+                if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue;
                 }
                 const QString validKeyword = ability.param(QStringLiteral("ValidKeyword")).trimmed();

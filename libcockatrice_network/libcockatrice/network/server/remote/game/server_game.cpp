@@ -164,6 +164,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/hand_size_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1230,8 +1231,7 @@ Server_Player *Server_Game::searchControllerOf(const Server_Player *searcher) co
                 }
                 const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
                 if ((affected != QLatin1String("Opponent") && affected != QLatin1String("Player.Opponent")) ||
-                    ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
-                        QLatin1String("Battlefield")) {
+                    !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue;
                 }
                 if (!found || card->getTimestamp() >= latest) {

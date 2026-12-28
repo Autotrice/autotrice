@@ -98,14 +98,8 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
-        return false;
-    }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        return false;
-    }
-    return true;
+    return rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
+           rules::effectZoneNames(ability, QStringLiteral("Battlefield"));
 }
 
 rules::Match matchQuietly(const rules::ValidSelector &selector, const rules::CardFacts &facts)
@@ -2386,11 +2380,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     auto evalColorLine = [&](const Server_Player *owner, const Server_Card *sourceCard, const rules::CardFace *sFace,
                              const rules::ScriptAbility &ability, const serverrules::EffectStaticSource *effect,
                              quint64 timestamp, bool sourceIsSelf) {
-        // CR 113.6b: a SetColor line on its own card with `EffectZone$ All` also hosts from the battlefield.
-        const bool allZoneSetColor = ability.has(QStringLiteral("SetColor")) &&
-                                     ability.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
-                                     rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"));
-        if (ability.api != QLatin1String("Continuous") || (!hasBattlefieldEffectZone(ability) && !allZoneSetColor)) {
+        if (ability.api != QLatin1String("Continuous") || !hasBattlefieldEffectZone(ability)) {
             return;
         }
         bool isSet = false;

@@ -47,6 +47,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/line_filters.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -276,10 +277,9 @@ std::optional<rules::AlternativeCostStatic> grantedAltCost(const rules::CardScri
         return std::nullopt;
     }
     rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
-    const QString effectZone = line.param(QStringLiteral("EffectZone")).trimmed();
     if (!alt.valid || !alt.forOtherSpells ||
         !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) ||
-        (line.has(QStringLiteral("EffectZone")) && effectZone != QLatin1String("Battlefield"))) {
+        !rules::effectZoneNames(line, QStringLiteral("Battlefield"))) {
         return std::nullopt;
     }
     const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
@@ -542,12 +542,7 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
-                bool hostedHere = false;
-                for (const QString &zone :
-                     line.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).split(QLatin1Char(','))) {
-                    hostedHere = hostedHere || zone.trimmed() == QLatin1String("Command");
-                }
-                if (hostedHere) {
+                if (rules::effectZoneNames(line, QStringLiteral("Command"))) {
                     applyLine(line, host, byController);
                 }
             }

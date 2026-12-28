@@ -2139,6 +2139,9 @@ bool parseCounterAmount(const CardFace &face,
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("AddCounter")) {
         return false;
     }
+    // Read first: it also says which counters a line the server can't apply is not about.
+    const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
+    out.effectOnly = effectOnly == QLatin1String("True");
     static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidCard",   "ValidCounterType",
                                            "EffectOnly",  "ReplaceWith", "ValidSource", "ValidObject",
                                            "ValidPlayer", "Description", "Secondary"};
@@ -2160,7 +2163,6 @@ bool parseCounterAmount(const CardFace &face,
         filters.players.contains(QStringLiteral("Opponent")) || (filters.cards && !filters.validCard.isSupported())) {
         return false;
     }
-    const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
     if (!effectOnly.isEmpty() && effectOnly != QLatin1String("True")) {
         return false;
     }
@@ -2196,7 +2198,6 @@ bool parseCounterAmount(const CardFace &face,
     } else {
         return false;
     }
-    out.effectOnly = effectOnly == QLatin1String("True");
     return true;
 }
 

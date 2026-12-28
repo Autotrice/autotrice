@@ -138,6 +138,18 @@ const char *kScripts[][2] = {
              "A:SP$ PutCounter | ValidTgts$ Permanent | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"charge", "Name:Test Charge\nManaCost:G\nTypes:Instant\n"
                "A:SP$ PutCounter | ValidTgts$ Permanent | CounterType$ CHARGE | CounterNum$ 1\n"},
+    {"rise", "Name:Test Rise\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Battlefield | "
+             "WithCountersType$ P1P1\n"},
+    {"rise_kinds", "Name:Test Rise Kinds\nManaCost:B\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Battlefield | "
+                   "WithCountersType$ CHARGE,FINALITY\n"},
+    {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Permanent.YouOwn | "
+              "WithCountersType$ CHARGE,FINALITY\n"},
+    {"raise_strong", "Name:Test Raise Strong\nManaCost:B\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Permanent.YouOwn | "
+                     "WithCountersType$ CHARGE,P1P1\n"},
     {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\nA:SP$ Poison | ValidTgts$ Player | Num$ 2\n"},
     {"trainer",
      "Name:Test Trainer\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
@@ -239,6 +251,7 @@ std::string makeDeck()
             deck.addCard(QString::fromLatin1(script[1]).section('\n', 0, 0).mid(5), "main");
         }
     }
+    deck.addCard("Test Mystery", "main"); // no script: what it is isn't known
     return deck.writeToString_Native().toStdString();
 }
 
@@ -638,6 +651,47 @@ TEST_F(CounterLineFiltersTest, EnterCountersLeftToThePlayersComeWithANotice)
     EXPECT_EQ(countersOf(enter(players[0], "Test Cub"), "P1P1"), 0);
     EXPECT_TRUE(noticeText(*last).contains(QStringLiteral("Test Weird"))) << noticeText(*last).toStdString();
     EXPECT_EQ(countersOf(enter(players[1], "Test Cub"), "P1P1"), 2);
+}
+
+// Whether Hardened Scales is about a card the server knows nothing of can only be asked once the card is there: its
+// counters are left to the players with a notice, not put as if the line weren't there.
+TEST_F(CounterLineFiltersTest, AMassReturnLeavesCountersALineMayBeAboutToThePlayers)
+{
+    startGame();
+    put(players[0], "Hardened Scales");
+    put(players[0], "Test Mystery", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    game->clearEntered(); // Hardened Scales was there before
+    Server_Card *spell = put(players[0], "Test Rise", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(countersOf(find(players[0], ZoneNames::TABLE, "Test Bear"), "P1P1"), 2);
+    EXPECT_EQ(countersOf(find(players[0], ZoneNames::TABLE, "Test Mystery"), "P1P1"), 0);
+    EXPECT_TRUE(noticeText(ges).contains(QStringLiteral("Hardened Scales"))) << noticeText(ges).toStdString();
+}
+
+// Each kind of a list is asked about on its own: a line about +1/+1 counters leaves the others alone.
+TEST_F(CounterLineFiltersTest, AListOfKindsIsAskedAboutKindByKind)
+{
+    startGame();
+    put(players[0], "Test Weird");
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    game->clearEntered();
+    Server_Card *spell = put(players[0], "Test Rise Kinds", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const Server_Card *bear = find(players[0], ZoneNames::TABLE, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(countersOf(bear, "CHARGE"), 1);
+    EXPECT_EQ(countersOf(bear, "FINALITY"), 1);
+
+    Server_Card *buried = put(players[0], "Test Golem", ZoneNames::GRAVE);
+    EXPECT_TRUE(cast(players[0], "Test Raise Strong", buried).contains(QStringLiteral("Test Weird")));
+    EXPECT_EQ(find(players[0], ZoneNames::TABLE, "Test Golem"), nullptr);
+    EXPECT_FALSE(cast(players[0], "Test Raise", buried).contains(QStringLiteral("Test Weird")));
+    const Server_Card *golem = find(players[0], ZoneNames::TABLE, "Test Golem");
+    ASSERT_NE(golem, nullptr);
+    EXPECT_EQ(countersOf(golem, "CHARGE"), 1);
 }
 
 // A coloured counter (ids 0 to 5) has no name, so it is certainly not a +1/+1 counter.
