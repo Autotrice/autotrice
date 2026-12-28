@@ -156,11 +156,16 @@ foreach ($f in $emitted) {
         Remove-Item $f.FullName
         $rel = "tests/scenarios/found/$($f.Name)"
         # the ledger entry loses its scenario link (its signature stays until someone re-probes it)
+        # Edit the raw lines: parsing and re-serializing every entry rewrote first_seen (date objects) and shapes. Entries merge by id,
+        # so each line other than the one whose scenario was dropped stays byte for byte as it was.
         $lines = @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object {
-            $e = $_ | ConvertFrom-Json
+            $raw = $_
+            $e = $raw | ConvertFrom-Json
             if (-not ($e -and $e.id)) { return }  # a stray {"id":null} line crashed the summary step and the next sweep (2026-12-27)
-            if ($e.PSObject.Properties['scenario'] -and ([string]$e.scenario -replace '\\', '/').EndsWith($rel)) { $e.PSObject.Properties.Remove('scenario') }
-            $e | ConvertTo-Json -Compress -Depth 8
+            if ($e.PSObject.Properties['scenario'] -and ([string]$e.scenario -replace '\\', '/').EndsWith($rel)) {
+                $raw = [regex]::Replace($raw, ',"scenario":(null|"(?:[^"\\]|\\.)*")', '')
+            }
+            $raw
         })
         [IO.File]::WriteAllLines($ledger, [string[]]$lines, (New-Object Text.UTF8Encoding($false)))
     } else {

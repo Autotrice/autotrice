@@ -258,6 +258,8 @@ private:
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     static constexpr int MAX_PLAYERS = 4; ///< seats A-D; a scenario with no "players" key seats two
     int nPlayers = 2;
+    QStringList
+        exileCounterTypes; ///< counter types the scenario's card scripts name (kept on exiled cards by their own rules)
     ServerInfo_User users[MAX_PLAYERS];
     QuietUserInterface *uis[MAX_PLAYERS] = {};
     Server_Game *game = nullptr;
@@ -301,6 +303,11 @@ private:
                 return "no Forge script " + file;
             }
             server.library.addScript(file, text);
+            for (const QString &type : gameinv::scriptCounterTypes(text)) {
+                if (!exileCounterTypes.contains(type)) {
+                    exileCounterTypes << type;
+                }
+            }
         }
         for (const QJsonValue &v : scenario["tokens"].toArray()) {
             const QString text = readFile(g_cards + "/../tokenscripts/" + v.toString() + ".txt");
@@ -1024,7 +1031,7 @@ private:
                     .arg(initialCards[i]);
             }
         }
-        return gameinv::lifecycleViolation(players, nPlayers);
+        return gameinv::lifecycleViolation(players, nPlayers, exileCounterTypes);
     }
 
     /// What a (re)joining seat is sent: every seat's view must be reproducible, and no seat may see another seat's
