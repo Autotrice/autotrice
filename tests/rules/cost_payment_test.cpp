@@ -181,6 +181,24 @@ TEST(PlanPayment, PayLifeXIsUnsupportedUntilXIsChosenThenPaysThatMuchLife)
     EXPECT_EQ(planPayment(c.withX(0), pool(0, 0, 1, 0, 2, 0), 0).payment.life, 0);
 }
 
+TEST(PlanPayment, WithXFixesEveryXCostPart)
+{
+    const Cost c = cost("X Sac<X/Creature> Discard<X/Card> ExileFromGrave<X/Card> SubCounter<X/KI> "
+                        "tapXType<X/Food> PayLife<X>");
+    EXPECT_EQ(c.mana.xCount(), 1);
+    EXPECT_EQ(c.lifeXCount(), 1);
+    const Cost priced = c.withX(3);
+    EXPECT_EQ(priced.mana.xCount(), 0);
+    EXPECT_EQ(priced.mana.genericAmount(), 3);
+    EXPECT_EQ(priced.lifeXCount(), 0);
+    for (const CostPart &part : priced.parts) {
+        EXPECT_FALSE(part.amountIsX) << part.raw.toStdString();
+        EXPECT_EQ(part.amount, 3) << part.raw.toStdString();
+        EXPECT_EQ(part.amountText, QStringLiteral("3")) << part.raw.toStdString();
+        EXPECT_TRUE(part.raw.contains(QStringLiteral("<3"))) << part.raw.toStdString();
+    }
+}
+
 TEST(PlanPayment, UnsupportedCosts)
 {
     const PaymentPlan x = planPayment(cost("X R"), pool(0, 0, 0, 5, 0, 0), 0);
