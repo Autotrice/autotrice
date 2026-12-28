@@ -448,18 +448,33 @@ QStringList Server_Player::sideboardCommanderNames(const Server_CardZone *sbZone
         return {};
     }
     QStringList leaders;
+    QStringList companionLeaders;
     for (const QString &name : names) {
         const rules::CardScriptLibrary::Lookup lookup = library->find(name);
         if (!lookup || lookup.script->faces.isEmpty()) {
             continue;
         }
-        const QStringList types =
-            lookup.script->faces.value(qMax(0, lookup.face)).types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (types.contains(QStringLiteral("Legendary")) &&
-            (types.contains(QStringLiteral("Creature")) || types.contains(QStringLiteral("Planeswalker")) ||
-             types.contains(QStringLiteral("Background")))) {
+        const rules::CardFace &face = lookup.script->faces.value(qMax(0, lookup.face));
+        const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (!(types.contains(QStringLiteral("Legendary")) &&
+              (types.contains(QStringLiteral("Creature")) || types.contains(QStringLiteral("Planeswalker")) ||
+               types.contains(QStringLiteral("Background"))))) {
+            continue;
+        }
+        // Companions are legendary creatures too (#3886). When the sideboard holds a real commander as well, leave
+        // the companion out; a companion on its own can still be the commander.
+        const bool companion = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &keyword) {
+            const QString trimmed = keyword.trimmed();
+            return trimmed == QLatin1String("Companion") || trimmed.startsWith(QLatin1String("Companion:"));
+        });
+        if (companion) {
+            companionLeaders.append(name);
+        } else {
             leaders.append(name);
         }
+    }
+    if (leaders.isEmpty()) {
+        leaders = companionLeaders;
     }
     return leaders.size() <= 2 ? leaders : QStringList{};
 }
