@@ -1104,11 +1104,11 @@ unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool, const rules:
     return {};
 }
 
-/// True when no reading of @p cost's mana is payable from @p pool (#2351). A total-against-mana-value check is wrong
+/// True when @p pool can pay every reading of @p cost's mana (#2351). A total-against-mana-value check is wrong
 /// both ways: a twobrid shard is one mana of its colour, and mana that can't pay a coloured shard still adds to the
 /// total. Only the mana is judged (the other parts are judged on their own), an unannounced X counts as none, and a
 /// Phyrexian shard needs its colour.
-bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion)
+bool unlessManaCovers(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion)
 {
     rules::Cost mana;
     mana.empty = false;
@@ -1122,7 +1122,13 @@ bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const
             mana.mana.shards.append(shard);
         }
     }
-    return rules::planPayment(mana, pool, 0, {}, conversion).status == rules::PaymentPlan::Insufficient;
+    return rules::planPayment(mana, pool, 0, {}, conversion).status != rules::PaymentPlan::Insufficient;
+}
+
+/// True when no reading of @p cost's mana is payable from @p pool (#2351). The inverse of unlessManaCovers.
+bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion)
+{
+    return !unlessManaCovers(cost, pool, conversion);
 }
 
 /// #4238: whether @p payer might still pay a short mana pool while asked. A permanent can make mana if it is untapped
@@ -8980,7 +8986,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     int least = -1;
                     for (int taps = 0; taps <= most && least < 0; ++taps) {
                         if (taps == unless.waterbend ||
-                            !unlessManaShort(rules::Cost::parse(QString::number(unless.waterbend - taps)), pool,
+                            unlessManaCovers(rules::Cost::parse(QString::number(unless.waterbend - taps)), pool,
                                              unlessConv(payer, library))) {
                             least = taps;
                         }
@@ -9058,7 +9064,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (!unlessPoolLeft.contains(payer->getPlayerId())) {
                         unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                     }
-                    int capacity = unless.variable ? unlessPoolLeft[payer->getPlayerId()].total() : INT_MAX;
+                    const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                    const rules::ManaConversion conversion = unlessConv(payer, library);
+                    // The floating pool bounds how much X (or how many repeats) can be paid now, before the payer
+                    // taps sources. A short pool must not decline the cost unasked (#4238): the retry question below
+                    // lets them tap mana first, and only a payer with nothing that could pay is declined.
+                    const bool poolBoundsX = unless.variable || unless.manaX || unless.manaTimes;
+                    int capacity = INT_MAX;
+                    int poolCapacity = INT_MAX;
+                    if (unless.variable) {
+                        poolCapacity = qMin(poolCapacity, pool.total());
+                    }
                     for (const rules::CostPart &each : unless.allParts()) {
                         if (isFreeX(each)) {
                             capacity = qMin(capacity, unlessPartCapacity(each, library, payer, caster, sourcePermanent,
@@ -9068,51 +9084,47 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (unless.manaX) {
                         // t6-cost-trigger: an X mana shard is generic, so the pool bounds the announced X. The
                         // chooser is the one the payment below uses: a value it can pay is offered, no other.
-                        const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
                         int low = 0;
                         int high = pool.total();
                         while (low < high) {
                             const int middle = (low + high + 1) / 2;
-                            if (!unlessChosenSpend(unless.cost.withX(middle), pool, unlessConv(payer, library))
-                                     .isEmpty()) {
+                            if (!unlessChosenSpend(unless.cost.withX(middle), pool, conversion).isEmpty()) {
                                 low = middle;
                             } else {
                                 high = middle - 1;
                             }
                         }
-                        capacity = qMin(capacity, low);
+                        poolCapacity = qMin(poolCapacity, low);
                     }
                     if (unless.manaTimes) {
                         // t8-721: the announced count is bounded by what the pool can pay for that many units
                         // (and by `AnnounceMax$`), chosen the way the payment below chooses.
-                        const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
                         int low = 0;
                         int high = unless.timesMax >= 0 ? unless.timesMax : pool.total();
                         while (low < high) {
                             const int middle = (low + high + 1) / 2;
-                            if (!unlessChosenSpend(rules::Cost().plus(unless.cost, middle), pool,
-                                                   unlessConv(payer, library))
+                            if (!unlessChosenSpend(rules::Cost().plus(unless.cost, middle), pool, conversion)
                                      .isEmpty()) {
                                 low = middle;
                             } else {
                                 high = middle - 1;
                             }
                         }
-                        capacity = qMin(capacity, low);
+                        poolCapacity = qMin(poolCapacity, low);
                     }
+                    capacity = qMin(capacity, poolCapacity);
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                     bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
                                                            plannedEnergy, unlessGraveTaken.value(payer->getPlayerId()));
-                    const bool shortPool =
-                        unless.hasMana &&
-                        unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()], unlessConv(payer, library));
+                    const bool shortPool = (unless.hasMana && !unlessManaCovers(unless.cost, pool, conversion)) ||
+                                           (poolBoundsX && poolCapacity < 1);
                     if (shortPool) {
                         // #4238: a short floating pool does not mean the payer can't pay; they may tap sources
                         // first. Ask them like the plain mana-only UnlessCost, declining only when nothing they
                         // control could pay.
                         othersPayable = othersPayable && unlessPayerMightPayMana(payer, library);
                     }
-                    if (capacity < 1 || !othersPayable) {
+                    if (!othersPayable || (capacity < 1 && !(shortPool && poolBoundsX))) {
                         keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
                     } else {
                         PromptSpec whole;
@@ -9129,39 +9141,74 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         } else if (!ask(whole, keys)) {
                             return;
                         }
-                        if (keys.first() == QLatin1String("pay")) {
-                            PromptSpec number;
-                            number.kind = PromptSpec::PickAmounts;
-                            number.responderId = payer->getPlayerId();
-                            number.min = unless.mandatory ? 1 : 0;
-                            number.max = capacity;
-                            number.text =
-                                unless.manaTimes
-                                    ? QStringLiteral("Choose how many times to pay %1 for %2 (at most %3)")
-                                          .arg(raw, nameOf(card))
-                                          .arg(capacity)
-                                    : QStringLiteral("Choose X for %1 (at most %2)").arg(nameOf(card)).arg(capacity);
-                            PromptOption option;
-                            option.key = QStringLiteral("x");
-                            option.label = QStringLiteral("X");
-                            option.max = capacity;
-                            option.suggested = 0;
-                            number.options.append(option);
-                            QStringList amounts;
-                            if (!ask(number, amounts)) {
-                                return;
+                        if (capacity < 1) {
+                            // #4238: the pool cannot pay even the smallest announced amount, but the payer controls
+                            // something that could produce mana. Ask them to tap it first, then pay again (or
+                            // decline), like the plain mana-only UnlessCost's retry question. A plan that already
+                            // has enough mana takes the leftover answer below instead.
+                            if (keys.first() == QLatin1String("pay")) {
+                                PromptSpec retry = whole;
+                                const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
+                                const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
+                                retry.options = {{repay, QStringLiteral("Pay %1").arg(raw)},
+                                                 {redecline, QStringLiteral("Don't pay")}};
+                                retry.text = QStringLiteral("Not enough mana is floating to pay %1; tap your mana "
+                                                            "first, then pay again, or decline.")
+                                                 .arg(raw);
+                                for (;;) {
+                                    QStringList retryKeys;
+                                    if (!ask(retry, retryKeys)) {
+                                        return;
+                                    }
+                                    keys = QStringList{retryKeys.first() == repay ? QStringLiteral("pay")
+                                                                                  : QStringLiteral("decline")};
+                                    if (keys.first() != QLatin1String("pay")) {
+                                        break;
+                                    }
+                                    // Still nothing can be paid from the pool on this plan: ask again.
+                                }
                             }
-                            const int chosen = amounts.isEmpty() ? 0 : qBound(0, amounts.first().toInt(), capacity);
-                            card->setXPaid(chosen);
-                            bool all = resolveAmount(unless.part);
-                            for (rules::CostPart &each : unless.extraParts) {
-                                all = all && resolveAmount(each);
+                        } else {
+                            if (keys.first() == QLatin1String("pay") &&
+                                !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
+                                return; // a tap-first answer from an earlier plan decides
                             }
-                            amountsKnown = all;
-                        }
-                        askedWithShortMana = shortPool && keys.first() == QLatin1String("pay");
-                        if (!shortPool && !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
-                            return; // a re-ask answer from a plan where the pool was short decides
+                            if (keys.first() == QLatin1String("pay")) {
+                                PromptSpec number;
+                                number.kind = PromptSpec::PickAmounts;
+                                number.responderId = payer->getPlayerId();
+                                number.min = unless.mandatory ? 1 : 0;
+                                number.max = capacity;
+                                number.text =
+                                    unless.manaTimes
+                                        ? QStringLiteral("Choose how many times to pay %1 for %2 (at most %3)")
+                                              .arg(raw, nameOf(card))
+                                              .arg(capacity)
+                                        : QStringLiteral("Choose X for %1 (at most %2)")
+                                              .arg(nameOf(card))
+                                              .arg(capacity);
+                                PromptOption option;
+                                option.key = QStringLiteral("x");
+                                option.label = QStringLiteral("X");
+                                option.max = capacity;
+                                option.suggested = 0;
+                                number.options.append(option);
+                                QStringList amounts;
+                                if (!ask(number, amounts)) {
+                                    return;
+                                }
+                                const int chosen = amounts.isEmpty() ? 0 : qBound(0, amounts.first().toInt(), capacity);
+                                card->setXPaid(chosen);
+                                bool all = resolveAmount(unless.part);
+                                for (rules::CostPart &each : unless.extraParts) {
+                                    all = all && resolveAmount(each);
+                                }
+                                amountsKnown = all;
+                            }
+                            askedWithShortMana = shortPool && keys.first() == QLatin1String("pay");
+                            if (!shortPool && !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
+                                return; // a re-ask answer from a plan where the pool was short decides
+                            }
                         }
                     }
                     askedBefore = true;
