@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -160,6 +161,14 @@ const char *kScripts[][2] = {
      "K:ETBReplacement:Copy:DBCopy:Optional\n"
      "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SetColor$ Black | SetCreatureTypes$ Zombie | "
      "RemoveCardTypes$ True | RemoveSubTypes$ True | AddTypes$ Artifact Creature | NonLegendary$ True\n"},
+    {"diregraf_ghoul",
+     "Name:Diregraf Ghoul\nManaCost:B\nTypes:Creature Zombie\nPT:2/2\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ "
+     "ETBTapped | Description$ CARDNAME enters tapped.\n"
+     "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
+    {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"},
+    {"chooser", "Name:Test Chooser\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"},
 };
 
 std::string makeDeck()
@@ -170,7 +179,8 @@ std::string makeDeck()
           "Test Fancy",      "Test Mods",        "Test Typed",       "Test Tapped Copy", "Test Tapped Copy",
           "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",   "Test Grave Perm",  "Test Instant",
           "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy",
-          "Test Giant",      "Test Elf",         "Test Reflection",  "Test Walker"}) {
+          "Test Giant",      "Test Elf",         "Test Reflection",  "Test Walker",      "Diregraf Ghoul",
+          "Test Devourer",   "Test Chooser"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -825,6 +835,36 @@ protected:
         return nullptr;
     }
 
+    /// The named card from @p player's deck to their stack, ready to resolve.
+    Server_Card *toStack(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = toHand(player, name);
+        if (!card) {
+            return nullptr;
+        }
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        const QList<Server_Card *> before = stack->getCards();
+        CardToMove cardMove;
+        cardMove.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, hand, {&cardMove}, stack, 0, 0), Response::RespOk);
+        for (Server_Card *moved : stack->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        ADD_FAILURE() << "could not put " << name.toStdString() << " on the stack";
+        return nullptr;
+    }
+
+    void resolve(Server_Player *player, Server_Card *spell)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell ? spell->getId() : -1);
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
     /// The Effect Mystic Reflection leaves: its replacement line, remembering @p chosen.
     int makeEffect(Server_Card *chosen)
     {
@@ -1136,4 +1176,103 @@ TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRe
     EXPECT_TRUE(elf->getCopyOf().isEmpty());
     EXPECT_EQ(elf->getPT(), QString("1/1"));
     EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+// #4408 (CR 614.12 / 616.1c): a copy effect applied as a creature enters is that copy's enter event, so the copy's
+// enters-tapped, devour and choice lines are the only ones planned, and the original card's are gone.
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyMakesDiregrafGhoulAnUntappedBear)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *ghoul = toStack(players[0], "Diregraf Ghoul");
+    ASSERT_NE(ghoul, nullptr);
+    resolve(players[0], ghoul);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(ghoul));
+    EXPECT_EQ(ghoul->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(ghoul->getPT(), QString("2/2"));
+    EXPECT_FALSE(ghoul->getTapped()) << "Diregraf Ghoul's own enters-tapped line is not the copy's";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopySkipsTheDevourQuestionAndSacrifice)
+{
+    Server_Card *food = put(players[0], "Test Bear");
+    Server_Card *chosen = put(players[0], "Test Bear");
+    ASSERT_NE(food, nullptr);
+    ASSERT_NE(chosen, nullptr);
+    ASSERT_NE(food, chosen);
+    makeEffect(chosen);
+    Server_Card *devourer = toStack(players[0], "Test Devourer");
+    ASSERT_NE(devourer, nullptr);
+    resolve(players[0], devourer);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a Bear has no devour question";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(devourer));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(food)) << "nothing was sacrificed";
+    EXPECT_EQ(devourer->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(devourer->getPT(), QString("2/2"));
+    EXPECT_EQ(devourer->getCounter(devourer->counterIdForType("+1/+1")), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyUsesTheCopiedCardsEntersTappedLine)
+{
+    Server_Card *ghoul = put(players[0], "Diregraf Ghoul");
+    ASSERT_NE(ghoul, nullptr);
+    ASSERT_TRUE(ghoul->getTapped());
+    makeEffect(ghoul);
+    Server_Card *elf = toStack(players[0], "Test Elf");
+    ASSERT_NE(elf, nullptr);
+    resolve(players[0], elf);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(elf));
+    EXPECT_EQ(elf->getCopyOf(), QString("Diregraf Ghoul"));
+    EXPECT_EQ(elf->getPT(), QString("2/2"));
+    EXPECT_TRUE(elf->getTapped()) << "the copied creature itself enters tapped";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyLeavesNoEnterChoiceOfTheOriginalCard)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *chooser = toStack(players[0], "Test Chooser");
+    ASSERT_NE(chooser, nullptr);
+    resolve(players[0], chooser);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no choose-color question for the original card";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(chooser));
+    EXPECT_EQ(chooser->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(chooser->getPT(), QString("2/2"));
+    EXPECT_TRUE(chooser->getChosenColor().isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, DirectMoveEffectCopyUsesTheCopyForEveryMatchingEntry)
+{
+    Server_Card *food = put(players[0], "Test Bear");
+    Server_Card *chosen = put(players[0], "Test Bear");
+    ASSERT_NE(food, nullptr);
+    ASSERT_NE(chosen, nullptr);
+    ASSERT_NE(food, chosen);
+    makeEffect(chosen);
+
+    const QList<Server_Card *> cards = enterTogether(players[0], {"Diregraf Ghoul", "Test Devourer", "Test Chooser"});
+    ASSERT_EQ(cards.size(), 3);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Card *card : cards) {
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+        EXPECT_EQ(card->getCopyOf(), QString("Test Bear")) << card->getName().toStdString();
+        EXPECT_EQ(card->getPT(), QString("2/2"));
+        EXPECT_FALSE(card->getTapped());
+        EXPECT_EQ(card->getCounter(card->counterIdForType("+1/+1")), 0);
+        EXPECT_TRUE(card->getChosenColor().isEmpty());
+    }
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(food)) << "nothing was sacrificed";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the one-shot Effect is retired once";
 }

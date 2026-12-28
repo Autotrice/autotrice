@@ -88,6 +88,7 @@ struct EnterPlan
     QString chosenCopyName;
     QString copySourceCard;
     QString copySourceFace;
+    QList<int> effectCopyRetireIds; ///< One-shot enter-as-a-copy Effects this entry used (retired once per batch)
     QList<QPair<bool, QString>> chosenValues;
     int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
     int chosenPlayerId = -1;    ///< an "as it enters, choose a player" line was answered with this player

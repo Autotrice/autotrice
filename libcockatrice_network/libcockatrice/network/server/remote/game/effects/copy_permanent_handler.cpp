@@ -21,6 +21,7 @@
 #include "../server_combat.h"
 #include "../server_enter_event.h"
 #include "../server_etb_counters.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -1027,6 +1028,7 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
     }
     card->setCopyOf(copiedName);
     card->setCopyMods(mods);
+    serverrules::invalidateActiveEvalCache(controller->getGame());
     controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                                   annotationWithCopy(beforeNote, copyNoteText(copiedName, mods)));
     step.data.insert(kAfterCopy, copiedName);
