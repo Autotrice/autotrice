@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "life_static.h"
 
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -69,7 +70,7 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
     const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
     if (who == QLatin1String("You")) {
         out.players = You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+    } else if (PlayerSpec::parse(who).isOpponentsOnly()) {
         out.players = Opponents;
     } else if (who == QLatin1String("Player")) {
         out.players = Everyone;

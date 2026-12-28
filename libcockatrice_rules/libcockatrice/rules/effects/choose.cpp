@@ -1035,7 +1035,7 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
             out.unsupported.append(QStringLiteral("etbchoose:chooser"));
         }
         const QString choices = link.param(QStringLiteral("Choices"), QStringLiteral("Player")).trimmed();
-        if (choices == QLatin1String("Player.Opponent") || choices == QLatin1String("Opponent")) {
+        if (PlayerSpec::parse(choices).isOpponentsOnly()) {
             out.opponentsOnly = true;
         } else if (choices != QLatin1String("Player")) {
             out.unsupported.append(QStringLiteral("etbchoose:player-choices"));

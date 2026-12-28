@@ -4202,7 +4202,7 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
                  (value == QLatin1String("Hand") || value == QLatin1String("Random"))) ||
                 (pair.first == QLatin1String("Defined") &&
                  (value == QLatin1String("You") || value == QLatin1String("Player") ||
-                  value == QLatin1String("Player.Opponent") || rules::isRememberedPlayer(value))) ||
+                  rules::PlayerSpec::parse(value).isOpponentsOnly() || rules::isRememberedPlayer(value))) ||
                 (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&ok) >= 0 &&
                  ok) ||
                 (pair.first == QLatin1String("RememberDiscarded") && value == QLatin1String("True"))) {
