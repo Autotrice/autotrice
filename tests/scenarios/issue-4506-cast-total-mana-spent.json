@@ -1,0 +1,66 @@
+[
+    {
+        "name": "issue-4506-prossh-skyraider-of-kher",
+        "origin": "#4506 Prossh's own cast trigger reads Count$CastTotalManaSpent from the cast spell on the stack (6 mana -> six Kobolds)",
+        "cards": ["Prossh, Skyraider of Kher", "Plains", "Swamp", "Mountain", "Forest"],
+        "tokens": ["kobolds_of_kher_keep"],
+        "setup": {
+            "active": "A",
+            "phase": "main1",
+            "A": {
+                "battlefield": ["Plains", "Plains", "Plains", "Swamp", "Mountain", "Forest"],
+                "hand": ["Prossh, Skyraider of Kher"],
+                "library_top": ["Forest", "Forest", "Forest"]
+            },
+            "B": {"library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Prossh, Skyraider of Kher", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Prossh, Skyraider of Kher", "do": "pay_cost", "from": "stack", "payment": {"w": 3, "b": 1, "r": 1, "g": 1}},
+            {"by": "A", "do": "resolve_offer", "source": "Prossh, Skyraider of Kher", "expect": {"accepted": true, "zones": {
+                "A.battlefield": ["Plains", "Plains", "Plains", "Swamp", "Mountain", "Forest",
+                    "Kobolds of Kher Keep", "Kobolds of Kher Keep", "Kobolds of Kher Keep",
+                    "Kobolds of Kher Keep", "Kobolds of Kher Keep", "Kobolds of Kher Keep"]
+            }}},
+            {"by": "A", "card": "Prossh, Skyraider of Kher", "do": "resolve", "expect": {"accepted": true, "zones": {
+                "A.battlefield": ["Plains", "Plains", "Plains", "Swamp", "Mountain", "Forest", "Prossh, Skyraider of Kher",
+                    "Kobolds of Kher Keep", "Kobolds of Kher Keep", "Kobolds of Kher Keep",
+                    "Kobolds of Kher Keep", "Kobolds of Kher Keep", "Kobolds of Kher Keep"]
+            }}}
+        ]
+    },
+    {
+        "name": "issue-4506-toph-greatest-earthbender",
+        "origin": "#4506 Toph's ETB trigger reads Count$CastTotalManaSpent from the permanent it became (4 mana -> earthbend 4)",
+        "cards": ["Toph, Greatest Earthbender", "Mountain", "Forest"],
+        "setup": {
+            "active": "A",
+            "phase": "main1",
+            "A": {
+                "battlefield": ["Mountain", "Mountain", "Forest", "Forest"],
+                "hand": ["Toph, Greatest Earthbender"],
+                "library_top": ["Forest", "Forest", "Forest"]
+            },
+            "B": {"library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Toph, Greatest Earthbender", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Toph, Greatest Earthbender", "do": "pay_cost", "from": "stack", "payment": {"r": 2, "g": 2}},
+            {"by": "A", "card": "Toph, Greatest Earthbender", "do": "resolve", "expect": {"accepted": true}},
+            {"by": "A", "do": "resolve_offer", "source": "Toph, Greatest Earthbender", "expect": {"accepted": true}},
+            {"by": "A", "do": "answer_prompt", "pick": ["Forest"], "expect": {"accepted": true, "cards": [
+                {"name": "Forest", "zone": "battlefield", "pt": "4/4"}
+            ]}}
+        ]
+    }
+]
