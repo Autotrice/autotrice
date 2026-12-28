@@ -435,7 +435,7 @@ TEST_F(DamageSourceFlowTest, AnyNotATypeStillTargetsPlayersAndUndoRestores)
     EXPECT_EQ(life(players[1]), before);
 }
 
-TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsRefused)
+TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsLethal)
 {
     startGame();
     put(players[0], "Test Pinger", ZoneNames::TABLE);
@@ -446,9 +446,9 @@ TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsRefused)
     ASSERT_NE(trigger, nullptr);
     ASSERT_EQ(arrow(players[0], trigger, golem), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], trigger, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("Deathtouch")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(golem->getDamage(), 0);
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0); // 2 deathtouch damage (CR 702.2b)
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
 }
 
 TEST_F(DamageSourceFlowTest, AutomationOffOffersNothing)

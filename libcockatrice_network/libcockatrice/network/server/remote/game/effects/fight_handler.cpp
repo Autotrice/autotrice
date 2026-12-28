@@ -660,17 +660,19 @@ public:
                                                         kMinusCounter, victim.damage, fighters[dealer].controller);
                 marked = 0; // no damage is marked; the zero-toughness check sees the counters
             } else if (!excessSVar.isEmpty()) {
-                // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left).
-                int toughness = 0;
+                // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the damage left).
                 int plannedPower = 0;
                 int plannedToughness = 0;
                 plannedPt(ctx, victim.card, plannedPower, plannedToughness);
-                int capacity = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
-                                   ? qMax(0, toughness + plannedToughness - victim.card->getDamage())
-                                   : 0;
-                if (deathtouch[dealer]) {
-                    capacity = qMin(capacity, 1); // CR 702.2b: any damage from it is lethal
+                const creaturedamage::LethalLeft lethal =
+                    creaturedamage::lethalLeft(*ctx.library, victim.card, deathtouch[dealer], -1, plannedToughness);
+                if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      lethal.reason, QStringLiteral("resolve"));
+                    return lethal.reason;
                 }
+                const int capacity =
+                    lethal.status == creaturedamage::LethalLeftStatus::Known ? lethal.left : 0;
                 const int excess = qMax(0, victim.damage - capacity);
                 bool stores = excessCondition.isEmpty();
                 if (!stores) {
@@ -694,14 +696,12 @@ public:
             }
             if (deathtouch[dealer]) {
                 // CR 702.2b: any damage from a deathtouch source is lethal, so the lethal pass gets at least that much.
-                int toughness = 0;
                 int plannedPower = 0;
                 int plannedToughness = 0;
                 plannedPt(ctx, victim.card, plannedPower, plannedToughness);
-                const int lethal = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
-                                       ? qMax(1, toughness + plannedToughness - victim.card->getDamage())
-                                       : 1;
-                marked = qMax(marked, lethal);
+                const creaturedamage::LethalLeft left =
+                    creaturedamage::lethalLeft(*ctx.library, victim.card, false, -1, plannedToughness);
+                marked = qMax(marked, left.status == creaturedamage::LethalLeftStatus::Known ? qMax(1, left.left) : 1);
             }
             if (marked > 0) {
                 ctx.markDamaged(victim.card, marked);
