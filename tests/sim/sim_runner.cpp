@@ -63,6 +63,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -1686,6 +1687,13 @@ private:
             initialCards[i] = n;
             if (n != decks[i].size()) {
                 return fail("2 card conservation", QString("seat %1 has %2 cards at start, deck has %3").arg(seatName(i)).arg(n).arg(decks[i].size()));
+            }
+        }
+        for (int i = 0; i < SEATS; ++i) {
+            GameCommand keep;
+            keep.MutableExtension(Command_KeepHand::ext);
+            if (send(i, keep, "keep") != Response::RespOk) {
+                return fail("setup", "Command_KeepHand refused");
             }
         }
         // Randomise libraries from the seed, then deal seven.

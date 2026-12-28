@@ -300,6 +300,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         GameCommand phase;
         phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(3);
         ASSERT_EQ(send(active(), phase), Response::RespOk);

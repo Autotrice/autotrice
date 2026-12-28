@@ -92,6 +92,7 @@ protected:
         game->startGameIfReady(false);
         QCoreApplication::processEvents();
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game.get());
         player = game->getPlayer(0);
         hand = player->getZones().value(ZoneNames::HAND);
         for (int i = 0; i < 4; ++i) {

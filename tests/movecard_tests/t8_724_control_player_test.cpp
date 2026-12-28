@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "keep_hands_test_helper.h"
 #include "game/effect_support.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
@@ -321,6 +322,7 @@ protected:
         // The server queues the start on the event loop; there is none here.
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         const int first = game->getActivePlayer();
         QList<int> ids;
         for (Server_AbstractParticipant *participant : game->getParticipants()) {
