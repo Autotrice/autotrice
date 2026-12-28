@@ -344,3 +344,69 @@ TEST(GapGuardTest, MatchUnknownProducersReport)
     EXPECT_TRUE(bad.isEmpty()) << "Match::Unknown returned without a reportGap just before it:\n"
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
+
+// GRANTED-LINES (#4261): an `EndOfTurnBuff`'s granted lines (triggers, abilities, statics, damage lines) are read
+// through the shared accessor in server_lost_abilities.cpp and nowhere else, so every reader filters them for ability
+// loss the same way (CR 613.1f, 613.7).
+TEST(GapGuardTest, EndOfTurnBuffGrantedLinesAreReadOnlyThroughTheSharedAccessor)
+{
+    const QStringList fields = {QStringLiteral("addTriggers"), QStringLiteral("addAbilities"),
+                                QStringLiteral("addStatics"), QStringLiteral("addDamageLines")};
+    const QMap<QString, QString> allowed = {
+        {QStringLiteral("effects/animate_handler.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("effects/target_only_handler.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("effects/zone_handler.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("server_enter_event.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("server_lost_abilities.cpp"), QStringLiteral("the shared accessor itself")},
+        {QStringLiteral("server_lost_abilities.h"), QStringLiteral("the shared accessor's declaration")},
+        {QStringLiteral("server_card_effects.h"), QStringLiteral("EndOfTurnBuff's fields and value equality")},
+        {QStringLiteral("game_state_rules.h"), QStringLiteral("snapshot/undo equality")},
+    };
+    const QDir gameDir(QDir(guard::repoRoot()).filePath(guard::kGameDir));
+    QStringList bad;
+    QStringList scanned;
+    QDirIterator it(gameDir.absolutePath(), QStringList() << QStringLiteral("*.cpp") << QStringLiteral("*.h"),
+                    QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QString relative = gameDir.relativeFilePath(path);
+        scanned << relative;
+        if (allowed.contains(relative)) {
+            continue;
+        }
+        for (const QString &raw : guard::linesOf(path)) {
+            QString code = raw;
+            const qsizetype comment = code.indexOf(QLatin1String("//"));
+            if (comment >= 0) {
+                code.truncate(comment);
+            }
+            code = code.trimmed();
+            if (code.isEmpty() || code.startsWith(QLatin1String("/*")) || code.startsWith(QLatin1Char('*'))) {
+                continue;
+            }
+            for (const QString &field : fields) {
+                const QRegularExpression word(QStringLiteral("\\b") + field + QStringLiteral("\\b"));
+                if (word.match(code).hasMatch()) {
+                    bad << relative + QLatin1Char('|') + code;
+                }
+            }
+        }
+    }
+    EXPECT_FALSE(scanned.isEmpty()) << "granted-lines guard scanned no sources";
+    EXPECT_TRUE(bad.isEmpty()) << "EndOfTurnBuff granted lines read outside liveGrantedLines/grantedLinesOf:\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+    // The readers the guard covers must actually go through the accessor.
+    const QStringList readers = {
+        QStringLiteral("effect_support.cpp"),       QStringLiteral("effects/replacement_body.cpp"),
+        QStringLiteral("server_mana.cpp"),          QStringLiteral("server_granted_abilities.cpp"),
+        QStringLiteral("server_pt_statics.cpp"),    QStringLiteral("server_play_permissions.cpp"),
+        QStringLiteral("server_rules_support.cpp"), QStringLiteral("server_trigger_offers.cpp"),
+    };
+    for (const QString &reader : readers) {
+        const QString text = guard::linesOf(gameDir.filePath(reader)).join(QLatin1Char('\n'));
+        EXPECT_TRUE(text.contains(QLatin1String("liveGrantedLines")) ||
+                    text.contains(QLatin1String("hasAnyGrantedLines")) ||
+                    text.contains(QLatin1String("grantedLinesOf")))
+            << reader.toStdString() << " must read the buff's granted lines through the shared accessor";
+    }
+}

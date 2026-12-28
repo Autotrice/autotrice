@@ -101,6 +101,8 @@ public:
 
 const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
+    {"dressdown", "Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
     {"dialogue", "Name:Test Dialogue\nManaCost:1 W\nTypes:Instant\n"
                  "A:SP$ Animate | ValidTgts$ Creature | Replacements$ RPrevent\n"
                  "SVar:RPrevent:Event$ DamageDone | ValidTarget$ Player | Prevent$ True | IsCombat$ True | "
@@ -114,7 +116,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name : {"Test Ogre", "Test Dialogue"}) {
+        for (const char *name : {"Test Ogre", "Test Dialogue", "Test Dress Down"}) {
             deck.addCard(name, "main");
         }
     }
@@ -369,5 +371,21 @@ TEST_F(SokratesGrantTest, TheGrantEndsWithTheTurn)
     const int theirs = handSize(players[1]);
     combatHit(ogre, 1);
     EXPECT_EQ(life(players[1]), 35);
+    EXPECT_EQ(handSize(players[1]), theirs);
+}
+
+TEST_F(SokratesGrantTest, ADressDownAfterTheGrantEndsItsPrevention)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    ASSERT_EQ(boltTo(players[0], "Test Dialogue", ogre), Response::RespOk);
+    // Dress Down enters after the grant: the creature loses all abilities, including the granted prevention line.
+    ASSERT_NE(put(players[1], "Test Dress Down", ZoneNames::TABLE), nullptr);
+    const int mine = handSize(players[0]);
+    const int theirs = handSize(players[1]);
+    combatHit(ogre, 1);
+    EXPECT_EQ(life(players[1]), 35); // 5 damage dealt, no prevention
+    EXPECT_EQ(handSize(players[0]), mine);
     EXPECT_EQ(handSize(players[1]), theirs);
 }
