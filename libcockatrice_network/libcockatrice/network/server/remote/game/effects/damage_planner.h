@@ -160,6 +160,7 @@ public:
     int effectDamageSourceController;
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedMaxSingle; ///< the most one damage hit (one source) puts on a creature in this plan
+    QSet<Server_Card *> plannedDeathtouch;     ///< creatures the plan damaged from a source with deathtouch (CR 702.2b)
     QMap<Server_Card *, int> plannedPrevented; ///< REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; ///< the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       ///< F2-7: +1/+1 counters lost to prevented damage in this plan
@@ -209,6 +210,10 @@ public:
                           bool sourceMine = true,
                           const QString &damageApi = {},
                           const rules::CardFacts *lastKnown = nullptr);
+    /// The refusal for one hit of the damage damageRefusal let through: a replacement line the server can't apply may
+    /// be about it. The planners below ask it themselves; a caller that sends a player's damage elsewhere or prevents
+    /// it first asks before that. Empty for no damage.
+    QString hitRefusal(const Server_Player *victim, const Server_Card *victimCard, int amount) const;
     void nameEventSource(Step &step);
     bool preventedByEffect(Server_Player *victim, Server_Card *victimCard, int amount);
     int replacedByPermanents(Server_Player *victim,
@@ -273,6 +278,10 @@ private:
     QList<Step> &steps;
     const QSet<const Server_Card *> &leaving;
     std::function<bool(const PromptSpec &, QStringList &)> ask;
+    // The damage damageRefusal let through last, for hitRefusal.
+    bool gateHits = false;
+    bool gateSourceKnown = false; ///< effectDamageSource is the source it was asked about, read live
+    QString gateApi;
 };
 
 } // namespace damageplanner

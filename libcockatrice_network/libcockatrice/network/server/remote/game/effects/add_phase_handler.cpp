@@ -187,11 +187,20 @@ public:
             return {};
         }
         if (ctx.library) {
+            // The extra steps come in this turn, so they are the active player's.
+            effectsupport::EventSubject begins;
+            begins.player = qobject_cast<Server_Player *>(ctx.game->getPlayer(ctx.game->getActivePlayer()));
+            for (int phase = startPhase; phase <= exitPhase; ++phase) {
+                begins.phases.append(phase);
+            }
+            if (followedByPhase >= 0) {
+                begins.phases.append(followedByPhase);
+            }
             const QString sourceName =
                 ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
             if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
                     ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {},
-                    false, false, sourceName, link.api, QStringLiteral("resolve"));
+                    false, false, sourceName, link.api, QStringLiteral("resolve"), nullptr, begins);
                 !gate.allowed()) {
                 return gate.reason;
             }

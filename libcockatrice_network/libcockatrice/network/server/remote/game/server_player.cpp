@@ -3616,6 +3616,16 @@ void Server_Player::markRiderAsked(int tokenId, bool asked)
     }
 }
 
+void Server_Player::clearTappedNote(int tokenId)
+{
+    for (auto it = manaHistory.rbegin(); it != manaHistory.rend(); ++it) {
+        if (it->kind == ManaRecord::PayCost && it->cardId == tokenId) {
+            it->tappedNoted = false;
+            return;
+        }
+    }
+}
+
 Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      Server_CardZone *stack,
                                                      const QList<QStringList> &answers,

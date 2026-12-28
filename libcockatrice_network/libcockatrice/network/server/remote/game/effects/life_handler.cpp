@@ -105,13 +105,13 @@ QString planLifeArm(PlanArmContext &arm,
         remembered.playersProduced = true;
         remembered.produced = remembered.produced || !affected.isEmpty();
     }
-    if (const QString reason =
-            effectsupport::replacementRefusal(handlerContext,
-                                              api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
-                                                                               : rules::ReplacementSpec::LifeLossEvent,
-                                              api);
-        !reason.isEmpty()) {
-        return reason;
+    for (const Server_Player *each : affected) {
+        const int event = api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
+                                                           : rules::ReplacementSpec::LifeLossEvent;
+        if (const QString reason = effectsupport::replacementRefusal(handlerContext, event, api, {each, {}});
+            !reason.isEmpty()) {
+            return reason;
+        }
     }
     const int sign = api == QLatin1String("GainLife") ? 1 : -1;
     // "You gain life equal to the damage dealt this way": a spell's own `Count$TotalDamageDoneByThisTurn`
@@ -246,23 +246,6 @@ namespace
 
 const QString kFamily = QStringLiteral("Life");
 
-/// Whether a replacement line's ValidPlayer$ could name @p player, for a line held by @p holder. Anything not plainly
-/// "You" or "Opponent" (or no ValidPlayer$ at all) could, so it counts.
-bool lineCouldNameLifePlayer(const rules::ScriptAbility &line, const Server_Player *holder, const Server_Player *player)
-{
-    QString valid = line.param(QStringLiteral("ValidPlayer")).trimmed();
-    if (valid.startsWith(QLatin1String("Player."))) {
-        valid = valid.mid(7);
-    }
-    if (valid == QLatin1String("You")) {
-        return holder == player;
-    }
-    if (valid == QLatin1String("Opponent")) {
-        return holder != player;
-    }
-    return true;
-}
-
 /// A face-up permanent (or an effect) whose replacement line about life gained (@p gain) or lost could apply to
 /// @p player and that the server can't apply: setting or exchanging life is a gain or a loss (CR 119.5, 701.12), so
 /// the step is left to the players. Null when nothing like that is in play (or the script library is missing).
@@ -272,16 +255,23 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
         return nullptr;
     }
     const int events = gain ? rules::ReplacementSpec::LifeGainEvent : rules::ReplacementSpec::LifeLossEvent;
-    const auto unreadable = [&](const rules::CardFace &face, const rules::ScriptAbility &line) {
+    const auto blocks = [&](const rules::CardFace &face, const rules::ScriptAbility &line,
+                            const Server_Player *holder) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
-        return spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events);
+        if (spec.kind != rules::ReplacementSpec::Unsupported || !(spec.events & events)) {
+            return false;
+        }
+        rules::LineEvent event;
+        event.subject = rules::LineEvent::Subject::Player;
+        event.subjectIsYours = holder == player ? rules::Match::Yes : rules::Match::No;
+        return spec.filters.matches({}, event) != rules::Match::No;
     };
     for (Server_Player *holder : ctx.players) {
         for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
             const rules::CardFace *face =
                 permanent->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, permanent);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                if (unreadable(*face, line) && lineCouldNameLifePlayer(line, holder, player)) {
+                if (blocks(*face, line, holder)) {
                     return permanent;
                 }
             }
@@ -291,7 +281,7 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(ctx.players.first()->getGame(), *ctx.library)) {
             for (const rules::ScriptAbility &line : source.lines) {
-                if (unreadable(*source.face, line) && lineCouldNameLifePlayer(line, source.controller, player)) {
+                if (blocks(*source.face, line, source.controller)) {
                     return source.card;
                 }
             }

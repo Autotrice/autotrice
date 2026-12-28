@@ -29,6 +29,7 @@
 #include <vector>
 
 using effecthandlers::nameOf;
+using serverrules::tableCard;
 
 /// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk` lets creatures with @p keyword
 /// (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it. `ValidKeyword$ Landwalk:X` names one landwalk,
@@ -462,14 +463,6 @@ struct Context
     }
 };
 
-Server_Card *cardOf(Server_Game *game, int playerId, int cardId)
-{
-    const auto participants = game->getPlayers();
-    auto *player = qobject_cast<Server_Player *>(participants.value(playerId, nullptr));
-    const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? const_cast<Server_CardZone *>(table)->getCard(cardId) : nullptr;
-}
-
 /// GOAD-STATIC: the (creature id, goading player id) pairs for @p activePlayer's creatures: goad buffs, then each
 /// live `Goad$ True` static whose gate and affected set are Yes (the goader is the static's controller now). A line
 /// that can't be read for certain goads nothing.
@@ -728,7 +721,7 @@ bool defenderMatches(Context &ctx,
         return (restriction.defenderMask & R::ChosenPlayer) != 0 && effect->chosenPlayerId &&
                *effect->chosenPlayerId == attack.defenderPlayerId;
     }
-    const Server_Card *defenderCard = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+    const Server_Card *defenderCard = tableCard(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
     if ((restriction.defenderMask & R::CardOwnerWalkers) != 0 && source && defenderCard &&
         !defenderCard->getFaceDown() &&
         serverrules::factsOf(ctx.library, defenderCard, true, true).types.contains(QStringLiteral("Planeswalker"))) {
@@ -944,26 +937,15 @@ bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Se
         return false;
     }
     if (attack.defenderCardId >= 0) {
-        const Server_Card *target = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+        const Server_Card *target = tableCard(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
         if (!target ||
             !serverrules::factsOf(ctx.library, target, true, true).types.contains(QStringLiteral("Planeswalker"))) {
             return false;
         }
     }
-    const QList<Server_Player *> seats =
-        effectsupport::playersInSeatOrder(ctx.game, serverrules::livePlayers(ctx.game));
-    int from = -1;
-    for (int i = 0; i < seats.size(); ++i) {
-        if (seats[i]->getPlayerId() == attack.attackerPlayerId) {
-            from = i;
-        }
-    }
-    if (from < 0 || seats.size() < 2) {
-        return false;
-    }
-    const int step = serverrules::chosenDirectionSeatStep(chosen == QLatin1String("Right"));
-    const int nearest = (from + step + int(seats.size())) % int(seats.size());
-    return seats[nearest]->getPlayerId() != attack.defenderPlayerId;
+    const int step = chosen == QLatin1String("Right") ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
+    const int nearest = ctx.game->nextSeatFrom(attack.attackerPlayerId, step);
+    return nearest >= 0 && nearest != attack.defenderPlayerId;
 }
 
 } // namespace
@@ -1101,7 +1083,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             filteredAllMustBlock.contains(key) || ifAbleCountAttackers.contains(key)) {
             return true;
         }
-        const Server_Card *attacker = cardOf(game, a.attackerPlayerId, a.attackerCardId);
+        const Server_Card *attacker = tableCard(game, a.attackerPlayerId, a.attackerCardId);
         if (!attacker) {
             return false;
         }
@@ -1119,7 +1101,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // combat abilities may be incomplete, so say so once per creature.
     QSet<QPair<int, int>> reportedUnknown;
     const auto checkUnknown = [&](int playerId, int cardId) {
-        const Server_Card *card = cardOf(game, playerId, cardId);
+        const Server_Card *card = tableCard(game, playerId, cardId);
         if (!card || reportedUnknown.contains({playerId, cardId})) {
             return;
         }
@@ -1297,7 +1279,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         if (!counts || ++counted <= cap.max) {
                             continue;
                         }
-                        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                        const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
                         if (attacker) {
                             ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                     QStringLiteral("%1 can't attack because of %2 (no more than %3 can attack)")
@@ -1352,7 +1334,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     bool triggered = false;
                     for (const CombatAttack &attack : attacks) {
                         declared.insert({attack.attackerPlayerId, attack.attackerCardId});
-                        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                        const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
                         triggered =
                             triggered || (attacker && matches(ctx, requirement.ifAttacks, attacker, source,
                                                               attack.attackerPlayerId, controllerId, holder.effect));
@@ -1619,7 +1601,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     for (const auto &[otherPlayerId, otherCardId] : declared) {
                         // Only creatures declared by the same player count (CR 509.1a / 802.4a).
                         const Server_Card *other =
-                            otherPlayerId == selfPlayerId ? cardOf(game, otherPlayerId, otherCardId) : nullptr;
+                            otherPlayerId == selfPlayerId ? tableCard(game, otherPlayerId, otherCardId) : nullptr;
                         if (!other || other == self ||
                             !matches(ctx, restriction.companionSelector, other, source, otherPlayerId, controllerId,
                                      holder.effect)) {
@@ -1633,7 +1615,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     return others >= restriction.companionCount && greater;
                 };
                 for (const CombatAttack &attack : attacks) {
-                    const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                    const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches = attacker && restriction.kind != R::CantBlock &&
                                                  restriction.kind != R::MustAttack &&
                                                  restriction.kind != R::MustBlock &&
@@ -1655,7 +1637,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             if (restriction.alsoCantBlock) {
                                 // `CantAttack,CantBlock`: the same creatures can't block either.
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
-                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    const Server_Card *blocker = tableCard(game, blockerPlayerId, blockerCardId);
                                     if (blocker &&
                                         matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
                                                 controllerId, holder.effect) &&
@@ -1708,7 +1690,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         case R::BlockCost:
                             for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                 const Server_Card *blocker =
-                                    attackerMatches ? cardOf(game, blockerPlayerId, blockerCardId) : nullptr;
+                                    attackerMatches ? tableCard(game, blockerPlayerId, blockerCardId) : nullptr;
                                 if (!blocker || charged.contains({blockerPlayerId, blockerCardId}) ||
                                     !matches(ctx, restriction.blocker, blocker, source, blockerPlayerId, controllerId,
                                              holder.effect)) {
@@ -1742,7 +1724,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             if (restriction.needsBlockCompanions) {
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
-                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    const Server_Card *blocker = tableCard(game, blockerPlayerId, blockerCardId);
                                     if (blocker && !companionReported.contains({blockerPlayerId, blockerCardId}) &&
                                         matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
                                                 controllerId, holder.effect) &&
@@ -1799,7 +1781,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             }
                             if (attackerMatches) {
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
-                                    const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                    const Server_Card *blocker = tableCard(game, blockerPlayerId, blockerCardId);
                                     if (blocker &&
                                         matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
                                                 controllerId, holder.effect) &&
@@ -1815,7 +1797,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             break;
                         case R::CantBlock:
                             for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
-                                const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+                                const Server_Card *blocker = tableCard(game, blockerPlayerId, blockerCardId);
                                 if (blocker &&
                                     matches(ctx, restriction.blocker, blocker, source, blockerPlayerId, controllerId,
                                             holder.effect) &&
@@ -1931,7 +1913,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             bool able = false;
                             for (const CombatAttack &attack : attacks) {
                                 const Server_Card *attacker =
-                                    cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                                    tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
                                 able = able || (attack.defenderPlayerId == candidateId && attacker &&
                                                 canBeMadeToBlock(game, library, attack, attacker, candidate) &&
                                                 hasPlace(attack, attacker, candidateId, candidate->getId()) &&
@@ -1956,7 +1938,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             attack.attackerPlayerId == activePlayer &&
                             missesRequiredDefender(ctx, restriction, attack, controllerId, source, holder.effect);
                         const Server_Card *attacker =
-                            elsewhere ? cardOf(game, activePlayer, attack.attackerCardId) : nullptr;
+                            elsewhere ? tableCard(game, activePlayer, attack.attackerCardId) : nullptr;
                         if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer, controllerId,
                                                 holder.effect)) {
                             ctx.add(activePlayer, attacker->getId(),
@@ -2006,7 +1988,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // RING-TEMPTS: the Ring's level 1 evasion, read from the Ring emblem in the command zone (not a battlefield
     // permanent): a Ring-bearer can't be blocked by creatures with greater power.
     for (const CombatAttack &attack : attacks) {
-        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+        const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
         if (!attacker || !attacker->isRingBearer() || !attacker->getZone()) {
             continue;
         }
@@ -2020,7 +2002,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             continue;
         }
         for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
-            const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
+            const Server_Card *blocker = tableCard(game, blockerPlayerId, blockerCardId);
             if (!blocker) {
                 continue;
             }
@@ -2049,7 +2031,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     if (!attacks.isEmpty()) {
         const QList<QPair<int, int>> goads = goadedCreatures(ctx, activePlayer);
         for (const auto &[goadedId, goaderId] : goads) {
-            const Server_Card *goaded = cardOf(game, activePlayer, goadedId);
+            const Server_Card *goaded = tableCard(game, activePlayer, goadedId);
             if (!goaded || goaded->getFaceDown()) {
                 continue;
             }
@@ -2091,7 +2073,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         if (buff.mustAttackPlayerId < 0 || buff.targetPlayerId != activePlayer || attacks.isEmpty()) {
             continue;
         }
-        const Server_Card *token = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+        const Server_Card *token = tableCard(game, buff.targetPlayerId, buff.targetCardId);
         bool playerLeft = true;
         for (const Server_Player *live : serverrules::livePlayers(game)) {
             playerLeft = playerLeft && live->getPlayerId() != buff.mustAttackPlayerId;
@@ -2125,7 +2107,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         if (buff.detainedBy < 0) {
             continue;
         }
-        const Server_Card *detained = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+        const Server_Card *detained = tableCard(game, buff.targetPlayerId, buff.targetCardId);
         if (!detained) {
             continue;
         }
@@ -2144,7 +2126,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // PUMP-CANT-ATTACK: `HIDDEN CARDNAME can't attack or block.` gives the creature the `can't attack` keyword; an
     // attack by it is advisory, like Detain.
     for (const CombatAttack &attack : attacks) {
-        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+        const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
         if (attacker && combatKeywordsOf(library, attacker).contains(QString::fromLatin1(rules::kPumpCantAttack))) {
             ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                     QStringLiteral("%1 can't attack").arg(nameOf(attacker)));
@@ -2166,7 +2148,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             if (buff.mustBlockAttackerCardId < 0) {
                 continue;
             }
-            const Server_Card *blocker = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+            const Server_Card *blocker = tableCard(game, buff.targetPlayerId, buff.targetCardId);
             if (!blocker ||
                 (blocker->getTapped() && !combatBlocksAsThoughUntapped(game, library, blocker, buff.targetPlayerId)) ||
                 blocker->getFaceDown()) {
@@ -2179,7 +2161,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     attack.blockers.contains({buff.targetPlayerId, blocker->getId()})) {
                     continue;
                 }
-                const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                const Server_Card *attacker = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
                 if (!attacker || !canBeMadeToBlock(game, library, attack, attacker, blocker) ||
                     !hasPlace(attack, attacker, buff.targetPlayerId, blocker->getId()) ||
                     !menaceHasPartner(game, library, attack, attacker, blocker, buff.targetPlayerId, eotBlocking)) {
@@ -2207,7 +2189,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             for (const auto &b : a.blockers) {
                 blocking.insert(b);
             }
-            const Server_Card *attacker = cardOf(game, a.attackerPlayerId, a.attackerCardId);
+            const Server_Card *attacker = tableCard(game, a.attackerPlayerId, a.attackerCardId);
             if (!attacker) {
                 continue;
             }
@@ -2235,7 +2217,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         }
         for (const CombatAttack &attack : attacks) {
             const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
-            const Server_Card *attacker = required.contains(key) ? cardOf(game, key.first, key.second) : nullptr;
+            const Server_Card *attacker = required.contains(key) ? tableCard(game, key.first, key.second) : nullptr;
             auto *defender =
                 attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))
                          : nullptr;
@@ -2274,7 +2256,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
             const auto selectors = mustBeBlockedBy.constFind(key);
             const Server_Card *attacker =
-                selectors != mustBeBlockedBy.constEnd() ? cardOf(game, key.first, key.second) : nullptr;
+                selectors != mustBeBlockedBy.constEnd() ? tableCard(game, key.first, key.second) : nullptr;
             auto *defender =
                 attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))
                          : nullptr;
@@ -2321,7 +2303,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
             const auto filters = filteredAllMustBlock.constFind(key);
             const Server_Card *attacker = filters != filteredAllMustBlock.constEnd() && !wantsAll.contains(key)
-                                              ? cardOf(game, key.first, key.second)
+                                              ? tableCard(game, key.first, key.second)
                                               : nullptr;
             auto *defender =
                 attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))

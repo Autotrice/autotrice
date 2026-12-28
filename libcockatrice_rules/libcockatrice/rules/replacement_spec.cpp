@@ -2732,9 +2732,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                 alt = props.isEmpty() ? alt.left(dot) : alt.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
             }
             // "A red source" (`Card.RedSource`) is a damage source that is red; the selector reads the colour itself.
-            static const QRegularExpression colorSource(
-                QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
-            alt.replace(colorSource, QStringLiteral("\\1"));
+            alt = LineFilters::readColorSources(alt);
             // "A spell" as a damage source is a card that is on the stack.
             if (alt == QLatin1String("Spell")) {
                 alt = QStringLiteral("Card.inZoneStack");
@@ -5682,9 +5680,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Transform", TransformEvent},
     };
     spec.events = eventBits.value(line.api, 0);
-    if (spec.events & AddCounterEvent) {
-        spec.filters = LineFilters::parse(line);
-    }
+    spec.filters = LineFilters::parse(line);
 
     const QString subject = line.param(line.api == QLatin1String("DamageDone") ? QStringLiteral("ValidTarget")
                                                                                : QStringLiteral("ValidCard"))
@@ -6369,6 +6365,11 @@ bool ReplacementSpec::isEntersUntappedShape(const CardFace &face, const ScriptAb
 
 bool ReplacementSpec::matchesMove(const QString &origin, const QString &destination) const
 {
+    if (event == QLatin1String("Destroy")) {
+        // Destroying a permanent moves it from the battlefield to its owner's graveyard (CR 701.8a).
+        return (origin.isEmpty() || origin == QLatin1String("Battlefield")) &&
+               (destination.isEmpty() || destination == QLatin1String("Graveyard"));
+    }
     if (event != QLatin1String("Moved")) {
         return true;
     }

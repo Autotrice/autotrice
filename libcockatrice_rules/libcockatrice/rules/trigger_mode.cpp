@@ -479,13 +479,7 @@ bool devouredMatches(const TriggerSpec &spec, const TriggerContext &context)
 /// plotted card is the subject; it waits in exile, so a printed trigger names TriggerZones$ Exile.
 void parseBecomesPlotted(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::BecomesPlotted;
-    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesPlotted"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard =
-        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    eventparams::simpleCardEvent(trigger, spec, TriggerSpec::Event::BecomesPlotted, QStringLiteral("BecomesPlotted"));
 }
 
 bool becomesPlottedMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -496,13 +490,7 @@ bool becomesPlottedMatches(const TriggerSpec &spec, const TriggerContext &contex
 /// Mode$ Exerted: a permanent became exerted (an exert attack cost or an exert cost paid for mana).
 void parseExerted(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::Exerted;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Exerted"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard =
-        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    eventparams::simpleCardEvent(trigger, spec, TriggerSpec::Event::Exerted, QStringLiteral("Exerted"));
 }
 
 bool exertedMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -684,13 +672,7 @@ bool becomeMonarchMatches(const TriggerSpec &spec, const TriggerContext &context
 /// Mode$ Adapt: a permanent adapted (a PutCounter with `Adapt$ N` put counters on it). ValidCard$ judges it.
 void parseAdapt(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::Adapt;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Adapt"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard =
-        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    eventparams::simpleCardEvent(trigger, spec, TriggerSpec::Event::Adapt, QStringLiteral("Adapt"));
 }
 
 bool adaptMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -701,13 +683,7 @@ bool adaptMatches(const TriggerSpec &spec, const TriggerContext &context)
 /// Mode$ BecomeRenowned: a creature became renowned (K:Renown after it dealt combat damage to a player).
 void parseBecomeRenowned(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::BecomeRenowned;
-    eventparams::checkParams(trigger, spec, QStringLiteral("BecomeRenowned"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard =
-        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    eventparams::simpleCardEvent(trigger, spec, TriggerSpec::Event::BecomeRenowned, QStringLiteral("BecomeRenowned"));
 }
 
 bool becomeRenownedMatches(const TriggerSpec &spec, const TriggerContext &context)

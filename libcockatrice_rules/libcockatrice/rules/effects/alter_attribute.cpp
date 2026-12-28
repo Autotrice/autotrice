@@ -38,12 +38,18 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
     const QString attributes = ability.param(QStringLiteral("Attributes")).trimmed();
     // PREPARED-1: only the designation can be taken away (`Activate$ False` = unprepare, CR 723.3b).
     const bool prepared = attributes == QLatin1String("Prepared");
+    // Suspected: `Activate$ False` un-suspects (Absolving Lammasu), `Activate$ True` is the same as omitting it.
+    const QString activateValue = ability.param(QStringLiteral("Activate")).trimmed();
+    const bool validSuspectActivate = !ability.has(QStringLiteral("Activate")) ||
+                                      activateValue.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0 ||
+                                      activateValue.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
     // t5b-attribute-flags: one-way per-card designations. `Activate$ False` (un-solving, un-plotting...) is not a rule
     // of the game, so such a line keeps its attribute reason and its unknown `Activate` parameter.
     const bool oneWay = attributes == QLatin1String("Solved") || attributes == QLatin1String("Plotted") ||
                         attributes == QLatin1String("Saddled") || attributes == QLatin1String("Harnessed");
     ScriptAbility rest = ability;
-    if (prepared && ability.param(QStringLiteral("Activate")).trimmed() == QLatin1String("False")) {
+    if ((prepared && activateValue == QLatin1String("False")) ||
+        (attributes == QLatin1String("Suspected") && validSuspectActivate)) {
         rest.params.removeIf(
             [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Activate"); });
     }

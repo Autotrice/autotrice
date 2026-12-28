@@ -66,6 +66,14 @@ namespace
 {
 thread_local bool keywordRemovalWalk = false;
 
+/// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
+Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
+{
+    Server_Player *player = findLivePlayer(game, playerId);
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    return table ? table->getCard(cardId) : nullptr;
+}
+
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
 /// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
 /// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
@@ -930,13 +938,6 @@ void discard(Server_Game *game)
 
 static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &library);
 
-static Server_Card *bandCard(Server_Game *game, int playerId, int cardId)
-{
-    Server_Player *player = findLivePlayer(game, playerId);
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
-}
-
 /// BANDING (CR 702.22): forms the bands among the declared attackers. Attackers of one player on one defender that
 /// have Banding band together; a creature with `Bands with other:<Quality>` bands with the first other attacker of that
 /// quality (joining its band when it has one). Creatures put onto the battlefield attacking never join a band
@@ -952,7 +953,7 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
     QList<QStringList> keywords;
     QList<bool> eligible;
     for (const CombatAttack &attack : attacks) {
-        const Server_Card *card = bandCard(game, attack.attackerPlayerId, attack.attackerCardId);
+        const Server_Card *card = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
         keywords.append(card && !attack.enteredAttacking ? combatKeywordsOf(library, card) : QStringList());
         eligible.append(card && !attack.enteredAttacking);
     }
@@ -1005,7 +1006,7 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
             if (j == i || !eligible[j] || !sameGroup(i, j)) {
                 continue;
             }
-            const Server_Card *other = bandCard(game, attacks[j].attackerPlayerId, attacks[j].attackerCardId);
+            const Server_Card *other = tableCard(game, attacks[j].attackerPlayerId, attacks[j].attackerCardId);
             if (other && selector.matches(serverrules::factsOf(library, other, false)) == rules::Match::Yes) {
                 partners.append(j);
             }
@@ -2128,14 +2129,6 @@ bool combatDamageOf(Server_Game *game,
     return ok;
 }
 
-/// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
-Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
-{
-    Server_Player *player = findLivePlayer(game, playerId);
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
-}
-
 /// KW-RENOWN (CR 702.111): the number after `Renown:` among @p keywords, 0 when it has none.
 int renownOf(const QStringList &keywords)
 {
@@ -2545,6 +2538,17 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     // A replacement or prevention effect the server can't apply may change any of this damage. One that only
     // concerns its own card matters when that card is in the combat.
     if (cmd.assignments_size() == 0) {
+        // Who is dealt the damage is decided later, so the lines are asked about each creature that may deal it.
+        QList<effectsupport::DamageParties> hits;
+        const auto deals = [&](int playerId, int cardId) {
+            hits.append({serverrules::tableCard(game, playerId, cardId), playerId, nullptr, nullptr, true});
+        };
+        for (const CombatAttack &attack : state.getAttacks()) {
+            deals(attack.attackerPlayerId, attack.attackerCardId);
+            for (const auto &blocker : attack.blockers) {
+                deals(blocker.first, blocker.second);
+            }
+        }
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             auto *owner = qobject_cast<Server_Player *>(each);
             Server_CardZone *table =
@@ -2556,8 +2560,16 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
-                    if (spec.kind == rules::ReplacementSpec::Unsupported &&
-                        (spec.events & rules::ReplacementSpec::DamageEvent) && (!spec.selfOnly || participant)) {
+                    if (spec.kind != rules::ReplacementSpec::Unsupported ||
+                        !(spec.events & rules::ReplacementSpec::DamageEvent)) {
+                        continue;
+                    }
+                    const bool concerned =
+                        spec.selfOnly ? participant : std::any_of(hits.cbegin(), hits.cend(), [&](const auto &hit) {
+                            return !effectsupport::damageLineRuledOut(library, spec, owner, permanent,
+                                                                      QStringLiteral("Battlefield"), hit);
+                        });
+                    if (concerned) {
                         refuse(QStringLiteral("%1 has a damage replacement effect; send the damage by hand")
                                    .arg(nameOf(permanent)),
                                owner->getPlayerId(), permanent->getId());
@@ -4103,7 +4115,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                         return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
                     }
                     const QString blocked = effectsupport::replacementRefusal(
-                        library, players, rules::ReplacementSpec::LifeGainEvent, nullptr,
+                        library, players, rules::ReplacementSpec::LifeGainEvent, p,
                         QStringLiteral("how life is gained"), QStringLiteral("send the damage by hand"));
                     if (!blocked.isEmpty()) {
                         return refuse(blocked);

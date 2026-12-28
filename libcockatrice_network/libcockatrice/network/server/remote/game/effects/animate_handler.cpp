@@ -309,9 +309,12 @@ public:
                 }
             }
             // KEPT-IN-EXILE (t8-507): a remembered card that stays in exile keeps the buff until it next changes
-            // zones. A card arriving on the battlefield is handled above; any other zone is not animated.
+            // zones. A card arriving on the battlefield is handled above; a copied spell still on the stack takes
+            // the buff too (aimAtCard keeps it by object identity when the spell becomes a permanent).
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
-            if (!holder && keptInExile && zone && zone->getName() == QLatin1String(ZoneNames::EXILE)) {
+            if (!holder && zone && zone->getPlayer() &&
+                (zone->getName() == ZoneNames::STACK ||
+                 (keptInExile && zone->getName() == ZoneNames::EXILE))) {
                 holder = qobject_cast<Server_Player *>(zone->getPlayer());
             }
             if (!holder) {

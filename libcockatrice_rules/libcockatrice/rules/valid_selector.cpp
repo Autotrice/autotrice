@@ -372,13 +372,6 @@ Match hasType(const CardFacts &card, const QString &word)
     return Match::No;
 }
 
-/// The permanent types (CR 110.4). Kindred is a card type but not one of these.
-const QStringList &permanentTypeWords()
-{
-    static const QStringList words = {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"};
-    return words;
-}
-
 /// Yes when the card has a permanent type (Creature, Artifact, Enchantment, Land, Planeswalker, Battle).
 Match hasPermanentType(const CardFacts &card)
 {
@@ -2091,6 +2084,13 @@ bool namesTerm(const QString &valid, const QString &term)
     const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
                                 QStringLiteral("(?![A-Za-z0-9_])"));
     return re.match(valid).hasMatch();
+}
+
+/// The permanent types (CR 110.4). Kindred is a card type but not one of these.
+const QStringList &permanentTypeWords()
+{
+    static const QStringList words = {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"};
+    return words;
 }
 
 ValidSelector keywordQualitySelector(const QString &quality)

@@ -1695,32 +1695,49 @@ TEST_F(CardEffectsTest, UntargetedDamageHitsTheDefinedPlayers)
     EXPECT_EQ(life(players[2]), 38);
 }
 
-TEST_F(CardEffectsTest, LifelinkAndDeathtouchSourcesRefuseDamage)
+TEST_F(CardEffectsTest, LifelinkSourceRefusesDamage)
 {
     startGame();
     Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
-    for (const char *name : {"Test Leech", "Test Fang"}) {
-        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
-        ASSERT_EQ(arrow(players[0], spell, titan), Response::RespOk);
-        GameEventStorage ges;
-        EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-        EXPECT_TRUE(refusalOf(ges).contains("resolve it by hand")) << refusalOf(ges).toStdString();
-        ASSERT_TRUE(players[0]->deleteArrow(players[0]->getArrows().firstKey()));
-    }
+    Server_Card *spell = put(players[0], "Test Leech", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, titan), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("Lifelink")) << refusalOf(ges).toStdString();
     EXPECT_EQ(titan->getDamage(), 0);
 }
 
-TEST_F(CardEffectsTest, DamageReplacementRefusesDamageToCreatures)
+TEST_F(CardEffectsTest, DeathtouchSourceDealsLethalDamage)
+{
+    startGame();
+    Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Fang", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, titan), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Titan"), 0); // 1 deathtouch damage on a 4/4 (CR 702.2b)
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Titan"), 1);
+}
+
+// Test Mantle prevents damage to players only (CR 615.1), so a hit on a creature is none of its business.
+TEST_F(CardEffectsTest, DamageReplacementRefusesOnlyTheDamageItIsAbout)
 {
     startGame();
     put(players[2], "Test Mantle", ZoneNames::TABLE);
     Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Test Bolt", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, titan), Response::RespOk);
+    Server_Card *atTitan = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], atTitan, titan), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("Test Mantle")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(titan->getDamage(), 0);
+    ASSERT_EQ(resolve(players[0], atTitan, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(titan->getDamage(), 3);
+
+    Server_Card *atPlayer = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(atPlayer, nullptr);
+    ASSERT_EQ(arrow(players[0], atPlayer, players[1]), Response::RespOk);
+    GameEventStorage ges2;
+    EXPECT_EQ(resolve(players[0], atPlayer, ges2), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges2).contains("Test Mantle")) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
 }
 
 TEST_F(CardEffectsTest, UndoRemovesMarkedDamage)

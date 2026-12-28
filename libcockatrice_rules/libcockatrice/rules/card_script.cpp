@@ -617,6 +617,51 @@ bool takesOneTarget(const CardFace &face, QList<ScriptAbility> steps)
 }
 } // namespace
 
+int spellAbilityIndexForCast(const CardFace &face, bool cleave, bool *multiple)
+{
+    QList<int> spells;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        if (face.abilities[i].kind == QLatin1String("SP")) {
+            spells.append(i);
+        }
+    }
+    if (multiple) {
+        *multiple = false;
+    }
+    if (spells.isEmpty()) {
+        return -1;
+    }
+    if (spells.size() == 1) {
+        return cleave ? -1 : spells.first();
+    }
+    if (spells.size() == 2) {
+        int normal = -1;
+        int cleaveIndex = -1;
+        for (int index : spells) {
+            const bool markedCleave = face.abilities[index]
+                                          .param(QStringLiteral("NonBasicSpell"))
+                                          .trimmed()
+                                          .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+            if (markedCleave && cleaveIndex < 0) {
+                cleaveIndex = index;
+            } else if (!markedCleave && normal < 0) {
+                normal = index;
+            } else {
+                normal = -1;
+                cleaveIndex = -1;
+                break;
+            }
+        }
+        if (normal >= 0 && cleaveIndex >= 0) {
+            return cleave ? cleaveIndex : normal;
+        }
+    }
+    if (multiple) {
+        *multiple = true;
+    }
+    return -1;
+}
+
 bool spellTakesOneTarget(const CardFace &face)
 {
     QList<ScriptAbility> steps;
@@ -1574,18 +1619,19 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("EvolvePut"),
                           QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"));
     }
-    // KW-LIVING-WEAPON (CR 702.92a): "when this Equipment enters, create a 0/0 black Phyrexian Germ creature token,
-    // then attach this Equipment to it". KW-JOB-SELECT and KW-FOR-MIRRODIN are the same shape with their own token
-    // (a 1/1 Hero, a 2/2 red Rebel). The token's stats and abilities come from the token script, not from here.
+    // KW-LIVING-WEAPON (CR 702.92a): on entering, make a 0/0 black Phyrexian Germ token and attach this Equipment to
+    // it. KW-JOB-SELECT and KW-FOR-MIRRODIN are the same shape with their own token (a 1/1 Hero, a 2/2 red Rebel).
+    // The token's stats and abilities come from the token script, not from here.
     for (CardFace &face : script.faces) {
-        expandAttachTokenKeyword(face, QStringLiteral("Living Weapon"), QStringLiteral("LivingWeapon"),
-                                 QStringLiteral("b_0_0_phyrexian_germ"),
-                                 QStringLiteral("Living weapon (When this Equipment enters, create a 0/0 black "
-                                                "Phyrexian Germ creature token, then attach this to it.)"));
+        expandAttachTokenKeyword(
+            face, QStringLiteral("Living Weapon"), QStringLiteral("LivingWeapon"),
+            QStringLiteral("b_0_0_phyrexian_germ"),
+            QStringLiteral("Living weapon: on entering, make a 0/0 black Phyrexian Germ token and attach this "
+                           "Equipment to it."));
         expandAttachTokenKeyword(face, QStringLiteral("Job select"), QStringLiteral("JobSelect"),
                                  QStringLiteral("c_1_1_hero"),
-                                 QStringLiteral("Job select (When this Equipment enters, create a 1/1 colorless Hero "
-                                                "creature token, then attach this to it.)"));
+                                 QStringLiteral("Job select: on entering, make a 1/1 colorless Hero token and attach "
+                                                "this Equipment to it."));
         expandAttachTokenKeyword(
             face, QStringLiteral("For Mirrodin"), QStringLiteral("ForMirrodin"), QStringLiteral("r_2_2_rebel"),
             QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment to it."));

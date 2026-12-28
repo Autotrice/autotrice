@@ -132,6 +132,10 @@ const char *kScripts[][2] = {
     {"wolfwatch", "Name:Test Wolf Watcher\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ Transformed | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | "
                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"modal", "Name:Test Modal Human\nManaCost:2 G\nTypes:Creature Human\nPT:2/2\n"
+              "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
+              "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Modal Spider\nManaCost:\n"
+              "Types:Creature Spider\nPT:4/3\n"},
     {"room", "Name:Test Lobby\nManaCost:1 W\nTypes:Enchantment Room\n"
              "T:Mode$ Transformed | ValidCard$ Card.Self | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
@@ -228,13 +232,13 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wolf",          "Test Wolf Watcher", "Test Lobby",           "Test Grower",
-                             "Test Planner",       "Test Sourced",      "Test Oddsourced",      "Test Sprouter",
-                             "Test Bear",          "Test Granter",      "Blightreaper Thallid", "Test Dawn",
-                             "Test Dawn You",      "Test Dawn Opp",     "Test Shuffler",        "Test Daywatch",
-                             "Test Watched",       "Test Stealer",      "Test Loser",           "Test Dilemma",
-                             "Test Dilemma Watch", "Test Reshuffle",    "Test Squire",          "Test Self Burn",
-                             "Test Self Burn"}) {
+    for (const char *name :
+         {"Test Wolf",     "Test Wolf Watcher",    "Test Lobby",     "Test Grower",      "Test Planner",
+          "Test Sourced",  "Test Oddsourced",      "Test Sprouter",  "Test Modal Human", "Test Bear",
+          "Test Granter",  "Blightreaper Thallid", "Test Dawn",      "Test Dawn You",    "Test Dawn Opp",
+          "Test Shuffler", "Test Daywatch",        "Test Watched",   "Test Stealer",     "Test Loser",
+          "Test Dilemma",  "Test Dilemma Watch",   "Test Reshuffle", "Test Squire",      "Test Self Burn",
+          "Test Self Burn"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Daybreak", "main"); // a second copy proves an unchanged day offers nothing again
@@ -569,6 +573,28 @@ TEST_F(TriggerModes5Test, FlippingTheFaceByHandOffersTheTrigger)
     EXPECT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(setFace(players[0], wolf, "Test Howler"), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "the same face again is no transform";
+}
+
+TEST_F(TriggerModes5Test, FlippingAModalCardByHandDoesNotOfferTransformTriggers)
+{
+    startGame();
+    Server_Card *modal = place(players[0], "Test Modal Human", ZoneNames::TABLE);
+    place(players[0], "Test Wolf Watcher", ZoneNames::TABLE);
+    ASSERT_NE(modal, nullptr);
+    ASSERT_EQ(setFace(players[0], modal, "Test Modal Spider"), Response::RespOk);
+    EXPECT_EQ(modal->getActiveFace(), "Test Modal Spider");
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerModes5Test, ATransformEffectOnAModalCardOffersTransformTriggers)
+{
+    startGame();
+    Server_Card *modal = place(players[0], "Test Modal Human", ZoneNames::TABLE);
+    place(players[0], "Test Wolf Watcher", ZoneNames::TABLE);
+    ASSERT_NE(modal, nullptr);
+    activateAndResolve(players[0], modal, 0);
+    EXPECT_EQ(modal->getActiveFace(), "Test Modal Spider");
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 TEST_F(TriggerModes5Test, AWatcherSeesAnotherPermanentTransform)

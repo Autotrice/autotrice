@@ -2,6 +2,7 @@
 // Evaluates an optional condition against this resolve's remembered cards and, when it holds, puts a reflexive
 // trigger token (rules::kImmediateTriggerOffer) on the controller's stack that runs Execute$ on its own.
 
+#include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -296,8 +297,8 @@ public:
                         namedCards = ctx.sourcePermanent->getChosenCards();
                     }
                 } else if (defined.kind == rules::DefinedSpec::Kind::Imprinted) {
-                    if (ctx.sourcePermanent) {
-                        namedCards = ctx.sourcePermanent->getImprintedCards();
+                    if (const auto imprinted = definedresolver::imprintedSet(ctx)) {
+                        namedCards = *imprinted;
                     }
                 } else {
                     known = ctx.spell && !ctx.spell->getPaidSacrificedObjects().isEmpty();

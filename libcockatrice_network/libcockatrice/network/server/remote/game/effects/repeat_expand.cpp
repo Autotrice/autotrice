@@ -89,17 +89,6 @@ bool hasRepeatStop(const rules::ScriptAbility &link)
 namespace
 {
 
-/// The zone a `Valid<Zone>` count reads: `Count$Valid` counts the battlefield, `Count$ValidExile` exile, and so on.
-/// Empty when the suffix names no zone. Parity with rules/effects/repeat.cpp.
-QString countedZone(const QString &validSuffix)
-{
-    static const QSet<QString> zones = {"Exile", "Hand", "Graveyard", "Library", "Command", "Stack"};
-    if (validSuffix.isEmpty() || validSuffix == QLatin1String("Battlefield")) {
-        return QStringLiteral("Battlefield");
-    }
-    return zones.contains(validSuffix) ? validSuffix : QString();
-}
-
 /// Counts the planned Remembered or Imprinted set in the zone a `Count$Valid<Zone> ...Is(Remembered|Imprinted)`
 /// check names, when the pass puts the set there (the same model the support check reads). @p zone is the match of
 /// that form against the check's SVar body.
@@ -112,7 +101,7 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
     if (!ctx.remembered || !ctx.library) {
         return false;
     }
-    const QString counted = countedZone(zone.captured(1));
+    const QString counted = rules::countedZone(zone.captured(1));
     const bool imprinted = zone.captured(2) == QLatin1String("Imprinted");
     static const QMap<QString, QString> noSvars;
     const QPair<QString, QString> zones = rules::plannedSetZones(pass, ctx.svars ? *ctx.svars : noSvars);
@@ -375,23 +364,30 @@ QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
                                        const Server_Player *caster,
                                        bool afterCaster)
 {
-    QList<int> seats = game->getSeatOrder();
-    for (const Server_Player *p : each) {
-        if (!seats.contains(p->getPlayerId())) {
-            seats.append(p->getPlayerId()); // as nextTurn() does for a player without a seat
-        }
+    if (!game || !caster) {
+        return {};
     }
-    if (game->isTurnOrderReversed()) {
-        std::reverse(seats.begin(), seats.end());
+    const QList<int> seats = game->seatsFrom(caster->getPlayerId(), game->turnOrderStep());
+    if (seats.isEmpty()) {
+        return {};
     }
-    const qsizetype from = qMax(seats.indexOf(caster->getPlayerId()) + (afterCaster ? 1 : 0), qsizetype(0));
+    qsizetype from = 0;
+    if (seats.first() == caster->getPlayerId()) {
+        from = afterCaster ? 1 : 0;
+    }
     QList<Server_Player *> ordered;
     for (qsizetype i = 0; i < seats.size(); ++i) {
-        const int id = seats[(from + i) % seats.size()];
+        const int id = seats.at((from + i) % seats.size());
         for (Server_Player *p : each) {
-            if (p->getPlayerId() == id) {
+            if (p && p->getPlayerId() == id) {
                 ordered.append(p);
             }
+        }
+    }
+    // A player without a seat follows the seated ones, as nextTurn() does.
+    for (Server_Player *p : each) {
+        if (p && !ordered.contains(p)) {
+            ordered.append(p);
         }
     }
     return ordered;

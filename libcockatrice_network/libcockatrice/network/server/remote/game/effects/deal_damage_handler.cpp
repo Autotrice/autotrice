@@ -88,6 +88,7 @@ QString planDamageSource(PlanArmContext &arm,
             !serverrules::exists(entered)) {
             return QStringLiteral("the permanent that entered is no longer on a battlefield; deal the damage by hand");
         }
+        plan.eventSourceNamed = true;
         plan.source = entered;
         plan.controllerId = enteredController->getPlayerId();
         plan.namedSource = entered;
@@ -118,6 +119,7 @@ QString planDamageSource(PlanArmContext &arm,
             plan.skipLink = true;
             return {}; // phased out or gone before the damage: nothing deals it
         }
+        plan.eventSourceNamed = true;
         plan.source = chosen;
         plan.controllerId = chosenController->getPlayerId();
         plan.namedSource = chosen;
@@ -179,6 +181,7 @@ QString planDamageSource(PlanArmContext &arm,
                                       "counted; deal the damage by hand");
             }
         }
+        plan.eventSourceNamed = true;
         plan.source = named.first().card;
         plan.controllerId = named.first().controller->getPlayerId();
         plan.namedSource = named.first().card;

@@ -45,13 +45,13 @@ struct SetStateSpec
     /// `ConditionPresent$` / `ConditionCompare$` and friends on the ability.
     struct Condition
     {
-        QString present;       ///< `ConditionPresent$`
+        QString present; ///< `ConditionPresent$`
         ValidSelector presentSelector;
-        QString compare;       ///< `ConditionCompare$`, empty = `GE1`
-        QString zone;          ///< `ConditionZone$`, empty = Battlefield
-        QString defined;       ///< `ConditionDefined$`
-        QString checkSVar;     ///< `ConditionCheckSVar$`
-        QString svarCompare;   ///< `ConditionSVarCompare$`
+        QString compare;     ///< `ConditionCompare$`, empty = `GE1`
+        QString zone;        ///< `ConditionZone$`, empty = Battlefield
+        QString defined;     ///< `ConditionDefined$`
+        QString checkSVar;   ///< `ConditionCheckSVar$`
+        QString svarCompare; ///< `ConditionSVarCompare$`
 
         [[nodiscard]] bool isEmpty() const
         {
@@ -61,30 +61,30 @@ struct SetStateSpec
         [[nodiscard]] QStringList unsupportedReasons() const;
     };
 
-    QString kind;               ///< `AB`, `SP` or `DB`
+    QString kind; ///< `AB`, `SP` or `DB`
     Mode mode = UnknownMode;
-    QString modeText;           ///< `Mode$` as written (empty for Meld)
+    QString modeText; ///< `Mode$` as written (empty for Meld)
     Target target = Self;
-    QString defined;            ///< `Defined$` as written
-    QString validTgts;          ///< `ValidTgts$`
+    QString defined;   ///< `Defined$` as written
+    QString validTgts; ///< `ValidTgts$`
     ValidSelector tgts;
     QString choices; ///< `Choices$`: pick the permanent from this selector instead of targeting
     ValidSelector choicesSelector;
     /// `FaceDownSetType$` (TurnFaceDown only): the extra types the face-down permanent has; always includes `Creature`.
     /// `FaceDownPower$`/`FaceDownToughness$` are judged with it and only Forge's default 2/2 is resolved.
     QStringList faceDownSetType;
-    Cost cost;                  ///< AB only (via Cost::parse); empty otherwise
+    Cost cost; ///< AB only (via Cost::parse); empty otherwise
     QString costText;
-    bool sorcerySpeed = false;  ///< `SorcerySpeed$ True`
-    int activationLimit = 0;    ///< `ActivationLimit$`
-    bool optional = false;      ///< `Optional$ True`
+    bool sorcerySpeed = false;    ///< `SorcerySpeed$ True`
+    int activationLimit = 0;      ///< `ActivationLimit$`
+    bool optional = false;        ///< `Optional$ True`
     bool rememberChanged = false; ///< `RememberChanged$ True`
     /// `RevealFirst$ True` (TurnFaceUp only): the card is shown to every player before it is turned up.
     bool revealFirst = false;
     /// `ValidNewFace$ <selector>` (TurnFaceUp only): the card is turned up only if the face it would show matches.
     QString validNewFace;
     ValidSelector newFaceSelector;
-    QString subAbility;         ///< `SubAbility$` name; the chain is the caller's business
+    QString subAbility; ///< `SubAbility$` name; the chain is the caller's business
     Condition condition;
 
     // Meld only.
@@ -122,9 +122,9 @@ struct DayNightKeywords
 /// What the face model exposes about a card's faces, as far as transforming goes.
 struct FaceLayout
 {
-    QString alternateMode;  ///< `AlternateMode:` value
-    QStringList faceNames;  ///< `Name:` of each face, in order
-    bool doubleFaced = false; ///< `DoubleFaced` with two faces: Transform is meaningful
+    QString alternateMode;    ///< `AlternateMode:` value
+    QStringList faceNames;    ///< `Name:` of each face, in order
+    bool doubleFaced = false; ///< `DoubleFaced` or `Modal` with two faces: Transform is meaningful
     bool flip = false;        ///< `Flip` with two faces
     bool meld = false;        ///< `AlternateMode:Meld`
     bool daybound = false;    ///< any face has `Daybound`

@@ -309,8 +309,9 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
-    if (combat.isSupported() && combat.defenderNotNearestChosen && !EtbChooseSpec::parse(face).directionChoice &&
-        !chosenByTrigger(face)) {
+    const EtbChooseSpec directionChoice = EtbChooseSpec::parse(face);
+    if (combat.isSupported() && combat.defenderNotNearestChosen &&
+        !(directionChoice.directionChoice && directionChoice.isReadable()) && !chosenByTrigger(face)) {
         // The direction is only kept by a permanent that chose it as it entered (`ETBReplacement ChooseDirection`), or
         // by a trigger of its own that ends in a lone `DB$ ChooseDirection` (Mystic Barrier).
         reasons.append(QStringLiteral("static:CantAttack.chosenDirection"));

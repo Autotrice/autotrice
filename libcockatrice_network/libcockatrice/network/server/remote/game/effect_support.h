@@ -405,6 +405,10 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
 /// hand.
 [[nodiscard]] bool serverIsMovingCards();
 
+/// The card with @p id in @p zone, searched by id (a library addresses its cards by position, not id). Null when
+/// @p zone is null, @p id is negative or no card has it.
+[[nodiscard]] Server_Card *cardInZone(const Server_CardZone *zone, int id);
+
 /// The key of a prompt option that stands for @p card: "p<player>c<card id>", with the player whose zone holds it. Card
 /// ids are only unique per player, so a prompt that can list several players' cards must not key them by id alone.
 [[nodiscard]] QString cardOptionKey(const Server_Card *card);
@@ -448,9 +452,48 @@ void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, 
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
 
+/// One piece of damage, as the lines about damage see it. What isn't known stays empty and no line is ruled out by it.
+struct DamageParties
+{
+    const Server_Card *source = nullptr;   ///< null when the server doesn't have the card
+    int sourceControllerId = -1;           ///< whoever controls @ref source
+    const Server_Player *victim = nullptr; ///< the damaged player, or the controller of @ref victimCard
+    const Server_Card *victimCard = nullptr;
+    bool combat = false;
+};
+
+/// #4372: what an event is about when it isn't a card, for the lines that name a player, a step or damage.
+struct EventSubject
+{
+    static EventSubject ofDamage(const QList<DamageParties> &hits)
+    {
+        EventSubject subject;
+        subject.damage = hits;
+        return subject;
+    }
+
+    const Server_Player *player = nullptr; ///< who gains or loses the life, begins the turn, ...; null when not known
+    QList<int> phases;                     ///< the steps that would begin; empty when not known
+    /// A damage event: every hit of it. Empty when the caller doesn't know them yet: then every damage line counts that
+    /// isn't only about its own card.
+    QList<DamageParties> damage;
+    /// The caller applies "prevent that damage and remove a counter" lines (damagecounters::decide), so they don't
+    /// block.
+    bool appliesCounterRemoval = false;
+};
+
+/// Whether the damage line @p spec, on @p holder (controlled by @p controller, in @p holderZone; Forge's name, empty
+/// for a line an Effect holds) certainly leaves @p hit alone.
+bool damageLineRuledOut(const rules::CardScriptLibrary &library,
+                        const rules::ReplacementSpec &spec,
+                        const Server_Player *controller,
+                        const Server_Card *holder,
+                        const QString &holderZone,
+                        const DamageParties &hit);
+
 /// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
-/// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card
-/// (`Card.Self`) count only when that card is @p affected. Moved lines count only when @p origin and
+/// in @p events (rules::ReplacementSpec::EventKind bits). A line counts unless its filters certainly rule out
+/// @p affected or @p subject (rules::LineFilters). Moved lines count only when @p origin and
 /// @p destination (Forge zone names, empty = any) match their Origin$ / Destination$. Inert lines never block.
 /// A permanent's supported `Prevent$ True` line (DamagePrevention) blocks too unless @p appliesPrevention: callers that
 /// pass it run the damage through effectPreventsDamage.
@@ -462,7 +505,8 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     const QString &destination = {},
                                     bool appliesPrevention = false,
                                     bool appliesDamageAmount = false,
-                                    const Server_Card *cause = nullptr);
+                                    const Server_Card *cause = nullptr,
+                                    const EventSubject &subject = {});
 
 /// Whether @p spell, being countered by @p cause (the counterspell; null when unknown), can't be countered now: a
 /// `SelfCantBeCountered` line on the spell itself, a `GrantedCantBeCountered` line on a face-up permanent, or one an
@@ -511,35 +555,38 @@ EventGateResult eventGate(Server_Game *game,
                           const QString &gapSource = {},
                           const QString &gapApi = {},
                           const QString &gapSite = QStringLiteral("resolve"),
-                          const Server_Card *cause = nullptr);
+                          const Server_Card *cause = nullptr,
+                          const EventSubject &subject = {});
 
 /// B3: the refusal for the link being planned when a face-up replacement the server can't apply changes @p event
 /// (a rules::ReplacementSpec::EventKind). Records the gap as eventGate does, under @p api. Empty when nothing blocks.
 inline QString replacementRefusal(const EffectPlanContext &ctx,
                                   int event,
                                   const QString &api = {},
+                                  const EventSubject &subject = {},
                                   const QString &site = QStringLiteral("resolve"))
 {
     if (!ctx.library) {
         return {};
     }
     const EventGateResult gate = eventGate(ctx.game, *ctx.library, ctx.players, event, nullptr, {}, {}, false, false,
-                                           effecthandlers::nameOf(ctx.spell), api, site);
+                                           effecthandlers::nameOf(ctx.spell), api, site, nullptr, subject);
     return gate.allowed() ? QString() : gate.reason;
 }
 
 /// B3, for a caller with no EffectPlanContext (combat, mana): the refusal when a replacement the server can't apply
-/// changes @p event for @p card (null = any card). The sentence reads "<card> changes @p what; @p closing", e.g. what
-/// "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
+/// changes @p event for @p player (null = not known). The sentence reads "<card> changes @p what; @p closing", e.g.
+/// what "how counters are put", closing "send the damage by hand". Records no gap: the caller does. Empty when nothing
 /// blocks.
 inline QString replacementRefusal(const rules::CardScriptLibrary &library,
                                   const QList<Server_Player *> &players,
                                   int event,
-                                  const Server_Card *card,
+                                  const Server_Player *player,
                                   const QString &what,
                                   const QString &closing)
 {
-    const Server_Card *replacer = blockingReplacer(library, players, event, card);
+    const Server_Card *replacer =
+        blockingReplacer(library, players, event, nullptr, {}, {}, false, false, nullptr, {player, {}});
     return replacer ? QStringLiteral("%1 changes %2; %3").arg(effecthandlers::nameOf(replacer), what, closing)
                     : QString();
 }
@@ -585,6 +632,9 @@ struct CounterPlacement
     QSet<const Server_Card *> entering;
     /// The caller puts a number fixed now, so a line the server could apply later blocks as well.
     bool amountFixed = false;
+    /// A rule of the game puts them, not an effect (a Saga's lore counter each turn): "if an effect would put" lines
+    /// (`EffectOnly$ True`, Doubling Season) leave them alone.
+    bool byGameRule = false;
 };
 
 /// #4372: the card whose line keeps @p placement by hand: a counter line the server can't apply that is, or may be,
@@ -623,6 +673,11 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                          int count,
                          const Server_Player *sourceController,
                          const QSet<const Server_Card *> &entering = {});
+/// The same for a placement on a card that says more than who puts the counters.
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const CounterPlacement &placement,
+                         int count);
 
 /// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
 /// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,
@@ -1106,13 +1161,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
-/// The players of @p players still in the game, in seat order (`Server_Game::getSeatOrder()`, which a shuffle or a
-/// reseat changes while the player ids stay). A live player without a seat comes last, by id, as in nextTurn().
-/// A reversed turn order doesn't change where players sit, so it isn't read here.
-QList<Server_Player *> playersInSeatOrder(const Server_Game *game, const QList<Server_Player *> &players);
-
-/// The seat after @p caster's in `Server_Game::getSeatOrder()` among @p players (conceded seats skipped), the player
-/// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
+/// The player `ControlledBy NextOpponentToYourLeft` names: the seat to @p caster's left in
+/// `Server_Game::seatsFrom`, skipping players who have left; -1 for a table of one or an unreadable seat order.
+/// @p players is kept for the existing callers; the game's seat order is authoritative.
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a

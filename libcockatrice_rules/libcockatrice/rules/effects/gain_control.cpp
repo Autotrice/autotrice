@@ -69,9 +69,17 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     // AddKWs$ is always granted until end of turn (gain_control_handler applies it as an EOT buff), so it does not
     // depend on the control's duration. The mass form (parseGainControlMassTake) still requires EOT for it.
     // Several permanents each change control. One card can't be handed to several players.
-    const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
-    if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {
-        reasons.append(QStringLiteral("targets:many"));
+    if (spec.targetMinComputed || spec.targetMaxComputed) {
+        // A computed bound (`TargetMax$ OneEach` with its SVar) is checked by the server's target-range reader
+        // when the spell is cast; the resolve acts on every arrow that reader allowed.
+        if (spec.controllerIsTarget) {
+            reasons.append(QStringLiteral("targets:many"));
+        }
+    } else {
+        const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
+        if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {
+            reasons.append(QStringLiteral("targets:many"));
+        }
     }
     reasons.removeDuplicates();
     return reasons;

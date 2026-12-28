@@ -228,6 +228,33 @@ TEST(CardStateChanges, TriggerSvarAndDayNight)
     EXPECT_TRUE(c.isSupported()) << c.reasons().join(",").toStdString();
 }
 
+TEST(CardStateChanges, ModalDoubleFacedCardTransforms)
+{
+    const CardScript script = CardScript::parse(
+        "Name:Test Masked Hero\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+        "A:AB$ SetState | Cost$ 2 | Defined$ Self | Mode$ Transform\n"
+        "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Unmasked Hero\nManaCost:2 G\nTypes:Creature Spider\nPT:4/3\n");
+    const CardStateChanges c = CardStateChanges::parse(script);
+    EXPECT_TRUE(c.layout.doubleFaced);
+    ASSERT_EQ(c.abilities.size(), 1);
+    EXPECT_TRUE(c.isSupported()) << c.reasons().join(",").toStdString();
+}
+
+TEST(CardStateChanges, RealSpiderManModalTransformsAreSupported)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *file : {"g/gwen_stacy_ghost_spider.txt", "m/miles_morales_ultimate_spider_man.txt"}) {
+        QFile f(folder + QLatin1Char('/') + QString::fromLatin1(file));
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
+        const CardStateChanges c = CardStateChanges::parse(CardScript::parse(QString::fromUtf8(f.readAll())));
+        EXPECT_TRUE(c.layout.doubleFaced) << file;
+        EXPECT_TRUE(c.isSupported()) << file << ": " << c.reasons().join(",").toStdString();
+    }
+}
+
 TEST(CardStateChanges, TransformOnSingleFaceCardUnsupported)
 {
     const CardScript script = CardScript::parse("Name:Test Oddity\nTypes:Creature\n"

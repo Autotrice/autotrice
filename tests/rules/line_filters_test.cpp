@@ -182,3 +182,102 @@ TEST(LineFilters, WhereAStaticWorks)
         EXPECT_TRUE(works(others, "Kindred Instant", "Stack"));
     }
 }
+
+TEST(LineFilters, APhaseLineNamesAPlayerAndAStep)
+{
+    const LineFilters draw = filtersOf("Event$ BeginPhase | ValidPlayer$ You | Phase$ Draw | Skip$ True");
+    const auto asks = [](const LineFilters &filters, Match yours, const QList<int> &phases) {
+        LineEvent event;
+        event.subject = LineEvent::Subject::Player;
+        event.subjectIsYours = yours;
+        event.phases = phases;
+        return filters.matches(QStringLiteral("Battlefield"), event);
+    };
+    EXPECT_EQ(asks(draw, Match::Yes, {0, 1, 2}), Match::Yes);
+    EXPECT_EQ(asks(draw, Match::No, {0, 1, 2}), Match::No);
+    EXPECT_EQ(asks(draw, Match::Yes, {4, 5, 6, 7, 8}), Match::No);
+    EXPECT_EQ(asks(draw, Match::Yes, {}), Match::Unknown);
+    EXPECT_EQ(asks(draw, Match::Unknown, {2}), Match::Unknown);
+    EXPECT_EQ(asks(filtersOf("Event$ BeginPhase | Phase$ Main | Skip$ True"), Match::No, {9}), Match::Yes);
+    EXPECT_EQ(asks(filtersOf("Event$ BeginPhase | Phase$ SomeStep | Skip$ True"), Match::No, {4}), Match::Unknown);
+    EXPECT_EQ(asks(filtersOf("Event$ GainLife | ValidPlayer$ Player.Opponent"), Match::Yes, {}), Match::No);
+}
+
+TEST(LineFilters, AMoveIsAboutTheCardWhateverZoneItIsIn)
+{
+    LineEvent event;
+    event.moves = true;
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | Destination$ Battlefield | ValidCard$ Creature"), true, event),
+              Match::Yes);
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | Destination$ Battlefield | ValidLKI$ Land"), true, event),
+              Match::No);
+    // One word of the filter can't be answered: a card the other words reject is still left alone.
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | ValidCard$ Creature.someUnknownWord"), true, event), Match::Unknown);
+    EXPECT_EQ(onCreature(filtersOf("Event$ Moved | ValidCard$ Land.someUnknownWord"), true, event), Match::No);
+    const LineFilters self = filtersOf("Event$ Moved | ValidCard$ Card.Self");
+    event.subjectIsHolder = Match::No;
+    EXPECT_EQ(self.matches(QStringLiteral("Battlefield"), event), Match::No);
+    event.subject = LineEvent::Subject::Unnamed;
+    EXPECT_EQ(self.matches(QStringLiteral("Battlefield"), event), Match::No);
+    EXPECT_EQ(filtersOf("Event$ Moved | ValidCard$ Creature").matches(QStringLiteral("Battlefield"), event),
+              Match::Unknown);
+}
+
+TEST(LineFilters, DamageIsAskedAboutItsSourceItsVictimAndCombat)
+{
+    const auto card = [](bool yours, const char *type) {
+        return [yours, type]() {
+            CardFacts facts = creatureOf(yours);
+            facts.types = QStringList{QString::fromLatin1(type)};
+            return facts;
+        };
+    };
+    LineEvent toPlayer;
+    toPlayer.subject = LineEvent::Subject::Player;
+    toPlayer.subjectIsYours = Match::Yes;
+    LineEvent toCard;
+    const QString here = QStringLiteral("Battlefield");
+
+    const LineFilters mine = filtersOf("Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ "
+                                       "Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Opponent,Permanent.OppCtrl");
+    EXPECT_EQ(mine.matches(here, toPlayer, {}, card(true, "Creature")), Match::No); // you are no opponent
+    toPlayer.subjectIsYours = Match::No;
+    EXPECT_EQ(mine.matches(here, toPlayer, {}, card(true, "Creature")), Match::Yes);
+    EXPECT_EQ(mine.matches(here, toPlayer, {}, card(false, "Creature")), Match::No);
+    EXPECT_EQ(mine.matches(here, toPlayer), Match::Unknown); // the source isn't known
+    EXPECT_EQ(mine.matches(here, toCard, card(false, "Creature"), card(true, "Creature")), Match::Yes);
+    EXPECT_EQ(mine.matches(here, toCard, card(true, "Creature"), card(true, "Creature")), Match::No);
+    EXPECT_EQ(mine.matches(here, toCard, {}, card(true, "Creature")), Match::Unknown);
+
+    const LineFilters combat = filtersOf("Event$ DamageDone | IsCombat$ True | ValidTarget$ Creature");
+    EXPECT_EQ(combat.matches(here, toCard, card(true, "Creature")), Match::No);
+    toCard.combat = true;
+    EXPECT_EQ(combat.matches(here, toCard, card(true, "Creature")), Match::Yes);
+    EXPECT_EQ(combat.matches(here, toPlayer), Match::No);
+    EXPECT_EQ(filtersOf("Event$ DamageDone | IsCombat$ False").matches(here, toCard, card(true, "Creature")),
+              Match::No);
+}
+
+TEST(LineFilters, DamageWordsOnlyAnEffectKnowsAreNotAnswered)
+{
+    LineEvent toCard;
+    const auto creature = []() { return creatureOf(true); };
+    for (const char *line :
+         {"Event$ DamageDone | ValidSource$ Card.EffectSource", "Event$ DamageDone | ValidTarget$ Card.EffectSource",
+          "Event$ DamageDone | ValidSource$ Card.IsRemembered",
+          "Event$ DamageDone | ValidTarget$ Creature.IsRemembered",
+          "Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard"}) {
+        EXPECT_EQ(filtersOf(line).matches({}, toCard, creature, creature), Match::Unknown) << line;
+    }
+    LineEvent toPlayer;
+    toPlayer.subject = LineEvent::Subject::Player;
+    toPlayer.subjectIsYours = Match::Yes;
+    EXPECT_EQ(filtersOf("Event$ DamageDone | ValidTarget$ Player.IsRemembered").matches({}, toPlayer), Match::Unknown);
+    EXPECT_EQ(filtersOf("Event$ DamageDone | ValidTarget$ Creature").matches({}, toPlayer), Match::No);
+}
+
+TEST(LineFilters, ARedSourceIsASourceThatIsRed)
+{
+    EXPECT_EQ(LineFilters::readColorSources(QStringLiteral("Card.RedSource+YouCtrl,Card.Other+BlueSource")),
+              QStringLiteral("Card.Red+YouCtrl,Card.Other+Blue"));
+}

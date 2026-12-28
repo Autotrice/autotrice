@@ -113,6 +113,8 @@ const char *kScripts[][2] = {
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"cabal", "Name:Test Cabal\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell.Creature\n"},
     {"vault", "Name:Test Vault\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n"},
+    {"ward", "Name:Test Ward\nTypes:Artifact\nR:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You "
+             "| ReplaceWith$ Odd | Description$ x\nSVar:Odd:DB$ RollDice | Sides$ 6\n"},
     {"pain", "Name:Test Pain\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
              "A:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
              "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
@@ -221,20 +223,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tundra",     "Test Tower",          "Test Twins",        "Test Ring",
-                             "Test Prism",      "Test Dual",           "Test Elf",          "Test Cabal",
-                             "Test Vault",      "Test Pain",           "Test Drawland",     "Test Verge",
-                             "Test Brass",      "Test Furnace",        "Test Altar",        "Test Gate",
-                             "Test Leader",     "Test Moon",           "Test Urn",          "Test Fog",
-                             "Test Reflector",  "Test Blood",          "Test Dune",         "Test Cradle",
-                             "Test Crypt",      "Test Marsh",          "Test Scorch",       "Test Brand",
-                             "Test Gift",       "Test Counting",       "Test Fount",        "Test Dimir Signet",
-                             "Test Worship",    "Test Damage Watcher", "Test Dimir Signet", "Test Bauble",
-                             "Test Mill",       "Test Heart",          "Test Banner",       "Test Ashnod",
-                             "Test PTower",     "Test PAltar",         "Test Prospector",   "Test Discardland",
-                             "Test GraveExile", "Test HandExile",      "Test Charger",      "Test Sylex",
-                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret",
-                             "Test Torment"}) {
+    for (const char *name :
+         {"Test Tundra",       "Test Tower",     "Test Twins",        "Test Ring",       "Test Prism",
+          "Test Dual",         "Test Elf",       "Test Cabal",        "Test Vault",      "Test Pain",
+          "Test Ward",         "Test Drawland",  "Test Verge",        "Test Brass",      "Test Furnace",
+          "Test Altar",        "Test Gate",      "Test Leader",       "Test Moon",       "Test Urn",
+          "Test Fog",          "Test Reflector", "Test Blood",        "Test Dune",       "Test Cradle",
+          "Test Crypt",        "Test Marsh",     "Test Scorch",       "Test Brand",      "Test Gift",
+          "Test Counting",     "Test Fount",     "Test Dimir Signet", "Test Worship",    "Test Damage Watcher",
+          "Test Dimir Signet", "Test Bauble",    "Test Mill",         "Test Heart",      "Test Banner",
+          "Test Ashnod",       "Test PTower",    "Test PAltar",       "Test Prospector", "Test Discardland",
+          "Test GraveExile",   "Test HandExile", "Test Charger",      "Test Sylex",      "Test Shockland",
+          "Test Life Act",     "Test Vanguard",  "Test Banneret",     "Test Torment"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1270,6 +1270,14 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     EXPECT_FALSE(pain->getTapped());
     EXPECT_EQ(pool(players[0], "w"), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+
+    // Another player's line about damage to that player is not about this damage.
+    put(players[1], "Test Ward");
+    GameEventStorage beside;
+    EXPECT_EQ(tap(players[0], pain, beside, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    GameEventStorage back;
+    EXPECT_EQ(undoMana(players[0], back), Response::RespOk);
 
     // A damage-replacing permanent on the table blocks the painful ability while plain {C} still works
     // (the damage path cannot apply its replacement, so the tap is still refused rather than dealt unreplaced).

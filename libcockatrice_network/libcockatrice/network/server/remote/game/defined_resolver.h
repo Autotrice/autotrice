@@ -53,6 +53,16 @@ QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
 /// the parser does not know: an unknown form never means "every opponent".
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
 
+/// IMPRINT-TOKENS: the cards an `Imprinted` reader of @p ctx sees. While an earlier link of this resolve imprinted
+/// cards (a look's `Imprint` or the tokens its `ImprintTokens$` link made, including a look that imprinted nothing),
+/// that set alone; otherwise the cards kept on the source permanent (@p fallbackSource when @p ctx has none). nullopt
+/// when neither is known. A reader after a later resolve gets the source permanent's full set again.
+std::optional<QList<Server_Card *>> imprintedSet(const EffectPlanContext &ctx, Server_Card *fallbackSource = nullptr);
+
+/// True when @p card belongs to @p ctx's imprinted set (imprintedSet above). False when @p ctx has no remembered set
+/// or no imprinted set is known.
+bool isImprinted(const EffectPlanContext &ctx, const Server_Card *card);
+
 /// The distinct controllers (or, with @p owner, owners) of the cards the source imprinted, each once, in the order
 /// the cards were imprinted: what an earlier link of this resolve imprinted, what the permanent kept, or what it had
 /// as it left. Returns a refusal (a `%1` format of the Defined form) when nothing is imprinted.

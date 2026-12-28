@@ -290,14 +290,11 @@ public:
                 }
             } else if (form == QLatin1String("Imprinted") || form == QLatin1String("ImprintedLKI")) {
                 // F3-8: the cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
-                // `ImprintCards$`), carried so the trigger can return or sacrifice them later. An imprint made by an
-                // earlier link of this same resolve is not on the permanent yet: the resolve tracks it as it plans.
-                Server_Card *imprintSource = ctx.sourcePermanent ? ctx.sourcePermanent : source;
-                for (Server_Card *card : imprintSource->getImprintedCards()) {
-                    addCard(card);
-                }
-                if (ctx.remembered) {
-                    for (Server_Card *card : ctx.remembered->imprinted) {
+                // `ImprintCards$`), carried so the trigger can return or sacrifice them later. A same-resolve imprint
+                // (including tokens its ImprintTokens$ link made) is read from the resolve's own set; a later resolve
+                // gets the source permanent's full set.
+                if (const auto cards = definedresolver::imprintedSet(ctx, source)) {
+                    for (Server_Card *card : *cards) {
                         addCard(card);
                     }
                 }
@@ -375,9 +372,18 @@ public:
             }
         }
         // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
-        // battlefield"). A card in another zone fails the condition.
+        // battlefield"). A card in another zone fails the condition. A card an earlier link of this resolve plans to
+        // move is judged in the zone it is going to, since the plan runs before that link moves it.
         const auto inConditionZone = [&](const Server_Card *card) {
-            return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
+            if (conditionZone.isEmpty()) {
+                return true;
+            }
+            QString zone = card->getZone() ? card->getZone()->getName() : QString();
+            if (ctx.leaving(card)) {
+                const QString destination = ctx.leavingDestination ? ctx.leavingDestination(card) : QString();
+                zone = destination == ZoneNames::TABLE ? QString(ZoneNames::TABLE) : destination;
+            }
+            return zone == conditionZone;
         };
         if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);

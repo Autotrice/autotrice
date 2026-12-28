@@ -72,6 +72,10 @@ struct CopySpec
     bool numCopiesIsExpr = false; ///< numCopiesText is an SVar name (or number) that CountExpr parsed
     QString numCopiesText;        ///< the value as written, empty when absent
     CountExpr numCopiesExpr;      ///< set only when numCopiesIsExpr
+    /// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's
+    /// event or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the
+    /// chain. A value of the target needs this link to target a permanent.
+    [[nodiscard]] bool numCopiesComputable() const;
 
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
