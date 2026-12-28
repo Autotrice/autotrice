@@ -122,6 +122,15 @@ const char *kScripts[][2] = {
     {"exilelock", "Name:Test Exile Lock\nManaCost:2\nTypes:Enchantment\n"
                   "S:Mode$ CantExile | ValidCard$ Creature.YouCtrl+token | ValidCause$ Triggered.YouCtrl | "
                   "ForCost$ False | Description$ x\n"},
+    {"eotexile", "Name:Test Eot Exile\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | "
+                 "TokenAmount$ 1 | AtEOT$ Exile\n"},
+    {"eotsac", "Name:Test Eot Sac\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | "
+               "TokenAmount$ 1 | AtEOT$ Sacrifice\n"},
+    {"eotcombat", "Name:Test Eot Combat\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | "
+                  "TokenAmount$ 1 | AtEOT$ ExileCombat\n"},
+    {"sorceryexile", "Name:Test Sorcery Exile\nManaCost:1\nTypes:Sorcery\n"
+                     "A:SP$ ChangeZoneAll | ChangeType$ Creature.YouCtrl | Origin$ Battlefield | "
+                     "Destination$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -132,7 +141,8 @@ std::string makeDeck()
     }
     for (const char *name :
          {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler", "Test Spell Sweep",
-          "Test Selfmaker", "Test Actmaker", "Test Selfexiler", "Test Sac Lock", "Test Exile Lock"}) {
+          "Test Selfmaker", "Test Actmaker", "Test Selfexiler", "Test Sac Lock", "Test Exile Lock", "Test Eot Exile",
+          "Test Eot Sac", "Test Eot Combat", "Test Sorcery Exile"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -481,6 +491,74 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, ACantSacrificeDoesNotStopAnExile)
     EXPECT_FALSE(serverrules::canSacrifice(token, /*forCost=*/true, players[0]));
     EXPECT_TRUE(serverrules::canExile(token, players[0], /*causeTriggered=*/true));
     EXPECT_TRUE(serverrules::canExile(token, players[0], /*causeTriggered=*/false));
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, EndStepExileDutyKeepsCoveredToken)
+{
+    startGame();
+    put(players[0], "Test Master");
+    Server_Card *maker = put(players[0], "Test Eot Exile", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], maker, cast), Response::RespOk) << noticeText(cast).toStdString();
+    Server_Card *token = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        token = c->getTokenScript() == QLatin1String("w_1_1_test") ? c : token;
+    }
+    ASSERT_NE(token, nullptr);
+    game->setActivePhase(10); // the end step: the token's AtEOT$ Exile duty comes due
+    EXPECT_TRUE(onTable(players[0], token)) << "a delayed triggered ability can't exile the covered token";
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, EndCombatExileDutyKeepsCoveredToken)
+{
+    startGame();
+    put(players[0], "Test Master");
+    game->setActivePhase(5); // combat: a token with AtEOT$ ExileCombat is made in combat
+    Server_Card *maker = put(players[0], "Test Eot Combat", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], maker, cast), Response::RespOk) << noticeText(cast).toStdString();
+    Server_Card *token = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        token = c->getTokenScript() == QLatin1String("w_1_1_test") ? c : token;
+    }
+    ASSERT_NE(token, nullptr);
+    game->setActivePhase(8); // end of combat: the duty comes due
+    EXPECT_TRUE(onTable(players[0], token)) << "a delayed triggered ability can't exile the covered token";
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, EndStepSacrificeDutyKeepsCoveredToken)
+{
+    startGame();
+    put(players[0], "Test Master");
+    Server_Card *maker = put(players[0], "Test Eot Sac", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], maker, cast), Response::RespOk) << noticeText(cast).toStdString();
+    Server_Card *token = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        token = c->getTokenScript() == QLatin1String("w_1_1_test") ? c : token;
+    }
+    ASSERT_NE(token, nullptr);
+    game->setActivePhase(10); // the end step: the AtEOT$ Sacrifice duty comes due
+    EXPECT_TRUE(onTable(players[0], token)) << "a delayed triggered ability can't make its controller sacrifice it";
+    for (const Server_Card *c : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        EXPECT_NE(c->getName(), QStringLiteral("Test Soldier Token")) << "the covered token was sacrificed";
+    }
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, NonTriggeredExileStillMovesCoveredToken)
+{
+    startGame();
+    put(players[0], "Test Master");
+    makeToken(players[0]);
+    Server_Card *spell = put(players[0], "Test Sorcery Exile", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        EXPECT_FALSE(c->getTokenScript() == QLatin1String("w_1_1_test"))
+            << "a spell's exile is not a triggered ability";
+    }
 }
 
 TEST_F(T81055CantSacrificeExileValidCauseTest, UndoRestoresTheTriggeredMoves)

@@ -4165,6 +4165,33 @@ bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requ
     return exileRedirect(verdict) && verdict.redirector == card && (!requireMadnessFlag || verdict.madness);
 }
 
+QString moveProhibitedRefusal(const Server_Card *card,
+                              bool sacrifice,
+                              const QString &destination,
+                              Server_Player *causePlayer,
+                              bool causeTriggered,
+                              bool forCost)
+{
+    if (!card) {
+        return {};
+    }
+    if (sacrifice) {
+        if (!serverrules::canSacrifice(card, forCost, causePlayer, causeTriggered)) {
+            return QStringLiteral("%1 can't be sacrificed%2; resolve it by hand")
+                .arg(nameOf(card), causeTriggered && !forCost ? QStringLiteral(" by a triggered ability") : QString());
+        }
+        return {};
+    }
+    if (forCost || (destination != QLatin1String("Exile") && destination != QLatin1String(ZoneNames::EXILE))) {
+        return {};
+    }
+    if (!serverrules::canExile(card, causePlayer, causeTriggered)) {
+        return QStringLiteral("%1 can't be exiled%2; resolve it by hand")
+            .arg(nameOf(card), causeTriggered ? QStringLiteral(" by a triggered ability") : QString());
+    }
+    return {};
+}
+
 CostMoveJudgement costMoveRefusal(Server_Game *game,
                                   const rules::CardScriptLibrary &library,
                                   const Server_Card *card,
@@ -4183,7 +4210,11 @@ CostMoveJudgement costMoveRefusal(Server_Game *game,
             return out;
         }
     }
-    out.verdict = moveVerdict(library, serverrules::livePlayers(game), card, payer, owner, origin, destination);
+    AutomatedMoveOptions options;
+    options.forCost = true;
+    out.verdict =
+        automatedMove(library, serverrules::livePlayers(game), card, payer, owner, origin, destination, options)
+            .verdict;
     if (out.verdict.blocker) {
         out.culprit = out.verdict.blocker;
     } else if (out.verdict.redirector && !(allowExile && out.verdict.zone == QLatin1String(ZoneNames::EXILE))) {
@@ -4591,6 +4622,131 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.blocker = results.first().redirector; // a caller that can't ask refuses
     }
     return verdict;
+}
+
+AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const Server_Card *affected,
+                                  const Server_Player *affectedController,
+                                  const Server_Player *affectedOwner,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  const AutomatedMoveOptions &options)
+{
+    AutomatedMoveResult out;
+    out.verdict =
+        moveVerdict(library, players, affected, affectedController, affectedOwner, origin, destination, options.cause,
+                    options.cycled, options.planFollowUp, options.causeControllerId, options.foundSearching);
+    out.hadChoices = out.verdict.choices.size() >= 2;
+
+    // #4353: CantExile / CantSacrifice for a move of a permanent (a cost checks only the cost forms).
+    if (affected && origin == QLatin1String("Battlefield")) {
+        Server_Game *game = affected->getZone() && affected->getZone()->getPlayer()
+                                ? affected->getZone()->getPlayer()->getGame()
+                                : nullptr;
+        if (!game && !players.isEmpty() && players.first()) {
+            game = players.first()->getGame();
+        }
+        const bool causeTriggered =
+            options.causeTriggeredKnown ? options.causeTriggered : (game && game->isResolvingTriggered());
+        Server_Player *causePlayer = options.causePlayer;
+        if (!causePlayer) {
+            int causeId = options.causeControllerId >= 0 ? options.causeControllerId
+                                                         : (game ? game->getResolvingControllerId() : -1);
+            if (causeId >= 0) {
+                for (Server_Player *p : players) {
+                    if (p && p->getPlayerId() == causeId) {
+                        causePlayer = p;
+                        break;
+                    }
+                }
+                if (!causePlayer && game) {
+                    causePlayer = qobject_cast<Server_Player *>(game->getPlayers().value(causeId, nullptr));
+                }
+            }
+        }
+        const bool wouldExile =
+            destination == QLatin1String("Exile") || out.verdict.zone == QLatin1String(ZoneNames::EXILE);
+        const QString refusal = options.sacrifice ? moveProhibitedRefusal(affected, true, QStringLiteral("Graveyard"),
+                                                                          causePlayer, causeTriggered, options.forCost)
+                                : wouldExile      ? moveProhibitedRefusal(affected, false, QStringLiteral("Exile"),
+                                                                          causePlayer, causeTriggered, options.forCost)
+                                                  : QString();
+        if (!refusal.isEmpty()) {
+            out.prohibited = true;
+            out.refusal = refusal;
+            out.verdict.blocker = affected;
+            out.verdict.redirector = nullptr;
+            out.verdict.zone.clear();
+            out.verdict.followUp = MoveFollowUp();
+            out.verdict.choices.clear();
+            return out;
+        }
+    }
+
+    if (out.verdict.choices.size() >= 2) {
+        const MoveChoice &first = out.verdict.choices.first();
+        const auto sameDestination = [](const MoveChoice &a, const MoveChoice &b) {
+            return a.zone == b.zone && a.libraryPosition == b.libraryPosition && a.shuffle == b.shuffle &&
+                   a.madness == b.madness && a.reveal == b.reveal;
+        };
+        bool same = true;
+        QSet<int> consequenceControllers;
+        int picked = -1;
+        for (int i = 0; i < out.verdict.choices.size(); ++i) {
+            const MoveChoice &choice = out.verdict.choices.at(i);
+            same = same && sameDestination(first, choice);
+            const bool consequence = choice.effectId >= 0 || choice.retiresEffect || choice.exiledWithEffect ||
+                                     !choice.followUp.svar.isEmpty() || !choice.followUp.counterType.isEmpty() ||
+                                     choice.followUp.source;
+            if (!consequence) {
+                continue;
+            }
+            const Server_Card *holder =
+                choice.followUp.source
+                    ? choice.followUp.source
+                    : (choice.effectId >= 0 || choice.exiledWithEffect || choice.retiresEffect ? choice.redirector
+                                                                                               : nullptr);
+            int controllerId = -2;
+            if (holder && holder->getZone() && holder->getZone()->getPlayer()) {
+                controllerId = holder->getZone()->getPlayer()->getPlayerId();
+            }
+            consequenceControllers.insert(controllerId);
+            if (picked < 0) {
+                picked = i;
+            }
+        }
+        if (same && consequenceControllers.size() <= 1) {
+            // Every result sends the card to the same kind of place and none grants a different player a consequence:
+            // use that result without asking (keeping the richest one when there is one).
+            const MoveChoice chosen = out.verdict.choices.at(picked < 0 ? 0 : picked);
+            out.verdict.redirector = chosen.redirector;
+            out.verdict.zone = chosen.zone;
+            out.verdict.libraryPosition = chosen.libraryPosition;
+            out.verdict.shuffle = chosen.shuffle;
+            out.verdict.madness = chosen.madness;
+            out.verdict.reveal = chosen.reveal;
+            out.verdict.followUp = chosen.followUp;
+            out.verdict.effectId = chosen.effectId;
+            out.verdict.retiresEffect = chosen.retiresEffect;
+            out.verdict.exiledWithEffect = chosen.exiledWithEffect;
+            out.verdict.blocker = nullptr;
+            out.verdict.choices.clear();
+            planMoveFollowUp(out.verdict, options.planFollowUp);
+        } else if (options.ask && options.chooserId >= 0 &&
+                   (!options.mayAskChoice || options.mayAskChoice(out.verdict))) {
+            if (!askMoveChoice(out.verdict, affected, options.chooserId, options.hidden, options.ask,
+                               options.searchSearcherId)) {
+                out.pending = true;
+                return out; // the question is waiting; the blocker and choices stay
+            }
+            planMoveFollowUp(out.verdict, options.planFollowUp);
+        }
+    }
+    if (out.verdict.blocker && out.refusal.isEmpty()) {
+        out.refusal = QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(out.verdict.blocker));
+    }
+    return out;
 }
 
 bool isPublicCard(const Server_Card *card)

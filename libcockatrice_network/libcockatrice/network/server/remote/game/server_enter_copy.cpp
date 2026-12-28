@@ -715,10 +715,14 @@ bool finishPayBefore(Server_Game *game,
         QList<Server_Card *> toGrave;
         QList<Server_Card *> toExile;
         for (Server_Card *c : chosen) {
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                library, serverrules::livePlayers(game), c, controller, controller, QStringLiteral("Hand"),
-                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
-                controller->getPlayerId()); // the entering card's controller pays its own discard
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = effectsupport::DiscardCause::Effect;
+            moveOptions.causeControllerId =
+                controller->getPlayerId(); // the entering card's controller pays its own discard
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::automatedMove(library, serverrules::livePlayers(game), c, controller, controller,
+                                             QStringLiteral("Hand"), QStringLiteral("Graveyard"), moveOptions)
+                    .verdict;
             if (exile && effectsupport::exileRedirect(verdict)) {
                 toExile.append(c);
             } else {
@@ -1342,7 +1346,9 @@ void sacrificeAllAsEntering(Server_Game *game,
     QList<Server_Card *> others;
     for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
         if (other != card && selector.matches(serverrules::factsOf(library, other, true, false)) == rules::Match::Yes &&
-            serverrules::canSacrifice(other, false, controller)) {
+            effectsupport::moveProhibitedRefusal(other, /*sacrifice=*/true, QStringLiteral("Graveyard"), controller,
+                                                 game && game->isResolvingTriggered())
+                .isEmpty()) {
             others.append(other);
         }
     }
@@ -1741,13 +1747,17 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
         // A graveyard replacement the server can't apply to a discarded card (anything but an exile redirect, or
         // an undecided one) leaves the discard to the player.
         for (const Server_Card *candidate : candidates) {
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                library, serverrules::livePlayers(game), candidate, controller, controller, QStringLiteral("Hand"),
-                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
-                controller->getPlayerId()); // the entering card's controller pays its own discard
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = effectsupport::DiscardCause::Effect;
+            moveOptions.causeControllerId =
+                controller->getPlayerId(); // the entering card's controller pays its own discard
+            const effectsupport::AutomatedMoveResult move =
+                effectsupport::automatedMove(library, serverrules::livePlayers(game), candidate, controller, controller,
+                                             QStringLiteral("Hand"), QStringLiteral("Graveyard"), moveOptions);
+            const effectsupport::MoveVerdict &verdict = move.verdict;
             const bool toExile =
                 effectsupport::exileRedirect(verdict) && !verdict.shuffle && !verdict.madness && !verdict.reveal;
-            if (verdict.blocker || (verdict.redirector && !toExile)) {
+            if (!move.refusal.isEmpty() || verdict.blocker || (verdict.redirector && !toExile)) {
                 refuse(game, controller, card,
                        QStringLiteral("%1 changes where a discarded card goes")
                            .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),

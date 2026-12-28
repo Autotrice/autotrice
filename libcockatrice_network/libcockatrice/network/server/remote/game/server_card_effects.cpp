@@ -263,7 +263,6 @@ using effectsupport::blockingReplacer;
 using effectsupport::findOwner;
 using effectsupport::forgeZone;
 using effectsupport::moveCards;
-using effectsupport::moveVerdict;
 using effectsupport::recreateToken;
 using effectsupport::restoreCardState;
 using effectsupport::snapshotCard;
@@ -3908,12 +3907,16 @@ public:
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {
-                const effectsupport::MoveVerdict verdict =
-                    moveVerdict(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
-                                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
-                                noticePlayerId); // the caster controls the spell or ability that discards
+                effectsupport::AutomatedMoveOptions moveOptions;
+                moveOptions.cause = effectsupport::DiscardCause::Effect;
+                moveOptions.causeControllerId =
+                    noticePlayerId; // the caster controls the spell or ability that discards
+                const effectsupport::AutomatedMoveResult discardMove =
+                    effectsupport::automatedMove(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                                 QStringLiteral("Graveyard"), moveOptions);
+                const effectsupport::MoveVerdict &verdict = discardMove.verdict;
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
-                if (verdict.blocker || (verdict.redirector && !madness)) {
+                if (!discardMove.refusal.isEmpty() || verdict.blocker || (verdict.redirector && !madness)) {
                     skipped(ges, QStringLiteral("a replacement effect changes where discarded cards go"));
                     return;
                 }
@@ -3970,10 +3973,13 @@ private:
             skipped(ges, QStringLiteral("its owner could not be found"));
             return;
         }
-        const effectsupport::MoveVerdict verdict =
-            moveVerdict(*library, livePlayers(game), source, controller, owner, QStringLiteral("Battlefield"),
-                        QStringLiteral("Graveyard"));
-        if (verdict.blocker || verdict.redirector) {
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.sacrifice = true;
+        moveOptions.causeControllerId = noticePlayerId;
+        const effectsupport::AutomatedMoveResult move =
+            effectsupport::automatedMove(*library, livePlayers(game), source, controller, owner,
+                                         QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), moveOptions);
+        if (!move.refusal.isEmpty() || move.verdict.blocker || move.verdict.redirector) {
             skipped(ges, QStringLiteral("a replacement effect changes where it goes"));
             return;
         }
@@ -15405,12 +15411,6 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else {
                 pickPlayers.append(caster->getPlayerId());
-                // A triggered ability can't make its controller sacrifice what a `ValidCause$ Triggered` static covers.
-                if (!serverrules::canSacrifice(sourcePermanent, false, caster,
-                                               /*causeTriggered=*/game->isResolvingTriggered())) {
-                    return QStringLiteral("%1 can't be sacrificed by a triggered ability; resolve it by hand")
-                        .arg(nameOf(sourcePermanent));
-                }
                 // The same refusals a planned sacrifice gives, judged on the board as planning sees it.
                 if (leaving.contains(sourcePermanent) || plannedDamage.contains(sourcePermanent)) {
                     return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand")
@@ -15420,12 +15420,17 @@ QString runResolveSegment(SegmentContext &seg,
                 if (const QString reason = findOwner(game, sourcePermanent, caster, sourceOwner); !reason.isEmpty()) {
                     return reason;
                 }
-                const effectsupport::MoveVerdict verdict =
-                    moveVerdict(library, players, sourcePermanent, caster, sourceOwner, QStringLiteral("Battlefield"),
-                                QStringLiteral("Graveyard"));
-                if (verdict.blocker || verdict.redirector) {
+                effectsupport::AutomatedMoveOptions moveOptions;
+                moveOptions.sacrifice = true;
+                const effectsupport::AutomatedMoveResult move = effectsupport::automatedMove(
+                    library, players, sourcePermanent, caster, sourceOwner, QStringLiteral("Battlefield"),
+                    QStringLiteral("Graveyard"), moveOptions);
+                if (!move.refusal.isEmpty()) {
+                    return move.refusal;
+                }
+                if (move.verdict.blocker || move.verdict.redirector) {
                     return QStringLiteral("%1 changes where cards go; resolve it by hand")
-                        .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
+                        .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector));
                 }
                 if (guardCheckSvar || guardGate) {
                     // The sacrifice runs only if its condition reads true when the step is reached, so a later link
@@ -15905,8 +15910,9 @@ QString runResolveSegment(SegmentContext &seg,
                 // the next link), leaves the mill to the player.
                 for (int i = 0; i < taken; ++i) {
                     Server_Card *top = deck->getCards().at(already + i);
-                    const effectsupport::MoveVerdict verdict = moveVerdict(
+                    const effectsupport::AutomatedMoveResult millMove = effectsupport::automatedMove(
                         library, players, top, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                    const effectsupport::MoveVerdict &verdict = millMove.verdict;
                     const bool toTop = verdict.zone == QLatin1String(ZoneNames::DECK) && verdict.libraryPosition != -1;
                     if (const Server_Card *replacer = verdict.blocker ? verdict.blocker
                                                       : toTop         ? verdict.redirector
@@ -16272,9 +16278,12 @@ QString runResolveSegment(SegmentContext &seg,
                     // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
                     // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is
                     // manual.
-                    const effectsupport::MoveVerdict counterVerdict =
-                        moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
-                                    forgeZone(step.destination), effectsupport::DiscardCause::Countered);
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.cause = effectsupport::DiscardCause::Countered;
+                    const effectsupport::AutomatedMoveResult counterMove =
+                        effectsupport::automatedMove(library, players, ctr.card, ctr.controller, owner,
+                                                     QStringLiteral("Stack"), forgeZone(step.destination), moveOptions);
+                    const effectsupport::MoveVerdict &counterVerdict = counterMove.verdict;
                     if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
                                                       : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
                                                           ? counterVerdict.redirector
@@ -17010,11 +17019,14 @@ QString runResolveSegment(SegmentContext &seg,
                 if (step.discardRedirects.contains(c->getId())) {
                     continue;
                 }
-                const effectsupport::MoveVerdict verdict = moveVerdict(
-                    library, players, c, picker, picker, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                    step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
-                                                : effectsupport::DiscardCause::Unknown,
-                    false, {}, step.causeControllerId);
+                effectsupport::AutomatedMoveOptions moveOptions;
+                moveOptions.cause = step.causeControllerId >= 0 ? effectsupport::DiscardCause::Effect
+                                                                : effectsupport::DiscardCause::Unknown;
+                moveOptions.causeControllerId = step.causeControllerId;
+                const effectsupport::AutomatedMoveResult discardMove =
+                    effectsupport::automatedMove(library, players, c, picker, picker, QStringLiteral("Hand"),
+                                                 QStringLiteral("Graveyard"), moveOptions);
+                const effectsupport::MoveVerdict &verdict = discardMove.verdict;
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
                 if (!verdict.blocker && verdict.redirector && !madness &&
                     verdict.zone == QLatin1String(ZoneNames::EXILE)) {
@@ -17089,8 +17101,9 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
-            const effectsupport::MoveVerdict checkVerdict = moveVerdict(
+            const effectsupport::AutomatedMoveResult checkMove = effectsupport::automatedMove(
                 library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"));
+            const effectsupport::MoveVerdict &checkVerdict = checkMove.verdict;
             if (const Server_Card *replacer = checkVerdict.blocker ? checkVerdict.blocker
                                               : checkVerdict.zone == QLatin1String(ZoneNames::DECK)
                                                   ? checkVerdict.redirector
@@ -17239,14 +17252,23 @@ QString runResolveSegment(SegmentContext &seg,
             return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict =
-            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-                        spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
-                        fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
-                        planSpellFollowUp);
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
+        moveOptions.planFollowUp = planSpellFollowUp;
+        moveOptions.ask = ask;
+        moveOptions.chooserId = spellOwner ? spellOwner->getPlayerId() : -1;
+        const effectsupport::AutomatedMoveResult spellMove = effectsupport::automatedMove(
+            library, players, card, caster, spellOwner, QStringLiteral("Stack"),
+            spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"), moveOptions);
+        if (spellMove.pending) {
+            return prompts.refusal;
+        }
+        spellVerdict = spellMove.verdict;
+        if (!spellMove.refusal.isEmpty()) {
+            return spellMove.refusal;
+        }
         // A spell put on the top or bottom of its library is found again by its new id; one shuffled in stays manual.
-        if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
-                                          : spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
+        if (const Server_Card *replacer = spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle
                                               ? spellVerdict.redirector
                                               : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
@@ -17299,8 +17321,9 @@ QString runResolveSegment(SegmentContext &seg,
         if (buybackToHand) {
             return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
         }
-        spellVerdict =
-            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+        const effectsupport::AutomatedMoveResult selfExileMove = effectsupport::automatedMove(
+            library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+        spellVerdict = selfExileMove.verdict;
         if (spellVerdict.blocker || spellVerdict.redirector) {
             const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
             return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
@@ -17331,8 +17354,9 @@ QString runResolveSegment(SegmentContext &seg,
             return QStringLiteral("%1 has %2 and also moves itself; resolve it by hand")
                 .arg(nameOf(card), QString::fromLatin1(keywordName));
         }
-        const effectsupport::MoveVerdict reboundVerdict =
-            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+        const effectsupport::AutomatedMoveResult reboundMove = effectsupport::automatedMove(
+            library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+        const effectsupport::MoveVerdict &reboundVerdict = reboundMove.verdict;
         if (reboundVerdict.blocker || reboundVerdict.redirector) {
             const Server_Card *replacer = reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
             return QStringLiteral("%1 changes where the spell goes and it has %2; resolve it by hand")
@@ -17478,15 +17502,19 @@ QString runResolveSegment(SegmentContext &seg,
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
     *leaveRunner = [&](const Step &plannedLeave) {
         const int before = int(record.steps.size());
-        // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability's effect leaves such a permanent where it is.
-        // Filtered here, before the move and its undo record are made, so undo restores exactly what moved.
+        // CantExile / CantSacrifice: a covered permanent stays where it is. Filtered here through the shared
+        // prohibition check, before the move and its undo record are made, so undo restores exactly what moved.
         Step step = plannedLeave;
-        if (game->isResolvingTriggered() && step.destination == QLatin1String(ZoneNames::EXILE)) {
+        if (step.sacrificed || step.destination == QLatin1String(ZoneNames::EXILE)) {
             for (auto it = step.cards.begin(); it != step.cards.end(); ++it) {
-                it.value().erase(
-                    std::remove_if(it.value().begin(), it.value().end(),
-                                   [&](Server_Card *moved) { return !serverrules::canExile(moved, caster, true); }),
-                    it.value().end());
+                it.value().erase(std::remove_if(it.value().begin(), it.value().end(),
+                                                [&](Server_Card *moved) {
+                                                    return !effectsupport::moveProhibitedRefusal(
+                                                                moved, step.sacrificed, step.destination, caster,
+                                                                game->isResolvingTriggered())
+                                                                .isEmpty();
+                                                }),
+                                 it.value().end());
             }
         }
         resolvearms::runLeaveStep(
@@ -18669,10 +18697,18 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             return effecthandlers::planMoveBodyFollowUp(game, *libraryPtr, players, {}, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict = moveVerdict(
-            *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"),
-            fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
-            planSpellFollowUp);
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
+        moveOptions.planFollowUp = planSpellFollowUp;
+        // This finish path cannot ask the player: the shared step refuses (never drops a blocker) instead.
+        const effectsupport::AutomatedMoveResult spellMove =
+            effectsupport::automatedMove(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
+                                         QStringLiteral("Graveyard"), moveOptions);
+        spellVerdict = spellMove.verdict;
+        if (!spellMove.refusal.isEmpty() || spellVerdict.blocker) {
+            pending.paused->record.noSpell = true; // the spell stays on the stack for the players to finish by hand
+            return;
+        }
         // CAST-OPTION: the spell's stored cast option (or a Play's ReplaceGraveyard$ Exile mark) decides whether it
         // exiles instead of going to the graveyard; the card's keywords are not read here.
         if ((spell->getCastOptionExilesOnLeave() || spell->getExileInsteadOfGrave()) &&
@@ -18702,11 +18738,11 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         }
         if (st && st->spellSelfExile && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand &&
             !fizzled && !spell->getDestroyOnZoneChange()) {
-            const effectsupport::MoveVerdict exileVerdict = moveVerdict(
+            const effectsupport::AutomatedMoveResult selfExileMove = effectsupport::automatedMove(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
-            if (!exileVerdict.blocker && !exileVerdict.redirector) {
+            if (!selfExileMove.verdict.blocker && !selfExileMove.verdict.redirector) {
                 spellToExile = true;
-                spellVerdict = exileVerdict;
+                spellVerdict = selfExileMove.verdict;
                 spellVerdict.zone = ZoneNames::EXILE;
             }
         }
@@ -18718,11 +18754,11 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             ((spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
               st->face.keywords.contains(QStringLiteral("Rebound"))) ||
              paradigmArm)) {
-            const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
+            const effectsupport::AutomatedMoveResult reboundMove = effectsupport::automatedMove(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
-            if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
+            if (!reboundMove.verdict.blocker && !reboundMove.verdict.redirector) {
                 spellToExile = true;
-                spellVerdict = reboundVerdict;
+                spellVerdict = reboundMove.verdict;
                 spellVerdict.zone = ZoneNames::EXILE;
                 if (!paradigmArm) {
                     exileCounters.withCountersType = QStringLiteral("REBOUND");
@@ -18730,8 +18766,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 }
             }
         }
-        if (spellVerdict.blocker ||
-            (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle && !omenToLibrary)) {
+        if (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle && !omenToLibrary) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
             spellFollowUp.clear();
@@ -20601,9 +20636,15 @@ QString planDying(Server_Game *game,
     const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
         return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, controller, owner, followUp);
     };
-    const effectsupport::MoveVerdict verdict =
-        moveVerdict(library, players, card, controller, owner, QStringLiteral("Battlefield"),
-                    QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planFollowUp);
+    effectsupport::AutomatedMoveOptions moveOptions;
+    moveOptions.planFollowUp = planFollowUp;
+    const effectsupport::AutomatedMoveResult move =
+        effectsupport::automatedMove(library, players, card, controller, owner, QStringLiteral("Battlefield"),
+                                     QStringLiteral("Graveyard"), moveOptions);
+    const effectsupport::MoveVerdict &verdict = move.verdict;
+    if (move.prohibited) {
+        return move.refusal;
+    }
     if (verdict.blocker) {
         return QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(verdict.blocker));
     }
@@ -21445,13 +21486,27 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const QString forgeDestination = what == EndStepDuty::What::Exile          ? QStringLiteral("Exile")
                                          : what == EndStepDuty::What::ReturnToHand ? QStringLiteral("Hand")
                                                                                    : QStringLiteral("Graveyard");
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(*library, serverrules::livePlayers(game), token, controller, owner,
-                                       QStringLiteral("Battlefield"), forgeDestination);
-        if (verdict.blocker) {
-            skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(verdict.blocker->getName()));
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.sacrifice = what == EndStepDuty::What::Sacrifice;
+        moveOptions.causePlayer = findLivePlayer(game, duty.creatorId);
+        if (!moveOptions.causePlayer) {
+            moveOptions.causePlayer = controller;
+        }
+        moveOptions.causeControllerId = duty.creatorId;
+        moveOptions.causeTriggered = true; // an end-step duty is a delayed triggered ability
+        moveOptions.causeTriggeredKnown = true;
+        const effectsupport::AutomatedMoveResult move =
+            effectsupport::automatedMove(*library, serverrules::livePlayers(game), token, controller, owner,
+                                         QStringLiteral("Battlefield"), forgeDestination, moveOptions);
+        if (!move.refusal.isEmpty()) {
+            skipped(duty, token, move.refusal);
             continue;
         }
+        if (move.verdict.blocker) {
+            skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(move.verdict.blocker->getName()));
+            continue;
+        }
+        const effectsupport::MoveVerdict &verdict = move.verdict;
         QString destination = what == EndStepDuty::What::Exile          ? QString(ZoneNames::EXILE)
                               : what == EndStepDuty::What::ReturnToHand ? QString(ZoneNames::HAND)
                                                                         : QString(ZoneNames::GRAVE);

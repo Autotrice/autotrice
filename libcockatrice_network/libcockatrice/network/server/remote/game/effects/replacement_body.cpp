@@ -239,8 +239,10 @@ public:
             for (int c = 0; c < amount && !deck->getCards().isEmpty(); ++c) {
                 Server_Card *milled = deck->getCards().at(0);
                 // Judged against the board as it is now, card by card.
-                const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                    *library, allPlayers, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                const effectsupport::MoveVerdict verdict =
+                    effectsupport::automatedMove(*library, allPlayers, milled, p, p, QStringLiteral("Library"),
+                                                 QStringLiteral("Graveyard"))
+                        .verdict;
                 // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
                 const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
                 Server_CardZone *to = nullptr;
@@ -1871,7 +1873,10 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             if (amount > 0) {
                 QList<Server_Card *> candidates;
                 for (Server_Card *card : serverrules::permanentsOf(controller)) {
-                    if (serverrules::canSacrifice(card, false, controller)) {
+                    if (effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"),
+                                                             controller,
+                                                             outer.game && outer.game->isResolvingTriggered())
+                            .isEmpty()) {
                         candidates.append(card);
                     }
                 }
@@ -2114,10 +2119,15 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 }
                 for (Server_Card *card : picked) {
                     // A replacement that moves a discarded card elsewhere (madness, exile) is not run from a body.
-                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                        *ctx.library, ctx.players, card, who, who, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                        effectsupport::DiscardCause::Effect, false, {}, controller->getPlayerId());
-                    if (verdict.blocker || !verdict.choices.isEmpty() || verdict.redirector) {
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.cause = effectsupport::DiscardCause::Effect;
+                    moveOptions.causeControllerId = controller->getPlayerId();
+                    const effectsupport::AutomatedMoveResult move =
+                        effectsupport::automatedMove(*ctx.library, ctx.players, card, who, who, QStringLiteral("Hand"),
+                                                     QStringLiteral("Graveyard"), moveOptions);
+                    const effectsupport::MoveVerdict &verdict = move.verdict;
+                    if (!move.refusal.isEmpty() || verdict.blocker || !verdict.choices.isEmpty() ||
+                        verdict.redirector) {
                         return refuse(request, link.api,
                                       QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
                                           .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector)));

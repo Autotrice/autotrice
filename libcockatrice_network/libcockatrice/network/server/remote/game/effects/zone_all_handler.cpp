@@ -1083,14 +1083,6 @@ public:
                 if (m != rules::Match::Yes) {
                     continue;
                 }
-                if (link.api == QLatin1String("SacrificeAll") && fromBattlefield &&
-                    !serverrules::canSacrifice(card, false, ctx.caster)) {
-                    continue; // "can't be sacrificed" (Assault Suit, Sigarda): it stays
-                }
-                if (fromBattlefield && destination == QLatin1String(ZoneNames::EXILE) &&
-                    !serverrules::canExile(card, ctx.caster, ctx.game && ctx.game->isResolvingTriggered())) {
-                    continue; // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability leaves it where it is
-                }
                 if (fromExile && card->getFaceDown()) {
                     return QStringLiteral("a face-down card is among the exiled cards; resolve it by hand");
                 }
@@ -1098,9 +1090,26 @@ public:
                     ++auras; // it needs a host chosen on entry: left for the players
                     continue;
                 }
-                if (const Server_Card *replacer =
-                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent,
-                                                        card, originName, destinationName)) {
+                if (fromBattlefield) {
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.sacrifice = link.api == QLatin1String("SacrificeAll");
+                    moveOptions.causePlayer = ctx.caster;
+                    const effectsupport::AutomatedMoveResult move =
+                        effectsupport::automatedMove(*ctx.library, ctx.players, card, p, cardOwner ? cardOwner : p,
+                                                     originName, destinationName, moveOptions);
+                    if (move.prohibited) {
+                        continue; // "can't be sacrificed/exiled" (Assault Suit, Sigarda, Valiant): it stays
+                    }
+                    if (!move.refusal.isEmpty()) {
+                        return move.refusal;
+                    }
+                    if (const Server_Card *replacer =
+                            move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    }
+                } else if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                               *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card, originName,
+                               destinationName)) {
                     return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                 }
                 if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {

@@ -21,7 +21,6 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
-using effectsupport::moveVerdict;
 
 namespace resolvearms
 {
@@ -75,7 +74,9 @@ void executeMillStep(Server_Game *game,
             Server_Card *milled = deck->getCards().at(0);
             // Judged against the board as it is now, card by card.
             const effectsupport::MoveVerdict verdict =
-                moveVerdict(library, players, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                effectsupport::automatedMove(library, players, milled, p, p, QStringLiteral("Library"),
+                                             QStringLiteral("Graveyard"))
+                    .verdict;
             // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
             const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
             Server_CardZone *to = nullptr;

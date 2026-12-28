@@ -11,6 +11,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -24,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -176,6 +178,8 @@ const char *kScripts[][2] = {
                 "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
     {"negate", "Name:Test Negate\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
+    {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Instant\n"
+              "A:SP$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -186,7 +190,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
                              "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer",
-                             "Test Bringer", "Test Absorb", "Test Dreamer", "Test Negate"}) {
+                             "Test Bringer", "Test Absorb", "Test Dreamer", "Test Negate", "Test Edict"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -791,6 +795,70 @@ TEST_F(MovedRunchainTest, ARodAndAGlobalExileLineAreTwoResultsNotOne)
         EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Cantrip"), 1) << "the undecided move is left to the player";
         EXPECT_EQ(links, 0);
     }
+}
+
+// #4353: Rod of Absorption and Rest in Peace both send the resolving spell to exile; every choice says exile, so
+// the shared move step uses that zone without asking, keeping the Rod's exiled-with link.
+TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "both replacements say exile: no question is needed";
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
+    }
+    EXPECT_EQ(links, 1) << "the Rod's exiled-with link is kept";
+}
+
+// #4353: after a pause, the paused finish cannot ask; the shared step still sends the spell to exile, never the
+// graveyard, when both replacements say exile.
+TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileAfterAPause)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[1], "Test Bear", ZoneNames::TABLE), nullptr); // two choices: the sacrifice pick pauses
+    Server_Card *edict = put(players[1], "Test Edict", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(edict, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, edict), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage paused;
+    ASSERT_EQ(resolve(players[1], edict, paused), Response::RespOk) << noticeText(paused).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the sacrifice choice pauses the spell";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    bool found = false;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options.at(i).cardId == bear->getId()) {
+            answer.add_option(unsigned(i));
+            found = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(found) << "the Bear is offered to sacrifice";
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Edict"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Edict"), 0);
 }
 
 // CR 400.7, 607.2a: the link is to the host as the Effect found it, even if the host has changed zones since.

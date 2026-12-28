@@ -206,7 +206,10 @@ public:
             // the board wrong, and the count itself already includes what can't be sacrificed.
             QList<Server_Card *> pickable;
             for (Server_Card *card : list) {
-                if (fromHand || serverrules::canSacrifice(card, false, ctx.caster)) {
+                if (fromHand ||
+                    effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"),
+                                                         ctx.caster, ctx.game && ctx.game->isResolvingTriggered())
+                        .isEmpty()) {
                     pickable.append(card);
                 }
             }
@@ -261,12 +264,15 @@ public:
                 Server_Player *owner = p;
                 if (fromHand) {
                     // A discard-to-battlefield replacement (Dodecapod) the server can't apply: leave it to the player.
-                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                        *ctx.library, ctx.players, card, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                        effectsupport::DiscardCause::Effect, false, {}, ctx.caster ? ctx.caster->getPlayerId() : -1);
-                    if (verdict.blocker) {
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.cause = effectsupport::DiscardCause::Effect;
+                    moveOptions.causeControllerId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+                    const effectsupport::AutomatedMoveResult move =
+                        effectsupport::automatedMove(*ctx.library, ctx.players, card, p, p, QStringLiteral("Hand"),
+                                                     QStringLiteral("Graveyard"), moveOptions);
+                    if (!move.refusal.isEmpty() || move.verdict.blocker) {
                         return refuse(QStringLiteral("%1 changes where a discarded card goes; resolve it by hand")
-                                          .arg(nameOf(verdict.blocker)));
+                                          .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : card)));
                     }
                     picks.append({p, owner, card, true});
                     continue;
@@ -274,9 +280,20 @@ public:
                 if (const QString reason = effectsupport::findOwner(ctx.game, card, p, owner); !reason.isEmpty()) {
                     return refuse(reason);
                 }
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
-                        effectsupport::forgeZone(ZoneNames::TABLE), effectsupport::forgeZone(ZoneNames::GRAVE))) {
+                effectsupport::AutomatedMoveOptions moveOptions;
+                moveOptions.sacrifice = true;
+                moveOptions.causePlayer = ctx.caster;
+                const effectsupport::AutomatedMoveResult move = effectsupport::automatedMove(
+                    *ctx.library, ctx.players, card, p, owner, QStringLiteral("Battlefield"),
+                    effectsupport::forgeZone(ZoneNames::GRAVE), moveOptions);
+                if (move.prohibited || !move.refusal.isEmpty()) {
+                    return refuse(
+                        move.refusal.isEmpty()
+                            ? QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(card))
+                            : move.refusal);
+                }
+                if (const Server_Card *replacer =
+                        move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector) {
                     return refuse(
                         QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer)));
                 }

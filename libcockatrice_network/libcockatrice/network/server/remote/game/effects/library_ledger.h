@@ -79,10 +79,10 @@ public:
         const int already = milledSoFar.value(player);
         const int taken = qMax(0, qMin(count, size - already));
         for (int i = 0; i < taken; ++i) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(library, players, deck->getCards().at(already + i), player, player,
-                                           QStringLiteral("Library"), QStringLiteral("Graveyard"));
-            if (const Server_Card *replacer = verdict.blocker ? verdict.blocker : verdict.redirector) {
+            const effectsupport::AutomatedMoveResult move =
+                effectsupport::automatedMove(library, players, deck->getCards().at(already + i), player, player,
+                                             QStringLiteral("Library"), QStringLiteral("Graveyard"));
+            if (const Server_Card *replacer = move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector) {
                 return replacer;
             }
         }

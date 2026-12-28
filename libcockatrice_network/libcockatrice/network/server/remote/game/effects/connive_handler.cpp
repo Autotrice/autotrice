@@ -171,11 +171,13 @@ public:
         const bool nonland = nonlandCount > 0;
         // A discard-to-battlefield replacement (Dodecapod) the server can't apply leaves the discard to the player.
         for (const Server_Card *c : pickedCards) {
-            const effectsupport::MoveVerdict verdict =
-                effectsupport::moveVerdict(*library, serverrules::livePlayers(controller->getGame()), c, controller,
-                                           controller, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                                           effectsupport::DiscardCause::Effect, false, {}, controller->getPlayerId());
-            if (verdict.blocker) {
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = effectsupport::DiscardCause::Effect;
+            moveOptions.causeControllerId = controller->getPlayerId();
+            const effectsupport::AutomatedMoveResult move = effectsupport::automatedMove(
+                *library, serverrules::livePlayers(controller->getGame()), c, controller, controller,
+                QStringLiteral("Hand"), QStringLiteral("Graveyard"), moveOptions);
+            if (!move.refusal.isEmpty() || move.verdict.blocker) {
                 gaplog::noteResolveGap(
                     controller->getGame(), QStringLiteral("partial:step-skipped"),
                     subject ? subject->getName() : QStringLiteral("Connive"), {}, QStringLiteral("Connive"),

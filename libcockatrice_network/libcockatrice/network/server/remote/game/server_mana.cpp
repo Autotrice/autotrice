@@ -5906,8 +5906,12 @@ bool discardCostBlocked(Server_Game *game,
     }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     Server_Card *mutableCard = const_cast<Server_Card *>(card);
-    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-        library, players, mutableCard, player, player, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+    effectsupport::AutomatedMoveOptions moveOptions;
+    moveOptions.forCost = true; // the discard is a cost
+    const effectsupport::MoveVerdict verdict =
+        effectsupport::automatedMove(library, players, mutableCard, player, player, QStringLiteral("Hand"),
+                                     QStringLiteral("Graveyard"), moveOptions)
+            .verdict;
     if (verdict.blocker) {
         return true;
     }

@@ -884,6 +884,72 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         int causeControllerId = -1,
                         bool foundSearching = false);
 
+/// #4353: the CantExile / CantSacrifice refusal for an automated move of @p card to @p destination (a Forge zone
+/// name): a sacrifice (@p sacrifice) or a move that would end in exile. Effect moves pass @p forCost false; a move
+/// paid as a cost stays exempt. @p causePlayer is the player whose spell or ability causes it (null when unknown);
+/// @p causeTriggered is true when a triggered ability causes it. Empty when the move is allowed.
+QString moveProhibitedRefusal(const Server_Card *card,
+                              bool sacrifice,
+                              const QString &destination,
+                              Server_Player *causePlayer,
+                              bool causeTriggered,
+                              bool forCost = false);
+
+/// #4353: what an automated move needs beyond the card and zones.
+struct AutomatedMoveOptions
+{
+    DiscardCause cause = DiscardCause::Unknown;
+    bool cycled = false;
+    MoveFollowUpPlanner planFollowUp;
+    int causeControllerId = -1;
+    bool foundSearching = false;
+
+    /// The move is paid as a cost: effect-only CantExile / CantSacrifice statics (ForCost$ False) do not stop it.
+    bool forCost = false;
+    /// The move is a sacrifice, so CantSacrifice applies.
+    bool sacrifice = false;
+    /// Overrides for the cause when it is not the effect resolving now (delayed duties, direct callers).
+    Server_Player *causePlayer = nullptr;
+    bool causeTriggered = false;
+    bool causeTriggeredKnown = false;
+
+    /// Asking the affected player which replacement applies (askMoveChoice). An empty ask or chooserId < 0 means the
+    /// caller cannot ask: the choice blocker is kept and the move is refused.
+    std::function<bool(const PromptSpec &, QStringList &)> ask;
+    int chooserId = -1;
+    bool hidden = false;
+    int searchSearcherId = -1;
+    /// Optional gate: when it returns false the choices are not asked and the choice blocker is kept.
+    std::function<bool(const MoveVerdict &)> mayAskChoice;
+};
+
+/// #4353: the result of the shared automated move step.
+struct AutomatedMoveResult
+{
+    MoveVerdict verdict;
+    /// Non-empty when the move is refused; names the prohibition or replacer and ends "; resolve it by hand".
+    QString refusal;
+    /// The replacement choice question is waiting for an answer (ask returned false); verdict is unchanged.
+    bool pending = false;
+    /// Refused by a CantExile / CantSacrifice static (batch callers may skip such a card).
+    bool prohibited = false;
+    /// The verdict had two or more replacement choices before the step settled them.
+    bool hadChoices = false;
+};
+
+/// #4353: the one step every automated move goes through. Calls moveVerdict(), then checks CantExile / CantSacrifice
+/// for the cause (except for a cost), asks the affected player to order replacements when the caller can ask (choices
+/// that all send the card to the same zone with no conflicting consequence are settled without asking), and plans the
+/// settled verdict's follow-up. A caller that cannot ask keeps the blocker and refuses.
+AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const Server_Card *affected,
+                                  const Server_Player *affectedController,
+                                  const Server_Player *affectedOwner,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  const AutomatedMoveOptions &options = {});
+
 /// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
 bool exileRedirect(const MoveVerdict &verdict);
 

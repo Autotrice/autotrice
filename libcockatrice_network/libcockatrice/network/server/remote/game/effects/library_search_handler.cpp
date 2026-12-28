@@ -1307,8 +1307,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 continue;
             }
             const QString to = forgeZone(destination);
-            const effectsupport::MoveVerdict plain = effectsupport::moveVerdict(
-                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to);
+            const effectsupport::MoveVerdict plain =
+                effectsupport::automatedMove(*ctx.library, ctx.players, chosen, searcher, searcher,
+                                             QStringLiteral("Library"), to)
+                    .verdict;
             if (plain.blocker || plain.redirector) {
                 plainLine = true;
                 break; // an ordinary Moved line decides here: the blocking check below judges it as before
@@ -1325,21 +1327,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 return effecthandlers::planMoveBodyFollowUp(ctx.game, *ctx.library, ctx.players, {}, body,
                                                             lineController, searcher, followUp);
             };
-            effectsupport::MoveVerdict found = effectsupport::moveVerdict(
-                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to,
-                effectsupport::DiscardCause::Unknown, false, planFollowUp, -1, true);
-            if (found.blocker && !found.choices.isEmpty()) {
-                // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
-                // searcher's choices picks which applies. The card is in the library, so only they (and the searcher on
-                // a controlled search) see the question.
-                const int answererId = (chooser ? chooser : searcher)->getPlayerId();
-                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask,
-                                                  searchController ? searcher->getPlayerId() : -1)) {
-                    return {}; // the question is pending
-                }
-                effectsupport::planMoveFollowUp(found, planFollowUp);
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.planFollowUp = planFollowUp;
+            moveOptions.foundSearching = true;
+            // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
+            // searcher's choices picks which applies. The card is in the library, so only they (and the searcher on
+            // a controlled search) see the question.
+            moveOptions.ask = ctx.ask;
+            moveOptions.chooserId = (chooser ? chooser : searcher)->getPlayerId();
+            moveOptions.hidden = true;
+            moveOptions.searchSearcherId = searchController ? searcher->getPlayerId() : -1;
+            const effectsupport::AutomatedMoveResult foundMove = effectsupport::automatedMove(
+                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to, moveOptions);
+            if (foundMove.pending) {
+                return {}; // the question is pending
             }
-            if (found.blocker) {
+            const effectsupport::MoveVerdict &found = foundMove.verdict;
+            if (!foundMove.refusal.isEmpty() || found.blocker) {
                 return QStringLiteral("%1 changes where found cards go; resolve it by hand").arg(nameOf(found.blocker));
             }
             if (found.redirector) {
