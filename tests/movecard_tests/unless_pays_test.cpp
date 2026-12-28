@@ -160,6 +160,9 @@ const char *kScripts[][2] = {
     // #2351: mana and a part; the ask gate judges the mana by the plan, not total vs mana value.
     {"mixed", "Name:Test Mixed\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W PayLife<2> | UnlessPayer$ You\n"},
+    // #4467: mana and a part; a short pool may still be paid by tapping untapped lands.
+    {"mixedone", "Name:Test Mixedone\nManaCost:1\nTypes:Sorcery\n"
+                 "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You\n"},
     // #2351: an unless cost followed by a question that isn't an unless cost.
     {"thencolor", "Name:Test Thencolor\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBColor\n"
@@ -342,6 +345,7 @@ std::string makeDeck()
                              "Test Hybtwo", "Test Mixed", "Test Thencolor", "Test Thencolor"}) {
         deck.addCard(name, "main");
     }
+    deck.addCard("Test Mixedone", "main"); // #4467
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -1438,6 +1442,46 @@ TEST_F(UnlessPaysTest, MixedCostWithEnoughManaIsAsked)
     EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
     answer(1);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
+}
+
+// #4467: mana and a part with an empty pool and an untapped land: the payer is asked, can tap the land and pay.
+TEST_F(UnlessPaysTest, MixedManaAndPartWithEmptyPoolAndUntappedLandIsAsked)
+{
+    startGame();
+    Server_Card *forest = place(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Mixedone", ZoneNames::STACK);
+    ASSERT_TRUE(forest && spell);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "an untapped land can pay, so the payer is asked";
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the mana is not there: asked to tap first";
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")));
+    GameCommand tap;
+    auto *tapMana = tap.MutableExtension(Command_TapForMana::ext);
+    tapMana->set_card_id(forest->getId());
+    tapMana->set_ability_index(0);
+    ASSERT_EQ(send(players[0], tap), Response::RespOk) << "they may tap the land while the question is open";
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life - 2) << "paid the mana and the 2 life; no effect";
+}
+
+// #4467: mana and a part with an empty pool and nothing that could produce mana: declined without asking.
+TEST_F(UnlessPaysTest, MixedManaAndPartWithNoPossibleSourceIsDeclinedWithoutAsking)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = place(players[0], "Test Mixedone", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no untapped mana source and an empty pool: not asked";
     EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
 }
 

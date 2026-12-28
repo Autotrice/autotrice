@@ -1100,6 +1100,33 @@ bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const
     return rules::planPayment(mana, pool, 0, {}, conversion).status == rules::PaymentPlan::Insufficient;
 }
 
+/// Whether @p payer controls any untapped permanent that may have a mana ability, or the server can't tell. A short
+/// floating pool can still pay by activating mana abilities (CR 117.3, 605), so an unless cost is declined without
+/// asking only when no such source is left; a tapped permanent or one known to have no mana ability can't pay.
+bool unlessPossibleManaSource(const Server_Player *payer, const rules::CardScriptLibrary &library)
+{
+    for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+        if (each->getTapped()) {
+            continue;
+        }
+        const auto facts = serverrules::factsOf(library, each, true);
+        if (facts.hasManaAbility || !facts.manaFactsKnown) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True only when @p cost's mana is short from @p pool and nothing @p payer controls could still produce mana for it.
+bool unlessManaUnpayable(const rules::Cost &cost,
+                         const Server_Player *payer,
+                         const rules::ManaPool &pool,
+                         const rules::ManaConversion &conversion,
+                         const rules::CardScriptLibrary &library)
+{
+    return unlessManaShort(cost, pool, conversion) && !unlessPossibleManaSource(payer, library);
+}
+
 /// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
 /// planPayment says NeedsChoice and chooses nothing. The fixed shards are paid first, from mana that may pay them, and
 /// generic from what is left (colourless first). Empty when no such reading pays @p cost.
@@ -8846,6 +8873,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
+                bool askedXWithMana = false;
                 int waterbendTaps = 0; // t8-1037: permanents the payer taps toward a Waterbend cost
                 bool amountsKnown = true;
                 // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
@@ -9068,9 +9096,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
                                                            plannedEnergy, unlessGraveTaken.value(payer->getPlayerId()));
                     if (unless.hasMana) {
-                        othersPayable =
-                            othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
-                                                              unlessConv(payer, library));
+                        othersPayable = othersPayable &&
+                                        !unlessManaUnpayable(unless.cost, payer, unlessPoolLeft[payer->getPlayerId()],
+                                                             unlessConv(payer, library), library);
                     }
                     if (capacity < 1 || !othersPayable) {
                         keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
@@ -9084,6 +9112,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
                         whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
                                          {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        // A paid X with a mana part still has to let takeUnlessMana ask again when the pool is short,
+                        // so the payer can tap mana; the pay and amount answers stay in step on the re-plan.
+                        askedXWithMana = unless.hasMana;
                         if (unless.mandatory) {
                             keys = QStringList{QStringLiteral("pay")}; // G9b: a payable Mandatory cost isn't asked
                         } else if (!ask(whole, keys)) {
@@ -9176,11 +9207,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
                                               plannedEnergy, unlessGraveTaken.value(payer->getPlayerId())) ||
                            (unless.hasPart && unless.hasMana &&
-                            unlessManaShort(owedCost,
-                                            unlessPoolLeft.contains(payer->getPlayerId())
-                                                ? unlessPoolLeft[payer->getPlayerId()]
-                                                : CostPayer::poolOf(payer),
-                                            unlessConv(payer, library)))) {
+                            unlessManaUnpayable(owedCost, payer,
+                                                unlessPoolLeft.contains(payer->getPlayerId())
+                                                    ? unlessPoolLeft[payer->getPlayerId()]
+                                                    : CostPayer::poolOf(payer),
+                                                unlessConv(payer, library), library))) {
                     recordTriggeredSourceGap(unless, payer);
                     keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                 } else if (unless.mandatory) {
@@ -9190,7 +9221,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 paid = keys.first() == QLatin1String("pay");
                 if (paid && !owedFree) {
-                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore, keys, paid)) {
+                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore || askedXWithMana, keys,
+                                        paid)) {
                         return;
                     }
                 }
