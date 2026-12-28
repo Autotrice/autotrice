@@ -1902,33 +1902,17 @@ public:
         return {QStringLiteral("ChangeZone"), QStringLiteral("Craft")};
     }
 
-    /// A graveyard card can be the target. Battlefield-origin links answer the valid-target query themselves
-    /// (legalTargets), so the graveyards are not listed for them.
+    /// The zones a target is offered in when the link names no origin this handler reads (a hand or library move, say);
+    /// a link that names its origin answers through targetZonesFor instead.
     QStringList targetZones() const override
     {
         return {ZoneNames::TABLE, ZoneNames::GRAVE};
     }
 
-    /// I-009: a link that names the stack picks its target on a stack (and on the battlefield when it says so too).
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        const QStringList stackZones = stackLinkZones(link);
-        if (!stackZones.isEmpty()) {
-            return stackZones;
-        }
-        // KW-HAUNT: a Haunting link targets the creature to haunt, on the battlefield; the card it exiles is
-        // Defined$, not a target.
-        if (link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")) {
-            return {ZoneNames::TABLE};
-        }
-        // A graveyard-origin link picks from graveyards only: a listed battlefield card could be chosen, and the
-        // resolve then refused it ("is not in a graveyard") after the prompt had closed.
-        // ZONE-EXILE-TARGET: an exile-origin link picks from exile only, for the same reason.
-        const QString origin = originZone(link);
-        if (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) {
-            return {origin};
-        }
-        return targetZones();
+        const QStringList zones = linkTargetZones(link);
+        return zones.isEmpty() ? targetZones() : zones;
     }
 
     bool multipleTargets() const override
@@ -1942,16 +1926,12 @@ public:
                       Response_ValidTargets &out) const override
     {
         const QStringList stackZones = stackLinkZones(link);
-        // KW-HAUNT: the creature a Haunting link haunts is on the battlefield, whatever zone the exiled card came
-        // from.
-        const QString origin = link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")
-                                   ? QString(ZoneNames::TABLE)
-                                   : originZone(link);
+        const QStringList scannedZones = linkTargetZones(link);
         const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
         const bool allowX = ctx.svars && ctx.svars->contains(QStringLiteral("X")) &&
                             rules::CountExpr::parseAmount(QStringLiteral("X"), *ctx.svars).isSupported();
         const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
-        if ((origin.isEmpty() && stackZones.isEmpty()) || !spec.isSupported() || !spec.hasCards) {
+        if (scannedZones.isEmpty() || !spec.isSupported() || !spec.hasCards) {
             return false; // the generic query reports why
         }
         std::optional<int> xValue;
@@ -1967,7 +1947,6 @@ public:
                 ? spec
                 : rules::TargetSpec::parse(stackAlternatives(valid, stackZones.contains(ZoneNames::TABLE)), allowX);
         out.set_status(Response_ValidTargets::OK);
-        const QStringList scannedZones = stackZones.isEmpty() ? QStringList{origin} : stackZones;
         QStringList seenZones;
         for (const QString &zoneName : scannedZones) {
             if (!seenZones.contains(zoneName)) {
@@ -4491,6 +4470,25 @@ private:
                        name == QLatin1String(ZoneNames::EXILE)
                    ? name
                    : QString();
+    }
+
+    /// The zones a link picks its card target in: the stack when the link names it, else the one zone its Origin$ reads
+    /// (the battlefield for KW-HAUNT's Haunting link), else empty when the origin is not one this handler reads.
+    /// Shared by targetZonesFor and legalTargets so the prompt's options and the legal-target query cannot name
+    /// different zones.
+    static QStringList linkTargetZones(const rules::ScriptAbility &link)
+    {
+        const QStringList stackZones = stackLinkZones(link);
+        if (!stackZones.isEmpty()) {
+            return stackZones;
+        }
+        // KW-HAUNT: a Haunting link targets the creature to haunt, on the battlefield; the card it exiles is
+        // Defined$, not a target.
+        if (link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True")) {
+            return {ZoneNames::TABLE};
+        }
+        const QString origin = originZone(link);
+        return origin.isEmpty() ? QStringList() : QStringList{origin};
     }
 
     /// "Exile this permanent" (no target): the source of the ability or offered trigger. It is remembered, and the

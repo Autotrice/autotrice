@@ -10774,6 +10774,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     } else if (range.min > 0) {
                         droppedTargets.append(QStringLiteral("no legal target for %1").arg(valid));
                     }
+                    // A target picked from a prompt is checked against the offered zones again before planning: a
+                    // stale or wrong pick is refused at pick time rather than by the move later.
+                    const QStringList offeredZones = range.otherZones.isEmpty()
+                                                         ? QStringList{QString::fromLatin1(ZoneNames::TABLE)}
+                                                         : range.otherZones;
+                    for (const Target &each : picked) {
+                        if (!each.card) {
+                            continue;
+                        }
+                        const Server_CardZone *zone = each.card->getZone();
+                        const QString zoneName = zone ? zone->getName() : QString();
+                        if (!offeredZones.contains(each.zone) || zoneName != each.zone) {
+                            return QStringLiteral("%1 is not in a zone this spell targets; choose another target")
+                                .arg(nameOf(each.card));
+                        }
+                    }
                     legalTotal += int(picked.size());
                     linkTargets[range.index] = picked;
                     promptPickedTargets = promptPickedTargets || !picked.isEmpty();
@@ -16552,6 +16568,11 @@ QString runResolveSegment(SegmentContext &seg,
         return QStringLiteral("%1 puts itself onto the battlefield; resolve it by hand").arg(nameOf(card));
     }
 
+    // A stored answer whose question was skipped (the offered target is gone, so no prompt was built) is stale:
+    // refuse it at pick time instead of leaving it unused or resolving past it.
+    if (prompts.hasUnusedAnswers()) {
+        return QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
+    }
     if (seg.planOnly) {
         if (!pausing && !card->isOfferedTrigger() && !spellPlaced) {
             Server_Player *spellOwner = caster;
