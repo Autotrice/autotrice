@@ -620,14 +620,21 @@ void offerSpentManaTriggers(Server_Game *game,
             }
             if (source.low <= 0) {
                 // A mixed pool could have spent this tagged mana (high > 0) or not (low == 0): the server can't tell,
-                // so it cannot offer the trigger; tell the caster to resolve it by hand if it was theirs.
+                // so it cannot offer the trigger; record the gap and tell the caster to resolve it by hand if it was
+                // theirs.
+                const QString reason =
+                    QStringLiteral("%1 may have had its \"when you spend this mana\" trigger missed: the pool had "
+                                   "other mana of the same colour; resolve the trigger by hand")
+                        .arg(host->getName());
+                gaplog::noteResolveGap(game, QStringLiteral("trigger:spent-mana-unknown"), host->getName(),
+                                       source.spentSvar, {},
+                                       QStringLiteral("the mana pool was mixed; the spent-mana trigger may have been "
+                                                      "missed"),
+                                       QStringLiteral("trigger"), spec.mode);
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_name(host->getName().toStdString());
-                notice.set_reason(QStringLiteral("%1 may have had its \"when you spend this mana\" trigger missed: the "
-                                                 "pool had other mana of the same colour; resolve the trigger by hand")
-                                      .arg(host->getName())
-                                      .toStdString());
+                notice.set_reason(reason.toStdString());
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
                 continue;
             }
