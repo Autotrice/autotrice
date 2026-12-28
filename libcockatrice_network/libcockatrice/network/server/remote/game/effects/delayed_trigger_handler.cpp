@@ -372,9 +372,18 @@ public:
             }
         }
         // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
-        // battlefield"). A card in another zone fails the condition.
+        // battlefield"). A card in another zone fails the condition. A card an earlier link of this resolve plans to
+        // move is judged in the zone it is going to, since the plan runs before that link moves it.
         const auto inConditionZone = [&](const Server_Card *card) {
-            return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
+            if (conditionZone.isEmpty()) {
+                return true;
+            }
+            QString zone = card->getZone() ? card->getZone()->getName() : QString();
+            if (ctx.leaving(card)) {
+                const QString destination = ctx.leavingDestination ? ctx.leavingDestination(card) : QString();
+                zone = destination == ZoneNames::TABLE ? QString(ZoneNames::TABLE) : destination;
+            }
+            return zone == conditionZone;
         };
         if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
