@@ -590,9 +590,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // `FoundSearchingLibrary$` lines concern a player searching their own library (not one whose library another
     // player searches): judged before the control static below swaps the chooser.
     const bool searchesOwnLibrary = !chooser || chooser == searcher;
-    // SEARCH-CONTROL (CR 722.2/724.2): while a player searches their own library, a battlefield static (Opposition
-    // Agent) makes its controller answer the choices; the searcher still shuffles (CR 724.5). The controller also sees
-    // the searcher's view while the search question is open (CR 724.4).
+    // SEARCH-CONTROL (CR 722.2): while a player searches their own library, a battlefield static (Opposition Agent)
+    // makes its controller answer the choices; the searcher still shuffles. The controller also sees the searcher's
+    // view while the search question is open.
     Server_Player *searchController = nullptr;
     if (ctx.game && searcher && (!chooser || chooser == searcher)) {
         if (Server_Player *controller = ctx.game->searchControllerOf(searcher)) {
@@ -1330,9 +1330,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 effectsupport::DiscardCause::Unknown, false, planFollowUp, -1, true);
             if (found.blocker && !found.choices.isEmpty()) {
                 // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
-                // searcher's choices picks which applies. The card is in the library, so only they see the question.
+                // searcher's choices picks which applies. The card is in the library, so only they (and the searcher on
+                // a controlled search) see the question.
                 const int answererId = (chooser ? chooser : searcher)->getPlayerId();
-                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask)) {
+                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask,
+                                                  searchController ? searcher->getPlayerId() : -1)) {
                     return {}; // the question is pending
                 }
                 effectsupport::planMoveFollowUp(found, planFollowUp);

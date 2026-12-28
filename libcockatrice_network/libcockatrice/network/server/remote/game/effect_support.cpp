@@ -4668,7 +4668,8 @@ bool askMoveChoice(MoveVerdict &verdict,
                    const Server_Card *card,
                    int chooserId,
                    bool hidden,
-                   const std::function<bool(const PromptSpec &, QStringList &)> &ask)
+                   const std::function<bool(const PromptSpec &, QStringList &)> &ask,
+                   int searchSearcherId)
 {
     if (verdict.choices.size() < 2) {
         return true;
@@ -4676,6 +4677,7 @@ bool askMoveChoice(MoveVerdict &verdict,
     PromptSpec spec;
     spec.kind = PromptSpec::PickMode;
     spec.responderId = chooserId;
+    spec.searchSearcherId = searchSearcherId;
     spec.min = 1;
     spec.max = 1;
     spec.hidesAmounts = hidden; // everyone but the chooser sees only a generic line, never the card's name

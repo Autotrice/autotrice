@@ -438,7 +438,7 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     const Server_Game *game = recipient && player ? player->getGame() : nullptr;
     const bool controlledView =
         game && name != QLatin1String(ZoneNames::SIDEBOARD) &&
-        // CR 722/724.4: the turn's controller and the controller of a search see what that player can see, but nothing
+        // CR 722.2: the turn's controller and the controller of a search see what that player can see, but nothing
         // outside the game.
         (game->controlsTurnOf(recipient, player->getPlayerId()) ||
          game->controlsSearchOf(recipient, player->getPlayerId()));
@@ -456,7 +456,7 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
         QListIterator<Server_Card *> cardIterator(cards);
         while (cardIterator.hasNext()) {
             Server_Card *card = cardIterator.next();
-            // CR 722.2/724.4: a controller also sees what the controlled player may look at, in whichever zone it is.
+            // CR 722.2: a controller also sees what the controlled player may look at, in whichever zone it is.
             const bool mayLook = card->mayLookFaceDown(recipientId) || card->mayLookFaceDown(turnControlled) ||
                                  card->mayLookFaceDown(searchControlled);
             const bool knowsSource =

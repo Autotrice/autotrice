@@ -171,7 +171,7 @@ TEST_F(AgentSearchShapesTest, ASearchShowsTheLibraryToBothTheSearcherAndTheAgent
     ASSERT_NE(place(b, "Test Bear", ZoneNames::HAND), nullptr) << "a known card in the searcher's hand";
     Server_Card *bear = inLibrary(b, "Test Bear");
     ASSERT_NE(bear, nullptr);
-    // A face-down exiled card of carol's that only the searcher may look at: CR 724.4 gives the controller bob's view.
+    // A face-down exiled card of carol's that only the searcher may look at: CR 722.2 gives the controller bob's view.
     Server_Card *hidden = place(c, "Forest", ZoneNames::EXILE);
     ASSERT_NE(hidden, nullptr);
     hidden->setFaceDown(true);
@@ -235,7 +235,7 @@ TEST_F(AgentSearchShapesTest, ASearchShowsTheLibraryToBothTheSearcherAndTheAgent
     EXPECT_FALSE(stateZoneNames(uiC->states.last(), cId, ZoneNames::EXILE).contains(QStringLiteral("Forest")));
     EXPECT_FALSE(stateZoneNames(spectatorUi->states.last(), cId, ZoneNames::EXILE).contains(QStringLiteral("Forest")));
 
-    // The searcher is shown the choices but still makes no choice (CR 724.5): only the controller may answer.
+    // The searcher is shown the choices but still makes no choice (CR 722.2): only the controller may answer.
     EXPECT_NE(answer(b, optionFor(bear)), Response::RespOk);
     ASSERT_EQ(game->getPendingResolve(), pending);
     ASSERT_EQ(answer(a, optionFor(bear)), Response::RespOk) << reasons().toStdString();
