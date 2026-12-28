@@ -338,11 +338,26 @@ immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svar
                 }
             }
         }
-        for (const QString &word : text.split(notWord, Qt::SkipEmptyParts)) {
-            if (svars.contains(word) && !seen.contains(word)) {
-                seen.insert(word);
-                queue.append(word);
+        const auto follow = [&](const QString &name) {
+            if (svars.contains(name) && !seen.contains(name)) {
+                seen.insert(name);
+                queue.append(name);
             }
+        };
+        for (const QString &word : text.split(notWord, Qt::SkipEmptyParts)) {
+            follow(word);
+        }
+        // A selector's stat test (`cmcLEX`, `cmcLEFoo`) names its SVar only inside the word, so follow the variable
+        // the selector names (`xVar`) as well.
+        const auto followSelector = [&](const QString &candidate) {
+            const ValidSelector selector = ValidSelector::parse(candidate, true, true, false, true);
+            if (selector.usesX() && !selector.xVar.isEmpty()) {
+                follow(selector.xVar);
+            }
+        };
+        followSelector(parsed.api);
+        for (const auto &param : parsed.params) {
+            followSelector(param.second);
         }
     }
     out.carried = out.cards || out.players || out.cmc || out.unsupported || out.delayTrigger;

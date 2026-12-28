@@ -603,6 +603,28 @@ TEST(G9EnterFollowUps, SharedPredicateAgreesWithEnterGateOnUnrelatedRememberedSV
     EXPECT_EQ(reasonOf(carried), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
 }
 
+// A selector names its SVar inside the stat test (`cmcLEX` -> X): the shared predicate and the enter gate both
+// follow it, so an Execute$ chain reading the carried mana value through the selector needs RememberObjects$
+// Remembered.
+TEST(G9EnterFollowUps, SelectorNamedSVarAgreesWithEnterGate)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDestroy");
+    svars.insert("DBDestroy", "DB$ Destroy | ValidTgts$ Permanent.nonLand+cmcLEX+OppCtrl");
+    svars.insert("X", "TriggerRemembered$CardManaCost");
+    const ImmediateExecuteReads reads = immediateExecuteReads("DBDestroy", svars);
+    EXPECT_TRUE(reads.carried);
+    EXPECT_TRUE(reads.cmc);
+    const ReplacementSpec uncarried = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(uncarried));
+    EXPECT_EQ(reasonOf(uncarried), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
+
+    svars.insert("DBTrigger", "DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                              "RememberObjects$ Remembered | Execute$ DBDestroy");
+    const ReplacementSpec carried = parse(face(kSelfMoved, svars));
+    EXPECT_TRUE(readAsEnteringCounters(carried)) << reasonOf(carried).toStdString();
+    EXPECT_EQ(reasonOf(carried), QString());
+}
+
 // A chain reaching `DelayTriggerRememberedLKI` reads the carried objects too: on enter it needs
 // `RememberObjects$ Remembered`.
 TEST(G9EnterFollowUps, DelayTriggerReadInExecuteChainNeedsRememberObject)

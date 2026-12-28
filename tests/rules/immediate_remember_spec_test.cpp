@@ -87,6 +87,31 @@ TEST(ImmediateRememberSpecTest, SharedPredicateIgnoresUnrelatedSVar)
         reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &carried).contains(kKey));
 }
 
+// A selector names its SVar inside the stat test (`cmcLEX` -> X, `cmcLEBudget` -> Budget): the shared predicate
+// follows that variable too, so the carried mana value read is seen (Argentum Masticore's shape).
+TEST(ImmediateRememberSpecTest, SharedPredicateFollowsSelectorNamedSVar)
+{
+    const QMap<QString, QString> svars{{"Go", "DB$ Destroy | ValidTgts$ Permanent.nonLand+cmcLEX+OppCtrl"},
+                                       {"X", "TriggerRemembered$CardManaCost"}};
+    const ImmediateExecuteReads reads = immediateExecuteReads("Go", svars);
+    EXPECT_TRUE(reads.carried);
+    EXPECT_TRUE(reads.cmc);
+    EXPECT_TRUE(
+        reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &svars).contains(kKey));
+    EXPECT_FALSE(reasonsFor("DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                            "Execute$ Go | RememberObjects$ Remembered",
+                            &svars)
+                     .contains(kKey));
+
+    const QMap<QString, QString> named{{"Go", "DB$ Destroy | ValidTgts$ Permanent.nonLand+cmcLEBudget+OppCtrl"},
+                                       {"Budget", "TriggerRemembered$CardManaCost"}};
+    const ImmediateExecuteReads namedReads = immediateExecuteReads("Go", named);
+    EXPECT_TRUE(namedReads.carried);
+    EXPECT_TRUE(namedReads.cmc);
+    EXPECT_TRUE(
+        reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &named).contains(kKey));
+}
+
 // A chain that reaches a DelayedTrigger (and its Execute$ SVar) that reads DelayTriggerRememberedLKI is a carried
 // read; a DelayedTrigger whose chain does not read the carried objects is not, even with an unrelated Remembered SVar
 // on the face.

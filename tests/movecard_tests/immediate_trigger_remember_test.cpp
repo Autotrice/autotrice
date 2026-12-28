@@ -185,6 +185,14 @@ const char *kScripts[][2] = {
                     "Execute$ TrigGain\n"
                     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                     "SVar:X:TriggerRemembered$CardManaCost\n"},
+    // The Execute$ chain names its mana-value SVar only through a selector (`cmcLEX`), not a whole word.
+    {"selector_discard", "Name:Test Selector Discard\n"
+                         "ManaCost:1\n"
+                         "Types:Artifact\n"
+                         "A:AB$ ImmediateTrigger | Cost$ Discard<1/Card> | RememberObjects$ Discarded | "
+                         "Execute$ TrigDestroy\n"
+                         "SVar:TrigDestroy:DB$ DestroyAll | ValidCards$ Permanent.nonLand+cmcLEX+OppCtrl\n"
+                         "SVar:X:TriggerRemembered$CardManaCost\n"},
     // TriggerAmount$: the number the setting-up chain remembered travels to the reflexive trigger, whose Execute$
     // chain reads it as `TriggerCount$Amount`.
     {"amount_mover", "Name:Test Amount Mover\n"
@@ -243,8 +251,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
           "Test Player Returner", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm",
-          "Test Amount Mover", "Test Half Mover", "Test Amount Gapper", "Test Unrelated Remembered",
-          "Test Carried Remembered", "Test Delay Remembered"}) {
+          "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
+          "Test Unrelated Remembered", "Test Carried Remembered", "Test Delay Remembered"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -871,6 +879,27 @@ QString refusalReason(const GameEventStorage &ges)
     return {};
 }
 } // namespace
+
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheDiscardedManaValueForASelectorNamedSVar)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *artifact = moveFromDeck(p0, QStringLiteral("Test Selector Discard"), ZoneNames::TABLE);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::HAND);
+    ASSERT_NE(artifact, nullptr);
+    ASSERT_NE(bolt, nullptr);
+    GameEventStorage act;
+    Server_Card *token = activate(p0, artifact, act);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage pay;
+    ASSERT_EQ(payCost(p0, token, pay), Response::RespOk);
+    ASSERT_EQ(answerAltPay(game, p0, bolt->getId()), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, token, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedCards().contains(bolt));
+    EXPECT_EQ(reflex->getOfferedEventCmc(), 2); // the discarded spell's mana value, read through `cmcLEX` -> X
+}
 
 // TriggerAmount$: the setting-up chain's remembered number rides on the reflexive offer's event, where the
 // Execute$ chain reads it as `TriggerCount$Amount`.
