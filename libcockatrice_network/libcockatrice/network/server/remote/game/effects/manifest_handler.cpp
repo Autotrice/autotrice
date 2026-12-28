@@ -852,7 +852,17 @@ public:
             const bool onTable = placed[i].startsWith(QLatin1Char('t'));
             Server_CardZone *zone = p->getZones().value(onTable ? ZoneNames::TABLE : ZoneNames::GRAVE);
             const int nowId = placed[i].mid(1).toInt();
-            Server_Card *card = zone ? zone->getCard(nowId) : nullptr;
+            Server_Card *card = nullptr;
+            if (onTable) {
+                for (Server_Card *permanent : serverrules::tableCardsOf(p)) {
+                    if (permanent->getId() == nowId) {
+                        card = permanent;
+                        break;
+                    }
+                }
+            } else if (Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE)) {
+                card = grave->getCard(nowId);
+            }
             CardToMove move;
             move.set_card_id(nowId);
             move.set_face_down(false);
