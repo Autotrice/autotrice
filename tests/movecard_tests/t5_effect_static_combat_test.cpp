@@ -206,6 +206,9 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
                 for (Server_Card *card : to->getCards()) {
                     if (!before.contains(card)) {
+                        if (qstrcmp(zone, ZoneNames::TABLE) == 0) {
+                            card->setSummoningSick(false);
+                        }
                         return card;
                     }
                 }

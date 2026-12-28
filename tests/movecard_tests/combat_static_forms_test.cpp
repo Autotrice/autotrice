@@ -238,6 +238,9 @@ protected:
                             if (pts.contains(name)) {
                                 moved->setPT(pts.value(name));
                             }
+                            if (qstrcmp(to, ZoneNames::TABLE) == 0) {
+                                moved->setSummoningSick(false); // counts as having been there since the turn began
+                            }
                             return moved;
                         }
                     }

@@ -229,6 +229,9 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            if (qstrcmp(to, ZoneNames::TABLE) == 0) {
+                                moved->setSummoningSick(false);
+                            }
                             return moved;
                         }
                     }

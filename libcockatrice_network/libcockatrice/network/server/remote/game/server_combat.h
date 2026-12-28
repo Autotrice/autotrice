@@ -87,6 +87,9 @@ private:
     int damageStep_ = 0;
     QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
+    /// ATTACK-REQ (#4306): the (player id, card id) requirements that were already unmet when the attackers were
+    /// confirmed. A creature that became able or required to attack later is not reported, but these stay unmet.
+    QSet<QPair<int, int>> attackRequirementsAtConfirm_;
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
@@ -219,6 +222,14 @@ public:
     void setAttackersConfirmed(bool confirmed)
     {
         attackersConfirmed_ = confirmed;
+    }
+    const QSet<QPair<int, int>> &getAttackRequirementsAtConfirm() const
+    {
+        return attackRequirementsAtConfirm_;
+    }
+    void setAttackRequirementsAtConfirm(const QSet<QPair<int, int>> &unmet)
+    {
+        attackRequirementsAtConfirm_ = unmet;
     }
     void setBlockersConfirmed(bool confirmed)
     {
@@ -482,6 +493,15 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges);
 /// The declare attackers step began: what stands before anything is declared (a must-attack static) is reported.
 void attackStepBegan(Server_Game *game, GameEventStorage &ges);
+/// ATTACK-REQ (#4306): why a step change from @p fromPhase to @p toPhase (or a pass of the turn when @p leavingTurn)
+/// would pass the declare attackers step with an able creature still required to attack (CR 508.1d), or empty when
+/// it may go ahead. The requirements are read from the live board and the current combat state; the caller refuses
+/// the change unless it is forced.
+QString attackRequirementWarning(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int fromPhase,
+                                 int toPhase,
+                                 bool leavingTurn);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
 } // namespace combat

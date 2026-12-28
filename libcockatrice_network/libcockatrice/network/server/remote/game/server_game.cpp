@@ -7557,7 +7557,14 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     if (activePhase == combat::DECLARE_ATTACKERS_PHASE && state.getAttackersConfirmed() &&
         !state.getAttacks().isEmpty() && !state.getBlockersConfirmed() && state.getBlockConfirmedBy().isEmpty() &&
         state.getDamageStep() == 0) {
-        advance(combat::DECLARE_BLOCKERS_PHASE);
+        // ATTACK-REQ: an unmet goad / must-attack requirement holds the step so the player sees it and confirms.
+        const rules::CardScriptLibrary *library =
+            room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+        if (!library ||
+            combat::attackRequirementWarning(this, *library, activePhase, combat::DECLARE_BLOCKERS_PHASE, false)
+                .isEmpty()) {
+            advance(combat::DECLARE_BLOCKERS_PHASE);
+        }
         return;
     }
     if (activePhase == combat::DECLARE_BLOCKERS_PHASE && state.getAttackersConfirmed() &&

@@ -277,10 +277,12 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode phaseCmd(Server_Player *player, int newPhase)
+    Response::ResponseCode phaseCmd(Server_Player *player, int newPhase, bool force = false)
     {
         GameCommand command;
-        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
+        auto *cmd = command.MutableExtension(Command_SetActivePhase::ext);
+        cmd->set_phase(newPhase);
+        cmd->set_force(force);
         return send(player, command);
     }
 
@@ -522,7 +524,7 @@ TEST_F(GrantedKeywordTest, GrantedEncoreMakesOneHastyTokenPerOpponentSacrificedA
     };
     EXPECT_NE(issuesOf(1, 2).isEmpty(), issuesOf(2, 1).isEmpty());
     EXPECT_FALSE(issuesOf(1, 1).isEmpty());
-    ASSERT_EQ(phaseCmd(players[0], 10), Response::RespOk);
+    ASSERT_EQ(phaseCmd(players[0], 10, true), Response::RespOk);
     EXPECT_EQ(onTable(kBear), 0);
 }
 
