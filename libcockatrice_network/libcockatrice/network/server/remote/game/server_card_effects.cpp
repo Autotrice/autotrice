@@ -12213,6 +12213,7 @@ QString runResolveSegment(SegmentContext &seg,
     int supportedEffects = seg.supportedEffects;
     bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)
     QString firstUnmodelledReason;
+    QString lastPlannedApi; // the last link the planning loop reached, for a fallback refusal with no reason codes
     // Picks are asked against the board/hands as they stand at the start of this segment (prior resumed segments
     // have already committed).
     QString handChangedBy;
@@ -13860,6 +13861,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
         const QString api = link.api;
+        lastPlannedApi = api;
         // #1933: AttachedTo, CloneTarget and Object name one card. A pass frames its subject beside the real
         // remembered set (`UseImprinted$`) or the source's imprinted cards, so one of them may see several: refuse
         // instead of acting on all of them.
@@ -16544,9 +16546,28 @@ QString runResolveSegment(SegmentContext &seg,
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
-        gaplog::noteResolveGaps(game, fullReasons, card->getName(), QStringLiteral("SP"), {},
-                                QStringLiteral("resolve"));
-        return QStringLiteral("not automated yet (%1)").arg(fullReasons.join(QStringLiteral(", ")));
+        // A chain made only of TargetOnly links chooses its targets and has nothing left to do: it resolves as a
+        // no-op (Indicate). A later link that needs the choice but is unsupported leaves reasons or skipped warnings,
+        // so it is refused below with that link named instead of being treated as a no-op.
+        const QString fullReasonText = fullReasons.join(QStringLiteral(", "));
+        const bool onlyTargetOnlyLinks =
+            fullReasonText.isEmpty() && skippedWarnings.isEmpty() && !supportedLinks.isEmpty() &&
+            std::all_of(supportedLinks.cbegin(), supportedLinks.cend(),
+                        [](const rules::ScriptAbility &each) { return each.api == QLatin1String("TargetOnly"); });
+        if (onlyTargetOnlyLinks) {
+            ++supportedEffects;
+        } else if (!fullReasonText.isEmpty()) {
+            gaplog::noteResolveGaps(game, fullReasons, card->getName(), QStringLiteral("SP"), {},
+                                    QStringLiteral("resolve"));
+            return QStringLiteral("not automated yet (%1)").arg(fullReasonText);
+        } else {
+            const QString why = !skippedWarnings.isEmpty() ? skippedWarnings.join(QStringLiteral("; "))
+                                : lastPlannedApi.isEmpty() ? QStringLiteral("no supported effect was planned")
+                                                           : QStringLiteral("%1 planned no step").arg(lastPlannedApi);
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), QStringLiteral("SP"),
+                                   lastPlannedApi, why, QStringLiteral("resolve"));
+            return QStringLiteral("not automated yet (%1)").arg(why);
+        }
     }
     if (pausing && spellPlaced) {
         return QStringLiteral("%1 puts itself onto the battlefield; resolve it by hand").arg(nameOf(card));

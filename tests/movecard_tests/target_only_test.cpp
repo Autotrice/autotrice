@@ -1,6 +1,7 @@
 /** @file target_only_test.cpp
- *  @brief Tests for TargetOnly: it chooses targets, the next link acts on them through Defined$ ParentTarget, a lone
- *         TargetOnly is not automated, an illegal target is refused, and the chain undoes as one. Made-up cards.
+ *  @brief Tests for TargetOnly: it chooses targets, the next link acts on them through Defined$ ParentTarget, a chain
+ *         of only TargetOnly links resolves as a no-op (Indicate), an illegal target is refused, and the chain undoes
+ *         as one. Made-up cards plus the real Indicate script when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */
 
@@ -17,6 +18,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -88,6 +91,14 @@ public:
     }
 };
 
+/// The real Forge script of @p file ("i/indicate.txt"), or empty when FORGE_CARDSFOLDER is unset.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value(QStringLiteral("FORGE_CARDSFOLDER"));
+    QFile f(folder + QStringLiteral("/") + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
 const char *kScripts[][2] = {
     {"pick", "Name:Test Pick\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | "
              "SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
@@ -95,6 +106,10 @@ const char *kScripts[][2] = {
      "Name:Test Yard\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard "
      "| SubAbility$ Back\nSVar:Back:DB$ ChangeZone | Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
     {"alone", "Name:Test Alone\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature\n"},
+    {"chain", "Name:Test Chain\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ "
+              "Next\nSVar:Next:DB$ TargetOnly | ValidTgts$ Artifact\n"},
+    {"blocked", "Name:Test Blocked\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ "
+                "Bad\nSVar:Bad:DB$ Destroy | Defined$ ParentTarget | NotARealKey$ True\n"},
     {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | "
                "RememberObjects$ ThisTargetedCard | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ Remembered\n"},
     {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidTgts$ Opponent | NumDmg$ 3 | "
@@ -132,6 +147,9 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Pick", "main");
     deck.addCard("Test Alone", "main");
+    deck.addCard("Test Chain", "main");
+    deck.addCard("Test Blocked", "main");
+    deck.addCard("Indicate", "main");
     deck.addCard("Test Yard", "main");
     deck.addCard("Test Recall", "main");
     deck.addCard("Test Sweep", "main");
@@ -168,6 +186,10 @@ protected:
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        const QString indicate = realScript(QStringLiteral("i/indicate.txt"));
+        if (!indicate.isEmpty()) {
+            server.library.addScript(QStringLiteral("Indicate"), indicate);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -506,16 +528,80 @@ TEST_F(TargetOnlyTest, BattlefieldCardIsNotAGraveyardTarget)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-TEST_F(TargetOnlyTest, ALoneTargetOnlyIsNotAutomated)
+TEST_F(TargetOnlyTest, LoneTargetOnlyResolvesAsANoOpAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Alone", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Alone"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Alone"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Alone"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, ChainOfOnlyTargetOnlyLinksResolvesAsANoOp)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *relic = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chain", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Chain"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Relic"), 1);
+}
+
+// The choice is needed by a later link that is unsupported: the chain is refused with that link's reason, not
+// treated as a no-op or refused with an empty "not automated yet ()".
+TEST_F(TargetOnlyTest, TargetOnlyBeforeUnsupportedLinkNamesThatLink)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Blocked", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    const QString refusal = refusalOf(ges);
+    EXPECT_FALSE(refusal.isEmpty());
+    EXPECT_FALSE(refusal.contains(QStringLiteral("not automated yet ()"))) << refusal.toStdString();
+    EXPECT_TRUE(refusal.contains(QStringLiteral("NotARealKey"))) << refusal.toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Blocked"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, RealIndicateResolvesWithNoRefusalAndUndoes)
+{
+    if (realScript(QStringLiteral("i/indicate.txt")).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *field = put(players[0], "Test Field", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Indicate", ZoneNames::STACK);
+    ASSERT_NE(field, nullptr);
+    ASSERT_NE(spell, nullptr);
+    const int spellId = spell->getId();
+    ASSERT_EQ(arrow(players[0], spell, field), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Indicate"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Field"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Indicate"), 0);
+    ASSERT_EQ(count(players[0], ZoneNames::STACK, "Indicate"), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards().first()->getId(), spellId);
+    ASSERT_EQ(players[0]->getArrows().size(), 1);
+    EXPECT_EQ(dynamic_cast<Server_Card *>(players[0]->getArrows().first()->getTargetItem()), field);
 }
 
 TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
