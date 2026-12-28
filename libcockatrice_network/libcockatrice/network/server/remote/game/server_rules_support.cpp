@@ -6304,8 +6304,15 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No; // a tie (or nobody) means "the player with the most" names no one
         }
     } else if (spec.designation == rules::TriggerSpec::DesignationCondition::DefenderHasMostLife) {
-        // `TriggeredDefender.withMostLife`: the attacked player, which only the attack event describes.
-        if (!context || !context->attackedKnown) {
+        // `TriggeredDefender.withMostLife`: the attacked player, which only the attack event describes. A
+        // planeswalker or battle is not its controller being attacked (CR 508.5).
+        if (!context) {
+            return rules::Match::Unknown;
+        }
+        if (context->attackedIsPlaneswalker || context->attackedIsBattle) {
+            return rules::Match::No;
+        }
+        if (!context->attackedKnown) {
             return rules::Match::Unknown;
         }
         if (!context->attackedHasMostLife) {
@@ -6876,7 +6883,9 @@ countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Play
         if (!facts.typesKnown || facts.typesMutable) {
             return std::nullopt; // a face-down permanent, or a static may change types: never guess
         }
-        count += facts.types.contains(type) ? 1 : 0;
+        // A changeling is every creature type (CR 702.73a), matching the `Player.withMostType<Type>` resolver.
+        const bool hasType = facts.types.contains(type) || (facts.changeling && rules::isCreatureTypeWord(type));
+        count += hasType ? 1 : 0;
     }
     return count;
 }

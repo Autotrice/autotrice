@@ -66,6 +66,9 @@ class Server_Room;
 class Command_AddTestPlayer;
 class Server_AbstractPlayer;
 class Server_Card;
+class Server_Player;
+class PlannedEffect;
+struct EffectPlanContext;
 class Server_ArrowTarget;
 class ServerInfo_Prompt;
 class Server_AbstractParticipant;
@@ -233,6 +236,71 @@ public:
         Night,
     };
 
+    /// CR 104.3 / 704.5: why a player would lose the game. @ref SpellEffect is a LosesGame effect.
+    enum class GameLossReason
+    {
+        LifeReachedZero,
+        Poisoned,
+        CommanderDamage,
+        Milled,
+        SpellEffect,
+    };
+
+    /// What one trip through the loss point did. Lost: the ordinary notice (or the effect handler's concede offer)
+    /// applies. Shielded: a GameLoss CantHappen line stops the loss, with no notice. Replaced: a held "would lose"
+    /// body ran or was planned. Unknown: an effect may replace the loss but the server can't tell or run it, so the
+    /// players are told and left to decide.
+    enum class LossOutcome
+    {
+        Lost,
+        Shielded,
+        Replaced,
+        Unknown,
+    };
+
+    /// The result of planning a player's loss: the held body's effects (without its retire step), the Effect to use
+    /// up, or the card that may replace the loss when the server can't tell.
+    struct LossPlan
+    {
+        LossOutcome outcome = LossOutcome::Lost;
+        const Server_Card *unknownCard = nullptr;
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        std::shared_ptr<PlannedEffect> unknownNotice;
+        int retireEffectId = -1;
+        QList<GameLossReason> lostReasons; ///< reasons that still cause a loss when outcome is Lost
+    };
+
+    /// Records the undo steps of a resolve/combat record being built into that record for the lifetime of this
+    /// scope; outside it the command's snapshot entry takes them back.
+    class UndoStepsScope
+    {
+    public:
+        UndoStepsScope(Server_Game *game, QList<ResolveUndoStep> *steps);
+        ~UndoStepsScope();
+        UndoStepsScope(const UndoStepsScope &) = delete;
+        UndoStepsScope &operator=(const UndoStepsScope &) = delete;
+
+    private:
+        Server_Game *game;
+        QList<ResolveUndoStep> *previous;
+    };
+
+    /// Keeps the loss batch open for the lifetime of the scope and ends it on every exit, including early returns.
+    /// Call finish() before pushing an undo record that the held loss bodies' steps belong to.
+    class LossBatchScope
+    {
+    public:
+        LossBatchScope(Server_Game *game, GameEventStorage *ges);
+        ~LossBatchScope();
+        void finish();
+        LossBatchScope(const LossBatchScope &) = delete;
+        LossBatchScope &operator=(const LossBatchScope &) = delete;
+
+    private:
+        Server_Game *game;
+        GameEventStorage *ges;
+    };
+
 public:
     /// The registry that keeps destroyed cards alive while a snapshot or delta still names them (created on first use).
     SnapshotRegistry &snapshotRegistry();
@@ -247,6 +315,8 @@ public:
 private:
     SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
     undoentries::State *undoStatePtr = nullptr;      ///< keyframes and the open capture scope (undo_entries.h)
+    ResolveRecord *enterWorkCollectorPtr = nullptr;  ///< the batch whose per-card enter work is being collected
+    std::unique_ptr<ResolveRecord> pendingEnterWork; ///< enter work a command keeps until its record or Snapshot
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands
@@ -304,6 +374,15 @@ private:
     int destroyCauser = -1;                       ///< the innermost DestroyScope's causer player (-1 unknown)
     int resolveUndoDepth = 0;                     ///< ResolveUndoScope nesting (#3010)
     ResolveRecord *activeResolveRecord = nullptr; ///< the resolve being built, so sweepDurations can record undo steps
+    /// Undo steps target while a resolve/combat record is being built (UndoStepsScope); null outside one.
+    QList<ResolveUndoStep> *activeUndoSteps = nullptr;
+    /// Players whose held "would lose" body is running right now, and the new reasons it causes to process once it
+    /// finishes.
+    QHash<const Server_Player *, QList<GameLossReason>> resolvingLossReplacement;
+    /// Reasons noted while an event (combat damage, a commander hit) is being applied; the loss point runs once per
+    /// player when the outermost batch ends.
+    int lossBatchDepth = 0;
+    QList<QPair<const Server_Player *, GameLossReason>> pendingLossReasons;
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -338,6 +417,16 @@ private:
     static constexpr int MAX_RESOLVE_HISTORY = 50; ///< records (spells, combat damage); Snapshot entries not counted
     static constexpr int MAX_UNDO_ENTRIES = 50;    ///< records and Snapshot entries together
     void runEndStepHooks();
+    struct GameEndShieldResult
+    {
+        bool shielded = false;
+        const Server_Card *unknown = nullptr;
+    };
+    /// One scan for the can't-lose / can't-win shields and unreadable GameLoss replacements.
+    GameEndShieldResult checkGameEndShield(const Server_Player *player, const QString &reason, bool win);
+    /// Runs the pending reasons of a finished loss batch through the loss point, one call per player.
+    void flushPendingLossReasons(GameEventStorage &ges);
+    LossOutcome resolveLossNow(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges);
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
     void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
@@ -603,6 +692,33 @@ public:
     {
         return automateCardEffects;
     }
+    /// The Forge `ValidLoseReason$` / `ValidWinReason$` word for @p reason.
+    static QString gameLossReasonName(GameLossReason reason);
+    /// The one loss point (CR 104.3 / 704.5): every way a player loses goes through here. Drops the loss when a
+    /// `GameLoss | Layer$ CantHappen` shield for @p reason applies (no notice); runs a held "the next time you would
+    /// lose the game" body if one applies, uses up its Effect and records one undo unit; reports an effect that may
+    /// replace the loss when the server can't tell instead of the plain notice; otherwise sends the usual notice.
+    /// The server never concedes the player for them.
+    LossOutcome playerWouldLose(Server_Player *player, GameLossReason reason, GameEventStorage &ges);
+    /// Applies all reasons one event gave @p player together: one held body replaces them once, and a shield only
+    /// for one reason leaves the others.
+    LossOutcome playerWouldLose(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges);
+    /// Convenience overload taking the Forge reason word (`LifeReachedZero`, `Poisoned`, `CommanderDamage`,
+    /// `Milled`, `SpellEffect`).
+    LossOutcome playerWouldLose(Server_Player *player, const QString &reason, GameEventStorage &ges);
+    /// Notes loss reasons while an event is applied (CR 510.2 / 704.3) and runs the loss point once per player when
+    /// the outermost batch ends. Every beginLossBatch must be paired with endLossBatch.
+    void beginLossBatch();
+    void endLossBatch(GameEventStorage &ges);
+    /// The planner half of playerWouldLose: changes nothing and sends nothing. When @p ctx is null a fresh context
+    /// without answers is built, so a body that needs a question counts as one the server can't run.
+    LossPlan planPlayerWouldLose(Server_Player *player, GameLossReason reason, const EffectPlanContext *ctx = nullptr);
+    LossPlan planPlayerWouldLose(Server_Player *player,
+                                 const QList<GameLossReason> &reasons,
+                                 const EffectPlanContext *ctx = nullptr);
+    /// True when a `GameLoss | Layer$ CantHappen` line shields @p player for @p reason, or with @p win a `GameWin`
+    /// line stops them from winning. An empty reason only matches a shield for every reason.
+    bool gameEndShielded(const Server_Player *player, const QString &reason, bool win);
     /// Commander Party state; inactive in a game without a ruleset.
     Server_CommanderParty &getCommanderParty()
     {
@@ -629,6 +745,19 @@ public:
     /// temporary copy can record the undo step on that resolve.
     void setActiveResolveRecord(ResolveRecord *record);
     ResolveRecord *getActiveResolveRecord() const;
+    /// One event, one undo entry: per-card enter work (copies, choices, used-up effects) joins the resolve that is
+    /// running, the record the open command pushes, or the command's own Snapshot entry, never a record per card.
+    void recordEnterWork(const ResolveRecord &work);
+    /// Collects enter work of one enter-event batch into one record before recordEnterWork routes it.
+    void setEnterWorkCollector(ResolveRecord *collector)
+    {
+        enterWorkCollectorPtr = collector;
+    }
+    ResolveRecord *enterWorkCollector() const
+    {
+        return enterWorkCollectorPtr;
+    }
+    void clearPendingEnterWork();
     /// The resolve waiting for an answer, or nullptr. Manual play is never blocked by it.
     const PendingResolve *getPendingResolve() const;
     int newPromptId();
@@ -1243,6 +1372,12 @@ public:
     bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
     int turnControlledBy(const Server_AbstractParticipant *viewer) const;
+    /// CR 722.2: true while @p viewer controls @p playerId during an open search question (Opposition Agent), or
+    /// acts for the search responder (turn/test control), so @p viewer also sees what @p playerId can see.
+    bool controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// CR 722.2: the player whose search @p viewer controls right now (whose view @p viewer also gets), or -1. Includes
+    /// whoever controls the search responder's turn or test seat.
+    int searchControlledBy(const Server_AbstractParticipant *viewer) const;
     /// The seat @p controller may act for because it controls that player's turn, else null.
     Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
     /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.

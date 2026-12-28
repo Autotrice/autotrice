@@ -132,6 +132,7 @@ struct TriggerContext
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
     bool attackedKnown = false;          ///< the attacked player or planeswalker is known (a battle is not)
     bool attackedIsPlaneswalker = false; ///< a planeswalker, otherwise a player
+    bool attackedIsBattle = false;       ///< a battle, which is neither a player nor a planeswalker
     bool attackedYours = false;       ///< the attacked player is the watcher's controller, or controls the planeswalker
     bool attackedIsMonarch = false;   ///< the attacked player holds the monarch designation
     bool attackedHasMostLife = false; ///< no other player has more life than the attacked player

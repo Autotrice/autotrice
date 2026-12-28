@@ -128,6 +128,13 @@ const char *kScripts[][2] = {
      "SVar:TrigChoose:DB$ GenericChoice | Defined$ You | Choices$ DBOne,DBTwo\n"
      "SVar:DBOne:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw one.\n"
      "SVar:DBTwo:DB$ Draw | NumCards$ 2 | SpellDescription$ Draw two.\n"},
+    // OPTIONAL-DECIDER-MERGE: an opponent's creature entering offers that player (the decider) the choice; the
+    // ability is still controlled by this enchantment's controller.
+    {"watcher_e", "Name:Test Watcher E\nManaCost:1 G\nTypes:Enchantment\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                  "TriggerZones$ Battlefield | OptionalDecider$ TriggeredPlayer | Execute$ TrigLife | "
+                  "TriggerDescription$ Whenever an opponent's creature enters, its controller may gain 1 life.\n"
+                  "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"pinger", "Name:Test Pinger\nManaCost:1\nTypes:Artifact\n"
                "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
     // Grants every creature its own enters trigger (AddTrigger$).
@@ -168,6 +175,7 @@ std::string makeDeck()
     deck.addCard("Test Maker", "main");
     deck.addCard("Test Watcher D", "main");
     deck.addCard("Test Watcher C", "main");
+    deck.addCard("Test Watcher E", "main");
     deck.addCard("Test Pinger", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -671,6 +679,39 @@ TEST_F(TriggerMergeFixture, AnOfferAnUndoCanStillReachStaysApart)
     GameEventStorage u1;
     ASSERT_EQ(undoResolve(players[0], u1), Response::RespOk);
     EXPECT_EQ(group->getOfferCount(), 2) << "the undo found its token and put the member back";
+}
+
+// #2600: an OptionalDecider$ offer is held on the decider's stack while the ability's controller is another player.
+// An undo the decider can take must still keep the offer out of a merge, just as for the controller's own stack.
+TEST_F(TriggerMergeFixture, ADecidersOfferAnUndoCanStillReachStaysApart)
+{
+    startGame();
+    put(players[0], "Test Watcher E");
+    enterSeparately(players[1], 1);
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[1], 2, enterGes), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the controller does not hold the decider's offers";
+    ASSERT_EQ(offers(players[1]).size(), 2);
+    Server_Card *group = offers(players[1]).last();
+    ASSERT_EQ(group->getOfferCount(), 2);
+    EXPECT_EQ(group->getOfferedEvent().abilityController, players[0]->getPlayerId());
+    EXPECT_EQ(group->getOfferedEvent().player, players[1]->getPlayerId());
+    GameEventStorage r1;
+    ASSERT_EQ(resolve(players[1], group, r1), Response::RespOk);
+    ASSERT_EQ(group->getOfferCount(), 1);
+
+    GameEventStorage onGroup;
+    EXPECT_EQ(merge(players[1], group, onGroup), Response::RespContextError);
+    EXPECT_TRUE(noticeText(onGroup).contains(QStringLiteral("undo"))) << noticeText(onGroup).toStdString();
+    GameEventStorage onSingle;
+    EXPECT_EQ(merge(players[1], offers(players[1]).first(), onSingle), Response::RespContextError);
+    EXPECT_TRUE(noticeText(onSingle).contains(QStringLiteral("an undo can still reach the next offer")))
+        << noticeText(onSingle).toStdString();
+    ASSERT_EQ(offers(players[1]).size(), 2);
+
+    GameEventStorage u1;
+    ASSERT_EQ(undoResolve(players[1], u1), Response::RespOk);
+    EXPECT_EQ(group->getOfferCount(), 2) << "the decider's undo found its token and put the member back";
 }
 
 // #2018: the walk follows the game-wide stack order, so an opponent's spell between two offers keeps them apart.

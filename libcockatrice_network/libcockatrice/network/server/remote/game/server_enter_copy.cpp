@@ -127,6 +127,17 @@ QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *con
     return found;
 }
 
+/// Per-card enter work joins the batch or resolve record it belongs to; a prompt answer outside one keeps its own
+/// record.
+void recordChoiceWork(Server_Game *game, const ResolveRecord &record)
+{
+    if (game->enterWorkCollector() || game->getActiveResolveRecord()) {
+        game->recordEnterWork(record);
+    } else {
+        game->pushResolveRecord(record);
+    }
+}
+
 /// An as-it-enters question about @p card for @p controller, still without its options.
 PendingResolve questionFor(const Server_Player *controller, const Server_Card *card)
 {
@@ -152,7 +163,7 @@ void exileWithOwnRecord(Server_Game *game,
     record.casterPlayerId = controller->getPlayerId();
     exileAsEntered(game, controller, card, chosen, ges, record.steps);
     if (chosen) {
-        game->pushResolveRecord(record);
+        recordChoiceWork(game, record);
     }
 }
 
@@ -1374,7 +1385,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         record.spellName = QStringLiteral("Enters as a coin flip");
         record.casterPlayerId = controller->getPlayerId();
         if (enterAsFlippedForm(game, *face, spec, controller, card, record.steps, ges)) {
-            game->pushResolveRecord(record);
+            recordChoiceWork(game, record);
         } else {
             refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
             refused = true;
@@ -1389,7 +1400,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         record.casterPlayerId = controller->getPlayerId();
         sacrificeAllAsEntering(game, library, spec, controller, card, record, ges);
         if (!record.steps.isEmpty()) {
-            game->pushResolveRecord(record);
+            recordChoiceWork(game, record);
         }
         return std::nullopt;
     }
@@ -1472,7 +1483,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
             effecthandlers::makeChosenPlayerEffect(card, options.first())->execute(ges, record.steps);
-            game->pushResolveRecord(record);
+            recordChoiceWork(game, record);
             settled = true;
             return std::nullopt;
         }
@@ -1515,7 +1526,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
             const int value =
                 spec.number.random ? static_cast<int>(rng->rand(spec.number.min, spec.number.max)) : spec.number.min;
             effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
-            game->pushResolveRecord(record);
+            recordChoiceWork(game, record);
             settled = true;
             return std::nullopt;
         }
@@ -1535,7 +1546,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                 record.spellName = QStringLiteral("Enters with a choice");
                 record.casterPlayerId = controller->getPlayerId();
                 effecthandlers::applyChosenNumber(card, controller, 0, false, ges, record.steps);
-                game->pushResolveRecord(record);
+                recordChoiceWork(game, record);
                 settled = true;
                 return std::nullopt;
             }
@@ -1566,7 +1577,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         } else {
             effecthandlers::applyChoice(card, controller, isColor, choose.options.first(), ges, record.steps);
         }
-        game->pushResolveRecord(record);
+        recordChoiceWork(game, record);
         settled = true;
         return std::nullopt;
     }

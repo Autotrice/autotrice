@@ -5037,7 +5037,14 @@ void moveSpellOffStack(Server_Game *game,
                        bool paradigmArm = false,
                        bool spellResolved = false)
 {
-    const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+    Server_Player *moveActor = caster;
+    if (card->isOfferedTrigger() && stack && stack->getPlayer()) {
+        if (auto *holder = qobject_cast<Server_Player *>(stack->getPlayer())) {
+            moveActor = holder;
+        }
+    }
+    Server_Player *moveOwner = card->isOfferedTrigger() ? moveActor : spellOwner;
+    const Server_AbstractPlayer::CrossOwnerMoves cross(moveActor);
     // KW-PARADIGM: what the effect names, read before the move (a copy is gone once it leaves the stack).
     const QString armedName = !card->getCopyOf().isEmpty() ? card->getCopyOf() : card->getName();
     const QString armedProviderId = card->getProviderId();
@@ -5048,7 +5055,7 @@ void moveSpellOffStack(Server_Game *game,
         record.groupMember = card->currentOfferedMember();
         record.spellGroupAdvanced = true;
         card->advanceOfferedMember();
-        effectsupport::refreshOfferGroupText(caster, card, ges);
+        effectsupport::refreshOfferGroupText(moveActor, card, ges);
         return;
     }
     if (!card->isOfferedTrigger()) {
@@ -5183,8 +5190,8 @@ void moveSpellOffStack(Server_Game *game,
     } else {
         CardToMove spellMove;
         spellMove.set_card_id(card->getId());
-        mutators::moveCard(caster, ges, stack, {&spellMove}, spellOwner->getZones().value(ZoneNames::GRAVE), 0, 0);
-        if (spellOwner != caster) {
+        mutators::moveCard(moveActor, ges, stack, {&spellMove}, moveOwner->getZones().value(ZoneNames::GRAVE), 0, 0);
+        if (moveOwner != moveActor) {
             record.spellMovedCardId = card->getId();
         }
     }
@@ -5455,15 +5462,32 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
     const auto samePlayers = [&now](const OfferedMember &member) {
         const TriggerEventRecord &other = member.event;
         return other.player == now.player && other.activator == now.activator && other.owner == now.owner &&
-               other.cardController == now.cardController && other.defendingPlayer == now.defendingPlayer &&
-               other.attackerController == now.attackerController && other.damagedPlayer == now.damagedPlayer &&
-               other.damagedCard == now.damagedCard && other.damageSourceController == now.damageSourceController &&
+               other.cardController == now.cardController && other.abilityController == now.abilityController &&
+               other.defendingPlayer == now.defendingPlayer && other.attackerController == now.attackerController &&
+               other.damagedPlayer == now.damagedPlayer && other.damagedCard == now.damagedCard &&
+               other.damageSourceController == now.damageSourceController &&
                other.blockerController == now.blockerController && other.causeController == now.causeController &&
                other.eventTargetPlayers == now.eventTargetPlayers && other.attacker == now.attacker &&
                other.votedSame == now.votedSame && other.votedDiff == now.votedDiff;
     };
     const QList<OfferedMember> &queue = offer->getOfferedQueue();
     return std::all_of(queue.cbegin(), queue.cend(), samePlayers) ? found : -1;
+}
+
+Server_Player *serverrules::offerAbilityController(Server_Game *game, const Server_Card *offer, Server_Player *fallback)
+{
+    if (!game || !offer || !offer->isOfferedTrigger() || offer->isOfferedAbility()) {
+        return fallback;
+    }
+    const int id = offer->getOfferedEvent().abilityController;
+    if (id < 0) {
+        return fallback;
+    }
+    if (auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(id, nullptr));
+        player && !player->getConceded()) {
+        return player;
+    }
+    return fallback;
 }
 
 namespace
@@ -6864,7 +6888,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const rules::BranchPlan branch = rules::BranchPlan::parse(link, linkSvars);
         // F1-5: an arm planned now but measured later: only when the count can be read again when the step runs,
         // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
-        // neutral (so a skipped arm leaves nothing built on it).
+        // neutral (so a skipped arm leaves nothing built on it). The shared BranchGate reads the condition once,
+        // when the first arm step is reached, so an arm that changes the count cannot flip the other arm.
         bool guardedBranch = false;
         bool pausableBranch = false;
         bool memoryReadable = false;
@@ -6875,38 +6900,37 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 break;
             }
         }
+        // T8-384: the cards an earlier link remembers are handed to the gate when its first step is planned,
+        // unless a remember form leaves them pending (Token's groups). The parser's flow says the same.
+        bool rememberedPlanned = false;
+        bool rememberedPending = false;
+        bool targetsMoved = false;
+        for (const rules::ScriptAbility &earlier : chain) {
+            bool remembers = false;
+            for (const auto &pair : earlier.params) {
+                remembers = remembers || (pair.first.startsWith(QLatin1String("Remember")) &&
+                                          pair.second.trimmed() != QLatin1String("False"));
+            }
+            if (remembers) {
+                (rules::linkPlansRememberedCards(earlier) ? rememberedPlanned : rememberedPending) = true;
+                targetsMoved = targetsMoved || rules::linkMovesRememberedTargets(earlier);
+            }
+        }
+        memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
+        const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
+        guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
+                        !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars, memoryReadable);
+        for (const rules::ScriptAbility &sideLink : branch.links) {
+            guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
+        }
+        QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
+        for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
+            const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
+            guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
+                                                rules::linkfacts::Writes::isImprintedRest(later));
+            nextName = later.param(QStringLiteral("SubAbility")).trimmed();
+        }
         if (!earlierApi.isEmpty()) {
-            // T8-384: the cards an earlier link remembers are handed to the gate when its first step is planned,
-            // unless a remember form leaves them pending (Token's groups). The parser's flow says the same.
-            bool rememberedPlanned = false;
-            bool rememberedPending = false;
-            bool targetsMoved = false;
-            for (const rules::ScriptAbility &earlier : chain) {
-                bool remembers = false;
-                for (const auto &pair : earlier.params) {
-                    remembers = remembers || (pair.first.startsWith(QLatin1String("Remember")) &&
-                                              pair.second.trimmed() != QLatin1String("False"));
-                }
-                if (remembers) {
-                    (rules::linkPlansRememberedCards(earlier) ? rememberedPlanned : rememberedPending) = true;
-                    targetsMoved = targetsMoved || rules::linkMovesRememberedTargets(earlier);
-                }
-            }
-            memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
-            const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
-            guardedBranch =
-                branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars, memoryReadable);
-            for (const rules::ScriptAbility &sideLink : branch.links) {
-                guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
-            }
-            QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
-            for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
-                const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
-                guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
-                                                    rules::linkfacts::Writes::isImprintedRest(later));
-                nextName = later.param(QStringLiteral("SubAbility")).trimmed();
-            }
             // t8-1007: or the plan pauses before the first arm link and measures each arm's own gate on the live
             // board; the arms stay untagged (no BranchGate) and the plan loop does the pausing.
             if (!guardedBranch) {
@@ -6942,6 +6966,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             gate->check = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
             gate->compare = trueCompare;
             gate->memoryReadable = memoryReadable;
+            // With no earlier link disturbing the count (or none before the Branch), the planning board is the
+            // board the Branch reads: take the shared verdict there and plan only the arm it selects.
+            gate->precomputed = earlierApi.isEmpty();
             branchGates.append(gate);
         }
         // t8-1007b: the arm links of this Branch share one verdict, keyed on where the Branch starts in the chain.
@@ -9693,8 +9720,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"),
                            {}, card->getZone() ? card->getZone()->getPlayer() : nullptr);
     gaplog::ResolveRefusalScope refusalScope(game);
-    const Server_AbstractPlayer *resolving = card->getZone() ? card->getZone()->getPlayer() : nullptr;
-    const int actorBefore = game->setCounterActor(resolving ? resolving->getPlayerId() : -1);
+    const int actorBefore = game->setCounterActor(caster ? caster->getPlayerId() : -1);
     const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
     game->setCounterActor(actorBefore);
     if (cursor && cursor->missingTargets) {
@@ -10131,24 +10157,56 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const DepartedEventCard *departed = departedCard ? &*departedCard : nullptr;
             if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
                 const rules::Match gate =
-                    serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face,
-                                                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
+                    serverrules::gateConditionHolds(game, library, offeredSpec.resolvingGate, face, caster,
                                                     card->getOfferedTriggerSource(), triggeredCard, nullptr, departed);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
             } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
-                // The players the declaration attacked are kept on the offer.
+                // The attack declaration's facts are kept on the offer: who was attacked (a player, planeswalker or
+                // battle) and which players the declaration attacked. Judge the gate with the board as it is now.
+                const TriggerEventRecord &ev = card->getOfferedEvent();
                 rules::TriggerContext attacked;
-                attacked.attackedPlayersKnown = face.triggers[index]
-                                                    .param(QStringLiteral("Mode"))
-                                                    .trimmed()
-                                                    .startsWith(QLatin1String("AttackersDeclared"));
-                attacked.attackedPlayerIds = card->getOfferedEvent().eventTargetPlayers;
-                const rules::Match gate = serverrules::phaseGateHolds(
-                    game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
-                    card->getOfferedTriggerSource(), triggeredCard, attacked.attackedPlayersKnown ? &attacked : nullptr,
-                    departed);
+                bool hasAttacked = false;
+                if (offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclared ||
+                    offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
+                    attacked.attackedPlayersKnown = true;
+                    attacked.attackedPlayerIds = ev.eventTargetPlayers;
+                    hasAttacked = true;
+                }
+                if (offeredSpec.event == rules::TriggerSpec::Event::Attacks ||
+                    offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclared ||
+                    offeredSpec.event == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
+                    if (ev.defendingPlayer >= 0) {
+                        const bool isBattle = ev.defendingCardId >= 0 && !ev.defendingIsPlaneswalker;
+                        attacked.attackedKnown = !isBattle;
+                        attacked.attackedIsPlaneswalker = ev.defendingIsPlaneswalker;
+                        attacked.attackedIsBattle = isBattle;
+                        attacked.attackedYours = ev.defendingPlayer == caster->getPlayerId();
+                        if (!isBattle && !ev.defendingIsPlaneswalker) {
+                            if (!attacked.attackedPlayerIds.contains(ev.defendingPlayer)) {
+                                attacked.attackedPlayerIds.append(ev.defendingPlayer);
+                            }
+                            const auto *defender = qobject_cast<const Server_Player *>(
+                                game->getPlayers().value(ev.defendingPlayer, nullptr));
+                            if (defender) {
+                                bool most = true;
+                                for (const Server_AbstractPlayer *abstract : game->getPlayers()) {
+                                    const auto *other = qobject_cast<const Server_Player *>(abstract);
+                                    if (!other || other == defender || other->getConceded()) {
+                                        continue;
+                                    }
+                                    most = most && other->getLifeTotal() <= defender->getLifeTotal();
+                                }
+                                attacked.attackedHasMostLife = most;
+                            }
+                        }
+                        hasAttacked = true;
+                    }
+                }
+                const rules::Match gate = serverrules::phaseGateHolds(game, library, offeredSpec, face, caster,
+                                                                      card->getOfferedTriggerSource(), triggeredCard,
+                                                                      hasAttacked ? &attacked : nullptr, departed);
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
                 }
@@ -14965,12 +15023,30 @@ QString runResolveSegment(SegmentContext &seg,
                         .arg(api.toLower());
                 }
             }
+            rules::ScriptAbility probe = link;
+            probe.params.clear();
+            probe.params.append({QStringLiteral("ConditionCheckSVar"), gate->check});
+            probe.params.append({QStringLiteral("ConditionSVarCompare"), gate->compare});
             if (!gate->reader) {
-                rules::ScriptAbility probe = link;
-                probe.params.clear();
-                probe.params.append({QStringLiteral("ConditionCheckSVar"), gate->check});
-                probe.params.append({QStringLiteral("ConditionSVarCompare"), gate->compare});
                 gate->reader = guardedeffect::checkSvarReader(probe, handlerContext);
+            }
+            if (gate->precomputed) {
+                if (!gate->cached) {
+                    int left = 0;
+                    if (!guardedeffect::conditionAmount(probe, handlerContext, &left)) {
+                        return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                    }
+                    const std::optional<bool> holds = guardedeffect::svarGateResult(probe, left, handlerContext);
+                    if (!holds) {
+                        return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                    }
+                    gate->cached = *holds ? guardedeffect::Verdict::Run : guardedeffect::Verdict::Skip;
+                }
+                // Only the arm the Branch chose is planned: the other one asks nothing and builds no steps.
+                if (((*gate->cached == guardedeffect::Verdict::Run) != tagIt->trueArm)) {
+                    ++supportedEffects;
+                    continue;
+                }
             }
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
@@ -17293,8 +17369,14 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
     } activeResolveRecordScope(game, &record);
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
     if (!seg.isResume) {
+        Server_Player *stackOwner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+        if (!stackOwner) {
+            stackOwner = caster;
+        }
         record.casterPlayerId = caster->getPlayerId();
+        record.stackOwnerPlayerId = stackOwner->getPlayerId();
         record.spellCardId = card->getId();
         record.spellName = card->getName(); // #2088: the real name, hidden per viewer by spellNameHidden
         record.spellNameHidden = card->getFaceDown();
@@ -17303,9 +17385,10 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellWasToken = card->getDestroyOnZoneChange();
         record.spellPlaced = spellPlaced;
         record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
-        record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+        record.globalStackIndex = game->globalStackIndexOf(stackOwner->getPlayerId(), card->getId());
         record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
-        record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
+        record.spellSnapshot =
+            snapshotCard(card, stackOwner->getPlayerId(), stackOwner->getPlayerId(), ZoneNames::GRAVE, 0);
         // Restore the pre-resolve state on undo (keeps what the payment recorded, clears a resolve-time answer).
         record.spellSnapshot.rules.bargained = seg.bargainedBefore;
         record.spellSnapshot.rules.teamwork = seg.teamworkBefore;
@@ -17923,19 +18006,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 factsTogether.reset();
                 if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
-                    // TOKEN-BLOCKING: each new token blocks the named attacker; the block triggers are offered after.
+                    // TOKEN-BLOCKING: each new token blocks the named attacker; the block reaches its whole band and
+                    // the block triggers are offered after.
                     CombatState &combatState = game->getCombat();
-                    const CombatAttack *attack =
-                        combatState.findAttack(step.blockAttackerPlayerId, step.blockAttackerCardId);
-                    bool becomesBlocked = attack && !attack->blocked;
                     QList<combat::BlockChange> changes;
                     for (int tokenId : undoStep.createdTokenIds) {
-                        if (combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
-                                                   owner->getPlayerId(), tokenId, true)) {
-                            changes.append({step.blockAttackerPlayerId, step.blockAttackerCardId, owner->getPlayerId(),
-                                            tokenId, becomesBlocked});
-                            becomesBlocked = false;
-                        }
+                        combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
+                                               owner->getPlayerId(), tokenId, true, &changes);
                     }
                     if (!changes.isEmpty()) {
                         combat::sendChanged(game, ges);
@@ -18348,15 +18425,16 @@ QString resumeSegment(Server_Game *game,
     const rules::CardScriptLibrary *libraryPtr = game && game->getRoom() && game->getRoom()->getServer()
                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
                                                      : nullptr;
-    Server_Player *caster = findLivePlayer(game, pending.casterId);
-    if (!libraryPtr || !caster) {
+    Server_Player *stackOwner = findLivePlayer(game, pending.casterId);
+    if (!libraryPtr || !stackOwner) {
         return QStringLiteral("the caster has left the game");
     }
-    Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK, nullptr);
+    Server_CardZone *stack = stackOwner->getZones().value(ZoneNames::STACK, nullptr);
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
     if (!card) {
         return QStringLiteral("the spell is no longer on the stack");
     }
+    Server_Player *caster = serverrules::offerAbilityController(game, card, stackOwner);
     const PauseResumeState &st = *paused.resume;
     const QList<Server_Player *> players = livePlayers(game);
     Server_Card *sourcePermanent =
@@ -19802,7 +19880,12 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (!caster) {
         return QStringLiteral("the caster is no longer in the game");
     }
-    Server_CardZone *casterStack = caster->getZones().value(ZoneNames::STACK);
+    Server_Player *stackOwner =
+        findLivePlayer(game, record.stackOwnerPlayerId >= 0 ? record.stackOwnerPlayerId : record.casterPlayerId);
+    if (!stackOwner) {
+        return QStringLiteral("the owner of the stack entry is no longer in the game");
+    }
+    Server_CardZone *casterStack = stackOwner->getZones().value(ZoneNames::STACK);
     // Where the spell went: the graveyard, or the zone a replacement sent it to.
     Server_Player *spellOwner =
         record.spellOwnerPlayerId < 0 ? caster : findLivePlayer(game, record.spellOwnerPlayerId);
@@ -20058,14 +20141,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         // G1a: the group's token stayed on the stack; the member this resolve took goes back in front of the others.
         Server_Card *group = casterStack->getCard(record.spellCardId);
         group->restoreOfferedMember(record.groupMember);
-        effectsupport::refreshOfferGroupText(caster, group, ges);
+        effectsupport::refreshOfferGroupText(stackOwner, group, ges);
         spellBack = group;
     } else if (record.spellGroupAdvanced || record.spellWasToken) {
-        Server_Card *restoredSpell = recreateToken(caster, ZoneNames::STACK, record.spellSnapshot, ges);
-        restoreCardState(caster, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
+        Server_Card *restoredSpell = recreateToken(stackOwner, ZoneNames::STACK, record.spellSnapshot, ges);
+        restoreCardState(stackOwner, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
         spellBack = restoredSpell;
         if (restoredSpell != nullptr) {
-            game->setStackSlot(caster->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
+            game->setStackSlot(stackOwner->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
         }
     } else {
         CardToMove spellReturn;
@@ -20074,15 +20157,15 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
         Server_Card *returning = casterGrave->getCard(spellNowAt);
         {
-            const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
-            const Server_AbstractPlayer::RestoringSpell restoring(caster); // G6: an undo is not a second cast
-            mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
+            const Server_AbstractPlayer::CrossOwnerMoves cross(stackOwner);
+            const Server_AbstractPlayer::RestoringSpell restoring(stackOwner); // G6: an undo is not a second cast
+            mutators::moveCard(stackOwner, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         }
         // Coming back from another player's zone gives the card a new id.
         const int backId = returning ? returning->getId() : record.spellCardId;
-        restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(backId), record.spellSnapshot, ges);
+        restoreCardState(stackOwner, ZoneNames::STACK, casterStack->getCard(backId), record.spellSnapshot, ges);
         spellBack = casterStack->getCard(backId);
-        game->setStackSlot(caster->getPlayerId(), backId, record.globalStackIndex);
+        game->setStackSlot(stackOwner->getPlayerId(), backId, record.globalStackIndex);
     }
 
     QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone
@@ -20447,7 +20530,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     // forgets what it was cast with (X, kicker, modes, mana spent). Put the rules state from the resolve's start back.
     if (record.spellPlaced && !record.noSpell && !spellBack) {
         Server_Card *takenBack = casterStack->getCard(record.spellCardId);
-        restoreCardState(caster, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
+        restoreCardState(stackOwner, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
         if (takenBack) {
             game->restampStackBuffs(takenBack);
         }
@@ -20465,7 +20548,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
             // Back to whoever drew it: another player's pointer must not come back as one of the caster's targets.
             Server_Player *drawer =
-                arrowSnap.startPlayerId >= 0 ? findLivePlayer(game, arrowSnap.startPlayerId) : caster;
+                arrowSnap.startPlayerId >= 0 ? findLivePlayer(game, arrowSnap.startPlayerId) : stackOwner;
             redrawArrow(spellBack, drawer, arrowSnap);
         }
     }

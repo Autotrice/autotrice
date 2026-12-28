@@ -176,7 +176,11 @@ public:
             }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
-                copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
+                // The whole record, every Triggered* field; the copy is controlled by the player who copied it,
+                // not by the original trigger's controller.
+                TriggerEventRecord event = original->getOfferedEvent();
+                event.abilityController = caster->getPlayerId();
+                copy->setOfferedEvent(event);
                 if (original->hasSpawnerEvent()) {
                     copy->setSpawnerEvent(original->getSpawnerEvent()); // and what its `Spawner>` subjects read
                 }
