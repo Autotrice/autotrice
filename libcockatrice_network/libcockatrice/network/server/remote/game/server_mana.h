@@ -563,8 +563,10 @@ struct CostPayRequest
     bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
     /// An older client set alt_cost explicitly to false: that names the normal cost when it is possible.
     bool hasAltCostFlag = false;
-    /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent and more
-    /// than one option is possible the payment is refused; when exactly one is possible it is used.
+    /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
+    /// normal cost is used when possible (in hand/command or through a plain permission); outside hand/command a free
+    /// or alternative-mana permission wins over it, and a sole permission or graveyard keyword is used otherwise.
+    /// Alternative costs are never guessed: an unresolved choice among several options is refused.
     bool hasCastOption = false;
     QString castOption;
     /// ALT-COST-PICK: what the payer picked for the alternative cost's card or opponent part: card ids (hand cards or

@@ -61,8 +61,10 @@ message Command_PayCost {
     // CAST-OPTION: the cast option chosen for this cast, by the key a card's cast-option list gave it
     // (Response_CardSupport.alt_costs[].option: "normal", "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...",
     // "cleave").
-    // The server prices only that option and stores it on the spell. Absent: the normal cost when it is possible, else
-    // the sole possible option; several possible options without a normal cost are refused ("choose how to cast it, or
-    // pay it by hand"). `alt_cost` remains a shorthand for the sole alternative cost when there is exactly one.
+    // The server prices only that option and stores it on the spell. Absent or empty: the normal cost when it is
+    // possible (in hand/command, or through a plain play permission); outside hand/command a free or alternative-mana
+    // permission wins over it, and otherwise a sole permission or graveyard keyword is used. Alternative costs are
+    // never guessed; only an unresolved choice between several options is refused ("choose how to cast it, or pay it
+    // by hand"). `alt_cost` remains a shorthand for the sole alternative cost when there is exactly one.
     optional string cast_option = 14;
 }

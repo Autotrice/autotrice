@@ -6584,9 +6584,10 @@ QList<CastOption> castOptionsFor(Server_Game *game,
         normal.leaveReason = QStringLiteral("permission");
     }
     // Outside hand/command, the normal cost is possible with a plain permission (or as the fallback when no other
-    // option is possible). A free or cheaper permission takes precedence there, as it did on develop.
-    const bool includeNormal = !onBackFace && (normalZone || (plainPermission && !richPermission) ||
-                                               (from == QLatin1String(ZoneNames::DECK) && !richPermission) ||
+    // option is possible). A free or cheaper permission takes precedence there, as on develop. A card put on the
+    // stack from the library by hand without a richer permission keeps pricing its normal cost as before.
+    const bool deckWithoutRichPermission = from == QLatin1String(ZoneNames::DECK) && !richPermission;
+    const bool includeNormal = !onBackFace && (normalZone || plainPermission || deckWithoutRichPermission ||
                                                !nonKeywordOption || !anyAvailableNonNormal);
     if (includeNormal) {
         options.prepend(normal);
@@ -6832,58 +6833,40 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
 
     // CAST-OPTION: the one record of how the spell is being cast. The request names its option (or the legacy
-    // alt_cost flag stands for the sole alternative cost); with no option named and more than one possible the
-    // payment is refused instead of guessed, and with exactly one possible that one is used.
+    // alt_cost flag stands for the sole alternative cost). With nothing named, the normal cost is used when it is
+    // possible (in hand/command, or through a plain permission); outside hand/command a free or alternative-mana
+    // permission wins over that plain permission, and otherwise a sole possible option is used. Only an unresolved
+    // choice between several options is refused.
     std::optional<serverrules::CastOption> selectedOption;
     std::optional<rules::AlternativeCostStatic> forcedAlt;
     bool altSelected = request.altCost;
-    if (library && !request.hasCost && !spell->isOfferedAbility() && !spell->isOfferedTrigger() &&
-        !spell->getFaceDown()) {
+    const bool castOptionsApply = library && !request.hasCost && !spell->isOfferedAbility() &&
+                                  !spell->isOfferedTrigger() && !spell->getFaceDown();
+    if (castOptionsApply) {
         const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, *library, player, spell);
-        if (options.isEmpty() && request.hasCastOption) {
-            return refusedPayment(result, QStringLiteral("cast options are not automated here: pay it by hand"));
-        }
-        if (!options.isEmpty()) {
-            if (request.hasCastOption) {
-                auto it = std::find_if(options.cbegin(), options.cend(),
-                                       [&](const serverrules::CastOption &o) { return o.key == request.castOption; });
-                if (it == options.cend()) {
-                    return refusedPayment(
-                        result, QStringLiteral("choose how to cast it, or pay it by hand: %1 is not an option "
-                                               "here")
-                                    .arg(request.castOption));
-                }
-                selectedOption = *it;
-                if (!selectedOption->automated) {
-                    return refusedPayment(result, selectedOption->reason.isEmpty()
-                                                      ? QStringLiteral("that cast option is not automated: pay by "
-                                                                       "hand")
-                                                      : selectedOption->reason);
-                }
-                if (!selectedOption->available) {
-                    return refusedPayment(result, selectedOption->reason.isEmpty()
-                                                      ? QStringLiteral("that cast option is not possible now: pay by "
-                                                                       "hand")
-                                                      : selectedOption->reason);
-                }
-                altSelected = selectedOption->kind == serverrules::CastOptionKind::Alternative ||
-                              selectedOption->kind == serverrules::CastOptionKind::GrantedAlternative;
-                if (altSelected) {
-                    forcedAlt = selectedOption->alt;
-                } else if (selectedOption->kind == serverrules::CastOptionKind::Permission &&
-                           !selectedOption->castMode.isEmpty() && !selectedOption->free &&
-                           selectedOption->altMana.isEmpty()) {
-                    // A permission for one cast mode (ValidSA$ Spell.Blitz, ...) prices that mode's alternative cost.
-                    for (const serverrules::CastOption &other : options) {
-                        if (other.kind == serverrules::CastOptionKind::Alternative &&
-                            other.alt.isCastMode(selectedOption->castMode)) {
-                            forcedAlt = other.alt;
-                            altSelected = true;
-                            break;
-                        }
-                    }
-                }
-            } else if (request.altCost) {
+        if (request.hasCastOption) {
+            auto it = std::find_if(options.cbegin(), options.cend(),
+                                   [&](const serverrules::CastOption &o) { return o.key == request.castOption; });
+            if (it == options.cend()) {
+                return refusedPayment(result,
+                                      QStringLiteral("choose how to cast it, or pay it by hand: %1 is not an option "
+                                                     "here")
+                                          .arg(request.castOption));
+            }
+            selectedOption = *it;
+            if (!selectedOption->automated) {
+                return refusedPayment(result, selectedOption->reason.isEmpty()
+                                                  ? QStringLiteral("that cast option is not automated: pay by hand")
+                                                  : selectedOption->reason);
+            }
+            if (!selectedOption->available) {
+                return refusedPayment(result,
+                                      selectedOption->reason.isEmpty()
+                                          ? QStringLiteral("that cast option is not possible now: pay by hand")
+                                          : selectedOption->reason);
+            }
+        } else if (!options.isEmpty()) {
+            if (request.altCost) {
                 QList<serverrules::CastOption> altCandidates;
                 for (const serverrules::CastOption &o : options) {
                     if ((o.kind == serverrules::CastOptionKind::Alternative ||
@@ -6916,44 +6899,88 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 altSelected = false;
             } else {
-                // A request that names no option still means the normal cost when it is possible. Only a cast from a
-                // zone where normal is not an option needs a named choice.
-                bool pickedNormal = false;
+                const auto possibleOption = [](const serverrules::CastOption &o) { return o.automated && o.available; };
+                QList<serverrules::CastOption> possible;
                 for (const serverrules::CastOption &o : options) {
-                    if (o.kind == serverrules::CastOptionKind::Normal && o.automated && o.available) {
-                        selectedOption = o;
-                        pickedNormal = true;
-                        break;
+                    // Printed and granted alternative costs are never guessed: the player must name them (or use
+                    // `alt_cost`), otherwise the normal cost is priced when it is possible.
+                    if (possibleOption(o) && o.kind != serverrules::CastOptionKind::Alternative &&
+                        o.kind != serverrules::CastOptionKind::GrantedAlternative) {
+                        possible.append(o);
                     }
                 }
-                if (!pickedNormal) {
-                    QList<serverrules::CastOption> possible;
-                    for (const serverrules::CastOption &o : options) {
-                        if (o.automated && o.available && o.kind != serverrules::CastOptionKind::Alternative &&
-                            o.kind != serverrules::CastOptionKind::GrantedAlternative) {
-                            possible.append(o);
+                const auto pickOption = [&](bool (*wanted)(const serverrules::CastOption &))
+                    -> std::optional<serverrules::CastOption> {
+                    for (const serverrules::CastOption &o : possible) {
+                        if (wanted(o)) {
+                            return o;
                         }
                     }
-                    if (possible.size() == 1) {
+                    return std::nullopt;
+                };
+                const auto isNormal = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::Normal;
+                };
+                const auto isFreePermission = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::Permission && o.free;
+                };
+                const auto isAltPermission = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::Permission && !o.free &&
+                           (!o.altMana.isEmpty() || !o.castMode.isEmpty());
+                };
+                const auto isGraveyardKeyword = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::GraveyardKeyword;
+                };
+                QString from = spell->getCastFromZone();
+                if (from.isEmpty() && spell->getZone()) {
+                    from = spell->getZone()->getName();
+                }
+                if (from == QLatin1String(ZoneNames::STACK)) {
+                    from = QLatin1String(ZoneNames::HAND);
+                }
+                const bool normalZone = from == QLatin1String(ZoneNames::HAND) ||
+                                        from == QLatin1String(ZoneNames::COMMAND) || from.isEmpty();
+                if (normalZone) {
+                    // A hard cast keeps the normal cost when nothing is named (Evoke, Overload, Cleave, ...).
+                    selectedOption = pickOption(isNormal);
+                    if (!selectedOption && possible.size() == 1) {
                         selectedOption = possible.first();
-                    } else if (possible.size() > 1) {
-                        // Old clients name no option: keep the old default among non-normal choices, but never guess
-                        // between two costs of the same kind (the client has to choose one).
-                        QList<serverrules::CastOption> graveCosts;
-                        QList<serverrules::CastOption> freePermissions;
-                        for (const serverrules::CastOption &o : possible) {
-                            if (o.kind == serverrules::CastOptionKind::GraveyardKeyword) {
-                                graveCosts.append(o);
-                            } else if (o.kind == serverrules::CastOptionKind::Permission && o.free) {
-                                freePermissions.append(o);
+                    } else if (!selectedOption && possible.size() > 1) {
+                        return refusedPayment(result, QStringLiteral("choose how to cast it, or pay it by hand"));
+                    }
+                } else {
+                    // Outside hand/command a free or alternative-mana permission wins over the plain permission's
+                    // normal cost, as on develop. A graveyard keyword cost takes precedence over a permission's
+                    // alternative mana cost.
+                    selectedOption = pickOption(isFreePermission);
+                    if (!selectedOption) {
+                        const bool altPermission = pickOption(isAltPermission).has_value();
+                        if (!altPermission) {
+                            selectedOption = pickOption(isNormal);
+                        }
+                        if (!selectedOption && altPermission) {
+                            int keywords = 0;
+                            for (const serverrules::CastOption &o : possible) {
+                                if (isGraveyardKeyword(o)) {
+                                    ++keywords;
+                                }
+                            }
+                            if (keywords == 1) {
+                                selectedOption = pickOption(isGraveyardKeyword);
+                            } else if (keywords > 1) {
+                                return refusedPayment(result,
+                                                      QStringLiteral("choose how to cast it, or pay it by hand"));
+                            } else {
+                                selectedOption = pickOption(isAltPermission);
                             }
                         }
-                        if (graveCosts.size() == 1) {
-                            selectedOption = graveCosts.first();
-                        } else if (graveCosts.isEmpty() && freePermissions.size() == 1) {
-                            selectedOption = freePermissions.first();
-                        } else {
-                            return refusedPayment(result, QStringLiteral("choose how to cast it, or pay it by hand"));
+                        if (!selectedOption) {
+                            if (possible.size() == 1) {
+                                selectedOption = possible.first();
+                            } else if (possible.size() > 1) {
+                                return refusedPayment(result,
+                                                      QStringLiteral("choose how to cast it, or pay it by hand"));
+                            }
                         }
                     }
                 }
@@ -6965,28 +6992,32 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     fallbackNormal.key = QStringLiteral("normal");
                     selectedOption = fallbackNormal;
                 }
-                if (selectedOption) {
-                    altSelected = selectedOption->kind == serverrules::CastOptionKind::Alternative ||
-                                  selectedOption->kind == serverrules::CastOptionKind::GrantedAlternative;
-                    if (altSelected) {
-                        forcedAlt = selectedOption->alt;
-                    } else if (selectedOption->kind == serverrules::CastOptionKind::Permission &&
-                               !selectedOption->castMode.isEmpty() && !selectedOption->free &&
-                               selectedOption->altMana.isEmpty()) {
-                        for (const serverrules::CastOption &other : options) {
-                            if (other.kind == serverrules::CastOptionKind::Alternative &&
-                                other.alt.isCastMode(selectedOption->castMode)) {
-                                forcedAlt = other.alt;
-                                altSelected = true;
-                                break;
-                            }
-                        }
+            }
+        }
+        if (selectedOption) {
+            altSelected = selectedOption->kind == serverrules::CastOptionKind::Alternative ||
+                          selectedOption->kind == serverrules::CastOptionKind::GrantedAlternative;
+            if (altSelected) {
+                forcedAlt = selectedOption->alt;
+            } else if (selectedOption->kind == serverrules::CastOptionKind::Permission &&
+                       !selectedOption->castMode.isEmpty() && !selectedOption->free &&
+                       selectedOption->altMana.isEmpty()) {
+                // A permission for one cast mode (ValidSA$ Spell.Blitz, ...) prices that mode's alternative cost.
+                for (const serverrules::CastOption &other : options) {
+                    if (other.kind == serverrules::CastOptionKind::Alternative &&
+                        other.alt.isCastMode(selectedOption->castMode)) {
+                        forcedAlt = other.alt;
+                        altSelected = true;
+                        break;
                     }
-                } else {
-                    altSelected = false;
                 }
             }
         }
+    } else if (request.hasCastOption) {
+        // A named option cannot apply when the card has no option list (automation off, face down, an ability).
+        return refusedPayment(result,
+                              QStringLiteral("choose how to cast it, or pay it by hand: %1 is not an option here")
+                                  .arg(request.castOption));
     }
     if (selectedOption) {
         result.castOption = selectedOption->key;

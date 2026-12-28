@@ -12,6 +12,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_cast_options.h"
 #include "game/server_counter.h"
+#include "game/server_mana.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
@@ -173,6 +174,25 @@ const char *kScripts[][2] = {
                "You | LifeAmount$ 2\n"},
     {"ownaltbear", "Name:Test Own Alt Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\nS:Mode$ AlternativeCost | "
                    "ValidSA$ Spell.Self | EffectZone$ All | Cost$ G\n"},
+    // CAST-OPTION permissions from the graveyard/exile: a plain MayPlay, a free cast and a {2} cast (Dauthi
+    // Voidwalker, Omniscience, airbend-style grants).
+    {"voidwalker",
+     "Name:Test Voidwalker\nManaCost:1 B\nTypes:Creature Spirit\nPT:2/2\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayWithoutManaCost$ True | "
+     "EffectZone$ Battlefield | AffectedZone$ Exile\n"},
+    {"freecaster",
+     "Name:Test Free Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayWithoutManaCost$ True | "
+     "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
+    {"twocaster",
+     "Name:Test Two Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ 2 | "
+     "EffectZone$ Battlefield | AffectedZone$ Exile\n"},
+    {"plainexilecaster",
+     "Name:Test Plain Exile Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | EffectZone$ Battlefield | "
+     "AffectedZone$ Exile\n"},
+    {"bigbeast", "Name:Test Big Beast\nManaCost:4 G G\nTypes:Creature Beast\nPT:6/6\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -205,7 +225,9 @@ std::string makeDeck()
                              "Skyshroud Cutter",    "Test Storm",       "Test Once",
                              "Test Once",           "Test Breach",      "Test Will",
                              "Test Omni",           "Test Flash Spell", "Test Shoulder",
-                             "Test Beamer",         "Test Own Alt Bear"}) {
+                             "Test Beamer",         "Test Own Alt Bear", "Test Voidwalker",
+                             "Test Free Caster",    "Test Two Caster",  "Test Plain Exile Caster",
+                             "Test Big Beast"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1284,6 +1306,8 @@ TEST_F(AltCostTest, AutomationOffRefuses)
     CAST(spell, "Test Life", p);
     GameEventStorage ges;
     EXPECT_EQ(pay(p, spell, ges, Pay{.alt = true}).code, Response::RespFunctionNotAllowed);
+    EXPECT_EQ(pay(p, spell, ges, Pay{.castOption = QStringLiteral("normal")}).code,
+              Response::RespFunctionNotAllowed);
 }
 
 QList<Event_GameLogNotice> altNotices(const GameEventStorage &ges)
@@ -2065,6 +2089,115 @@ TEST_F(AltCostTest, FistStyleGrantedCostBesideTheSpellsOwnAltAreBothOfferedAndPi
     ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
     EXPECT_TRUE(paid.response.paid());
     EXPECT_EQ(paid.response.cast_option(), "granted-alt:0");
+}
+
+TEST_F(AltCostTest, FreePermissionFromExileIsChosenWithoutACastOption)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Voidwalker");
+    Server_Card *card = put(p, "Test Big Beast", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    const QStringList keys = optionKeys(options);
+    const QString freeKey = optionKey(options, [](const serverrules::CastOption &o) { return o.free; });
+    ASSERT_FALSE(freeKey.isEmpty()) << keys.join(',').toStdString();
+    EXPECT_FALSE(keys.contains(QStringLiteral("normal")))
+        << "a free permission is the only possible option: " << keys.join(',').toStdString();
+
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.preview = true});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    EXPECT_EQ(paid.response.cost(), "0") << "no cast_option cast through the free permission";
+    EXPECT_EQ(paid.response.cast_option(), freeKey.toStdString());
+    EXPECT_FALSE(paid.response.alt_cost_paid());
+    EXPECT_TRUE(paid.hasIssueContaining("without paying its mana cost"));
+}
+
+TEST_F(AltCostTest, FreePermissionBeatsAPlainPermissionWithoutACastOption)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Will");
+    put(p, "Test Free Caster");
+    Server_Card *card = put(p, "Test Blue Card", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    const QStringList keys = optionKeys(options);
+    const QString freeKey = optionKey(options, [](const serverrules::CastOption &o) { return o.free; });
+    ASSERT_FALSE(freeKey.isEmpty()) << keys.join(',').toStdString();
+    EXPECT_TRUE(keys.contains(QStringLiteral("normal")))
+        << "the plain permission still offers the normal cost: " << keys.join(',').toStdString();
+
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.preview = true});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    EXPECT_EQ(paid.response.cost(), "0") << "the free permission wins when nothing is named, as on develop";
+    EXPECT_EQ(paid.response.cast_option(), freeKey.toStdString());
+
+    GameEventStorage normalGes;
+    Paid normal = pay(p, spell, normalGes, Pay{.preview = true, .castOption = QStringLiteral("normal")});
+    ASSERT_EQ(normal.code, Response::RespOk) << normal.response.DebugString();
+    EXPECT_EQ(normal.response.cost(), "U");
+    EXPECT_EQ(normal.response.cast_option(), "normal");
+}
+
+TEST_F(AltCostTest, CheaperAltManaPermissionIsChargedWithoutACastOption)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Two Caster");
+    Server_Card *card = put(p, "Test Big Beast", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    QString altKey = optionKey(options, [](const serverrules::CastOption &o) {
+        return o.kind == serverrules::CastOptionKind::Permission && !o.altMana.isEmpty();
+    });
+    ASSERT_FALSE(altKey.isEmpty()) << optionKeys(options).join(',').toStdString();
+    EXPECT_FALSE(optionKeys(options).contains(QStringLiteral("normal")))
+        << "the {2} permission is the only possible option";
+
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.preview = true});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    EXPECT_EQ(paid.response.cost(), "2") << "no cast_option cast through the {2} permission";
+    EXPECT_EQ(paid.response.cast_option(), altKey.toStdString());
+    EXPECT_TRUE(paid.hasIssueContaining("cast for the alternative mana cost 2"));
+
+    // Beside a plain permission the cheaper {2} permission still wins when nothing is named.
+    put(p, "Test Plain Exile Caster");
+    options = serverrules::castOptionsFor(game, server.library, p, spell);
+    EXPECT_TRUE(optionKeys(options).contains(QStringLiteral("normal"))) << optionKeys(options).join(',').toStdString();
+    GameEventStorage bothGes;
+    Paid cheaper = pay(p, spell, bothGes, Pay{.preview = true});
+    ASSERT_EQ(cheaper.code, Response::RespOk) << cheaper.response.DebugString();
+    EXPECT_EQ(cheaper.response.cost(), "2");
+    EXPECT_EQ(cheaper.response.cast_option(), altKey.toStdString());
+}
+
+TEST_F(AltCostTest, AutomationOffRefusesANamedCastOption)
+{
+    startGame(false, false);
+    Server_Player *p = players[0];
+    CAST(spell, "Test Bear", p);
+    CostPayRequest request;
+    request.hasCastOption = true;
+    request.castOption = QStringLiteral("normal");
+    GameEventStorage ges;
+    const CostPayResult result = CostPayer(game, p, &server.library).pay(spell, request, {}, &ges);
+    EXPECT_EQ(result.outcome, CostPayResult::Refused)
+        << "a named cast_option is refused when automation off leaves no option list";
+    EXPECT_NE(result.reason.indexOf(QStringLiteral("is not an option here")), -1) << result.reason.toStdString();
+    EXPECT_EQ(result.castOption, QString());
 }
 
 } // namespace
