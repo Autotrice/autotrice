@@ -10098,6 +10098,24 @@ void Server_Game::setStackSlot(int playerId, int cardId, int index)
     rules->stackDirty = true;
 }
 
+void Server_Game::renameStackCard(int playerId, int oldCardId, int newCardId)
+{
+    if (oldCardId == newCardId) {
+        return;
+    }
+    const StackRef oldRef{playerId, oldCardId};
+    const int index = int(rules->stackOrder.indexOf(oldRef));
+    if (index < 0) {
+        return;
+    }
+    const StackRef newRef{playerId, newCardId};
+    rules->stackOrder[index] = newRef;
+    if (rules->hasLastRemovedStack && rules->lastRemovedStack == oldRef) {
+        rules->lastRemovedStack = newRef;
+    }
+    rules->stackDirty = true;
+}
+
 int Server_Game::globalStackIndexOf(int playerId, int cardId) const
 {
     return int(rules->stackOrder.indexOf(StackRef{playerId, cardId}));

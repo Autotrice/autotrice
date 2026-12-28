@@ -890,6 +890,8 @@ public:
     void stackPurgePlayer(int playerId);
     /// Moves an existing entry to index (clamped); no effect if the card is not on a stack or index < 0.
     void setStackSlot(int playerId, int cardId, int index);
+    /// Renames an entry in place when an undo gives a card back its old id after it returned to the stack.
+    void renameStackCard(int playerId, int oldCardId, int newCardId);
     /// Slot of a card in the global order, bottom to top, or -1.
     int globalStackIndexOf(int playerId, int cardId) const;
     const QList<StackRef> &getStackOrder() const;
