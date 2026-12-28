@@ -557,8 +557,9 @@ public:
                     const ManaTapResult checked = tapper.checkAny(card, {});
                     if (checked.status == ManaTapResult::NeedsChoice ||
                         (checked.unsupported && checked.status != ManaTapResult::Done)) {
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:activate"), card->getName(), {},
-                                          QStringLiteral("ActivateAbility"), checked.reason, QStringLiteral("mana"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:activate"), card->getName(), {},
+                                               QStringLiteral("ActivateAbility"), checked.reason,
+                                               QStringLiteral("mana"));
                         return QStringLiteral("%1 needs a choice of mana; activate the mana abilities by hand")
                             .arg(card->getName());
                     }
@@ -695,8 +696,8 @@ public:
                 manareplace::producingReplacer(ctx.game, *ctx.library, ctx.sourcePermanent, ctx.caster,
                                                deferredAmount ? std::nullopt : std::optional<int>(amount));
             if (!replacer.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:mana"), ctx.sourcePermanent->getName(), {},
-                                  QStringLiteral("Mana"), QStringLiteral("ProduceMana"), QStringLiteral("mana"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:mana"), ctx.sourcePermanent->getName(), {},
+                                       QStringLiteral("Mana"), QStringLiteral("ProduceMana"), QStringLiteral("mana"));
                 return QStringLiteral("%1 may change the mana this makes; add it by hand").arg(replacer);
             }
         }

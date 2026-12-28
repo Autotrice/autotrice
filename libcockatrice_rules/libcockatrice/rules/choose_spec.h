@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_CHOOSE_SPEC_H
 
 #include "card_script.h"
+#include "player_spec.h"
 
 #include <QHash>
 #include <QStringList>
@@ -303,15 +304,22 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
 /**
  * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
  * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads, or one of the
- * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Other
- * `ETBReplacement:Other` lines (a player, a number, a card) are not this spec's: @ref present stays false for them.
+ * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Every
+ * `ETBReplacement:Other` line that needs a player's decision is an enter choice, whatever its link (`Attach |
+ * Choices$`, `Optional$ True`, ...), so @ref present is true even when the server cannot ask it (@ref unsupported then
+ * says why). Lines that decide nothing (counters, prepared, dice, ...) are different enter replacements: @ref present
+ * stays false for them.
  */
 struct EtbChooseSpec
 {
-    bool present = false; ///< the line is an enters-choose replacement of ChooseType / ChooseColor / NameCard
+    bool present = false; ///< a player decides something as the permanent enters, whether or not the server can ask it
     QString svar;
     ScriptAbility link;      ///< the SVar's ability
     QStringList unsupported; ///< `etbchoose:<why>`; empty when the server can do it
+    /// The line is for some entries only (`:Mandatory::Card.Self+escaped`): what this card must match. Such a line is
+    /// never asked, and refused only when the card may match. Empty: every entry.
+    QString gate;
+    QString description; ///< the card's text of the choice ("As CARDNAME enters, ..."); set by @ref parse
     /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
@@ -321,7 +329,7 @@ struct EtbChooseSpec
     /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
     {
-        return !branchSvars.isEmpty() && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Opponent");
+        return !branchSvars.isEmpty() && PlayerSpec::parse(link.param(QStringLiteral("Defined"))).isOpponentsOnly();
     }
     /// `DB$ ChoosePlayer | Defined$ You | Choices$ Player[.Opponent]`: the controller picks a player and the permanent
     /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.
@@ -329,7 +337,7 @@ struct EtbChooseSpec
     bool opponentsOnly = false;
     /// `DB$ ChooseNumber | Defined$ You`: the controller names a number as the permanent enters and it keeps it
     /// (`Count$ChosenNumber`, `cmcEQChosen`); @ref number holds the bounds, @ref secretNumber means it is not
-    /// published (`KeepSecret$ True`). Only a fully readable line is present: any other stays an unknown keyword.
+    /// published (`KeepSecret$ True`). @ref unsupported says why a form the enter paths cannot ask stays manual.
     bool numberChoice = false;
     bool secretNumber = false;
     ChooseNumberSpec number;
@@ -357,6 +365,9 @@ struct EtbChooseSpec
     {
         return present && unsupported.isEmpty();
     }
+    /// What a refusal tells the player: the card's text of the choice for @p cardName, then @p why, or
+    /// @ref unsupported when that is empty.
+    [[nodiscard]] QString refusalReason(const QString &cardName, const QString &why = {}) const;
     /// One `K:` line of @p face (without the `K:`).
     static EtbChooseSpec parseLine(const QString &line, const CardFace &face);
     /// The face's enters-choose line; a second one is reported as unsupported.

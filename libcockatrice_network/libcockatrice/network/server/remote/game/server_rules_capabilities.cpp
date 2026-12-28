@@ -5,9 +5,11 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_options.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_player.h"
 
 #include <QSet>
 #include <QStringList>
@@ -240,15 +242,35 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
         text.replace(QLatin1String("CARDNAME"), face.name);
         text.replace(QLatin1String("NICKNAME"), face.name);
         Response_CardSupport::AltCost *entry = out.add_alt_costs();
-        entry->set_index(index++);
+        const quint32 at = index++;
+        entry->set_index(at);
         entry->set_text(text.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_automated(alt.isSupported());
+        entry->set_option(QStringLiteral("alt:%1").arg(at).toStdString());
+        entry->set_kind("alternative");
         if (!alt.isSupported()) {
             const QString reason = QStringLiteral("an alternative cost the server cannot read (%1)")
                                        .arg(alt.reasons.join(QStringLiteral(", ")));
             entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
         }
+    }
+    const int cleaveIndex = rules::spellAbilityIndexForCast(face, true);
+    if (cleaveIndex >= 0) {
+        const rules::ScriptAbility &cleaveLine = face.abilities[cleaveIndex];
+        const QString cost = cleaveLine.param(QStringLiteral("Cost")).trimmed();
+        const QString shown = cleaveLine.param(QStringLiteral("CostDesc")).trimmed();
+        Response_CardSupport::AltCost *entry = out.add_alt_costs();
+        const quint32 at = index++;
+        entry->set_index(at);
+        entry->set_text(QStringLiteral("Cleave %1")
+                            .arg(shown.isEmpty() ? costLabel(cost) : shown)
+                            .left(MAX_TEXT_LENGTH)
+                            .toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_automated(true);
+        entry->set_option("cleave");
+        entry->set_kind("alternative");
     }
 }
 
@@ -440,6 +462,61 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     }
     out.set_summary(summary.toStdString());
     return true;
+}
+
+/// CAST-OPTION: appends the card's runtime cast options in the zone it is in (normal cost, printed and granted
+/// alternative costs, graveyard keyword costs and permission statics), each with the key Command_PayCost accepts.
+void appendCastOptions(Server_Game *game,
+                       int askerId,
+                       const Server_Card *card,
+                       const QString &zone,
+                       Response_CardSupport &out)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    QSet<QString> listed;
+    for (const auto &entry : out.alt_costs()) {
+        if (entry.has_option() && !entry.option().empty()) {
+            listed.insert(QString::fromStdString(entry.option()));
+        }
+    }
+    const Server_Player *caster = nullptr;
+    for (Server_Player *p : livePlayers(game)) {
+        if (p->getPlayerId() == askerId) {
+            caster = p;
+        }
+    }
+    if (!caster) {
+        return;
+    }
+    const QList<CastOption> options = castOptionsFor(game, *library, caster, card, zone);
+    if (options.size() == 1 && options.first().kind == CastOptionKind::Normal) {
+        return; // a plain card has no runtime option to add to the script's list
+    }
+    for (const CastOption &opt : options) {
+        if (opt.key.isEmpty() || listed.contains(opt.key)) {
+            continue;
+        }
+        listed.insert(opt.key);
+        Response_CardSupport::AltCost *entry = out.add_alt_costs();
+        entry->set_index(static_cast<quint32>(out.alt_costs_size() - 1));
+        entry->set_text(opt.text.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(opt.costText.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_automated(opt.automated);
+        if (!opt.reason.isEmpty()) {
+            entry->set_reason(opt.reason.left(MAX_TEXT_LENGTH).toStdString());
+        }
+        entry->set_option(opt.key.toStdString());
+        entry->set_kind(castOptionKindName(opt.kind).toStdString());
+        if (!opt.zone.isEmpty()) {
+            entry->set_zone(opt.zone.toStdString());
+        }
+    }
 }
 
 void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Card *card, Response_CardSupport &out)

@@ -52,7 +52,7 @@ bool enteredBefore(const Server_Card *card, const Server_Card *other)
 /// The player has something to choose as a permanent with this face enters.
 bool choosesAsItEnters(const rules::CardFace &face)
 {
-    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).present) {
+    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).isReadable()) {
         return true;
     }
     for (const QString &keyword : face.keywords) {
@@ -103,9 +103,9 @@ void applyEtbRollPt(Server_Game *game,
                     line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You")) {
                     continue;
                 }
-                gaplog::recordGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},
-                                  QStringLiteral("%1 changes how dice are rolled").arg(other->getName()),
-                                  QStringLiteral("enter"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},
+                                       QStringLiteral("%1 changes how dice are rolled").arg(other->getName()),
+                                       QStringLiteral("enter"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_id(card->getId());
@@ -250,9 +250,9 @@ void applyEtbCounters(Server_Game *game,
         const int loyalty = card->getCounter(loyaltyId);
         const bool cast = !card->getEnteredCastFrom().isEmpty();
         if (cast && card->getManaSpent().isEmpty()) {
-            gaplog::recordGap(game, QStringLiteral("refused:compleated"), card->getName(), {}, {},
-                              QStringLiteral("Compleated: payment not recorded (manual cast)"),
-                              QStringLiteral("enter"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:compleated"), card->getName(), {}, {},
+                                   QStringLiteral("Compleated: payment not recorded (manual cast)"),
+                                   QStringLiteral("enter"));
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             notice.set_card_id(card->getId());

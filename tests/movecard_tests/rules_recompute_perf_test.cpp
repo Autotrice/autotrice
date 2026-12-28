@@ -1942,6 +1942,8 @@ TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
         Server_Card *home = putQuiet(players[0], QStringLiteral("Test Bear"));
         Server_Card *other = putQuiet(players[0], QStringLiteral("Test Bear"));
         EXPECT_NE(home, nullptr);
+        home->setSummoningSick(false);
+        other->setSummoningSick(false);
         if (animated) {
             Server_Card *spell = putQuiet(players[0], QStringLiteral("Test Ag2 Compel"), ZoneNames::STACK);
             EXPECT_NE(spell, nullptr);

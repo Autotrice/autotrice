@@ -24,12 +24,16 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -215,6 +219,53 @@ const char *kScripts[][2] = {
                             "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
                             "RememberObjects$ Targeted | ValidPlayer$ Player.IsTriggerRemembered\n"
                             "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // DELAYED-PARTS: ChosenCard carries the card a ChooseCard link of the same resolve chose.
+    {"chosen delay", "Name:Test Chosen Delay\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBPick\n"
+                     "SVar:DBPick:DB$ ChooseCard | DefinedCards$ Targeted | Mandatory$ True | Amount$ 1 | "
+                     "SubAbility$ Delay\n"
+                     "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ ChosenCard | "
+                     "Execute$ Heal\n"
+                     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // DELAYED-PARTS: SacrificedCards carries the card paid as the ability's cost.
+    {"sac guardian", "Name:Test Sac Guardian\nManaCost:3\nTypes:Creature Guardian\nPT:2/2\n"
+                     "A:AB$ DelayedTrigger | Cost$ Sac<1/CARDNAME> | Mode$ Phase | Phase$ End of Turn | "
+                     "RememberObjects$ SacrificedCards | Execute$ Heal\n"
+                     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // DELAYED-CONDITION: ConditionZone judges the carried card in its zone when the delayed link resolves.
+    {"zone delay", "Name:Test Zone Delay\nManaCost:1 B\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Graveyard | "
+                   "SubAbility$ Delay\n"
+                   "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ Targeted | "
+                   "ConditionDefined$ Remembered | ConditionPresent$ Card | ConditionZone$ Battlefield | "
+                   "Execute$ Heal\n"
+                   "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"zone grave delay", "Name:Test Zone Grave Delay\nManaCost:1 B\nTypes:Sorcery\n"
+                         "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Graveyard | "
+                         "SubAbility$ Delay\n"
+                         "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                         "RememberObjects$ Targeted | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                         "ConditionZone$ Graveyard | Execute$ Heal\n"
+                         "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // DELAYED-PARTS: a card part and a player part are both carried on the one delayed trigger.
+    {"owner delay", "Name:Test Owner Delay\nManaCost:1 U\nTypes:Sorcery\n"
+                    "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Delay\n"
+                    "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | "
+                    "RememberObjects$ Targeted & TargetedOwner | ValidPlayer$ Player.IsTriggerRemembered | "
+                    "Execute$ Heal\n"
+                    "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // DELAYED-MODES: a delayed trigger whose mode is neither Phase nor ChangesZone is offered like its trigger.
+    {"watcher", "Name:Test Watcher\nManaCost:1\nTypes:Artifact\n"
+                "A:AB$ DelayedTrigger | Cost$ 0 | Mode$ AbilityCast | ValidActivatingPlayer$ You | "
+                "ValidSA$ SpellAbility.!ManaAbility | ThisTurn$ True | Execute$ Heal\n"
+                "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:1\nTypes:Artifact\n"
+               "A:AB$ Draw | Cost$ 0 | NumCards$ 1\n"},
+    {"attack delay", "Name:Test Attack Delay\nManaCost:1 R\nTypes:Sorcery\n"
+                     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                     "SVar:Delay:DB$ DelayedTrigger | Mode$ AttackersDeclared | AttackingPlayer$ You | "
+                     "TriggerZones$ Battlefield | ThisTurn$ True | Execute$ Heal\n"
+                     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
@@ -246,6 +297,14 @@ std::string makeDeck()
                              "Test Empty Set",
                              "Test Card Target Delay",
                              "Test Player Target Delay",
+                             "Test Chosen Delay",
+                             "Test Sac Guardian",
+                             "Test Zone Delay",
+                             "Test Zone Grave Delay",
+                             "Test Owner Delay",
+                             "Test Watcher",
+                             "Test Tapper",
+                             "Test Attack Delay",
                              "Test Efreet"}) {
         deck.addCard(name, "main");
     }
@@ -417,6 +476,78 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Server_Card *offeredAbility(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int triggerOffersOn(Server_Player *player)
+    {
+        int n = 0;
+        for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger() && !card->isOfferedAbility() ? 1 : 0;
+        }
+        return n;
+    }
+
+    static Server_Card *firstTriggerOffer(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode activate(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(0);
+        cmd->set_pay_cost(true);
+        return send(player, command);
+    }
+
+    Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdDeclareAttacker(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode confirmAttackers(Server_Player *player)
+    {
+        Command_ConfirmCombat cmd;
+        cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
     }
 };
 
@@ -1038,4 +1169,190 @@ TEST_F(DelayedTriggerTest, LinkTargetsFallsBackToTheSingleTarget)
     const QList<EffectTarget> listed = effectsupport::linkTargets(ctx);
     ASSERT_EQ(listed.size(), 1);
     EXPECT_EQ(listed[0].player, players[0]) << "the list wins over the single target";
+}
+
+// DELAYED-PARTS: `RememberObjects$ ChosenCard` carries the card an earlier ChooseCard link chose.
+TEST_F(DelayedTriggerTest, ChosenCardCarriesThePickedCardIntoTheTrigger)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chosen Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getPendingResolve(), nullptr) << "a lone candidate is chosen without a prompt";
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
+
+    game->setActivePhase(10);
+    ASSERT_EQ(offersOn(players[0]), 1);
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+// DELAYED-PARTS: `RememberObjects$ SacrificedCards` carries the card paid as the ability's sacrifice cost.
+TEST_F(DelayedTriggerTest, SacrificedCardsCarriesTheCardPaidAsACost)
+{
+    startGame();
+    Server_Card *guardian = put(players[0], "Test Sac Guardian", ZoneNames::TABLE);
+    ASSERT_EQ(activate(players[0], guardian), Response::RespOk);
+    EXPECT_EQ(guardian->getZone()->getName(), QString(ZoneNames::GRAVE)) << "the sacrifice cost was paid";
+    Server_Card *ability = offeredAbility(players[0]);
+    ASSERT_NE(ability, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, guardian);
+
+    game->setActivePhase(10);
+    ASSERT_EQ(triggerOffersOn(players[0]), 1);
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstTriggerOffer(players[0]), done), Response::RespOk)
+        << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+// DELAYED-CONDITION: `ConditionZone$` is judged on the carried card where it is when the delayed link resolves.
+TEST_F(DelayedTriggerTest, ConditionZoneFailsWhenTheCarriedCardMovedOutOfIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Zone Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE)) << "the target moved before the condition ran";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "it is no longer on the battlefield: nothing is registered";
+
+    game->setActivePhase(10);
+    EXPECT_EQ(offersOn(players[0]), 0);
+}
+
+TEST_F(DelayedTriggerTest, ConditionZoneHoldsWhenTheCarriedCardMovedIntoIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Zone Grave Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the moved card is in the named zone";
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
+
+    game->setActivePhase(10);
+    ASSERT_EQ(offersOn(players[0]), 1);
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+// DELAYED-PARTS: `Targeted & TargetedOwner` carries both the card and the player, and the phase filter reads the
+// player.
+TEST_F(DelayedTriggerTest, CombinedCardAndPlayerPartsAreBothCarried)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Owner Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk)
+        << refusalOf(ges).toStdString() << partialOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].remembers);
+    EXPECT_TRUE(game->getEffectStatics()[0].remembersPlayer);
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
+    EXPECT_EQ(game->getEffectStatics()[0].rememberedPlayers, QList<int>{players[1]->getPlayerId()});
+
+    game->setActivePlayer(0);
+    game->setActivePhase(1);
+    EXPECT_EQ(offersOn(players[0]), 0) << "the phase filter waits for the carried owner";
+    game->setActivePlayer(1);
+    game->setActivePhase(1);
+    ASSERT_EQ(offersOn(players[0]), 1);
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+// DELAYED-MODES: a `Mode$ AbilityCast` delayed trigger is offered on the next matching activation, fires once and
+// lapses.
+TEST_F(DelayedTriggerTest, AbilityCastModeFiresOnceAndLapses)
+{
+    startGame();
+    Server_Card *watcher = put(players[0], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *tapper = put(players[0], "Test Tapper", ZoneNames::TABLE);
+    ASSERT_EQ(activate(players[0], watcher), Response::RespOk);
+    Server_Card *watcherAbility = offeredAbility(players[0]);
+    ASSERT_NE(watcherAbility, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], watcherAbility, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].delayed);
+
+    ASSERT_EQ(activate(players[0], tapper), Response::RespOk);
+    ASSERT_EQ(triggerOffersOn(players[0]), 1) << "the activation sets the delayed trigger off";
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstTriggerOffer(players[0]), done), Response::RespOk)
+        << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+    GameEventStorage rec;
+    game->recomputeStatics(rec);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the trigger fired once";
+
+    Server_Card *tapperAbility = offeredAbility(players[0]);
+    ASSERT_NE(tapperAbility, nullptr);
+    GameEventStorage drawn;
+    ASSERT_EQ(resolve(players[0], tapperAbility, drawn), Response::RespOk) << refusalOf(drawn).toStdString();
+    ASSERT_EQ(activate(players[0], tapper), Response::RespOk);
+    EXPECT_EQ(triggerOffersOn(players[0]), 0) << "a second activation finds the trigger spent";
+    tapperAbility = offeredAbility(players[0]);
+    ASSERT_NE(tapperAbility, nullptr);
+    GameEventStorage cleanup;
+    ASSERT_EQ(resolve(players[0], tapperAbility, cleanup), Response::RespOk) << refusalOf(cleanup).toStdString();
+
+    ASSERT_EQ(activate(players[0], watcher), Response::RespOk);
+    watcherAbility = offeredAbility(players[0]);
+    ASSERT_NE(watcherAbility, nullptr);
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], watcherAbility, again), Response::RespOk) << refusalOf(again).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    game->setActivePlayer(1);
+    bool anyDelayed = false;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        anyDelayed = anyDelayed || entry.delayed;
+    }
+    EXPECT_FALSE(anyDelayed) << "ThisTurn$ lapses at end of turn";
+}
+
+// DELAYED-MODES: a `Mode$ AttackersDeclared` delayed trigger is offered when its player attacks, then spent.
+TEST_F(DelayedTriggerTest, AttackersDeclaredModeFiresOnce)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Attack Delay", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+
+    game->setActivePhase(5);
+    ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
+    ASSERT_EQ(offersOn(players[0]), 1) << "declaring an attacker sets the delayed trigger off";
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+    GameEventStorage rec;
+    game->recomputeStatics(rec);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "it fires once";
 }

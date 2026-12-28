@@ -7,6 +7,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cast_options.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_cost_parts.h"
@@ -47,6 +48,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/line_filters.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -276,10 +278,9 @@ std::optional<rules::AlternativeCostStatic> grantedAltCost(const rules::CardScri
         return std::nullopt;
     }
     rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
-    const QString effectZone = line.param(QStringLiteral("EffectZone")).trimmed();
     if (!alt.valid || !alt.forOtherSpells ||
         !line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Spell")) ||
-        (line.has(QStringLiteral("EffectZone")) && effectZone != QLatin1String("Battlefield"))) {
+        !rules::effectZoneNames(line, QStringLiteral("Battlefield"))) {
         return std::nullopt;
     }
     const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
@@ -403,19 +404,19 @@ bool equipFirstFree(Server_Game *game,
     return true;
 }
 
-/// A face-up permanent whose statics can change what a land taps for (Blood Moon, Urborg, Chromatic Lantern ...).
-/// The server does not compute those, so it refuses to guess while one is out.
-QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library)
+/// A board-wide ManaConvert that takes ways to spend away (or can't be read) could make an ability's own mana cost
+/// unpayable, so it vetoes every tap. The answer is the same for every card; callers check it once per command.
+QString manaSpendRestriction(Server_Game *game, const rules::CardScriptLibrary &library)
 {
-    static const QStringList typeChanging = {
-        QStringLiteral("AddType"),         QStringLiteral("RemoveType"),         QStringLiteral("SetType"),
-        QStringLiteral("RemoveLandTypes"), QStringLiteral("RemoveAllAbilities"), QStringLiteral("AddAbility")};
+    if (!game) {
+        return {};
+    }
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        for (const Server_Card *card : serverrules::permanentsOf(other)) {
-            if (card->getFaceDown()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(other)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, permanent);
             if (!face) {
                 continue;
             }
@@ -423,29 +424,92 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be
                 // read) could make an ability's own mana cost unpayable.
                 const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
-                bool changes = convert.present && (convert.conversion.isIdentity() || convert.restricts);
-                // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
-                // LOSE-ABILITIES: a supported RemoveAllAbilities$ True static is handled per-permanent in
-                // manaAbilitiesOf, so it does not blanket-veto all lands.
-                const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        serverrules::typeGrantOf(*face, s).supported() &&
-                                        !s.has(QStringLiteral("AddAbility")) &&
-                                        !s.has(QStringLiteral("RemoveAllAbilities"));
-                const bool plainLoss =
-                    s.api == QLatin1String("Continuous") && rules::cachedLoseAbilitiesStatic(*face, s).supported();
-                if (!plainGrant && !plainLoss && s.api == QLatin1String("Continuous") &&
-                    s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
-                    for (const QString &key : typeChanging) {
-                        changes = changes || s.has(key);
-                    }
-                }
-                if (changes) {
-                    return card->getName();
+                if (convert.present && (convert.conversion.isIdentity() || convert.restricts)) {
+                    return permanent->getName();
                 }
             }
         }
     }
     return {};
+}
+
+/// A face-up permanent whose static can change what @p card taps for and that the server can't read per land
+/// (Blood Moon and Urborg's types and Chromatic Lantern's grant are read by typeGrantsOf and grantedManaOf, so those
+/// don't veto any more).
+QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return {};
+    }
+    ContinuousWalk walk(game, library, card);
+    QString changer;
+    const auto judge = [&](const ContinuousStatic &line, const rules::ValidSelector &affected,
+                           const rules::StaticCondition &condition, bool readable) {
+        if (!changer.isEmpty()) {
+            return;
+        }
+        const rules::Match match = walk.affects(line, affected);
+        if (match == rules::Match::No) {
+            return;
+        }
+        if (condition.conditional) {
+            const rules::Match gate = walk.gate(line, condition);
+            if (gate == rules::Match::No) {
+                return;
+            }
+            if (gate == rules::Match::Unknown) {
+                changer = line.source ? line.source->getName() : card->getName();
+                return;
+            }
+        }
+        if (match == rules::Match::Unknown || !readable) {
+            changer = line.source ? line.source->getName() : card->getName();
+        }
+    };
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (!changer.isEmpty()) {
+            return;
+        }
+        const rules::ScriptAbility &s = *line.ability;
+        if (s.api != QLatin1String("Continuous")) {
+            return;
+        }
+        // MANA-S7 / LOSE-ABILITIES: a supported AddType$ is read by typeGrantsOf and a RemoveAllAbilities$ line by
+        // abilityLossOf (per permanent); only an unreadable type/ability grant affecting this card still vetoes.
+        // An added ability never takes a printed mana ability away, so an unreadable AddAbility$ keeps the old limit
+        // to a line that names Land (a creature under an unreadable equipment grant still taps for its own mana).
+        if (s.has(QStringLiteral("AddAbility")) &&
+            s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
+            const rules::AbilityGrant grant = rules::AbilityGrant::parse(s, *line.face);
+            if (grant.present) {
+                judge(line, grant.affected, grant.condition, grant.supported() && grant.runs);
+            }
+        }
+        if (rules::TypeGrant::isOn(s) || s.has(QStringLiteral("SetType"))) {
+            bool removesLandTypes = false;
+            const rules::TypeGrant grant = serverrules::typeGrantOf(*line.face, s, &removesLandTypes);
+            if (!grant.present) {
+                return;
+            }
+            // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
+            if (grant.station > 0 && (!line.source || line.source->getCounter(line.source->counterIdForType(
+                                                          QStringLiteral("CHARGE"))) < grant.station)) {
+                return;
+            }
+            const bool readable = !s.has(QStringLiteral("SetType")) && (grant.supported() || removesLandTypes);
+            judge(line, grant.affected, grant.condition, readable);
+        }
+    });
+    return changer;
+}
+
+/// Both checks a mana tap needs: a board-wide spend restriction, then a static changing what @p card taps for.
+QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (const QString restriction = manaSpendRestriction(game, library); !restriction.isEmpty()) {
+        return restriction;
+    }
+    return manaChangingStatic(game, library, card);
 }
 
 /// The ways mana may be spent on one ability a `GainsAbilitiesOf$` static gave @p receiver (`ManaConversion$`). Read
@@ -542,12 +606,7 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
-                bool hostedHere = false;
-                for (const QString &zone :
-                     line.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).split(QLatin1Char(','))) {
-                    hostedHere = hostedHere || zone.trimmed() == QLatin1String("Command");
-                }
-                if (hostedHere) {
+                if (rules::effectZoneNames(line, QStringLiteral("Command"))) {
                     applyLine(line, host, byController);
                 }
             }
@@ -949,6 +1008,7 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
 }
 
 /// Kinds of picked TapsForMana bonus: one mana of a colour / type the tap produced, or of any colour.
+constexpr int kNoPick = -1;
 constexpr int kReflectColor = 0;
 constexpr int kReflectType = 1;
 constexpr int kAnyColor = 2;
@@ -961,22 +1021,30 @@ QChar colorLetter(const QString &name)
     return letters.value(name, QChar());
 }
 
-/// The letters the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
+/// What one TapsForMana trigger adds to a tap: its letters, or one mana of a kind that is settled later.
+struct BonusMana
+{
+    const Server_Card *source = nullptr; ///< null for an Effect whose source card is gone
+    Server_Player *controller = nullptr; ///< the trigger's controller
+    QString letters;
+    int kind = kNoPick;
+};
+
+/// The mana the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
 /// @p baseProduced is what the tapped permanent's own ability adds (before bonuses), and @p baseExact whether the
 /// server knows it exactly: `Produced$ Chosen` bonuses are matched against it.
 /// @p unreadable names a permanent whose bonus the server can't compute (the tap is then left to the player).
-QString bonusLetters(Server_Game *game,
-                     Server_Player *player,
-                     const Server_Card *tapped,
-                     const rules::CardScriptLibrary &library,
-                     const QString &baseProduced,
-                     bool baseExact,
-                     QString &unreadable,
-                     QList<int> &reflectedKinds,
-                     QList<std::tuple<int, int, QString>> &bonusRiders,
-                     bool tappedForMana = true)
+QList<BonusMana> bonusesOf(Server_Game *game,
+                           Server_Player *player,
+                           const Server_Card *tapped,
+                           const rules::CardScriptLibrary &library,
+                           const QString &baseProduced,
+                           bool baseExact,
+                           QString &unreadable,
+                           QList<std::tuple<int, int, QString>> &bonusRiders,
+                           bool tappedForMana = true)
 {
-    QString letters;
+    QList<BonusMana> added;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     // Battlefield permanents hold the ordinary bonuses; a `TriggerZones$ Command` one (Sisay, a plane) is held by a
     // card in the command zone and applies from there only. The two are never mixed: a commander's battlefield
@@ -1153,21 +1221,22 @@ QString bonusLetters(Server_Game *game,
                 }
             }
             for (int i = 0; i < times; ++i) {
-                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                // from what the tap made
+                added.append({source, holder, QString(), bonus.reflectType ? kReflectType : kReflectColor});
             }
             continue;
         }
         if (bonus.anyColor) {
             // The player picks a colour for each mana (BONUS-PICK), in any combination.
             for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
-                reflectedKinds.append(kAnyColor);
+                added.append({source, holder, QString(), kAnyColor});
             }
             continue;
         }
         if (bonus.chosenColor) {
             const QChar chosen = colorLetter(source->getChosenColor());
             if (!chosen.isNull()) {
-                letters += chosen; // the source chose a colour; nothing chosen adds nothing
+                added.append({source, holder, chosen}); // a colour was chosen; nothing chosen adds nothing
             }
             continue;
         }
@@ -1180,14 +1249,12 @@ QString bonusLetters(Server_Game *game,
                 unreadable = source->getName();
                 continue;
             }
-            for (int i = 0; i < *count; ++i) {
-                letters += bonus.fixed;
-            }
+            added.append({source, holder, bonus.fixed.repeated(qMax(0, *count))});
             continue;
         }
-        letters += bonus.fixed;
+        added.append({source, holder, bonus.fixed});
     }
-    return letters;
+    return added;
 }
 
 /// The restriction's answer for @p purpose, with the chosen type and colour of the permanent the mana comes from.
@@ -1304,11 +1371,15 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
                     const Server_Card *effectCard,
                     const Server_Card *source,
                     Server_Player *activator,
-                    std::optional<int> amount)
+                    std::optional<int> amount,
+                    MadeBy madeBy)
 {
     const rules::ReplacementSpec::ManaProduce &line = spec.manaProduce;
     if (line.spellOnly) {
         return Verdict::No; // a spell's mana is not made by a mana ability
+    }
+    if (madeBy == MadeBy::Trigger && !line.controllerOnly && !line.saUnreadable) {
+        return Verdict::No; // "if you tap a permanent for mana, it produces": not what a trigger adds (CR 605.1b)
     }
     if (line.saUnreadable) {
         return Verdict::Unknown;
@@ -1317,6 +1388,9 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
         return Verdict::No;
     }
     if (line.hasValidCard) {
+        if (!source) {
+            return Verdict::Unknown;
+        }
         const bool attachedTo = holderCard && holderCard->getParentCard() == source;
         const rules::Match match =
             line.validCard.matches(serverrules::factsOf(library, source, holder == activator, holderCard == source,
@@ -1369,7 +1443,8 @@ QList<MayApply> gather(Server_Game *game,
                        const rules::CardScriptLibrary &library,
                        const Server_Card *source,
                        Server_Player *activator,
-                       std::optional<int> amount)
+                       std::optional<int> amount,
+                       MadeBy madeBy)
 {
     QList<MayApply> out;
     for (Server_Player *holder : serverrules::livePlayers(game)) {
@@ -1383,7 +1458,8 @@ QList<MayApply> gather(Server_Game *game,
                 if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
                     continue;
                 }
-                const Verdict verdict = lineVerdict(spec, library, holder, card, nullptr, source, activator, amount);
+                const Verdict verdict =
+                    lineVerdict(spec, library, holder, card, nullptr, source, activator, amount, madeBy);
                 if (verdict != Verdict::No) {
                     out.append({card->getName(), spec.manaProduce, verdict});
                 }
@@ -1397,7 +1473,7 @@ QList<MayApply> gather(Server_Game *game,
                 continue;
             }
             const Verdict verdict =
-                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount);
+                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount, madeBy);
             if (verdict != Verdict::No) {
                 out.append(
                     {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
@@ -1414,7 +1490,7 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount)
 {
-    for (const MayApply &may : gather(game, library, source, activator, amount)) {
+    for (const MayApply &may : gather(game, library, source, activator, amount, MadeBy::Tap)) {
         return may.holderName;
     }
     return {};
@@ -1424,16 +1500,15 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
                                 Server_Player *activator,
-                                const QString &own,
-                                const QString &bonus,
+                                const QString &mana,
                                 std::optional<int> amount,
+                                MadeBy madeBy,
                                 int chosenColor)
 {
     ManaReplacement out;
-    out.own = own;
-    out.bonus = bonus;
+    out.mana = mana;
     QList<rules::ReplacementSpec::ManaProduce> changes;
-    for (const MayApply &may : gather(game, library, source, activator, amount)) {
+    for (const MayApply &may : gather(game, library, source, activator, amount, madeBy)) {
         if (may.verdict == Verdict::Unknown || !may.line.replacesMana()) {
             out.refuse = QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(may.holderName);
             return out;
@@ -1468,27 +1543,22 @@ ManaReplacement replaceProduced(Server_Game *game,
         color = line.color;
         only = line.only;
     }
-    auto mapAll = [&](const QString &mana) {
-        QString mapped;
-        for (const QChar letter : mana) {
-            int index = rules::ManaPool::indexOf(letter);
-            if (index >= 0 && (only < 0 || index == only)) {
-                if (type >= 0) {
-                    index = type;
-                } else if (color >= 0 && index != 5) {
-                    index = color; // ReplaceColor changes coloured mana only
-                }
+    QString mapped;
+    for (const QChar letter : mana) {
+        int index = rules::ManaPool::indexOf(letter);
+        if (index >= 0 && (only < 0 || index == only)) {
+            if (type >= 0) {
+                index = type;
+            } else if (color >= 0 && index != 5) {
+                index = color; // ReplaceColor changes coloured mana only
             }
-            mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
         }
-        return multiply > 1 ? mapped.repeated(multiply) : mapped;
-    };
-    out.own = mapAll(own);
-    out.bonus = mapAll(bonus);
-    if (single && out.own.size() > 1) {
-        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's own mana is a single one.
-        // Bonus mana from a separate triggered mana ability (CR 605.1b) is not produced by this ability and stays.
-        out.own = out.own.left(1);
+        mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
+    }
+    out.mana = mapped.repeated(multiply);
+    if (single && out.mana.size() > 1) {
+        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's mana is a single one.
+        out.mana = out.mana.left(1);
     }
     return out;
 }
@@ -1501,7 +1571,7 @@ bool canReplaceProduced(Server_Game *game,
 {
     // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
     // is left out too: the auto-payer sends no colour, so the tap would be refused.
-    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), QString(), amount);
+    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), amount, MadeBy::Tap);
     return replaced.refuse.isEmpty() && !replaced.needsColor;
 }
 } // namespace manareplace
@@ -1593,8 +1663,8 @@ ManaTapResult ManaTapper::tap(Server_Card *card,
                                                  : check(card, abilityIndex, choice);
     if (result.status == ManaTapResult::Refused && result.unsupported && card) {
         // GAP-LOG: a mana ability the server does not model (every refusal of a tap passes through here).
-        gaplog::recordGap(game, QStringLiteral("refused:mana"), card->getName(),
-                          QStringLiteral("A:%1").arg(abilityIndex), {}, result.reason, QStringLiteral("mana"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:mana"), card->getName(),
+                               QStringLiteral("A:%1").arg(abilityIndex), {}, result.reason, QStringLiteral("mana"));
     }
     if (result.status == ManaTapResult::Done) {
         applyRecording(result, ges);
@@ -1667,7 +1737,8 @@ void noteRiderNotRun(const Server_Game *game,
                      const QString &cardName,
                      const QString &reason)
 {
-    gaplog::recordGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason, QStringLiteral("mana-rider"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason,
+                           QStringLiteral("mana-rider"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_name(cardName.toStdString());
@@ -1814,7 +1885,21 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     token->setOfferedTriggerSvar(record.riderSvar);
     token->setRiderActivationIndex(record.limitIndex); // ConditionActivationLimit$ counts this mana ability's turn
     if (record.xPaid >= 0) {
-        token->setXPaid(record.xPaid); // MANA-X-SAC: the rider's `Count$xPaid` is the permanents sacrificed
+        token->setXPaid(record.xPaid); // X-PAID: the rider's `Count$xPaid` is what the cost spent
+    }
+    if (!record.paidSacrificed.isEmpty() || !record.paidDiscarded.isEmpty() || !record.paidExiled.isEmpty() ||
+        !record.paidReturned.isEmpty()) {
+        const auto optional = [](const QList<rules::CardFacts> &facts) {
+            return facts.isEmpty() ? std::nullopt : std::optional<QList<rules::CardFacts>>(facts);
+        };
+        token->setPaidCards(optional(record.paidSacrificed), optional(record.paidDiscarded), {}, {},
+                            optional(record.paidExiled));
+        if (!record.paidReturned.isEmpty()) {
+            token->setPaidReturned(std::optional<QList<rules::CardFacts>>(record.paidReturned));
+        }
+    }
+    if (!record.paidTapped.isEmpty()) {
+        token->setPaidTapped(std::optional<QList<rules::CardFacts>>(record.paidTapped));
     }
     TriggerEventRecord riderEvent;
     riderEvent.player = player->getPlayerId();
@@ -2140,7 +2225,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     const rules::CardFace &checkFace = bareLand ? kBareFace : chosen.script->faces[chosen.face];
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
-        if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
+        if (const QString changer = manaChangingPermanent(game, library, card); !changer.isEmpty()) {
             return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
         }
         return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
@@ -2230,7 +2315,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         // `Upkeep->Main2`). Play by hand still works.
         return refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()));
     }
-    const QString changer = manaChangingPermanent(game, library);
+    const QString changer = manaChangingPermanent(game, library, card);
     if (!changer.isEmpty()) {
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
     }
@@ -2660,11 +2745,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
     }
     QString unreadable;
-    QList<int> reflectedKinds;
     QList<std::tuple<int, int, QString>> bonusRiders;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
-    QString bonus = bonusLetters(game, player, card, library, baseProduced, baseExact, unreadable, reflectedKinds,
-                                 bonusRiders, ability.taps);
+    QList<BonusMana> bonuses =
+        bonusesOf(game, player, card, library, baseProduced, baseExact, unreadable, bonusRiders, ability.taps);
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
@@ -2849,11 +2933,66 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
         produced = doubled;
     }
+    if (bonusPicks.isEmpty() && !ability.choose && ability.xCounter.isEmpty()) {
+        bonusPicks = choice; // the ability picks nothing itself, so a plain answer is the colour or bonus pick
+    }
+    if (ability.taps) {
+        // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
+        // amount); one it can't judge refuses the tap. They come first: the bonuses read what the permanent made.
+        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+        manareplace::ManaReplacement replaced = manareplace::replaceProduced(game, library, card, player, produced,
+                                                                             replaceAmount, manareplace::MadeBy::Tap);
+        if (replaced.needsColor) {
+            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
+            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
+            const QString answer = bonusPicks.value(0);
+            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
+            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
+                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
+            }
+            if (colorIndex < 0 || colorIndex > 4) {
+                ManaTapResult r;
+                r.status = ManaTapResult::NeedsChoice;
+                for (const QChar c : QStringLiteral("WUBRG")) {
+                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
+                    r.options << optStr;
+                    ManaChoiceOption opt;
+                    opt.abilityIndex = abilityIndex;
+                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                    opt.mana = optStr;
+                    opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.sacrificeCost = pickCostText(ability);
+                    r.detailedOptions.append(opt);
+                }
+                r.amount = 1; // one colour is asked, and it is the one consumed
+                r.abilityIndex = abilityIndex;
+                r.abilityKey = isGranted(ability) ? ability.source : QString();
+                r.restricted = ability.restricted;
+                r.restriction = ability.restriction;
+                return r;
+            }
+            bonusPicks.removeFirst();
+            replaced = manareplace::replaceProduced(game, library, card, player, produced, replaceAmount,
+                                                    manareplace::MadeBy::Tap, colorIndex);
+        }
+        if (!replaced.refuse.isEmpty()) {
+            return refused(replaced.refuse, true);
+        }
+        if (replaced.mana != produced) {
+            // A trigger for mana of one colour (`Produced$`) looks at the mana that was made (CR 106.12a).
+            produced = replaced.mana;
+            bonusRiders.clear();
+            bonuses = bonusesOf(game, player, card, library, produced, true, unreadable, bonusRiders);
+            if (!unreadable.isEmpty()) {
+                return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
+            }
+        }
+    }
     // MANA-QW: each "one mana of any type that permanent produced" bonus. With one kind produced there is nothing to
     // choose; with two or more the player picks (BONUS-PICK).
-    if (bonusPicks.isEmpty() && !ability.choose && ability.xCounter.isEmpty()) {
-        bonusPicks = choice; // the ability picks nothing itself, so a plain answer is the bonus pick
-    }
     auto kindsFor = [&](int kind) -> QString {
         if (kind == kAnyColor) {
             return QStringLiteral("WUBRG");
@@ -2867,13 +3006,16 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         return k;
     };
     const bool prefixBonus = ability.choose || !ability.xCounter.isEmpty();
-    for (int bi = 0; bi < reflectedKinds.size(); ++bi) {
-        const QString kinds = kindsFor(reflectedKinds[bi]);
+    for (int bi = 0; bi < bonuses.size(); ++bi) {
+        if (bonuses[bi].kind == kNoPick) {
+            continue;
+        }
+        const QString kinds = kindsFor(bonuses[bi].kind);
         if (kinds.size() > 1) {
             if (bonusPicks.isEmpty()) {
                 int sameKindsCount = 0;
-                for (int j = bi; j < reflectedKinds.size(); ++j) {
-                    if (kindsFor(reflectedKinds[j]) == kinds) {
+                for (int j = bi; j < bonuses.size(); ++j) {
+                    if (bonuses[j].kind != kNoPick && kindsFor(bonuses[j].kind) == kinds) {
                         ++sameKindsCount;
                     }
                 }
@@ -2909,61 +3051,28 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             if (pick.size() != 1 || !kinds.contains(pick)) {
                 return refused(QStringLiteral("%1 is not one of %2").arg(pick, kinds));
             }
-            bonus += pick;
+            bonuses[bi].letters = pick;
             continue;
         }
-        bonus += kinds;
+        bonuses[bi].letters = kinds;
+    }
+    QString bonus;
+    for (const BonusMana &added : std::as_const(bonuses)) {
+        if (!ability.taps || added.letters.isEmpty()) {
+            bonus += added.letters;
+            continue;
+        }
+        const manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, added.source, added.controller, added.letters,
+                                         int(added.letters.size()), manareplace::MadeBy::Trigger);
+        if (!replaced.refuse.isEmpty() || replaced.needsColor) {
+            return refused(replaced.needsColor ? QStringLiteral("a bonus needs a colour choice; tap it by hand")
+                                               : replaced.refuse,
+                           true);
+        }
+        bonus += replaced.mana;
     }
     produced += bonus;
-    if (ability.taps) {
-        // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
-        // amount); one it can't judge refuses the tap.
-        const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
-        const QString ownMana = produced.left(produced.size() - bonus.size());
-        manareplace::ManaReplacement replaced =
-            manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount);
-        if (replaced.needsColor) {
-            // The colour answer is a plain pick, or a `bonus:` one when the ability has picks of its own.
-            const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
-            const QString answer = bonusPicks.value(0);
-            const int colorIndex = answer.size() == 1 ? rules::ManaPool::indexOf(answer.at(0)) : -1;
-            if (plainPick && !answer.isEmpty() && (colorIndex < 0 || colorIndex > 4)) {
-                return refused(QStringLiteral("%1 is not one of WUBRG").arg(answer));
-            }
-            if (colorIndex < 0 || colorIndex > 4) {
-                ManaTapResult r;
-                r.status = ManaTapResult::NeedsChoice;
-                for (const QChar c : QStringLiteral("WUBRG")) {
-                    const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
-                    r.options << optStr;
-                    ManaChoiceOption opt;
-                    opt.abilityIndex = abilityIndex;
-                    opt.abilityKey = isGranted(ability) ? ability.source : QString();
-                    opt.mana = optStr;
-                    opt.amount = 1;
-                    opt.selfDamage = ability.selfDamage;
-                    opt.lifeCost = ability.lifeCost;
-                    opt.sacrificesSelf = ability.sacrificesSelf;
-                    opt.sacrificeCost = pickCostText(ability);
-                    r.detailedOptions.append(opt);
-                }
-                r.amount = 1; // one colour is asked, and it is the one consumed
-                r.abilityIndex = abilityIndex;
-                r.abilityKey = isGranted(ability) ? ability.source : QString();
-                r.restricted = ability.restricted;
-                r.restriction = ability.restriction;
-                return r;
-            }
-            bonusPicks.removeFirst();
-            replaced =
-                manareplace::replaceProduced(game, library, card, player, ownMana, bonus, replaceAmount, colorIndex);
-        }
-        if (!replaced.refuse.isEmpty()) {
-            return refused(replaced.refuse, true);
-        }
-        produced = replaced.own + replaced.bonus;
-        bonus = replaced.bonus;
-    }
 
     // MANA-SAC, MANA-TAPX, MANA-COST-PICK: no pick yet: send the candidates (and the option, so a multi-ability
     // prompt can offer it).
@@ -3023,7 +3132,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     for (Server_Card *extraVictim : std::as_const(victims)) {
         record.sacrificedCardIds.append(extraVictim->getId());
     }
-    record.xPaid = ability.sacAmountIsX ? static_cast<int>(victims.size()) : -1;
+    record.xPaid = ability.sacAmountIsX          ? static_cast<int>(victims.size())
+                   : ability.tapAmountIsX        ? static_cast<int>(tapChosen.size())
+                   : !ability.xCounter.isEmpty() ? xRemoved
+                                                 : -1;
     for (Server_Card *tapPick : std::as_const(tapChosen)) {
         if (ability.tapUntaps) {
             // MANA-UNTAP-PICK: it was untapped, on its controller's battlefield; undo taps it again.
@@ -3078,6 +3190,50 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.loyaltyDelta = extra.loyalty;
         record.loyaltyBefore = card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
         record.loyaltyPrevEpoch = card->getLoyaltyPaidEpoch();
+    }
+    {
+        const auto factsFor = [&](const Server_Card *c) {
+            rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
+            if (c->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.types.clear();
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            return facts;
+        };
+        if (record.sacrificed) {
+            const auto addLeft = [&](const Server_Card *c) {
+                if (record.leftTo == QLatin1String("Exile")) {
+                    record.paidExiled.append(factsFor(c));
+                } else if (record.leftTo == QLatin1String("Hand")) {
+                    record.paidReturned.append(factsFor(c));
+                } else {
+                    record.paidSacrificed.append(factsFor(c));
+                }
+            };
+            if (ability.sacrificesSelf || runsOut) {
+                addLeft(card);
+            }
+            for (const Server_Card *victimCard : std::as_const(victims)) {
+                addLeft(victimCard);
+            }
+        }
+        if (!ability.tapUntaps) {
+            for (const Server_Card *tapped : std::as_const(tapChosen)) {
+                record.paidTapped.append(factsFor(tapped));
+            }
+        }
+        for (const Server_Card *picked : std::as_const(cardPickChosen)) {
+            if (ability.cardPick.kind == QLatin1String("Discard")) {
+                record.paidDiscarded.append(factsFor(picked));
+            } else {
+                record.paidExiled.append(factsFor(picked));
+            }
+        }
+        if (!ability.activationZone.isEmpty()) {
+            record.paidExiled.append(factsFor(card));
+        }
     }
     record.riderSvar = ability.riderSvar;
     for (const auto &[sourcePlayerId, sourceId, svar] : bonusRiders) {
@@ -3327,7 +3483,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     const rules::CardFace &face = bareLand ? kBareFace : chosen.script->faces[chosen.face];
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
-        if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
+        if (const QString changer = manaChangingPermanent(game, library, card); !changer.isEmpty()) {
             return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
         }
         return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
@@ -3473,8 +3629,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
     QList<ManaSource> result;
-    if (!manaChangingPermanent(game, library).isEmpty()) {
-        return result;
+    if (!manaSpendRestriction(game, library).isEmpty()) {
+        return result; // a board-wide ManaConvert that restricts how mana is spent
     }
     for (const Server_Card *card : serverrules::permanentsOf(player)) {
         if (card->getFaceDown() || card->getTapped()) {
@@ -3495,6 +3651,12 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 ? 0
                 : selfTapTriggerDamage(face);
         const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+        if (abilities.isEmpty()) {
+            continue;
+        }
+        if (!manaChangingStatic(game, library, card).isEmpty()) {
+            continue; // an unreadable static changes what this permanent taps for
+        }
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
@@ -3535,9 +3697,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 // T8-445: a TapsForMana bonus with a rider (Barbflare Gremlin's damage) runs only when the land is
                 // tapped by itself, so the auto-payer leaves such a land alone.
                 QString bonusUnreadable;
-                QList<int> bonusKinds;
                 QList<std::tuple<int, int, QString>> bonusRiders;
-                bonusLetters(game, player, card, library, QString(), false, bonusUnreadable, bonusKinds, bonusRiders);
+                bonusesOf(game, player, card, library, QString(), false, bonusUnreadable, bonusRiders);
                 if (!bonusRiders.isEmpty()) {
                     continue;
                 }
@@ -4217,7 +4378,7 @@ QString ManaTapper::undo(Server_Game *game,
          record.warpRecorded || record.webSlingRecorded || record.overloadRecorded || record.mutateRecorded ||
          record.kickRecorded || record.optionalCostRecorded || record.paidRecorded || record.giftRecorded ||
          record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded || record.exileRecorded ||
-         record.escapeRecorded) &&
+         record.escapeRecorded || record.castOptionRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -4238,6 +4399,11 @@ QString ManaTapper::undo(Server_Game *game,
                 }
                 if (record.altCostRecorded) {
                     spell->setAltCostPaid(-1);
+                    spell->setCleaveCast(false);
+                    if (record.cleaveLine) {
+                        rejudgeArrows(game, player, spell);
+                    }
+                    spell->setAltCostKind({});
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -4278,6 +4444,10 @@ QString ManaTapper::undo(Server_Game *game,
                 }
                 if (record.escapeRecorded) {
                     spell->setEscapeCast(false);
+                }
+                if (record.castOptionRecorded) {
+                    spell->setCastOption(record.castOptionBefore, record.castExilesBefore,
+                                         record.castLeaveReasonBefore);
                 }
                 if (record.faceRecorded) {
                     spell->setActiveFace(record.faceBefore);
@@ -4749,6 +4919,9 @@ struct CastFacts
     bool kicksKnown = false;
     int kicks = 0;
     bool altCost = false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
+    /// CAST-OPTION: the payer chose from the card's cast-option list (including the normal cost), so the printed
+    /// Flashback/Escape costs it did not pick no longer make the price uncertain.
+    bool castOptionSelected = false;
     /// The ability being priced is an Equip keyword ability (read only when @ref known: the ability kind is then
     /// known).
     bool equipAbility = false;
@@ -5393,7 +5566,11 @@ CostChanges costChanges(Server_Game *game,
             // cost uncertain. One it can't read stays a stop (the card is manual).
             const bool readableExtraCost = costKeyword == QLatin1String("AlternateAdditionalCost") &&
                                            rules::ExtraCostChoice::forFace(spellFace).isSupported();
-            if (keyword.startsWith(costKeyword) && !(optional && optionalCostsChosen) && !readableExtraCost) {
+            const bool costFromCastOption =
+                castFacts.castOptionSelected &&
+                (costKeyword == QLatin1String("Flashback") || costKeyword == QLatin1String("Escape"));
+            if (keyword.startsWith(costKeyword) && !(optional && optionalCostsChosen) && !readableExtraCost &&
+                !costFromCastOption) {
                 out.vetoer = spell->getName();
             }
         }
@@ -5620,8 +5797,9 @@ QList<Server_Card *> altPickCards(Server_Game *game,
             }
             if (tableZone && pick.kind != rules::AltCostPick::Tap && pick.kind != rules::AltCostPick::Behold &&
                 pick.kind != rules::AltCostPick::Unattach) {
-                const QString to =
-                    pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand");
+                const QString to = pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("Graveyard")
+                                   : pick.exileDestination                    ? QStringLiteral("Exile")
+                                                                              : QStringLiteral("Hand");
                 // COST-LEAVE-EXILE: only "exile it instead" is applied to a cost; any other outcome stays by hand.
                 const effectsupport::CostMoveJudgement judged = effectsupport::costMoveRefusal(
                     game, library, card, player, QStringLiteral("Battlefield"), to, true);
@@ -5711,8 +5889,33 @@ QList<Server_Card *> beholdCards(Server_Game *game,
     return result;
 }
 
+/// COST-PAID-LKI: everything a payment took with its cards, kept per kind so the one commit at the end of the payment
+/// puts the facts and objects of every card moved, tapped or exiled to pay a cost on the stack item.
+struct CostPaidCards
+{
+    QList<rules::CardFacts> sacrificed;
+    QList<rules::CardFacts> discarded;
+    QList<rules::CardFacts> exiled;
+    QList<rules::CardFacts> returned;
+    QList<rules::CardFacts> tapped;
+    QList<rules::CardFacts> revealed;
+    QList<RememberedObject> sacrificedObjects;
+    QList<RememberedObject> discardedObjects;
+    QList<RememberedObject> exiledObjects;
+    QList<RememberedObject> tappedObjects;
+
+    [[nodiscard]] int count() const
+    {
+        return int(sacrificed.size() + discarded.size() + exiled.size() + returned.size() + tapped.size());
+    }
+    [[nodiscard]] bool empty() const
+    {
+        return count() == 0;
+    }
+};
+
 /// ALT-COST-PICK: pays the card or life part of an alternative cost with what the payer picked, and records how to undo
-/// it.
+/// it. Every card moved or tapped is also recorded in @p paid (facts and objects per kind), whichever route paid it.
 void applyAltPicks(Server_Game *game,
                    Server_Player *player,
                    const rules::CardScriptLibrary &library,
@@ -5721,10 +5924,9 @@ void applyAltPicks(Server_Game *game,
                    GameEventStorage &ges,
                    ManaRecord &record,
                    QStringList &issues,
-                   QList<rules::CardFacts> *paidFacts = nullptr,
+                   CostPaidCards *paid = nullptr,
                    int abilityTokenId = -1,
-                   bool exileFromTable = false,
-                   QList<RememberedObject> *paidObjects = nullptr)
+                   bool exileFromTable = false)
 {
     if (pick.kind == rules::AltCostPick::Unattach) {
         // UNATTACH-COST: the granting card comes off its host. Nothing moves between zones, so the attachment is
@@ -5736,9 +5938,9 @@ void applyAltPicks(Server_Game *game,
             if (!host || !host->getZone() || !host->getZone()->getPlayer() || !card->getZone() ||
                 !card->getZone()->getPlayer()) {
                 issues << QStringLiteral("the card to unattach is no longer attached");
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), card ? card->getName() : QString(),
-                                  QStringLiteral("Unattach"), QStringLiteral("the card is no longer attached"),
-                                  QStringLiteral("pay"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), card ? card->getName() : QString(),
+                                       QStringLiteral("Unattach"), QStringLiteral("the card is no longer attached"),
+                                       QStringLiteral("pay"));
                 continue;
             }
             ManaRecord::UnattachedForCost recordPart;
@@ -5753,8 +5955,9 @@ void applyAltPicks(Server_Game *game,
             ResponseContainer attachRc(0);
             if (player->cmdAttachCard(cmd, attachRc, ges) != Response::RespOk) {
                 issues << QStringLiteral("%1 could not be unattached").arg(card->getName());
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), card->getName(), QStringLiteral("Unattach"),
-                                  QStringLiteral("the card could not be unattached"), QStringLiteral("pay"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), card->getName(),
+                                       QStringLiteral("Unattach"), QStringLiteral("the card could not be unattached"),
+                                       QStringLiteral("pay"));
                 continue;
             }
             record.unattachedForCost.append(recordPart);
@@ -5779,6 +5982,10 @@ void applyAltPicks(Server_Game *game,
                 player->revealCards(hand, cards, ids, false, -1, false, ges);
                 for (const Server_Card *card : cards) {
                     issues << QStringLiteral("revealed %1").arg(card->getName());
+                    if (paid) {
+                        // PAID-REVEALED: `Revealed$CardPower` reads the card shown for the cost as it was then.
+                        paid->revealed.append(serverrules::factsOf(library, card, true, false));
+                    }
                 }
             }
         }
@@ -5808,12 +6015,10 @@ void applyAltPicks(Server_Game *game,
         for (const int id : chosen) {
             Server_Card *card = table ? table->getCard(id) : nullptr;
             if (card && mutators::setCardTapped(player, ges, card, true, true)) {
-                if (paidFacts) {
+                if (paid) {
                     // The creature's facts as it was tapped, so `Tapped$CardPower` reads the power at payment.
-                    paidFacts->append(serverrules::factsOf(library, card, true, false));
-                }
-                if (paidObjects) {
-                    paidObjects->append(recordObject(card)); // still on the battlefield: read live at resolve
+                    paid->tapped.append(serverrules::factsOf(library, card, true, false));
+                    paid->tappedObjects.append(recordObject(card)); // still on the battlefield: read live at resolve
                 }
                 record.tappedIds << id;
                 record.tappedNames << card->getName();
@@ -5848,9 +6053,9 @@ void applyAltPicks(Server_Game *game,
             moved.discarded = discard;
             moved.redirected = toExile;
             moved.fromGrave = fromGrave;
-            if ((discard || fromGrave) && paidFacts) {
-                // COST-PAID-LKI: the card as it was in the hand or graveyard, for `Discarded$CardManaCost` /
-                // `Exiled$CardManaCost`.
+            if (paid) {
+                // COST-PAID-LKI: the card as it was in the hand or graveyard, for `Discarded$CardManaCost`,
+                // `Exiled$CardManaCost` and the other paid-card readers.
                 rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
                 if (card->getFaceDown()) {
                     facts.powerKnown = false;
@@ -5858,7 +6063,7 @@ void applyAltPicks(Server_Game *game,
                     facts.typesKnown = false;
                     facts.types.clear();
                 }
-                paidFacts->append(facts);
+                (discard ? paid->discarded : paid->exiled).append(facts);
             }
             if (discard && !record.turnHistoryBefore) {
                 // Undo takes the discard out of the turn's counts as well.
@@ -5866,11 +6071,11 @@ void applyAltPicks(Server_Game *game,
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
             effectsupport::moveCards(ges, player, hand, {card}, exile, 0);
-            if (!discard && paidObjects) {
+            if (!discard && paid) {
                 // The card a cost exiled, as an object: Forge's `Defined$ Exiled` names it (the facts above are
                 // for `Exiled$Card*` counts).
                 if (Server_Card *gone = exile->getCard(id)) {
-                    paidObjects->append(recordObject(gone));
+                    paid->exiledObjects.append(recordObject(gone));
                 }
             }
             if (discard) { // exiled instead, it was still discarded
@@ -5880,8 +6085,8 @@ void applyAltPicks(Server_Game *game,
                         player->queueMadness(id);
                     }
                     game->noteDiscard(gone, player->getPlayerId());
-                    if (paidObjects) { // DR2j: the card as it is now, for RememberObjects$ Discarded
-                        paidObjects->append(recordObject(gone));
+                    if (paid) { // DR2j: the card as it is now, for RememberObjects$ Discarded
+                        paid->discardedObjects.append(recordObject(gone));
                     }
                 }
             }
@@ -5893,6 +6098,7 @@ void applyAltPicks(Server_Game *game,
         return;
     }
     const bool sacrifice = pick.kind == rules::AltCostPick::Sacrifice;
+    const bool toExile = exileFromTable || pick.exileDestination;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
     for (const int id : chosen) {
         Server_Card *card = table ? table->getCard(id) : nullptr;
@@ -5903,13 +6109,13 @@ void applyAltPicks(Server_Game *game,
         // COST-LEAVE-EXILE (CR 118.11): a replaced move still pays the cost, so a permanent that is exiled instead of
         // leaving some other way was still sacrificed or returned.
         const bool exiledInstead =
-            !exileFromTable &&
+            !toExile &&
             effectsupport::costMoveRefusal(game, library, card, player, QStringLiteral("Battlefield"),
                                            sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand"), true)
                     .verdict.zone == QLatin1String(ZoneNames::EXILE);
-        const QString destination = exileFromTable || exiledInstead ? QString(ZoneNames::EXILE)
-                                    : sacrifice                     ? QString(ZoneNames::GRAVE)
-                                                                    : QString(ZoneNames::HAND);
+        const QString destination = toExile || exiledInstead ? QString(ZoneNames::EXILE)
+                                    : sacrifice              ? QString(ZoneNames::GRAVE)
+                                                             : QString(ZoneNames::HAND);
         // KW-NINJUTSU: an attacker returned as a cost leaves combat; remember whom it attacked for the card that
         // replaces it.
         if (!sacrifice && abilityTokenId >= 0 && !record.ninjaRecorded) {
@@ -5938,13 +6144,12 @@ void applyAltPicks(Server_Game *game,
         if (card->getFaceDown()) {
             sacFacts.typesKnown = false;
             sacFacts.types.clear();
+            sacFacts.powerKnown = false;
+            sacFacts.cmcKnown = false;
         }
-        if ((sacrifice || pick.kind == rules::AltCostPick::ReturnToHand) && paidFacts) {
-            if (card->getFaceDown()) {
-                sacFacts.powerKnown = false;
-                sacFacts.cmcKnown = false;
-            }
-            paidFacts->append(sacFacts);
+        const bool returned = !sacrifice && !toExile;
+        if (paid) {
+            (sacrifice ? paid->sacrificed : returned ? paid->returned : paid->exiled).append(sacFacts);
         }
         const QString name = card->getName();
         if (sacrifice) {
@@ -5956,19 +6161,20 @@ void applyAltPicks(Server_Game *game,
             game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts, card);
         }
         effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
-        if ((sacrifice || exileFromTable) && paidObjects) {
-            // The card as it is now: RememberObjects$ Sacrificed (DR2j), or Forge's `Defined$ Exiled` for a card
-            // exiled from the battlefield to pay a cost.
-            paidObjects->append(recordObject(card));
+        if (paid && sacrifice) {
+            // The card as it is now: RememberObjects$ Sacrificed (DR2j).
+            paid->sacrificedObjects.append(recordObject(card));
+        } else if (paid && toExile) {
+            // Forge's `Defined$ Exiled` for a card exiled from the battlefield to pay a cost.
+            paid->exiledObjects.append(recordObject(card));
         }
         if (!step.leftBattlefield.last().wasToken) {
             step.leftBattlefield.last().movedCardId = card->getId();
         }
         record.altLeft.append(step);
-        issues << QStringLiteral("%1 %2").arg(sacrifice        ? QStringLiteral("sacrificed")
-                                              : exileFromTable ? QStringLiteral("exiled")
-                                              : exiledInstead  ? QStringLiteral("exiled instead of returning")
-                                                               : QStringLiteral("returned to hand"),
+        issues << QStringLiteral("%1 %2").arg(sacrifice                  ? QStringLiteral("sacrificed")
+                                              : toExile || exiledInstead ? QStringLiteral("exiled")
+                                                                         : QStringLiteral("returned to hand"),
                                               name);
     }
 }
@@ -6047,6 +6253,7 @@ QString resolveCardPick(Server_Player *player,
                          : discard                                    ? QStringLiteral("discard")
                          : pick.kind == rules::AltCostPick::Reveal    ? QStringLiteral("reveal")
                          : pick.kind == rules::AltCostPick::Behold    ? QStringLiteral("behold")
+                         : pick.exileDestination                      ? QStringLiteral("exile")
                          : tap                                        ? QStringLiteral("tap")
                          : pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("sacrifice")
                                                                       : QStringLiteral("return to your hand");
@@ -6084,7 +6291,439 @@ CostPayResult refusedPayment(CostPayResult result, const QString &reason)
     result.reason = reason;
     return result;
 }
+
+/// CAST-OPTION: a supported alternative cost's condition and zone filter, for deciding whether it is possible now.
+bool altOptionHolds(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const Server_Player *player,
+                    const Server_Card *spell,
+                    const rules::CardFace &spellFace,
+                    const rules::AlternativeCostStatic &alt,
+                    const QString &from)
+{
+    if (!alt.isSupported()) {
+        return false;
+    }
+    if (!zoneListHas(alt.effectZone, from)) {
+        return false;
+    }
+    const rules::CardFacts spellFacts = serverrules::factsOf(library, spell, true);
+    rules::Match holds = rules::Match::Yes;
+    if (!alt.validCardSelector.source.isEmpty() || !alt.saSelector.source.isEmpty()) {
+        holds = alt.validCardSelector.source.isEmpty() ? rules::Match::Yes : alt.validCardSelector.matches(spellFacts);
+        if (holds == rules::Match::Yes && !alt.saSelector.source.isEmpty()) {
+            rules::SpellAbilityFacts saFacts;
+            saFacts.isSpell = true;
+            saFacts.spell = spellFacts;
+            holds = alt.saSelector.matches(saFacts);
+        }
+    } else if (alt.prowl) {
+        holds = rules::prowlHolds(*game->getTurnHistory(), spellFacts, player->getPlayerId());
+    } else if (alt.freerunning) {
+        holds = rules::freerunningHolds(*game->getTurnHistory(), player->getPlayerId());
+    } else if (alt.surge) {
+        holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), reinterpret_cast<quintptr>(spell),
+                                  spell->getZoneChanges());
+    } else if (alt.mayhem) {
+        holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
+    } else if (alt.sneak) {
+        if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE ||
+            sneakAttackers(game, const_cast<Server_Player *>(player)).isEmpty()) {
+            holds = rules::Match::No;
+        }
+    } else if (alt.condition.conditional) {
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        rules::BoardView board = serverrules::buildBoard(players, library, const_cast<Server_Player *>(player), spell,
+                                                         serverrules::anyTypeChangingStatic(players, library));
+        if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+            board.spellsCastThisGame && *board.spellsCastThisGame > 0) {
+            --*board.spellsCastThisGame;
+        }
+        holds = alt.condition.evaluate(alt.condition.measure(board, spellFace.svars));
+    }
+    return holds == rules::Match::Yes;
+}
+
+QString altCostWritten(const rules::AlternativeCostStatic &alt)
+{
+    QStringList written;
+    for (const rules::ManaShard &shard : alt.cost.mana.shards) {
+        written << shard.text;
+    }
+    for (const rules::CostPart &part : alt.cost.parts) {
+        written << part.raw;
+    }
+    for (const rules::AltCostPick &pick : alt.picks) {
+        written << pick.raw;
+    }
+    return written.isEmpty() ? QStringLiteral("0") : written.join(QLatin1Char(' '));
+}
+
+QString altKeywordName(rules::AltCastSpec::Kind kind)
+{
+    switch (kind) {
+        case rules::AltCastSpec::Flashback:
+            return QStringLiteral("Flashback");
+        case rules::AltCastSpec::Escape:
+            return QStringLiteral("Escape");
+        case rules::AltCastSpec::JumpStart:
+            return QStringLiteral("JumpStart");
+        case rules::AltCastSpec::Retrace:
+            return QStringLiteral("Retrace");
+        case rules::AltCastSpec::BeamMeUp:
+            return QStringLiteral("BeamMeUp");
+        default:
+            return QString();
+    }
+}
 } // namespace
+
+namespace serverrules
+{
+
+QString castOptionKindName(CastOptionKind kind)
+{
+    switch (kind) {
+        case CastOptionKind::Normal:
+            return QStringLiteral("normal");
+        case CastOptionKind::Alternative:
+            return QStringLiteral("alternative");
+        case CastOptionKind::GrantedAlternative:
+            return QStringLiteral("granted-alternative");
+        case CastOptionKind::GraveyardKeyword:
+            return QStringLiteral("graveyard-keyword");
+        case CastOptionKind::Permission:
+            return QStringLiteral("permission");
+    }
+    return QString();
+}
+
+QList<CastOption> castOptionsFor(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 const Server_Player *caster,
+                                 const Server_Card *card,
+                                 const QString &zoneIn)
+{
+    QList<CastOption> options;
+    if (!game || !game->getAutomateCardEffects() || !caster || !card || card->getFaceDown() ||
+        card->isOfferedAbility() || card->isOfferedTrigger()) {
+        return options;
+    }
+    QString from = zoneIn;
+    if (from.isEmpty() && card->getZone()) {
+        from = card->getZone()->getName();
+    }
+    if (from == QLatin1String(ZoneNames::STACK) && !card->getCastFromZone().isEmpty()) {
+        from = card->getCastFromZone();
+    }
+    if (from == QLatin1String(ZoneNames::STACK)) {
+        from = QLatin1String(ZoneNames::HAND);
+    }
+    const serverrules::FaceChoice chosenFace = serverrules::chooseFace(library, card);
+    if (!chosenFace || !chosenFace.script) {
+        return options;
+    }
+    const rules::CardFace &face = chosenFace.script->faces[chosenFace.face];
+    const bool onBackFace = chosenFace.face > 0 && chosenFace.script->faces.size() > 1 &&
+                            chosenFace.script->alternateMode == QLatin1String("DoubleFaced");
+    const rules::CardFace &frontFace = chosenFace.script->faces[0];
+
+    // Permission statics and stored grants (including hand permissions: Omniscience).
+    QList<CastOption> perms = castPermissionOptions(game, library, caster, card, from);
+    // A plain MayPlay permission only allows the normal cost: the normal option below already names that price.
+    bool plainPermission = false;
+    bool plainPermissionExiles = false;
+    bool richPermission = false;
+    for (const CastOption &p : perms) {
+        if (p.plainPermission && p.automated && p.available) {
+            plainPermission = true;
+            plainPermissionExiles = plainPermissionExiles || p.exileAfter || p.exilesOnLeave;
+            continue;
+        }
+        if (!p.priceOnly && p.automated && p.available && (p.free || !p.altMana.isEmpty() || !p.castMode.isEmpty())) {
+            richPermission = true;
+        }
+        // Non-automated options are kept so a client sees them; choosing one is refused with its reason.
+        options.append(p);
+    }
+    const bool fromGrave = from == QLatin1String(ZoneNames::GRAVE);
+
+    // Printed alternative costs. On the stack a transforming card already flipped to its back face is cast only for a
+    // CastFace$ Back cost (Disturb, More Than Meets the Eye), which belongs to its front face.
+    const QList<rules::AlternativeCostStatic> printed =
+        rules::AlternativeCostStatic::forSpell(onBackFace ? frontFace : face);
+    for (int i = 0; i < printed.size(); ++i) {
+        const rules::AlternativeCostStatic &alt = printed.at(i);
+        if (onBackFace && !alt.castBack) {
+            continue;
+        }
+        CastOption opt;
+        opt.kind = CastOptionKind::Alternative;
+        opt.key = QStringLiteral("alt:%1").arg(i);
+        opt.index = i;
+        opt.zone = from;
+        opt.alt = alt;
+        opt.costText = altCostWritten(alt);
+        opt.text = QStringLiteral("Alternative cost: %1").arg(opt.costText);
+        opt.automated = alt.isSupported();
+        if (!alt.isSupported()) {
+            opt.reason = QStringLiteral("an alternative cost the server cannot read (%1)")
+                             .arg(alt.reasons.join(QStringLiteral(", ")));
+        }
+        opt.available = altOptionHolds(game, library, caster, card, face, alt, from);
+        if (alt.harmonize) {
+            opt.exilesOnLeave = true;
+            opt.leaveReason = QStringLiteral("harmonize");
+        }
+        options.append(opt);
+    }
+    // Cleave (CR 702.148): a second spell line, listed after the printed alternative costs; its index keeps the
+    // `alt:<n>` key listAltCosts advertises.
+    if (const int cleaveIndex = onBackFace ? -1 : rules::spellAbilityIndexForCast(face, true); cleaveIndex >= 0) {
+        const rules::ScriptAbility &cleaveLine = face.abilities[cleaveIndex];
+        CastOption opt;
+        opt.kind = CastOptionKind::Alternative;
+        opt.key = QStringLiteral("cleave");
+        opt.index = printed.size();
+        opt.zone = from;
+        opt.cleave = true;
+        opt.alt.valid = true;
+        opt.alt.cost = rules::Cost::forSpell(face, cleaveLine);
+        const QString cost = cleaveLine.param(QStringLiteral("Cost")).trimmed();
+        const QString shown = cleaveLine.param(QStringLiteral("CostDesc")).trimmed();
+        opt.costText = cost;
+        opt.text = QStringLiteral("Cleave %1").arg(shown.isEmpty() ? cost : shown);
+        opt.automated = true;
+        opt.available = from != QLatin1String(ZoneNames::GRAVE);
+        if (!opt.available) {
+            opt.reason = QStringLiteral("cleave is not cast from the graveyard");
+        }
+        options.append(opt);
+    }
+
+    // Alternative costs other permanents / effects grant to other spells (Fist of Suns, Rooftop Storm), plus a
+    // Harmonize a Pump granted the card in the graveyard (priced like a printed one).
+    QList<rules::AlternativeCostStatic> granted = grantedAltCostsFor(game, library, caster, card);
+    if (fromGrave) {
+        const rules::AltCastSpec grantedHarmonize =
+            grantedGraveyardAltOf(game, library, card, rules::AltCastSpec::Harmonize);
+        if (grantedHarmonize.kind == rules::AltCastSpec::Harmonize &&
+            std::none_of(granted.cbegin(), granted.cend(),
+                         [](const rules::AlternativeCostStatic &alt) { return alt.harmonize; })) {
+            rules::AlternativeCostStatic alt;
+            alt.valid = true;
+            alt.harmonize = true;
+            alt.effectZone = QStringLiteral("Graveyard");
+            alt.cost = grantedHarmonize.cost;
+            alt.reasons = grantedHarmonize.reasons;
+            granted.append(alt);
+        }
+    }
+    for (int i = 0; i < granted.size(); ++i) {
+        const rules::AlternativeCostStatic &alt = granted.at(i);
+        CastOption opt;
+        opt.kind = CastOptionKind::GrantedAlternative;
+        opt.key = QStringLiteral("granted-alt:%1").arg(i);
+        opt.index = i;
+        opt.forOtherSpells = true;
+        opt.zone = from;
+        opt.alt = alt;
+        opt.costText = altCostWritten(alt);
+        opt.text = QStringLiteral("Granted alternative cost: %1").arg(opt.costText);
+        opt.automated = alt.isSupported();
+        if (!alt.isSupported()) {
+            opt.reason = QStringLiteral("a granted alternative cost the server cannot read (%1)")
+                             .arg(alt.reasons.join(QStringLiteral(", ")));
+        }
+        opt.available = altOptionHolds(game, library, caster, card, face, alt, from);
+        if (alt.harmonize) {
+            opt.exilesOnLeave = true;
+            opt.leaveReason = QStringLiteral("harmonize");
+        }
+        options.append(opt);
+    }
+
+    // Graveyard keyword costs: printed, then granted (Underworld Breach, a Pump giving Jump-start, ...).
+    bool printedAftermath = false;
+    if (fromGrave) {
+        const bool printedLost = game->getAutomateCardEffects() &&
+                                 abilityLossInGraveyardOf(game, library, card).kind == AbilityLossKind::Lost;
+        const auto addKeywordOption = [&](const rules::AltCastSpec &spec, const QString &key, bool grantedKeyword) {
+            CastOption opt;
+            opt.kind = CastOptionKind::GraveyardKeyword;
+            opt.key = key;
+            opt.zone = from;
+            opt.spec = spec;
+            opt.grantedKeyword = grantedKeyword;
+            opt.automated = spec.isSupported();
+            if (!spec.isSupported()) {
+                opt.reason = QStringLiteral("a graveyard cost the server cannot read (%1)")
+                                 .arg(spec.reasons.join(QStringLiteral(", ")));
+            }
+            const bool keepsNormalCost =
+                spec.kind == rules::AltCastSpec::JumpStart || spec.kind == rules::AltCastSpec::Retrace;
+            const QString keywordName = altKeywordName(spec.kind);
+            opt.text =
+                QStringLiteral("%1%2 cost").arg(grantedKeyword ? QStringLiteral("Granted ") : QString(), keywordName);
+            if (keepsNormalCost) {
+                rules::Cost normal = rules::Cost::parse(face.manaCost);
+                QStringList written;
+                for (const rules::ManaShard &shard : normal.mana.shards) {
+                    written << shard.text;
+                }
+                for (const rules::CostPart &part : normal.parts) {
+                    written << part.raw;
+                }
+                opt.costText = (written.isEmpty() ? QStringLiteral("0") : written.join(QLatin1Char(' ')));
+            } else {
+                QStringList written;
+                for (const rules::ManaShard &shard : spec.cost.mana.shards) {
+                    written << shard.text;
+                }
+                for (const rules::CostPart &part : spec.cost.parts) {
+                    written << part.raw;
+                }
+                opt.costText = written.isEmpty() ? QStringLiteral("0") : written.join(QLatin1Char(' '));
+            }
+            switch (spec.kind) {
+                case rules::AltCastSpec::Flashback:
+                    opt.exilesOnLeave = true;
+                    opt.leaveReason = QStringLiteral("flashback");
+                    break;
+                case rules::AltCastSpec::Harmonize:
+                    opt.exilesOnLeave = true;
+                    opt.leaveReason = QStringLiteral("harmonize");
+                    break;
+                case rules::AltCastSpec::JumpStart:
+                    opt.exilesOnLeave = true;
+                    opt.leaveReason = QStringLiteral("jump-start");
+                    break;
+                case rules::AltCastSpec::Aftermath:
+                    opt.exilesOnLeave = true;
+                    opt.leaveReason = QStringLiteral("aftermath");
+                    break;
+                case rules::AltCastSpec::BeamMeUp:
+                    opt.exilesOnLeave = true;
+                    opt.leaveReason = QStringLiteral("beam-me-up");
+                    break;
+                default:
+                    break;
+            }
+            opt.available = spec.isSupported();
+            options.append(opt);
+        };
+        const QList<rules::AltCastSpec::Kind> graveKinds = {rules::AltCastSpec::Flashback, rules::AltCastSpec::Escape,
+                                                            rules::AltCastSpec::JumpStart, rules::AltCastSpec::Retrace,
+                                                            rules::AltCastSpec::BeamMeUp};
+        for (const rules::AltCastSpec::Kind kind : graveKinds) {
+            const rules::AltCastSpec spec =
+                printedLost ? rules::AltCastSpec{} : rules::AltCastSpec::firstSupported(face, kind);
+            if (spec.kind != rules::AltCastSpec::None) {
+                addKeywordOption(spec, QStringLiteral("kw:%1:0").arg(altKeywordName(kind)), false);
+            }
+        }
+        if (!printedLost) {
+            printedAftermath = rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Aftermath).kind !=
+                               rules::AltCastSpec::None;
+        }
+        int grantedIndex = 0;
+        for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
+            const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
+            if (altKeywordName(spec.kind).isEmpty()) {
+                continue;
+            }
+            addKeywordOption(spec, QStringLiteral("kw:%1:g%2").arg(altKeywordName(spec.kind)).arg(grantedIndex++),
+                             true);
+        }
+    }
+
+    // The normal cost: always possible from hand/command; from a graveyard/exile it is possible when a permission
+    // lets the card be cast from there, or as the fallback when this list would otherwise be empty.
+    const bool nonKeywordOption = std::any_of(options.cbegin(), options.cend(), [](const CastOption &o) {
+        return o.kind != CastOptionKind::Normal && !o.priceOnly;
+    });
+    const bool anyAvailableNonNormal = std::any_of(options.cbegin(), options.cend(), [](const CastOption &o) {
+        return o.kind != CastOptionKind::Normal && !o.priceOnly && o.automated && o.available;
+    });
+    const bool normalZone = !onBackFace && (from == QLatin1String(ZoneNames::HAND) ||
+                                            from == QLatin1String(ZoneNames::COMMAND) || from.isEmpty());
+    CastOption normal;
+    normal.kind = CastOptionKind::Normal;
+    normal.key = QStringLiteral("normal");
+    normal.zone = from;
+    normal.costText = face.manaCost.isEmpty() ? QStringLiteral("0") : face.manaCost;
+    normal.text = QStringLiteral("Normal cost");
+    if (fromGrave && printedAftermath) {
+        normal.exilesOnLeave = true;
+        normal.leaveReason = QStringLiteral("aftermath");
+    } else if (plainPermission && plainPermissionExiles) {
+        normal.exilesOnLeave = true;
+        normal.leaveReason = QStringLiteral("permission");
+    }
+    // Outside hand/command, the normal cost is possible with a plain permission (or as the fallback when no other
+    // option is possible). A free or cheaper permission takes precedence there, as on develop. A card put on the
+    // stack from the library by hand without a richer permission keeps pricing its normal cost as before.
+    const bool deckWithoutRichPermission = from == QLatin1String(ZoneNames::DECK) && !richPermission;
+    const bool includeNormal =
+        !onBackFace && (normalZone || plainPermission || deckWithoutRichPermission || !nonKeywordOption ||
+                        !anyAvailableNonNormal || (fromGrave && printedAftermath));
+    if (includeNormal) {
+        options.prepend(normal);
+    }
+    return options;
+}
+
+QString storeDefaultCastOption(Server_Game *game,
+                               const rules::CardScriptLibrary *library,
+                               const Server_Player *caster,
+                               Server_Card *card,
+                               const QString &origin)
+{
+    if (!game || !library || !caster || !card) {
+        return {};
+    }
+    const QList<CastOption> options = castOptionsFor(game, *library, caster, card, origin);
+    QString key = QStringLiteral("normal");
+    bool exiles = false;
+    QString leaveReason;
+    const auto possible = [](const CastOption &o) { return o.automated && o.available && !o.priceOnly; };
+    QList<CastOption> available;
+    for (const CastOption &o : options) {
+        if (possible(o)) {
+            available.append(o);
+        }
+    }
+    if (available.size() == 1) {
+        key = available.first().key;
+        exiles = available.first().exilesOnLeave;
+        leaveReason = available.first().leaveReason;
+    } else if (!available.isEmpty()) {
+        // Prefer the normal option when several are possible; CostPayer replaces it with the chosen one when paid.
+        bool foundNormal = false;
+        for (const CastOption &o : available) {
+            if (o.kind == CastOptionKind::Normal) {
+                key = o.key;
+                exiles = o.exilesOnLeave;
+                leaveReason = o.leaveReason;
+                foundNormal = true;
+                break;
+            }
+        }
+        if (!foundNormal) {
+            key = available.first().key;
+            exiles = available.first().exilesOnLeave;
+            leaveReason = available.first().leaveReason;
+        }
+    } else if (!options.isEmpty()) {
+        key = options.first().key;
+        exiles = options.first().exilesOnLeave;
+        leaveReason = options.first().leaveReason;
+    }
+    card->setCastOption(key, exiles, leaveReason);
+    return key;
+}
+
+} // namespace serverrules
 
 CostPayer::CostPayer(Server_Game *_game, Server_Player *_player, const rules::CardScriptLibrary *_library)
     : game(_game), player(_player), library(_library)
@@ -6255,7 +6894,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     } bestowProbe{spell, game, spell->isBestowed()};
-    bool exileOnceGrantedJumpStart = false; // set once the payment goes through (a preview or refusal marks nothing)
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
     rules::LifePayment lifeCause = rules::LifePayment::Spell;
@@ -6270,6 +6908,222 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (library) {
         evalScope.emplace(game, *library);
+    }
+
+    // CAST-OPTION: the one record of how the spell is being cast. The request names its option (or the legacy
+    // alt_cost flag stands for the sole alternative cost). With nothing named, the normal cost is used when it is
+    // possible (in hand/command, or through a plain permission); outside hand/command a free or alternative-mana
+    // permission wins over that plain permission, and otherwise a sole possible option is used. Only an unresolved
+    // choice between several options is refused.
+    std::optional<serverrules::CastOption> selectedOption;
+    std::optional<rules::AlternativeCostStatic> forcedAlt;
+    bool altSelected = request.altCost;
+    const bool castOptionsApply = library && !request.hasCost && !spell->isOfferedAbility() &&
+                                  !spell->isOfferedTrigger() && !spell->getFaceDown();
+    if (castOptionsApply) {
+        const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, *library, player, spell);
+        if (request.hasCastOption) {
+            auto it = std::find_if(options.cbegin(), options.cend(),
+                                   [&](const serverrules::CastOption &o) { return o.key == request.castOption; });
+            if (it == options.cend()) {
+                return refusedPayment(result,
+                                      QStringLiteral("choose how to cast it, or pay it by hand: %1 is not an option "
+                                                     "here")
+                                          .arg(request.castOption));
+            }
+            selectedOption = *it;
+            if (!selectedOption->automated) {
+                return refusedPayment(result, selectedOption->reason.isEmpty()
+                                                  ? QStringLiteral("that cast option is not automated: pay by hand")
+                                                  : selectedOption->reason);
+            }
+            if (!selectedOption->available) {
+                return refusedPayment(result,
+                                      selectedOption->reason.isEmpty()
+                                          ? QStringLiteral("that cast option is not possible now: pay by hand")
+                                          : selectedOption->reason);
+            }
+        } else if (!options.isEmpty()) {
+            if (request.altCost) {
+                QList<serverrules::CastOption> altCandidates;
+                for (const serverrules::CastOption &o : options) {
+                    if ((o.kind == serverrules::CastOptionKind::Alternative ||
+                         o.kind == serverrules::CastOptionKind::GrantedAlternative) &&
+                        !(o.cleave && !o.available)) {
+                        altCandidates.append(o);
+                    }
+                }
+                if (altCandidates.isEmpty()) {
+                    if (hasGrantedBlitz(game, *library, spell)) {
+                        return refusedPayment(result, QStringLiteral("blitz given by another card isn't automated: pay "
+                                                                     "the blitz cost by hand"));
+                    }
+                    return refusedPayment(result, QStringLiteral("this spell has no alternative cost"));
+                }
+                if (altCandidates.size() > 1) {
+                    return refusedPayment(result, QStringLiteral("choose how to cast it, or pay it by hand"));
+                }
+                selectedOption = altCandidates.first();
+                forcedAlt = selectedOption->alt;
+                altSelected = true;
+            } else {
+                const auto possibleOption = [](const serverrules::CastOption &o) { return o.automated && o.available; };
+                QList<serverrules::CastOption> possible;
+                for (const serverrules::CastOption &o : options) {
+                    // Printed and granted alternative costs, a permission for one cast mode, and a price-only line
+                    // are never guessed: the player must name them (or use `alt_cost`), otherwise the normal cost is
+                    // priced when it is possible.
+                    if (possibleOption(o) && !o.priceOnly && o.kind != serverrules::CastOptionKind::Alternative &&
+                        o.kind != serverrules::CastOptionKind::GrantedAlternative &&
+                        !(o.kind == serverrules::CastOptionKind::Permission && !o.castMode.isEmpty())) {
+                        possible.append(o);
+                    }
+                }
+                const auto pickOption = [&](bool (*wanted)(const serverrules::CastOption &))
+                    -> std::optional<serverrules::CastOption> {
+                    for (const serverrules::CastOption &o : possible) {
+                        if (wanted(o)) {
+                            return o;
+                        }
+                    }
+                    return std::nullopt;
+                };
+                const auto isNormal = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::Normal;
+                };
+                const auto isFreePermission = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::Permission && o.free;
+                };
+                const auto isAltPermission = [](const serverrules::CastOption &o) {
+                    return o.kind == serverrules::CastOptionKind::Permission && !o.free && !o.altMana.isEmpty();
+                };
+                const auto keywordRank = [](const serverrules::CastOption &o) {
+                    int kind = 5;
+                    switch (o.spec.kind) {
+                        case rules::AltCastSpec::Flashback:
+                            kind = 0;
+                            break;
+                        case rules::AltCastSpec::Escape:
+                            kind = 1;
+                            break;
+                        case rules::AltCastSpec::JumpStart:
+                            kind = 2;
+                            break;
+                        case rules::AltCastSpec::Retrace:
+                            kind = 3;
+                            break;
+                        case rules::AltCastSpec::BeamMeUp:
+                            kind = 4;
+                            break;
+                        default:
+                            break;
+                    }
+                    return kind * 2 + (o.grantedKeyword ? 1 : 0);
+                };
+                const auto pickGraveyardKeyword = [&]() -> std::optional<serverrules::CastOption> {
+                    std::optional<serverrules::CastOption> best;
+                    int bestRank = 0;
+                    for (const serverrules::CastOption &o : possible) {
+                        if (o.kind != serverrules::CastOptionKind::GraveyardKeyword) {
+                            continue;
+                        }
+                        const int rank = keywordRank(o);
+                        if (!best || rank < bestRank) {
+                            best = o;
+                            bestRank = rank;
+                        }
+                    }
+                    return best;
+                };
+                QString from = spell->getCastFromZone();
+                if (from.isEmpty() && spell->getZone()) {
+                    from = spell->getZone()->getName();
+                }
+                if (from == QLatin1String(ZoneNames::STACK)) {
+                    from = QLatin1String(ZoneNames::HAND);
+                }
+                const bool normalZone = from == QLatin1String(ZoneNames::HAND) ||
+                                        from == QLatin1String(ZoneNames::COMMAND) || from.isEmpty();
+                if (normalZone) {
+                    // A hard cast keeps the normal cost when nothing is named (Evoke, Overload, Cleave, ...).
+                    selectedOption = pickOption(isNormal);
+                    if (!selectedOption && possible.size() == 1) {
+                        selectedOption = possible.first();
+                    } else if (!selectedOption && possible.size() > 1) {
+                        return refusedPayment(result, QStringLiteral("choose how to cast it, or pay it by hand"));
+                    }
+                } else {
+                    // Outside hand/command a free or alternative-mana permission wins over the plain permission's
+                    // normal cost, as on develop. A graveyard keyword cost takes precedence over a permission's
+                    // alternative mana cost; with several keywords develop's order (Flashback, Escape, Jump-start,
+                    // Retrace, Beam me up; printed before granted) picks the first.
+                    selectedOption = pickOption(isFreePermission);
+                    if (!selectedOption) {
+                        const bool altPermission = pickOption(isAltPermission).has_value();
+                        if (!altPermission) {
+                            selectedOption = pickOption(isNormal);
+                        }
+                        if (!selectedOption && altPermission) {
+                            selectedOption = pickGraveyardKeyword();
+                            if (!selectedOption) {
+                                selectedOption = pickOption(isAltPermission);
+                            }
+                        }
+                        if (!selectedOption) {
+                            selectedOption = pickGraveyardKeyword();
+                        }
+                        if (!selectedOption) {
+                            if (possible.size() == 1) {
+                                selectedOption = possible.first();
+                            } else if (possible.size() > 1) {
+                                return refusedPayment(result,
+                                                      QStringLiteral("choose how to cast it, or pay it by hand"));
+                            }
+                        }
+                    }
+                }
+                if (!selectedOption) {
+                    // Nothing was named and only alternative costs exist: price the normal cost instead of guessing
+                    // an alternative cost the player did not choose (the normal path refuses a back face). Keep the
+                    // leave decision stored when the card was cast (Harmonize, Aftermath, ...).
+                    serverrules::CastOption fallbackNormal;
+                    fallbackNormal.kind = serverrules::CastOptionKind::Normal;
+                    fallbackNormal.key = QStringLiteral("normal");
+                    if (!spell->getCastOption().isEmpty()) {
+                        fallbackNormal.exilesOnLeave = spell->getCastOptionExilesOnLeave();
+                        fallbackNormal.leaveReason = spell->getCastOptionLeaveReason();
+                    }
+                    selectedOption = fallbackNormal;
+                }
+            }
+        }
+        if (selectedOption) {
+            altSelected = selectedOption->kind == serverrules::CastOptionKind::Alternative ||
+                          selectedOption->kind == serverrules::CastOptionKind::GrantedAlternative;
+            if (altSelected) {
+                forcedAlt = selectedOption->alt;
+            } else if (selectedOption->kind == serverrules::CastOptionKind::Permission &&
+                       !selectedOption->castMode.isEmpty() && !selectedOption->free &&
+                       selectedOption->altMana.isEmpty()) {
+                // A permission for one cast mode (ValidSA$ Spell.Blitz, ...) prices that mode's alternative cost.
+                for (const serverrules::CastOption &other : options) {
+                    if (other.kind == serverrules::CastOptionKind::Alternative &&
+                        other.alt.isCastMode(selectedOption->castMode)) {
+                        forcedAlt = other.alt;
+                        altSelected = true;
+                        break;
+                    }
+                }
+            }
+        }
+    } else if (request.hasCastOption) {
+        // A named option cannot apply when the card has no option list (automation off, face down, an ability).
+        return refusedPayment(result,
+                              QStringLiteral("choose how to cast it, or pay it by hand: %1 is not an option here")
+                                  .arg(request.castOption));
+    }
+    if (selectedOption) {
+        result.castOption = selectedOption->key;
     }
 
     // The cost, recomputed from the card on every call.
@@ -6303,6 +7157,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     } backFaceHold;
     rules::ScriptAbility spellAbility;
+    bool cleaveAlt = selectedOption && selectedOption->cleave; ///< the cast pays a Cleave line's alternative cost
     CostChanges changes;
     CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
     castFacts.known = true;
@@ -6311,7 +7166,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // the play book now.
     castFacts.kicksKnown = request.hasKicks;
     castFacts.kicks = request.kicks;
-    castFacts.altCost = request.altCost;
+    castFacts.altCost = altSelected;
+    castFacts.castOptionSelected = selectedOption.has_value();
     if (library) {
         castFacts.castSources = game->getPlayBook().castSourcesOf(spell);
     }
@@ -6478,19 +7334,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     costProblems << QStringLiteral("cost:no-ability");
                 }
             } else {
+                if (!selectedOption && request.altCost && spell->getCastFromZone() != ZoneNames::GRAVE &&
+                    rules::spellAbilityIndexForCast(*spellFace, true) >= 0) {
+                    // Automation off: the legacy alt_cost flag still names the Cleave line.
+                    cleaveAlt = true;
+                }
+                const int spellIndex = rules::spellAbilityIndexForCast(*spellFace, cleaveAlt);
                 rules::ScriptAbility spellLine;
-                for (const rules::ScriptAbility &ability : spellFace->abilities) {
-                    if (ability.kind == QLatin1String("SP")) {
-                        spellLine = ability;
-                        break;
-                    }
+                if (spellIndex >= 0) {
+                    spellLine = spellFace->abilities[spellIndex];
                 }
                 spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
-                if (onBackFace && !request.altCost) {
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("back face cast without a CastFace$ Back alternative cost"),
-                                      QStringLiteral("mana"));
+                if (onBackFace && !altSelected) {
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("back face cast without a CastFace$ Back alternative cost"),
+                                           QStringLiteral("mana"));
                     return refusedPayment(
                         result, QStringLiteral("%1 is the back face of %2: it is cast only for its Disturb or More "
                                                "Than Meets the Eye cost")
@@ -6508,92 +7367,39 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     std::any_of(chosen.script->faces.cbegin(), chosen.script->faces.cend(), hasAftermath);
                 const bool castFromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
                 if (aftermathThisHalf && !castFromGrave) {
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("aftermath half cast from the wrong zone"),
-                                      QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("aftermath half cast from the wrong zone"),
+                                           QStringLiteral("mana"));
                     return refusedPayment(
                         result,
                         QStringLiteral("%1 has Aftermath: it is cast only from the graveyard").arg(spellFace->name));
                 }
-                // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
-                // waived (CR 118.9); non-mana costs and cost increases (commander tax, RaiseCost statics) still apply.
-                const serverrules::CastPrice staticPrice =
-                    request.altCost ? serverrules::CastPrice{}
-                                    : serverrules::castPriceThroughStatic(game, *library, player->getPlayerId(), spell);
-                const bool freeThroughStatic = staticPrice.free;
+                // CAST-OPTION: only the chosen option is priced. A permission's "without paying" waives the mana cost;
+                // an alternative mana cost swaps the mana part; a graveyard keyword cost replaces or extends the cost.
+                const bool freeThroughStatic = selectedOption &&
+                                               selectedOption->kind == serverrules::CastOptionKind::Permission &&
+                                               selectedOption->free;
+                const QString permissionAltMana =
+                    selectedOption && selectedOption->kind == serverrules::CastOptionKind::Permission
+                        ? selectedOption->altMana
+                        : QString();
                 bool keywordAltApplied = false;
                 if (freeThroughStatic) {
                     cost.mana = rules::ManaCost{};
                     cost.empty = cost.parts.isEmpty() && !cost.tap && !cost.untap;
                     result.issues << QStringLiteral("cast without paying its mana cost");
                 }
-                // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
-                // sent explicitly is only checked against it, so casting it another way still works.
-                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
-                    // Yixlid Jailer: the card had no abilities in the graveyard, so its printed Flashback, Escape,
-                    // Jump-start and Retrace are gone (grants are judged by grantedGraveyardKeywordsOf).
-                    const bool printedLostInGrave =
-                        game->getAutomateCardEffects() &&
-                        abilityLossInGraveyardOf(game, *library, spell).kind == AbilityLossKind::Lost;
-                    const auto printedAlt = [&](rules::AltCastSpec::Kind kind) {
-                        return printedLostInGrave ? rules::AltCastSpec{}
-                                                  : rules::AltCastSpec::firstSupported(*spellFace, kind);
-                    };
-                    rules::AltCastSpec alt = printedAlt(rules::AltCastSpec::Flashback);
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = printedAlt(rules::AltCastSpec::Escape);
-                    }
-                    // GRAVEYARD-KEYWORDS: an Escape a battlefield static gives the card in the graveyard.
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Escape);
-                    }
-                    // KW-JUMPSTART / KW-RETRACE (CR 702.133, CR 702.81): cast from the graveyard for the card's own
-                    // cost plus one discard.
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = printedAlt(rules::AltCastSpec::JumpStart);
-                    }
-                    // GRAVEYARD-KEYWORDS: a Jump-start a Pump granted the card in the graveyard.
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::JumpStart);
-                        // CR 702.133a: a granted Jump-start exiles the spell as it leaves the stack, even if the
-                        // grant's source has left the battlefield since. The grant is read live, so the cast keeps
-                        // it on the spell once the payment is accepted (a zone change clears it).
-                        if (alt.kind == rules::AltCastSpec::JumpStart) {
-                            exileOnceGrantedJumpStart = true;
-                        }
-                    }
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = printedAlt(rules::AltCastSpec::Retrace);
-                    }
-                    // GRAVEYARD-KEYWORDS: a Retrace a static grants the card in the graveyard.
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Retrace);
-                    }
-                    // KW-BEAMMEUP: cast from the graveyard for its Beam me up cost plus returning a creature you
-                    // control; the spell is exiled as it leaves the stack (the mark set once the payment is accepted).
-                    if (alt.kind == rules::AltCastSpec::None) {
-                        alt = printedAlt(rules::AltCastSpec::BeamMeUp);
-                        if (alt.kind == rules::AltCastSpec::BeamMeUp) {
-                            exileOnceGrantedJumpStart = true;
-                        }
-                    }
-                    if ((alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) &&
-                        !request.hasAltPicks &&
-                        (!castFacts.castSources.isEmpty() ||
-                         game->getPlayBook().castPermittedOf(player->getPlayerId(), spell) ||
-                         !game->getPlayBook().castModeOf(player->getPlayerId(), spell).isEmpty())) {
-                        // Another effect lets the card be cast from the graveyard too (Yawgmoth's Will, a granted
-                        // Flashback): with no discard picked it is that cast, which owes none.
-                        alt = {};
-                        exileOnceGrantedJumpStart = false;
-                    }
+                if (!freeThroughStatic && selectedOption &&
+                    selectedOption->kind == serverrules::CastOptionKind::GraveyardKeyword) {
+                    const rules::AltCastSpec alt = selectedOption->spec;
                     if (alt.kind != rules::AltCastSpec::None) {
                         keywordAltApplied = true;
                         if (alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) {
                             // Its own cost stays (kicker and X are added later); the discard is the one extra pick.
                             const auto needsPick = [](const QString &kind) {
                                 return kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
-                                       kind == QLatin1String("Return") || kind == QLatin1String("ExileFromGrave") ||
+                                       kind == QLatin1String("Return") || kind == QLatin1String("Exile") ||
+                                       kind == QLatin1String("ExileFromGrave") ||
                                        kind == QLatin1String("ExileFromHand") || kind == QLatin1String("tapXType") ||
                                        kind == QLatin1String("Unattach");
                             };
@@ -6605,9 +7411,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             if (otherPick || !rules::graveyardKeywordPick(alt, discard)) {
                                 // Two pick parts (a Sac in the card's own cost plus the discard) can't be paid as
                                 // one unit: the cast stays with the player.
-                                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                                  QStringLiteral("another part of the cost needs a pick as well"),
-                                                  QStringLiteral("mana"));
+                                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                                       QStringLiteral("another part of the cost needs a pick as well"),
+                                                       QStringLiteral("mana"));
                                 return refusedPayment(
                                     result,
                                     QStringLiteral("%1 has another cost to pick as well as the discard: pay by hand")
@@ -6733,7 +7539,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // Harmonize, Mayhem, or a MayPlay / granted-Flashback permission).
                 if (aftermathOtherHalf && castFromGrave) {
                     bool permitted =
-                        keywordAltApplied || freeThroughStatic || !staticPrice.altMana.isEmpty() ||
+                        keywordAltApplied || freeThroughStatic || !permissionAltMana.isEmpty() ||
                         game->getPlayBook().castPermittedOf(player->getPlayerId(), spell) ||
                         !game->getPlayBook().castModeOf(player->getPlayerId(), spell).isEmpty() ||
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Harmonize).kind !=
@@ -6756,9 +7562,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                     if (!permitted) {
-                        gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                          QStringLiteral("aftermath half cast from the wrong zone"),
-                                          QStringLiteral("mana"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                               QStringLiteral("aftermath half cast from the wrong zone"),
+                                               QStringLiteral("mana"));
                         return refusedPayment(result,
                                               QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
                                                              "half of the card can")
@@ -6767,10 +7573,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still
                 // apply.
-                if (!freeThroughStatic && !keywordAltApplied && !staticPrice.altMana.isEmpty()) {
-                    cost.mana = rules::ManaCost::parse(staticPrice.altMana);
+                if (!freeThroughStatic && !keywordAltApplied && !permissionAltMana.isEmpty()) {
+                    cost.mana = rules::ManaCost::parse(permissionAltMana);
                     cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
-                    result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(staticPrice.altMana);
+                    result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(permissionAltMana);
                 }
                 if (request.buyback) {
                     castFacts.modes.insert(QStringLiteral("Buyback"));
@@ -6786,11 +7592,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                 }
-                if (request.altCost) {
-                    // With one alternative cost the payment can tell here how the spell is cast (one beside another is
-                    // picked below), so a price that names `Spell.Dash`, `Spell.Blitz` or `Spell.Surge` reads it.
+                if (altSelected) {
+                    // The chosen alternative cost tells how the spell is cast, so a price that names `Spell.Dash`,
+                    // `Spell.Blitz` or `Spell.Surge` reads it.
                     const QList<rules::AlternativeCostStatic> dashAlts =
-                        rules::AlternativeCostStatic::forSpell(*spellFace);
+                        forcedAlt ? QList<rules::AlternativeCostStatic>{*forcedAlt}
+                                  : rules::AlternativeCostStatic::forSpell(*spellFace);
                     if (dashAlts.size() == 1) {
                         if (dashAlts.first().dash) {
                             castFacts.modes.insert(QStringLiteral("Dash"));
@@ -6810,9 +7617,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
                 const rules::CardFace *pricedFace = spellFace;
                 const QString faceBeforePricing = spell->getActiveFace();
-                if (request.altCost && !onBackFace && backFace) {
+                if (altSelected && !onBackFace && backFace) {
                     const QList<rules::AlternativeCostStatic> backAlts =
-                        rules::AlternativeCostStatic::forSpell(*spellFace);
+                        forcedAlt ? QList<rules::AlternativeCostStatic>{*forcedAlt}
+                                  : rules::AlternativeCostStatic::forSpell(*spellFace);
                     if (backAlts.size() == 1 && backAlts.first().castBack) {
                         pricedFace = backFace;
                         spell->setActiveFace(backFace->name);
@@ -6836,12 +7644,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     bool awakenChosen = false; ///< the alternative cost the payer chose is the Awaken cost
     const QString permissionMode = game->getPlayBook().castModeOf(player->getPlayerId(), spell);
-    if (!permissionMode.isEmpty() && !request.altCost && !request.hasCost) {
+    if (!permissionMode.isEmpty() && !altSelected && !request.hasCost) {
         // A permission that names a cast mode only lets the card be played through that mode: the normal cost is not
         // an option (a blitz permission from a graveyard is not a normal cast from there).
-        gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
-                          QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
-                          QStringLiteral("mana"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                               QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                               QStringLiteral("mana"));
         return refusedPayment(result, QStringLiteral("cast it with the %1 mode: the permission does not allow its "
                                                      "normal cost")
                                           .arg(permissionMode));
@@ -6850,50 +7658,70 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<int> altChosen;
     CostPayResult::AltPickNeeded altNeeded;
     QSet<int> tappedForCost; ///< ALT-COST-TAP: permanents the cost itself taps; not offered as mana sources
-    if (request.altCost && costProblems.isEmpty() && !request.hasCost) {
-        // ALT-COST: the payer chose the spell's alternative cost; it is charged instead of the mana cost. The condition
-        // is checked here and the payment refused when it doesn't hold; commander tax, cost modifiers, kicker and
-        // Buyback still apply to what is left.
+    if (altSelected && costProblems.isEmpty() && !request.hasCost) {
+        // ALT-COST: the payer chose one alternative cost; it is charged instead of the mana cost. The condition is
+        // checked here and the payment refused when it doesn't hold; commander tax, cost modifiers, kicker and Buyback
+        // still apply to what is left.
         if (!spellFace || spell->isOfferedAbility()) {
             return refusedPayment(result, QStringLiteral("an alternative cost is for spells: pay by hand"));
         }
         // The alternative costs are the front face's, also when the client already set the back face.
-        QList<rules::AlternativeCostStatic> alts =
-            rules::AlternativeCostStatic::forSpell(onBackFace ? *frontFace : *spellFace);
-        // GRAVEYARD-KEYWORDS: a Harmonize a Pump granted the card in the graveyard is offered like a printed one, so
-        // the tap-a-creature reduction below reads it.
-        if (const rules::AltCastSpec granted =
-                grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Harmonize);
-            granted.kind == rules::AltCastSpec::Harmonize) {
-            rules::AlternativeCostStatic alt;
-            alt.valid = true;
-            alt.harmonize = true;
-            alt.effectZone = QStringLiteral("Graveyard");
-            alt.cost = granted.cost;
-            alts.append(alt);
-        }
-        // ALT-COST-OTHERS: a permanent that lets its controller pay another cost for spells (Fist of Suns). The request
-        // only says "an alternative cost", so one beside the spell's own alternative costs can't be told apart.
-        if (const QList<rules::AlternativeCostStatic> granted = grantedAltCostsFor(game, *library, player, spell);
-            !granted.isEmpty()) {
-            if (!alts.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                                  QStringLiteral("a granted alternative cost beside the spell's own: the payer can't "
-                                                 "pick which"),
-                                  QStringLiteral("mana"));
-                return refusedPayment(result, QStringLiteral("alt-cost: a granted alternative cost and the spell's "
-                                                             "own are both possible: pay by hand"));
+        QList<rules::AlternativeCostStatic> alts;
+        if (forcedAlt) {
+            alts = {*forcedAlt};
+        } else {
+            alts = rules::AlternativeCostStatic::forSpell(onBackFace ? *frontFace : *spellFace);
+            if (cleaveAlt) {
+                if (!alts.isEmpty()) {
+                    gaplog::noteResolveGap(
+                        game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                        QStringLiteral("cleave beside another alternative cost: the payer can't pick which"),
+                        QStringLiteral("mana"));
+                    return refusedPayment(result, QStringLiteral("alt-cost: cleave and another alternative cost can't "
+                                                                 "be told apart: pay by hand"));
+                }
+                const int cleaveIndex = rules::spellAbilityIndexForCast(*spellFace, true);
+                rules::AlternativeCostStatic cleaveCost;
+                cleaveCost.valid = true;
+                cleaveCost.cost = rules::Cost::forSpell(*spellFace, spellFace->abilities[cleaveIndex]);
+                alts.append(cleaveCost);
             }
-            // Several sources (Fist of Suns + Rooftop Storm), or one whose cost can't be read (Dream Halls): which
-            // one the payer means is not known, and an unreadable one can't be paid.
-            if (granted.size() > 1 || !granted.first().isSupported()) {
-                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                                  QStringLiteral("several granted alternative costs, or one that can't be read"),
-                                  QStringLiteral("mana"));
-                return refusedPayment(result, QStringLiteral("alt-cost: several granted alternative costs or one "
-                                                             "that isn't automated: pay by hand"));
+            // GRAVEYARD-KEYWORDS: a Harmonize a Pump granted the card in the graveyard is offered like a printed one,
+            // so the tap-a-creature reduction below reads it.
+            if (const rules::AltCastSpec granted =
+                    grantedGraveyardAltOf(game, *library, spell, rules::AltCastSpec::Harmonize);
+                granted.kind == rules::AltCastSpec::Harmonize) {
+                rules::AlternativeCostStatic alt;
+                alt.valid = true;
+                alt.harmonize = true;
+                alt.effectZone = QStringLiteral("Graveyard");
+                alt.cost = granted.cost;
+                alts.append(alt);
             }
-            alts = granted;
+            // ALT-COST-OTHERS: a permanent that lets its controller pay another cost for spells (Fist of Suns).
+            if (const QList<rules::AlternativeCostStatic> granted = grantedAltCostsFor(game, *library, player, spell);
+                !granted.isEmpty()) {
+                if (!alts.isEmpty()) {
+                    gaplog::noteResolveGap(
+                        game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                        QStringLiteral("a granted alternative cost beside the spell's own: the payer can't "
+                                       "pick which"),
+                        QStringLiteral("mana"));
+                    return refusedPayment(result, QStringLiteral("alt-cost: a granted alternative cost and the "
+                                                                 "spell's own are both possible: pay by hand"));
+                }
+                // Several sources (Fist of Suns + Rooftop Storm), or one whose cost can't be read (Dream Halls):
+                // which one the payer means is not known, and an unreadable one can't be paid.
+                if (granted.size() > 1 || !granted.first().isSupported()) {
+                    gaplog::noteResolveGap(
+                        game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                        QStringLiteral("several granted alternative costs, or one that can't be read"),
+                        QStringLiteral("mana"));
+                    return refusedPayment(result, QStringLiteral("alt-cost: several granted alternative costs or one "
+                                                                 "that isn't automated: pay by hand"));
+                }
+                alts = granted;
+            }
         }
         const QString castFrom = spell->getCastFromZone();
         const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);
@@ -6918,10 +7746,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 return alt.dash || alt.impending || alt.prototype || alt.warp;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
-            gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                              QStringLiteral("dash, impending, prototype or warp beside another alternative "
-                                             "cost: the payer can't pick which"),
-                              QStringLiteral("mana"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                   QStringLiteral("dash, impending, prototype or warp beside another alternative "
+                                                  "cost: the payer can't pick which"),
+                                   QStringLiteral("mana"));
             return refusedPayment(
                 result, QStringLiteral("alt-cost: dash, impending, prototype or warp beside another alternative "
                                        "cost: pay by hand"));
@@ -6938,18 +7766,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue;
             }
             if (!permissionMode.isEmpty() && !alt.isCastMode(permissionMode)) {
-                gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
-                                  QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                                       QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                                       QStringLiteral("mana"));
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
                 continue;
             }
             if (alt.mutate && !serverrules::mutateLeavingSupported()) {
                 // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
                 // later slice), so a mutate cast would lose it for the game: pay by hand until then.
-                gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
-                                  QStringLiteral("mutate: a merged card can't yet leave with its host"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
+                                       QStringLiteral("mutate: a merged card can't yet leave with its host"),
+                                       QStringLiteral("mana"));
                 unavailable << QStringLiteral("mutate: merging isn't automated yet; pay by hand");
                 continue;
             }
@@ -7026,8 +7854,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 break;
             }
             if (!whyNot.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {}, whyNot,
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {}, whyNot,
+                                       QStringLiteral("mana"));
                 unavailable << whyNot;
             } else {
                 unavailable << (holds == rules::Match::No
@@ -7077,6 +7905,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
         }
         result.altCharged = true;
+        result.cleaveCharged = cleaveAlt;
+        result.altCostKind = chosen->prowl                 ? QStringLiteral("Prowl")
+                             : chosen->sneak               ? QStringLiteral("Sneak")
+                             : chosen->mayhem              ? QStringLiteral("Mayhem")
+                             : chosen->warp                ? QStringLiteral("Warp")
+                             : chosen->freerunning         ? QStringLiteral("Freerunning")
+                             : !chosen->castMode.isEmpty() ? chosen->castMode
+                                                           : QString();
         if (chosen->manaRestriction.present) {
             altSourceRule = chosen->manaRestriction;
         }
@@ -7242,9 +8078,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         defenderLive = defenderLive || (attack && other->getPlayerId() == attack->defenderPlayerId);
                     }
                     if (!attack || !defenderLive) {
-                        gaplog::recordGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {},
-                                          QStringLiteral("the returned attacker's defender is gone"),
-                                          QStringLiteral("mana"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {},
+                                               QStringLiteral("the returned attacker's defender is gone"),
+                                               QStringLiteral("mana"));
                         return refusedPayment(result, QStringLiteral("sneak: the attacker's defender is gone, so the "
                                                                      "permanent can't enter attacking: pay by hand"));
                     }
@@ -7268,9 +8104,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             const rules::CardFacts facts =
                 sacrificed ? serverrules::factsOf(*library, sacrificed, true) : rules::CardFacts();
             if (!sacrificed || !facts.cmcKnown || sacrificed->getFaceDown()) {
-                gaplog::recordGap(game, QStringLiteral("refused:emerge"), spell->getName(), {}, {},
-                                  QStringLiteral("the sacrificed permanent's mana value is not known"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:emerge"), spell->getName(), {}, {},
+                                       QStringLiteral("the sacrificed permanent's mana value is not known"),
+                                       QStringLiteral("mana"));
                 return refusedPayment(result, QStringLiteral("emerge: the sacrificed permanent's mana value can't be "
                                                              "read: pay by hand"));
             }
@@ -7370,7 +8206,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    if (graveyardPick && !request.altCost && !request.hasCost && costProblems.isEmpty() && library && !altPickSpec) {
+    if (graveyardPick && !altSelected && !request.hasCost && costProblems.isEmpty() && library && !altPickSpec) {
         // Escape / Retrace / Jump-start: the extra cards are exiled or discarded as part of the cost. Too few of
         // them, and the cast stays as it was for Escape (priced, the exile left to the player); a discard the cast
         // can't make is refused, since paying only the mana would be the wrong cost.
@@ -7378,8 +8214,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (candidates.size() < graveyardPick->count) {
             if (graveyardPick->kind == rules::AltCostPick::Discard ||
                 graveyardPick->kind == rules::AltCostPick::ReturnToHand) {
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                  QStringLiteral("no card to discard or return for it"), QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                       QStringLiteral("no card to discard or return for it"), QStringLiteral("mana"));
                 return refusedPayment(
                     result,
                     QStringLiteral("%1: nothing to discard or return for it: pay by hand").arg(result.cardName));
@@ -7457,8 +8293,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (targets == 0) {
                     // The target count is not known yet: never charge the printed cost for it.
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
                     costProblems << QStringLiteral("cost:targets");
                     result.issues << QStringLiteral("draw the targets first");
                     break;
@@ -7466,8 +8302,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 times = targets - 1;
             } else {
                 if (!spell->getCastModesChosen()) {
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
                     costProblems << QStringLiteral("cost:modes");
                     result.issues << QStringLiteral("choose the spell's modes first");
                     break;
@@ -7500,8 +8336,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                          spliceFacts.types)
                     : rules::AltCastSpec();
             if (spec.kind != rules::AltCastSpec::Splice) {
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                  QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                       QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
                 costProblems << QStringLiteral("cost:splice");
                 result.issues
                     << QStringLiteral("a card spliced onto %1 can't be read: pay by hand").arg(result.cardName);
@@ -7509,6 +8345,90 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             cost = cost.plus(spec.cost);
         }
+    }
+    // MANA-FACTS: the cost as it stands before X is chosen, for restrictions about what the cost contains.
+    const bool printedCostHasX = cost.mana.xCount() > 0;
+    const int lifeXParts = cost.lifeXCount();
+    bool printedCostHasColorless = false;
+    bool printedCostColorlessSure = true;
+    for (const rules::ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == rules::ManaShard::Colorless) {
+            printedCostHasColorless = true;
+        } else if (shard.colors.contains(QLatin1Char('C'))) {
+            printedCostColorlessSure = false; // a hybrid with {C}: not worded as {C} alone
+        }
+    }
+    constexpr int kMaxX = 1000000;
+    // X-PAID: any X in a cost part (counters, cards, permanents or life) is announced by the payer the same way as
+    // mana X (CR 601.2b), and the payment records it with setXPaid. A `Sac<X/...>` "any number" cost still takes its
+    // X from the cards picked when the payer sent no x (Plumb the Forbidden, Sword of the Ages); every other X part
+    // needs the announced X.
+    // An X the card defines itself (`SVar:X` other than `Count$xPaid`, e.g. Firestorm's `TargetedObjects$Amount` or
+    // Araumi's `PlayerCountOpponents$Amount`) is not announced by the payer: it is worked out from that SVar, or the
+    // part stays for the player to pay by hand.
+    const QString xSvar = spellFace ? spellFace->svars.value(QStringLiteral("X")).trimmed() : QString();
+    const bool paidX = xSvar.isEmpty() || xSvar == QLatin1String("Count$xPaid");
+    QList<int> xPartIndices;
+    bool hasXPart = false;
+    bool onlySacX = true;
+    for (int i = 0; i < cost.parts.size(); ++i) {
+        const rules::CostPart &part = cost.parts.at(i);
+        if (!part.amountIsX || part.isLoyaltyX() || !paidX) {
+            continue; // LOYALTY-X is paid and recorded by the loyalty path below
+        }
+        hasXPart = true;
+        xPartIndices.append(i);
+        if (part.kind != QLatin1String("Sac")) {
+            onlySacX = false;
+        }
+    }
+    const bool hasAnyX = printedCostHasX || lifeXParts > 0 || hasXPart;
+    const bool legacySacX =
+        hasAnyX && !printedCostHasX && lifeXParts == 0 && hasXPart && onlySacX && !request.hasX;
+    if (request.hasX && costProblems.isEmpty() && hasAnyX) {
+        int maxX = kMaxX;
+        if (cost.mana.xCount() > 0) {
+            maxX = qMin(maxX, kMaxX / cost.mana.xCount());
+        }
+        if (lifeXParts > 0) {
+            // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
+            maxX = qMin(maxX, serverrules::payableLife(player, lifeCause) / lifeXParts);
+        }
+        const Server_Card *xSource = spell->isOfferedAbility() ? spell->getOfferedTriggerSource() : nullptr;
+        const Server_CardZone *xTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const int index : xPartIndices) {
+            const rules::CostPart &part = cost.parts.at(index);
+            if (part.kind != QLatin1String("SubCounter") || part.selector == QLatin1String("LOYALTY")) {
+                continue;
+            }
+            const bool own = part.description.isEmpty() || part.description == QLatin1String("CARDNAME") ||
+                             part.description == QLatin1String("NICKNAME");
+            if (own && xSource && xTable && xSource->getZone() == xTable) {
+                maxX = qMin(maxX, xSource->getCounters().value(xSource->counterIdForType(part.selector), 0));
+            }
+        }
+        if (request.x < 0 || request.x > maxX) {
+            return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
+        }
+        // `XMin<N>` ("X can't be 0"): the announced X must reach the cost's minimum.
+        if (request.x < cost.xMin) {
+            return refusedPayment(result, QStringLiteral("X must be at least %1").arg(cost.xMin));
+        }
+        // X-PAID: the payer chose X, so every X in the cost is that amount.
+        cost = cost.withX(request.x);
+        if (request.x == 0) {
+            // An X of zero asks for no cards, counters or life: drop those parts so the plan pays the rest.
+            for (int i = xPartIndices.size() - 1; i >= 0; --i) {
+                if (xPartIndices.at(i) < cost.parts.size()) {
+                    cost.parts.removeAt(xPartIndices.at(i));
+                }
+            }
+            cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
+        }
+        result.xCharged = true;
+        result.xValue = request.x;
+    } else if (costProblems.isEmpty() && hasAnyX && !request.hasPayment && !legacySacX) {
+        result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
     }
     // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has
     // exactly one sacrifice. The part is taken out of the cost the pool pays, the payer picks the cards (or it is the
@@ -7524,30 +8444,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue;
             }
             count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                      part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
-                      part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("tapXType") ||
-                      part.kind == QLatin1String("Unattach"))
+                      part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
+                      part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+                      part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
                          ? 1
                          : 0;
         }
         return count;
     };
     bool spellSacPicked = false;
-    if (!spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library) {
+    if (!spell->isOfferedAbility() && !request.hasCost && !altSelected && costProblems.isEmpty() && library) {
         spellSacPicked = pickPartsOf(cost) == 1;
     }
     bool abilityPicked = false;
     bool sacSelfToo = false;
-    if ((spell->isOfferedAbility() || spellSacPicked) && !request.hasCost && !request.altCost &&
-        costProblems.isEmpty() && library) {
+    if ((spell->isOfferedAbility() || spellSacPicked) && !request.hasCost && !altSelected && costProblems.isEmpty() &&
+        library) {
         int pickParts = pickPartsOf(cost);
-        // SAC-X-SELF: an activated ability's `Sac<1/CARDNAME> Sac<X/Valid>` with `SVar:X:Count$xPaid` (Sword of the
-        // Ages): the player picks any number of matching permanents (X is how many), and the source is sacrificed
-        // with them. The self part is taken out here and its card added to the sacrificed set after the pick.
-        if (pickParts == 2 && spell->isOfferedAbility() && spellFace && cost.mana.xCount() == 0 &&
-            spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid")) {
+        // SAC-X-SELF: an activated ability's `Sac<1/CARDNAME> Sac<N/Valid>` (Sword of the Ages, Emrakul's Evangel):
+        // the source is sacrificed with the permanents the pick takes. The self part is taken out here and its card
+        // added to the sacrificed set after the pick; X (when the other part is `Sac<X/...>`) is its picked count.
+        if (pickParts == 2 && spell->isOfferedAbility()) {
             int selfIndex = -1;
-            int xIndex = -1;
+            int otherIndex = -1;
             for (int i = 0; i < cost.parts.size(); ++i) {
                 const rules::CostPart &part = cost.parts.at(i);
                 if (part.kind != QLatin1String("Sac")) {
@@ -7555,12 +8474,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (part.amountText.trimmed() == QLatin1String("1") &&
                     part.selector.trimmed() == QLatin1String("CARDNAME")) {
-                    selfIndex = i;
-                } else if (part.amountText.trimmed() == QLatin1String("X")) {
-                    xIndex = i;
+                    if (selfIndex < 0) {
+                        selfIndex = i;
+                    }
+                } else if (otherIndex < 0) {
+                    otherIndex = i;
                 }
             }
-            if (selfIndex >= 0 && xIndex >= 0) {
+            if (selfIndex >= 0 && otherIndex >= 0) {
                 sacSelfToo = true;
                 cost.parts.removeAt(selfIndex);
                 pickParts = 1;
@@ -7606,21 +8527,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     continue;
                 }
-                // A spell's `Sac<X/...>` whose X is the number sacrificed (`Count$xPaid`, no {X} in the mana cost),
-                // on a face whose own cast trigger asks for it (`CastSA>Count$xPaid`). Other such spells size their
-                // targets or cost reduction from X before this pick, so they stay manual.
+                // A `Sac<X/...>` "any number" cost with no x sent: the payer picks any number and that count is X
+                // (Plumb the Forbidden, Devouring Greed, Sword of the Ages). With an announced x the part was already
+                // fixed by `withX`, so it is picked as exactly that many cards.
                 rules::CostPart numbered = part;
-                const bool gatedOnX =
-                    spellFace && std::any_of(spellFace->triggers.cbegin(), spellFace->triggers.cend(),
-                                             [](const rules::ScriptAbility &trigger) {
-                                                 return trigger.param(QStringLiteral("CheckSVar")).trimmed() ==
-                                                        QLatin1String("CastSA>Count$xPaid");
-                                             });
-                const bool countsX =
-                    sacSelfToo ||
-                    (spellSacPicked && gatedOnX && part.kind == QLatin1String("Sac") &&
-                     part.amountText.trimmed() == QLatin1String("X") && cost.mana.xCount() == 0 &&
-                     spellFace->svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid"));
+                const bool countsX = paidX && part.amountIsX && part.kind == QLatin1String("Sac") && !request.hasX;
                 if (countsX) {
                     numbered.amountText = QStringLiteral("1");
                 }
@@ -7759,7 +8670,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                      : pick.kind == rules::AltCostPick::Behold ? QStringLiteral("behold")
                                      : pick.kind == rules::AltCostPick::Tap    ? QStringLiteral("tap")
                                      : pick.kind == rules::AltCostPick::ReturnToHand
-                                         ? QStringLiteral("return to your hand")
+                                         ? (pick.exileDestination ? QStringLiteral("exile")
+                                                                  : QStringLiteral("return to your hand"))
                                      : pick.kind == rules::AltCostPick::ExileFromGrave
                                          ? QStringLiteral("exile from your graveyard")
                                      : pick.kind == rules::AltCostPick::ExileFromHand
@@ -7798,7 +8710,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // the exiled cards' triggers. Paid only when every part has exactly one card to pay with; a token is not one of
     // them (it ceases to exist, leaving no card to read).
     QList<int> exileCostIds;
-    if (spell->isOfferedAbility() && !request.hasCost && !request.altCost && costProblems.isEmpty() && library &&
+    if (spell->isOfferedAbility() && !request.hasCost && !altSelected && costProblems.isEmpty() && library &&
         !altPickSpec && spellAbility.has(QStringLiteral("AddTriggersFrom")) &&
         rules::TokenEffect::parse(spellAbility).addTriggersFromExiled) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -7828,8 +8740,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (candidates.size() != 1) {
                 const QString why = candidates.isEmpty() ? QStringLiteral("there is nothing to exile for %1")
                                                          : QStringLiteral("choose what to exile for %1");
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), QStringLiteral("Exile"),
-                                  why.arg(part.raw), QStringLiteral("pay"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), QStringLiteral("Exile"),
+                                       why.arg(part.raw), QStringLiteral("pay"));
                 return refusedPayment(result, why.arg(result.cardName) + QStringLiteral(": pay by hand"));
             }
             exileCostIds << candidates.first()->getId();
@@ -7838,8 +8750,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // ANNOUNCE-PICK-X: `Announce$ X` with a `Sac<1/..cmcEQX>` / `ExileFromHand<..cmcEQX>` part in the spell's or
     // ability's own cost: X is the mana value of the card the payer picked, and the effect reads it as `Count$xPaid`.
-    if (abilityPicked && altPickSpec && altPickSpec->cmcEqualsX && !altChosen.isEmpty() && !altNeeded.needed &&
-        library && spellAbility.param(QStringLiteral("Announce")).trimmed() == QLatin1String("X") &&
+    if (!result.xCharged && abilityPicked && altPickSpec && altPickSpec->cmcEqualsX && !altChosen.isEmpty() &&
+        !altNeeded.needed && library &&
+        spellAbility.param(QStringLiteral("Announce")).trimmed() == QLatin1String("X") &&
         (altPickSpec->kind == rules::AltCostPick::Sacrifice || altPickSpec->kind == rules::AltCostPick::Discard ||
          altPickSpec->kind == rules::AltCostPick::ExileFromGrave ||
          altPickSpec->kind == rules::AltCostPick::ExileFromHand ||
@@ -7859,7 +8772,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    if (abilityPicked && altPickSpec && altPickSpec->countsX && !altNeeded.needed) {
+    if (!result.xCharged && abilityPicked && altPickSpec && altPickSpec->countsX && !altNeeded.needed) {
         result.xValue = altChosen.size();
         result.xCharged = true;
     }
@@ -7891,39 +8804,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 costProblems << modeProblems;
             }
         }
-    }
-    // MANA-FACTS: the cost as it stands before X is chosen, for restrictions about what the cost contains.
-    const bool printedCostHasX = cost.mana.xCount() > 0;
-    const int lifeXParts = cost.lifeXCount();
-    bool printedCostHasColorless = false;
-    bool printedCostColorlessSure = true;
-    for (const rules::ManaShard &shard : cost.mana.shards) {
-        if (shard.kind == rules::ManaShard::Colorless) {
-            printedCostHasColorless = true;
-        } else if (shard.colors.contains(QLatin1Char('C'))) {
-            printedCostColorlessSure = false; // a hybrid with {C}: not worded as {C} alone
-        }
-    }
-    constexpr int kMaxX = 1000000;
-    if (request.hasX && costProblems.isEmpty() && (cost.mana.xCount() > 0 || lifeXParts > 0)) {
-        int maxX = kMaxX / qMax(1, cost.mana.xCount());
-        if (lifeXParts > 0) {
-            // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
-            maxX = qMin(maxX, serverrules::payableLife(player, lifeCause) / lifeXParts);
-        }
-        if (request.x < 0 || request.x > maxX) {
-            return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
-        }
-        // `XMin<N>` ("X can't be 0"): the announced X must reach the cost's minimum.
-        if (cost.mana.xCount() > 0 && request.x < cost.xMin) {
-            return refusedPayment(result, QStringLiteral("X must be at least %1").arg(cost.xMin));
-        }
-        // X-PAID: the payer chose X, so each X in the cost is generic mana of that amount.
-        cost = cost.withX(request.x);
-        result.xCharged = true;
-        result.xValue = request.x;
-    } else if (costProblems.isEmpty() && (cost.mana.xCount() > 0 || lifeXParts > 0) && !request.hasPayment) {
-        result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
     }
     if ((request.hasKicks || request.buyback) && costProblems.isEmpty() && !request.hasCost) {
         // ALT-S3: the optional additional costs the payer chose, added to the cost before it is planned.
@@ -8014,16 +8894,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             if (ok) {
                 cost = extra;
-                if (cost.mana.xCount() > 0 && request.hasX && !result.xCharged) {
-                    // Kicker {X}: the X added by the kicker is the one the payer announced (nothing else had an X).
-                    if (request.x < 0 || request.x > kMaxX / cost.mana.xCount()) {
-                        return refusedPayment(
-                            result,
-                            QStringLiteral("X must be at least 0 and at most %1").arg(kMaxX / cost.mana.xCount()));
+                const bool addedX = cost.mana.xCount() > 0 || cost.lifeXCount() > 0 ||
+                                    std::any_of(cost.parts.cbegin(), cost.parts.cend(),
+                                                [](const rules::CostPart &part) { return part.amountIsX; });
+                if (addedX && request.hasX) {
+                    // Kicker {X}: the X added by the kicker is the one the payer announced.
+                    const int maxX = kMaxX / qMax(1, cost.mana.xCount());
+                    if (request.x < 0 || request.x > maxX) {
+                        return refusedPayment(result, QStringLiteral("X must be at least 0 and at most %1").arg(maxX));
                     }
                     cost = cost.withX(request.x);
-                    result.xCharged = true;
-                    result.xValue = request.x;
+                    if (!result.xCharged) {
+                        result.xCharged = true;
+                        result.xValue = request.x;
+                    }
+                } else if (addedX && !request.hasPayment && costProblems.isEmpty()) {
+                    result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
                 }
                 result.kickCharged = request.hasKicks && replicates < 0;
                 result.kicksValue = kicks;
@@ -8293,9 +9179,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             refusedSome = refusedSome || pool.at(i) > sourceAllowed.at(i);
         }
         if (refusedSome) {
-            gaplog::recordGap(game, QStringLiteral("refused:mana"), spell->getName(), QStringLiteral("ManaRestriction"),
-                              {}, QStringLiteral("floating mana from a source the rule doesn't allow"),
-                              QStringLiteral("mana"));
+            gaplog::noteResolveGap(
+                game, QStringLiteral("refused:mana"), spell->getName(), QStringLiteral("ManaRestriction"), {},
+                QStringLiteral("floating mana from a source the rule doesn't allow"), QStringLiteral("mana"));
             result.issues << QStringLiteral(
                 "some floating mana is not spent here: the spell may use only mana from certain sources");
         }
@@ -8611,29 +9497,59 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
-    // GRANTED-COST: a granted ability's `Q` and `SubCounter<N/TYPE>` are paid on its source here, not by the planner.
+    // GRANTED-COST / COST-COUNTERS: a granted ability's `Q` and every ability's own `SubCounter<N/TYPE>` are paid on
+    // its source here, not by the planner (Waxmane Baku, Arcbound Javelineer, granted costs).
     Server_Card *selfCostSource = nullptr;
     bool selfUntap = false;
     QString selfCounterType;
     int selfCounterAmount = 0;
     QString selfCostProblem;
-    if (spell->isOfferedAbility() && spell->getOfferedAbility() == rules::kGrantedAbilityOffer && !request.hasCost &&
-        library) {
-        const rules::Cost rest = cost.withoutGrantPaid();
-        if (rest.untap != cost.untap || rest.parts.size() != cost.parts.size()) {
-            Server_Card *source = spell->getOfferedTriggerSource();
-            selfCostProblem = grantedSelfCostRefusal(game, *library, player, source, cost);
-            if (selfCostProblem.isEmpty()) {
-                selfCostSource = source;
-                selfUntap = cost.untap;
-                for (const rules::CostPart &part : cost.parts) {
-                    if (part.isOwnCounters() && rest.parts.size() < cost.parts.size()) {
-                        selfCounterType = part.selector;
-                        selfCounterAmount = part.amount;
+    if (spell->isOfferedAbility() && !request.hasCost && library) {
+        if (spell->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+            const rules::Cost rest = cost.withoutGrantPaid();
+            if (rest.untap != cost.untap || rest.parts.size() != cost.parts.size()) {
+                Server_Card *source = spell->getOfferedTriggerSource();
+                selfCostProblem = grantedSelfCostRefusal(game, *library, player, source, cost);
+                if (selfCostProblem.isEmpty()) {
+                    selfCostSource = source;
+                    selfUntap = cost.untap;
+                    for (const rules::CostPart &part : cost.parts) {
+                        if (part.isOwnCounters() && rest.parts.size() < cost.parts.size()) {
+                            selfCounterType = part.selector;
+                            selfCounterAmount = part.amount;
+                        }
                     }
                 }
+                cost = rest;
             }
-            cost = rest;
+        } else {
+            int ownParts = 0;
+            const rules::CostPart *ownPart = nullptr;
+            for (const rules::CostPart &part : cost.parts) {
+                if (part.isOwnCounters()) {
+                    ++ownParts;
+                    ownPart = &part;
+                }
+            }
+            if (ownParts == 1 && ownPart) {
+                Server_Card *source = spell->getOfferedTriggerSource();
+                Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+                if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
+                    selfCostProblem = QStringLiteral("the ability's permanent is not on your battlefield");
+                } else if (source->getCounters().value(source->counterIdForType(ownPart->selector), 0) <
+                           ownPart->amount) {
+                    selfCostProblem = QStringLiteral("%1 needs %2 %3 counters to remove")
+                                          .arg(source->getName())
+                                          .arg(ownPart->amount)
+                                          .arg(ownPart->selector.toLower());
+                } else {
+                    selfCostSource = source;
+                    selfCounterType = ownPart->selector;
+                    selfCounterAmount = ownPart->amount;
+                }
+                cost.parts.removeIf([](const rules::CostPart &part) { return part.isOwnCounters(); });
+                cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
+            }
         }
     }
 
@@ -9058,9 +9974,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId));
         if (!helper || helper == player || CostPayer::poolOf(helper).total() < request.assistAmount ||
             request.assistAmount > assistGeneric) {
-            gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                              QStringLiteral("the assisting player can no longer pay that much"),
-                              QStringLiteral("cast"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                   QStringLiteral("the assisting player can no longer pay that much"),
+                                   QStringLiteral("cast"));
             return refusedPayment(result, QStringLiteral("the assisting player can no longer pay that much"));
         }
     }
@@ -9283,10 +10199,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     for (auto it = record.counterDeltas.begin(); it != record.counterDeltas.end();) {
         it = it.value() == 0 ? record.counterDeltas.erase(it) : std::next(it);
     }
-    if (result.xCharged) {
-        spell->setXPaid(result.xValue);
-        record.xRecorded = true;
-    }
     if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
         // K-TAIL: the mana spent to cast it (Converge, Adamant, CastTotalManaSpent).
         QList<int> spent;
@@ -9299,8 +10211,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
+        spell->setCleaveCast(result.cleaveCharged);
+        spell->setAltCostKind(result.altCostKind);
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
+        record.cleaveLine = spellFace && rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
+        if (record.cleaveLine) {
+            rejudgeArrows(game, player, spell);
+        }
         // KW-MAYFLASHSAC: the cast needed flash and the keyword gave it, so a sacrifice is owed once it enters.
         if (library &&
             serverrules::mayFlashSacIsUsed(game, *library, player->getPlayerId(), spell, -1, result.altCharged)) {
@@ -9461,16 +10379,29 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // COST-COUNTERS: pay the source's own counters before the picks, because a pick may sacrifice the source itself
+    // (Quest for the Holy Relic and the other Quests). Recording selfCounterBefore while it is still on the
+    // battlefield also lets undo put the counters back after the leave step returns it.
+    if (selfCostSource) {
+        record.selfCostSourceId = selfCostSource->getId();
+        record.selfUntapped = selfUntap && mutators::setCardTapped(player, *ges, selfCostSource, false, true);
+        if (selfCounterAmount > 0) {
+            record.selfCounterType = selfCounterType;
+            record.selfCounterRemoved = selfCounterAmount;
+            record.selfCounterBefore =
+                selfCostSource->getCounters().value(selfCostSource->counterIdForType(selfCounterType), 0);
+            mutators::setCardCounterByType(*ges, player->getPlayerId(), selfCostSource->getZone(), selfCostSource,
+                                           selfCounterType, record.selfCounterBefore - selfCounterAmount);
+        }
+    }
+    // COST-PAID-LKI: every card moved, tapped or exiled to pay this cost, whichever route paid it, is recorded in one
+    // place and put on the stack item once, with the paid X, below.
+    CostPaidCards paidCards;
     if (altPickSpec && !altChosen.isEmpty()) {
-        QList<rules::CardFacts> paidFacts;
-        QList<RememberedObject> paidObjects;
         // WEB-SLINGING: the creature returned as the alternative cost is recorded as it was (`Returned$CardManaCost`).
-        const bool slingReturn = result.webSlingCharged && altPickSpec->kind == rules::AltCostPick::ReturnToHand;
-        applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues,
-                      (abilityPicked || slingReturn) ? &paidFacts : nullptr,
-                      (abilityPicked || sneakChosen) ? spell->getId() : -1, false,
-                      abilityPicked ? &paidObjects : nullptr);
-        if (result.optionalCostCharged && !paidFacts.isEmpty()) {
+        applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues, &paidCards,
+                      (abilityPicked || sneakChosen) ? spell->getId() : -1, false);
+        if (result.optionalCostCharged && !paidCards.empty()) {
             // The sacrifice or the tap is made, so the spell counts as cast that way.
             if (teamworkMin > 0) {
                 spell->setTeamwork(1);
@@ -9479,14 +10410,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             record.optionalCostRecorded = true;
         }
-        if ((abilityPicked || slingReturn) && altPickSpec->kind == rules::AltCostPick::ReturnToHand) {
-            // COST-PAID-LKI: the card returned to hand as the cost, as it was on the battlefield, for
-            // `ConditionDefined$ Returned`. The move is undone by the record, the facts by the payment's undo.
-            spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidFacts));
-            record.paidRecorded = true;
-        } else if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Tap) {
-            spell->setPaidTapped(std::optional<QList<rules::CardFacts>>(paidFacts), paidObjects);
-            record.paidRecorded = true;
+        if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Tap) {
             // The cards the cost tapped are chosen now: a static AbilityCast line that remembers them runs on this
             // second note of the activation (its first was made before they were known).
             if (Server_Card *activated = spell->getOfferedTriggerSource()) {
@@ -9494,31 +10418,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 record.tappedNoteResolveId = game->hasResolveHistory() ? game->lastResolveRecord().id : -1;
                 noteAbilityActivated(player, *library, activated, spell, spell->getOfferedActivationKinds(), true);
             }
-        } else if (abilityPicked && (altPickSpec->kind == rules::AltCostPick::Unattach ||
-                                     altPickSpec->kind == rules::AltCostPick::Reveal ||
-                                     altPickSpec->kind == rules::AltCostPick::Behold)) {
-            record.paidRecorded = false; // nothing was paid with cards LKI-wise; a reveal is not undone
-        } else if (abilityPicked) {
-            const bool discard = altPickSpec->kind == rules::AltCostPick::Discard;
-            const bool exiled = altPickSpec->kind == rules::AltCostPick::ExileFromGrave;
-            spell->setPaidCards(discard || exiled ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidFacts),
-                                discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
-                                discard || exiled ? QList<RememberedObject>{} : paidObjects,
-                                discard ? paidObjects : QList<RememberedObject>{},
-                                exiled ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt,
-                                exiled ? paidObjects : QList<RememberedObject>{});
-            record.paidRecorded = true;
         }
     }
     if (!exileCostIds.isEmpty()) {
         rules::AltCostPick fromTable;
         fromTable.kind = rules::AltCostPick::ReturnToHand; // the permanent path, sent to exile instead
-        QList<rules::CardFacts> paidFacts;
-        QList<RememberedObject> paidObjects;
-        applyAltPicks(game, player, *library, fromTable, exileCostIds, *ges, record, result.issues, &paidFacts, -1,
-                      true, &paidObjects);
-        spell->setPaidCards(std::nullopt, std::nullopt, {}, {}, paidFacts, paidObjects);
-        record.paidRecorded = true;
+        applyAltPicks(game, player, *library, fromTable, exileCostIds, *ges, record, result.issues, &paidCards, -1,
+                      true);
     }
     if (!beholdChosen.isEmpty()) {
         rules::AltCostPick fromHand;
@@ -9530,8 +10436,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         for (const int id : beholdChosen) {
             (beholdInHand.contains(id) ? handIds : tableIds).append(id);
         }
-        applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues);
-        applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, nullptr, -1, true);
+        applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues, &paidCards);
+        applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, &paidCards, -1, true);
     }
     if (harmonizeTapId >= 0 && table) {
         // KW-HARMONIZE: the creature tapped for the reduction is part of this payment; undo untaps it with the rest.
@@ -9557,29 +10463,44 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         rules::AltCostPick fromGrave;
         fromGrave.kind = rules::AltCostPick::ExileFromGrave;
         fromGrave.count = delvePickIds.size();
-        applyAltPicks(game, player, *library, fromGrave, delvePickIds, *ges, record, result.issues);
+        applyAltPicks(game, player, *library, fromGrave, delvePickIds, *ges, record, result.issues, &paidCards);
     }
     if (!handExileIds.isEmpty()) {
         // HAND-EXILE-DISCOUNT: the picked hand cards are exiled with the payment; its record returns them on undo.
         rules::AltCostPick fromHand = handExilePick;
         fromHand.count = handExileIds.size();
-        applyAltPicks(game, player, *library, fromHand, handExileIds, *ges, record, result.issues);
+        applyAltPicks(game, player, *library, fromHand, handExileIds, *ges, record, result.issues, &paidCards);
     }
     if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
         record.tappedIds << grantedTapSource->getId();
         record.tappedNames << grantedTapSource->getName();
     }
-    if (selfCostSource) {
-        record.selfCostSourceId = selfCostSource->getId();
-        record.selfUntapped = selfUntap && mutators::setCardTapped(player, *ges, selfCostSource, false, true);
-        if (selfCounterAmount > 0) {
-            record.selfCounterType = selfCounterType;
-            record.selfCounterRemoved = selfCounterAmount;
-            record.selfCounterBefore =
-                selfCostSource->getCounters().value(selfCostSource->counterIdForType(selfCounterType), 0);
-            mutators::setCardCounterByType(*ges, player->getPlayerId(), selfCostSource->getZone(), selfCostSource,
-                                           selfCounterType, record.selfCounterBefore - selfCounterAmount);
+    // COST-PAID-LKI: the one commit of what the payment took: the announced X and every card's facts. Undo clears
+    // both from the same record flags.
+    if (result.xCharged) {
+        spell->setXPaid(result.xValue);
+        record.xRecorded = true;
+    }
+    if (!paidCards.empty()) {
+        spell->setPaidCards(
+            paidCards.sacrificed.isEmpty() ? std::nullopt
+                                           : std::optional<QList<rules::CardFacts>>(paidCards.sacrificed),
+            paidCards.discarded.isEmpty() ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidCards.discarded),
+            paidCards.sacrificedObjects, paidCards.discardedObjects,
+            paidCards.exiled.isEmpty() ? std::nullopt : std::optional<QList<rules::CardFacts>>(paidCards.exiled),
+            paidCards.exiledObjects);
+        if (!paidCards.tapped.isEmpty()) {
+            spell->setPaidTapped(std::optional<QList<rules::CardFacts>>(paidCards.tapped), paidCards.tappedObjects);
         }
+        if (!paidCards.returned.isEmpty()) {
+            spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidCards.returned));
+        }
+        record.paidRecorded = true;
+    }
+    if (!paidCards.revealed.isEmpty()) {
+        // PAID-REVEALED: a reveal moves nothing, so there is nothing to undo, but what was shown is remembered for
+        // `Revealed$CardPower` (Titan's Presence).
+        spell->setPaidRevealed(std::optional<QList<rules::CardFacts>>(paidCards.revealed));
     }
     if (!request.hasCost) {
         game->noteCastKicks(player->getPlayerId(), spell, std::max(0, spell->getTimesKicked()));
@@ -9589,10 +10510,32 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.escapeRecorded = true;
         spell->setEscapeCast(true);
     }
-    if (exileOnceGrantedJumpStart) {
-        // Undo clears the mark only if this payment set it (a spell already marked, e.g. by Disturb, keeps it).
-        record.exileRecorded = !spell->getExileInsteadOfGrave();
-        spell->setExileInsteadOfGrave(true);
+    if (!request.hasCost && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
+        // CAST-OPTION: the spell keeps the option CostPayer priced (stack-leave rules read this record, not the card's
+        // keywords). A route that already stored the same option needs no undo entry.
+        QString optionKey;
+        bool exiles = false;
+        QString leaveReason;
+        if (selectedOption) {
+            optionKey = selectedOption->key;
+            exiles = selectedOption->exilesOnLeave;
+            leaveReason = selectedOption->leaveReason;
+        } else if (!spell->getCastOption().isEmpty()) {
+            optionKey = spell->getCastOption();
+            exiles = spell->getCastOptionExilesOnLeave();
+            leaveReason = spell->getCastOptionLeaveReason();
+        } else {
+            optionKey = QStringLiteral("normal");
+        }
+        result.castOption = optionKey;
+        if (optionKey != spell->getCastOption() || exiles != spell->getCastOptionExilesOnLeave() ||
+            leaveReason != spell->getCastOptionLeaveReason()) {
+            record.castOptionRecorded = true;
+            record.castOptionBefore = spell->getCastOption();
+            record.castExilesBefore = spell->getCastOptionExilesOnLeave();
+            record.castLeaveReasonBefore = spell->getCastOptionLeaveReason();
+            spell->setCastOption(optionKey, exiles, leaveReason);
+        }
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;

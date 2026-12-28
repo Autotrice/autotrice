@@ -253,6 +253,9 @@ struct EffectPlanContext
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
     /// the link isn't targeted.
     QList<EffectTarget> targets;
+    /// True when the target choices are fully known (the resolver sets it after reading the arrows), so a card
+    /// outside the chosen set is known not to be targeted rather than unknown.
+    bool targetsKnown = false;
     /// Every target the chain chose before (and, for a targeted link, including) this one, in link order and
     /// without repeats. Forge `Defined$ Targeted` names all of a spell's target choices, not only the nearest
     /// link's ("Destroy target artifact, target creature, target enchantment, and target land"): a later link
@@ -316,6 +319,7 @@ struct EffectPlanContext
     std::function<void(const Server_Card *)> markExiledFromGrave; ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;           ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged;   ///< records damage this link deals
+    std::function<void(Server_Card *)> markDeathtouchDamage;      ///< records damage this link deals with Deathtouch
     /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
     /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
@@ -597,7 +601,8 @@ QString planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                              const QList<Server_Card *> &cards,
                              EffectPlan &out,
                              std::shared_ptr<QSet<const Server_Card *>> moved = nullptr);
-/// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
+/// `DB$ Shuffle` (library_search_handler.cpp): the player `Defined$` names shuffles their library (the caster by
+/// default, or the player a `ValidTgts$ Player` target names).
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
 /// (effects/zone_handler.cpp). Handlers that put such a card onto the battlefield emit emitManualEnterNotice so players
@@ -950,8 +955,9 @@ void completeDungeonIfDone(Server_Game *game,
 /// this does not check them, but puts nothing, records a gap and tells the players what to put by hand when
 /// effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player who puts
 /// them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply yet (CR
-/// 614.12); false for a permanent that is already there. Nothing happens for @p delta <= 0. A change is recorded as one
-/// CardCounter step in @p undoSteps when given.
+/// 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an effect
+/// (CounterPlacement::byGameRule). Nothing happens for @p delta <= 0. A change is recorded as one CardCounter step in
+/// @p undoSteps when given.
 void addCounters(GameEventStorage &ges,
                  Server_Player *controller,
                  Server_CardZone *table,
@@ -960,7 +966,8 @@ void addCounters(GameEventStorage &ges,
                  int delta,
                  QList<ResolveUndoStep> *undoSteps = nullptr,
                  const Server_Player *source = nullptr,
-                 bool asItEnters = true);
+                 bool asItEnters = true,
+                 bool byGameRule = false);
 } // namespace effecthandlers
 
 #endif

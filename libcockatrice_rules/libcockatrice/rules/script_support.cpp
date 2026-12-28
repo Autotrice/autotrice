@@ -89,7 +89,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            bool hasTarget,
                                            bool loneParentTarget,
                                            const QString &numberChooser = {},
-                                           bool lateStore = false);
+                                           bool lateStore = false,
+                                           bool earlierMemory = false);
 
 namespace
 {
@@ -2094,10 +2095,19 @@ bool costPickFillsX(const Cost &cost)
     return picks == 1 && fillsX;
 }
 
+/// COST-ANNOUNCE: the X a non-mana cost part takes is recorded at payment for these kinds (server_mana.cpp).
+/// An unsupported kind (Blight<X>, PayEnergy<X>, Mill<X>) is not recorded, so an `Announce$ X` reading it stays manual.
+static bool costPartRecordsX(const CostPart &part)
+{
+    static const QStringList kinds = {"Sac",      "Discard",    "Return", "Exile",  "ExileFromGrave", "ExileFromHand",
+                                      "tapXType", "untapYType", "Reveal", "Behold", "SubCounter",     "PayLife"};
+    return part.amountIsX && kinds.contains(part.kind);
+}
+
 /// COST-ANNOUNCE: `Announce$ <names>` names the values the player announces while paying a cost. The effect reads
 /// them through their SVars, which the server resolves: a name is readable when it is the paid `X` or an SVar
-/// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists only when
-/// the cost charges one: X mana or X life (server_mana); a `Sac<X/...>` or `Exile<...X>` part is not recorded.
+/// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists when the
+/// cost has any X: X mana, X life, or an `<X/...>` cost part the server records (server_mana).
 bool announceIsReadable(const ScriptAbility &ability,
                         const QMap<QString, QString> *svars,
                         const TriggerScope &triggerScope,
@@ -2124,7 +2134,8 @@ bool announceIsReadable(const ScriptAbility &ability,
         if (name.compare(QLatin1String("X"), Qt::CaseInsensitive) == 0) {
             if (ability.has(QStringLiteral("Cost"))) {
                 const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
-                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0 && !costPickFillsX(cost)) {
+                const bool partX = std::any_of(cost.parts.cbegin(), cost.parts.cend(), costPartRecordsX);
+                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0 && !partX && !costPickFillsX(cost)) {
                     return false;
                 }
             }
@@ -4805,8 +4816,9 @@ static bool entersChoosingNumber(const CardFace &face)
 }
 
 /// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
-/// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
-/// (server_mana.cpp, abilityPicked).
+/// discards when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
+/// (server_mana.cpp, abilityPicked). An `<X/...>` amount is read like a one-card pick for the selector check: the
+/// payment fixes or counts X itself.
 static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 {
     if ((ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("SP")) ||
@@ -4826,12 +4838,16 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
     if (picks != 1 || !named) {
         return false;
     }
+    CostPart readable = *named;
+    if (readable.amountIsX) {
+        readable.amountText = QStringLiteral("1");
+    }
     // A `;` in a pick selector is Forge's "or" (Hellish Sideswipe's `Sac<1/Artifact;Creature>`): every kind must be
     // readable, as the server's pick loop requires.
-    const QStringList alternatives = named->selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    const QStringList alternatives = readable.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
     if (alternatives.size() > 1) {
         for (const QString &alternative : alternatives) {
-            CostPart one = *named;
+            CostPart one = readable;
             one.selector = alternative.trimmed();
             AltCostPick pick;
             QStringList why;
@@ -4843,7 +4859,7 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
     }
     AltCostPick pick;
     QStringList why;
-    return AltCostPick::fromAbilityCostPart(*named, pick, why);
+    return AltCostPick::fromAbilityCostPart(readable, pick, why);
 }
 
 static bool costRecordsSacrifice(const ScriptAbility &ability)
@@ -4934,9 +4950,13 @@ static bool costRecordsTap(const ScriptAbility &ability)
     if (taps != 1 || !named) {
         return false;
     }
+    CostPart readable = *named;
+    if (readable.amountIsX) {
+        readable.amountText = QStringLiteral("1");
+    }
     AltCostPick pick;
     QStringList why;
-    return AltCostPick::fromAbilityCostPart(*named, pick, why) && why.isEmpty() && pick.kind == AltCostPick::Tap;
+    return AltCostPick::fromAbilityCostPart(readable, pick, why) && why.isEmpty() && pick.kind == AltCostPick::Tap;
 }
 
 /// Whether @p body reads the cards a RememberDrawn draw planned: the count reader takes these forms from the
@@ -5226,8 +5246,12 @@ void checkChain(const CardFace &face,
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
     }
-    QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
-                                                      flow.parentTargets && flow.parentLoneTarget, flow.numberChooser);
+    const UnlessSpec memoryUnless = UnlessSpec::parse(ability, &chainSvars);
+    QStringList linkReasons =
+        checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
+                                flow.parentTargets && flow.parentLoneTarget, flow.numberChooser, false,
+                                flow.remembers || flow.imprints || flow.choseCard ||
+                                    (memoryUnless.readsEarlierMemory && readsStoredMemory(face)));
     if (ability.api == QLatin1String("Clone") && flow.targetMoved) {
         const QString copied = ability.param(QStringLiteral("Defined")).trimmed();
         if (copied == QLatin1String("Targeted") || copied == QLatin1String("ParentTarget")) {
@@ -8130,18 +8154,20 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                            bool hasTarget,
                                            bool loneParentTarget,
                                            const QString &numberChooser,
-                                           bool lateStore)
+                                           bool lateStore,
+                                           bool earlierMemory)
 {
     // A Branch arm link keeps its own gate under hidden keys (BranchPlan::armGateKeys): judge the Branch's gate with
     // the link, and the link's own gate as the plain one. Both must be readable (CR 608.2c).
     if (BranchPlan::hasArmGate(withUnless)) {
         QStringList both = checkAbilityLinkInChain(BranchPlan::withoutArmGate(withUnless), playerChosen, faceSvars,
-                                                   triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore);
+                                                   triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore,
+                                                   earlierMemory);
         ScriptAbility own = BranchPlan::armGateAsPlain(withUnless);
         own.params.removeIf(
             [](const QPair<QString, QString> &p) { return p.first == QLatin1String("BranchSideDescription"); });
         both.append(checkAbilityLinkInChain(own, playerChosen, faceSvars, triggerScope, hasTarget, loneParentTarget,
-                                            numberChooser, lateStore));
+                                            numberChooser, lateStore, earlierMemory));
         both.removeDuplicates();
         return both;
     }
@@ -8239,27 +8265,32 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // (`Count$ChosenNumber`) is not known yet and the resolver could not say what is owed.
         // t8-796a: with the picker of that number earlier in this chain, the amount is read when the plan reaches the
         // link (a late unless), which the shapes below can run; every other form stays manual.
-        if (unless.readsChosenNumber || unless.pricesEarlierCard) {
+        if (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) {
             bool conditioned = false;
             for (const auto &pair : withUnless.params) {
                 conditioned = conditioned || pair.first.startsWith(QLatin1String("Condition")) ||
                               pair.first == QLatin1String("Optional") ||
                               pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
+            const bool readsMemoryLate = unless.readsEarlierMemory && earlierMemory;
             const bool late =
-                (unless.pricesEarlierCard || (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
+                (unless.pricesEarlierCard || readsMemoryLate ||
+                 (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
                 !conditioned &&
                 // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
                 // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
                 // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
                 // after the loop, in the same plan, so its store may carry the late unless.
                 (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
-                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined) &&
+                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined ||
+                 (unless.readsEarlierMemory && unless.payer == UnlessSpec::Payer::Targeted)) &&
                 unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
                 !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
                 !withUnless.has(QStringLiteral("UnlessTriggerCost"));
             if (!late) {
-                reasons.append(unless.pricesEarlierCard && !unless.readsChosenNumber
+                reasons.append(unless.readsEarlierMemory && !unless.readsChosenNumber && !unless.pricesEarlierCard
+                                   ? QStringLiteral("unless:cost:EarlierMemory")
+                               : unless.pricesEarlierCard && !unless.readsChosenNumber
                                    ? QStringLiteral("unless:cost:DefinedCost")
                                    : QStringLiteral("unless:cost:ChosenNumber"));
                 return reasons;
@@ -8860,7 +8891,13 @@ bool chooserNamesOnePlayer(const QString &who)
     // The server reads Forge's spelling of the attacked player as the trigger's defending player.
     const QString specForm =
         form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
-    return PlayerSpec::parse(specForm).namesOnePlayer();
+    const PlayerSpec spec = PlayerSpec::parse(specForm);
+    // review-G1 (#4426): a property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents, not
+    // one chooser; the zone gate and the server chooser refuse it alike.
+    if (spec.isNarrowedOpponents()) {
+        return false;
+    }
+    return spec.namesOnePlayer();
 }
 
 bool definedBesidePlayerTarget(const ScriptAbility &ability)
@@ -8891,7 +8928,7 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // known.
         return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true,
                                        UnlessSpec::parse(ability, svars).payerText,
-                                       lateUnless == LateUnless::LateStore);
+                                       lateUnless == LateUnless::LateStore, true);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
@@ -11191,7 +11228,7 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
             return true;
         }
     }
-    return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).present;
+    return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).isReadable();
 }
 
 const QSet<QString> &playerDefinedApis()

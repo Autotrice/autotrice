@@ -64,8 +64,8 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     // counters: both are judged before the cost is paid, so a refusal changes nothing.
     const QString turnUpRefusal = effectsupport::turnFaceUpRefusal(game, *library, card, this);
     if (!turnUpRefusal.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"), {},
-                          turnUpRefusal, QStringLiteral("activate"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"),
+                               {}, turnUpRefusal, QStringLiteral("activate"));
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(turnUpRefusal.toStdString());
         game->enqueueRefusal(event, playerId, card, ges);
@@ -106,8 +106,8 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     }
     if (!refusal.isEmpty()) {
         if (unsupported) {
-            gaplog::recordGap(game, QStringLiteral("refused:turn-face-up"), card->getName(), QStringLiteral("morph"),
-                              {}, refusal, QStringLiteral("activate"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:turn-face-up"), card->getName(),
+                                   QStringLiteral("morph"), {}, refusal, QStringLiteral("activate"));
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(refusal.toStdString());

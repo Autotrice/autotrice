@@ -54,8 +54,8 @@ void refuse(Server_Game *game,
             GameEventStorage &ges,
             const QString &what = QStringLiteral("enters as a copy"))
 {
-    gaplog::recordGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
-                      QStringLiteral("%1: %2").arg(what, reason), QStringLiteral("enter-copy")); // GAP-LOG-2
+    gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
+                           QStringLiteral("%1: %2").arg(what, reason), QStringLiteral("enter-copy")); // GAP-LOG-2
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_id(card->getId());
@@ -1356,12 +1356,11 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     if (!spec.present) {
         return std::nullopt;
     }
-    if (rules::checkSupport(*face).etbVetoed) {
-        return std::nullopt;
-    }
     const QString what = QStringLiteral("enters with a choice");
-    if (!spec.isReadable()) {
-        refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
+    const bool vetoed = rules::checkSupport(*face).etbVetoed;
+    if (vetoed || !spec.isReadable()) {
+        refuse(game, controller, card, spec.refusalReason(card->getName(), vetoed ? kVetoedChoice : QString()), ges,
+               what);
         settled = true;
         refused = true;
         return std::nullopt;
@@ -1882,9 +1881,9 @@ static void applySneakEnter(Server_Game *game, GameEventStorage &ges)
         // Tapped first, so the attack's changed event carries it.
         enterTapped(owner, card, ges);
         if (combat::enterAttacking(game, ges, owner, card, it.value().first, it.value().second).isEmpty()) {
-            gaplog::recordGap(game, QStringLiteral("sneak:no-defender"), card->getName(), {}, {},
-                              QStringLiteral("the attacker's defender is gone; the permanent is not attacking"),
-                              QStringLiteral("enter"));
+            gaplog::noteResolveGap(game, QStringLiteral("sneak:no-defender"), card->getName(), {}, {},
+                                   QStringLiteral("the attacker's defender is gone; the permanent is not attacking"),
+                                   QStringLiteral("enter"));
         }
     }
 }
@@ -2204,9 +2203,8 @@ int EnterPromptQueue::nextToAsk(const Server_Game *game) const
     const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&](const Entry &entry) {
         const Server_Card *card = presentCard(game, entry);
-        const int id = card && card->getZone() && card->getZone()->getPlayer()
-                           ? card->getZone()->getPlayer()->getPlayerId()
-                           : -1;
+        const int id =
+            card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId() : -1;
         const qsizetype at = seats.indexOf(id);
         return at < 0 ? 0 : int(at);
     };
@@ -2234,7 +2232,7 @@ bool EnterPromptQueue::reEvaluateNextPrompt(Server_Game *game, Entry &entry, Gam
         game->getAutomateCardEffects() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     Server_Card *card = presentCard(game, entry);
     auto *controller = card ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-    if (!library || !controller || card->getFaceDown() || entry.plan.manualFallback) {
+    if (!library || !controller || card->getFaceDown() || (entry.plan.manualFallback && !entry.plan.onlyHostLeft)) {
         entry.tapQuestion.reset();
         entry.promptFresh = false;
         return false;
@@ -2260,7 +2258,7 @@ bool EnterPromptQueue::reEvaluateNextPrompt(Server_Game *game, Entry &entry, Gam
         card->setEtbReplacementApplied(true);
     }
 
-    if (!entry.plan.manualFallback) {
+    if (!entry.plan.manualFallback || entry.plan.onlyHostLeft) {
         const QSet<const Server_Card *> enteringSet = enteringWith(game, card);
         if (std::optional<PendingResolve> q = EnterBatch::evaluateTapAndUntap(game, *library, controller, card, *face,
                                                                               enteringSet, entry.plan, ges)) {

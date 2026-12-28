@@ -772,14 +772,42 @@ public:
             }
             return {};
         }
-        if (!self && ctx.spell) {
-            if (const auto &seen = ctx.spell->getOfferedEvent().cardLki; seen && seen->countersKnown) {
-                for (auto it = seen->counters.cbegin(); it != seen->counters.cend(); ++it) {
-                    if (it.value() > 0) {
-                        kinds[it.key()] += it.value();
+        // CR 608.2h: a card that has left is read from its last known information. The offer records the source's
+        // facts when its event left it (a dies/leaves trigger), and a cost that sacrificed it records them when paid.
+        const auto takeFacts = [&kinds](const rules::CardFacts &seen) {
+            if (!seen.countersKnown) {
+                return false;
+            }
+            for (auto it = seen.counters.cbegin(); it != seen.counters.cend(); ++it) {
+                if (it.value() > 0) {
+                    kinds[it.key()] += it.value();
+                }
+            }
+            return true;
+        };
+        if (ctx.spell) {
+            if (!self) {
+                if (const auto &seen = ctx.spell->getOfferedEvent().cardLki; seen && takeFacts(*seen)) {
+                    return {};
+                }
+            }
+            if (self && ctx.spell->getOfferedEvent().cardIsSource) {
+                if (const auto &seen = ctx.spell->getOfferedEvent().cardLki; seen && takeFacts(*seen)) {
+                    return {};
+                }
+            }
+            if (self && ctx.spell->getPaidSacrificed()) {
+                const Server_Card *offered = ctx.spell->getOfferedTriggerSource();
+                const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
+                const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
+                for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
+                    if ((source && objects.at(i).card == source) || (offered && objects.at(i).card == offered)) {
+                        if (takeFacts(facts.at(i))) {
+                            return {};
+                        }
+                        break;
                     }
                 }
-                return {};
             }
         }
         return QStringLiteral("the server doesn't know what counters that card had; put them on by hand");
@@ -1999,6 +2027,12 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         const bool exiledSource = controller && api == QLatin1String("RemoveCounter") &&
                                   zone->getName() == QLatin1String(ZoneNames::EXILE) && !sourcePermanent->getFaceDown();
         if (!controller || (zone->getName() != QLatin1String(ZoneNames::TABLE) && !exiledSource)) {
+            // CR 400.7 / 608.2b: the source has left, came back as a new object, or is not a permanent here. The part
+            // that names it does nothing; the other links still resolve (e.g. training's +1/+1 counter).
+            if (handlerContext.spell && handlerContext.spell->isOfferedTrigger() &&
+                effectsupport::offeredSourceState(handlerContext.spell) != effectsupport::ObjectState::Unknown) {
+                return std::nullopt;
+            }
             return QStringLiteral("%1 needs its own permanent on the battlefield; resolve it by hand").arg(api);
         }
         reason = addCounters(sourcePermanent, controller);

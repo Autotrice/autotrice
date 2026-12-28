@@ -102,6 +102,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
                         sourcePermanent, true, card->isOfferedTrigger() ? card->getOfferedSourceZoneChanges() : -1);
             effectsupport::applyCurrentName(facts, library, permanent);
+            effectsupport::applyEffectTargetFacts(facts, handlerContext, permanent);
             if (onlyPlayer) {
                 facts.targetPlayerKnown = true;
                 facts.controlledByTarget = true;

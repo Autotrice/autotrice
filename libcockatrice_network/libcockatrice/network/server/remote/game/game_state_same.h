@@ -160,8 +160,9 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
-    // eotBuffsReported and grantedKeywordsReported are left out on purpose: they only say what clients were told, and a
-    // card that differs in nothing else must not become part of an undo entry.
+    // eotBuffsReported, grantedKeywordsReported and the attack-requirement markers (shown and reported) are left out on
+    // purpose: they only say what clients were told, and a card that differs in nothing else must not become part of an
+    // undo entry.
     if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
         return false;
     }
@@ -187,6 +188,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.rememberedMissed, b.rememberedMissed) && same(a.departedMemory, b.departedMemory) &&
            same(a.notedCards, b.notedCards) && same(a.castFromZone, b.castFromZone) &&
            same(a.castTaxOwed, b.castTaxOwed) && same(a.castInOwnMainPhase, b.castInOwnMainPhase) &&
+           same(a.castOption, b.castOption) && same(a.castOptionExilesOnLeave, b.castOptionExilesOnLeave) &&
+           same(a.castOptionLeaveReason, b.castOptionLeaveReason) &&
            same(a.madness, b.madness) && same(a.foretoldEpoch, b.foretoldEpoch) &&
            same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.plottedEpoch, b.plottedEpoch) &&
            same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
@@ -198,7 +201,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.splicedCardNames, b.splicedCardNames) && same(a.spliceChosen, b.spliceChosen) &&
            same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
            same(a.convoked, b.convoked) && same(a.convokedObjects, b.convokedObjects) &&
-           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.timesKicked, b.timesKicked) &&
+           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
+           same(a.altCostKind, b.altCostKind) && same(a.timesKicked, b.timesKicked) &&
            same(a.timesReplicated, b.timesReplicated) && same(a.timesCostRepeated, b.timesCostRepeated) &&
            same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
            same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
@@ -212,7 +216,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.warped, b.warped) && same(a.webSlinged, b.webSlinged) && same(a.overloaded, b.overloaded) &&
            same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
            same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
-           same(a.paidReturned, b.paidReturned) && same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
+           same(a.paidRevealed, b.paidRevealed) && same(a.paidReturned, b.paidReturned) &&
+           same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
            same(a.paidTappedObjects, b.paidTappedObjects) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
@@ -231,7 +236,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.defaultControllerId, b.defaultControllerId) && same(a.exhausted, b.exhausted) &&
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
            same(a.offeredSourceZoneChanges, b.offeredSourceZoneChanges) &&
-           same(a.offeredChosenNumber, b.offeredChosenNumber) &&
+           same(a.offeredSourceOnBattlefield, b.offeredSourceOnBattlefield) &&
+           same(a.offeredChosenNumber, b.offeredChosenNumber) && same(a.offeredSourceFacts, b.offeredSourceFacts) &&
            same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
 }
 

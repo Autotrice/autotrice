@@ -191,8 +191,8 @@ public:
             }
         };
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:DelayedTrigger.RememberObjects"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:DelayedTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
         for (const rules::DelayedTriggerSpec::RememberPart &part : spec.rememberParts) {
@@ -351,8 +351,8 @@ public:
                 const QString reason =
                     QStringLiteral("this delayed trigger's condition reads cards remembered by another effect, which "
                                    "the server doesn't keep; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             judged = ctx.remembered->cards;
@@ -372,9 +372,18 @@ public:
             }
         }
         // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
-        // battlefield"). A card in another zone fails the condition.
+        // battlefield"). A card in another zone fails the condition. A card an earlier link of this resolve plans to
+        // move is judged in the zone it is going to, since the plan runs before that link moves it.
         const auto inConditionZone = [&](const Server_Card *card) {
-            return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
+            if (conditionZone.isEmpty()) {
+                return true;
+            }
+            QString zone = card->getZone() ? card->getZone()->getName() : QString();
+            if (ctx.leaving(card)) {
+                const QString destination = ctx.leavingDestination ? ctx.leavingDestination(card) : QString();
+                zone = destination == ZoneNames::TABLE ? QString(ZoneNames::TABLE) : destination;
+            }
+            return zone == conditionZone;
         };
         if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
@@ -397,8 +406,8 @@ public:
             if (!anyMatch && anyUnknown) {
                 const QString reason =
                     QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             if (!anyMatch) {
@@ -431,8 +440,8 @@ public:
             if (!defined) {
                 const QString reason = QStringLiteral(
                     "this delayed trigger waits for a targeted player, and there is none; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             rememberedPlayerIds.append(defined->getPlayerId());
@@ -446,8 +455,8 @@ public:
             const QString reason =
                 QStringLiteral("this delayed trigger waits for a remembered player, and the link carried none; do it "
                                "by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
 

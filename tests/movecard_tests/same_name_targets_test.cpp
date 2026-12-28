@@ -13,6 +13,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -116,12 +117,35 @@ const char *kScripts[][2] = {
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
     {"meadow", "Name:Test Meadow\nManaCost:no cost\nTypes:Land\n"},
+    {"otter", "Name:Test Otter\nManaCost:1 G\nTypes:Creature Otter\nPT:1/1\n"},
+    {"qkill", "Name:Test Qual Kill\nManaCost:1 B\nTypes:Sorcery\n"
+              "A:SP$ TargetOnly | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DBKill\n"
+              "SVar:DBKill:DB$ DestroyAll | ValidCards$ Creature.!IsRemembered | SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"qbounce", "Name:Test Qual Bounce\nManaCost:1 U\nTypes:Sorcery\n"
+                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBMove\n"
+                "SVar:DBMove:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Hand | ChangeType$ "
+                "Creature.!targetedBy\n"},
+    {"qsearch", "Name:Test Qual Search\nManaCost:1 G\nTypes:Sorcery\n"
+                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBSearch\n"
+                "SVar:DBSearch:DB$ ChangeZone | Origin$ Library | Destination$ Hand | Hidden$ True | AtRandom$ True | "
+                "ChangeNum$ 1 | ChangeType$ Creature.Otter+!targetedBy\n"},
+    {"qanimate", "Name:Test Qual Animate\nManaCost:1 G\nTypes:Sorcery\n"
+                 "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBAnimate\n"
+                 "SVar:DBAnimate:DB$ AnimateAll | ValidCards$ Creature.!targetedBy | Power$ 1 | Toughness$ 1\n"},
+    {"qsac", "Name:Test Qual Sac\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ DestroyAll | Cost$ Sac<1/Creature> | ValidCards$ Creature.sharesCreatureTypeWith Sacrificed\n"},
+    {"qsaczone", "Name:Test Qual Sac Zone\nManaCost:1 U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZoneAll | Cost$ Sac<1/Artifact> | Origin$ Battlefield | Destination$ Hand | ChangeType$ "
+                 "Artifact.sharesCardTypeWith Sacrificed\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pulse", "Test Ruin", "Test Truth", "Test Stone", "Test Sphere", "Test Bounce"}) {
+    for (const char *name : {"Test Pulse", "Test Ruin", "Test Truth", "Test Stone", "Test Sphere", "Test Bounce",
+                             "Test Qual Kill", "Test Qual Bounce", "Test Qual Search", "Test Qual Animate",
+                             "Test Qual Sac", "Test Qual Sac Zone", "Test Otter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -563,6 +587,100 @@ TEST_F(SameNameTargetsTest, TheRefusalIsInPlainWords)
         EXPECT_TRUE(reason.contains("same name as the target"));
         EXPECT_FALSE(reason.contains("Targeted"));
     }
+}
+
+// #4240: the shared facts builder reads the named qualifiers for each effect family, not only the one a card first hit.
+TEST_F(SameNameTargetsTest, TheSharedResolverReadsNegatedRememberedInDestroyAll)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(target && other && mine);
+    Server_Card *spell = aim(players[0], "Test Qual Kill", target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(target), QString(ZoneNames::TABLE)) << "the remembered target is kept";
+    EXPECT_EQ(where(other), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(where(mine), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(SameNameTargetsTest, TheSharedResolverReadsNegatedTargetedByInChangeZoneAll)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Wall", ZoneNames::TABLE);
+    ASSERT_TRUE(target && other && mine);
+    Server_Card *spell = aim(players[0], "Test Qual Bounce", target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(target), QString(ZoneNames::TABLE)) << "the targeted creature is not !targetedBy";
+    EXPECT_EQ(where(other), QString(ZoneNames::HAND));
+    EXPECT_EQ(where(mine), QString(ZoneNames::HAND));
+}
+
+TEST_F(SameNameTargetsTest, TheSharedResolverReadsNegatedTargetedByInLibrarySearch)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(target, nullptr);
+    Server_Card *spell = aim(players[0], "Test Qual Search", target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(spell), QString(ZoneNames::GRAVE));
+    bool found = false;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::HAND)->getCards()) {
+        found = found || card->getName() == "Test Otter";
+    }
+    EXPECT_TRUE(found) << "the !targetedBy Otter in the library is found";
+}
+
+TEST_F(SameNameTargetsTest, TheSharedResolverReadsNegatedTargetedByInAnimate)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(target && other);
+    Server_Card *spell = aim(players[0], "Test Qual Animate", target);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    GameEventStorage recompute;
+    game->recomputeStatics(recompute);
+    EXPECT_EQ(target->getPT(), QStringLiteral("2/2"));
+    EXPECT_EQ(other->getPT(), QStringLiteral("1/1"));
+}
+
+TEST_F(SameNameTargetsTest, TheSharedResolverReadsSharesCreatureTypeWithSacrificedInDestroyAll)
+{
+    startGame();
+    Server_Card *sacrificed = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *wall = put(players[1], "Test Wall", ZoneNames::TABLE);
+    Server_Card *rock = put(players[0], "Test Rock", ZoneNames::TABLE);
+    ASSERT_TRUE(sacrificed && bear && wall && rock);
+    Server_Card *spell = put(players[0], "Test Qual Sac", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setPaidCards(QList<rules::CardFacts>{serverrules::factsOf(server.library, sacrificed, true)}, std::nullopt);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(bear), QString(ZoneNames::GRAVE)) << "the other Bear shares a creature type";
+    EXPECT_EQ(where(wall), QString(ZoneNames::TABLE));
+    EXPECT_EQ(where(rock), QString(ZoneNames::TABLE));
+}
+
+TEST_F(SameNameTargetsTest, TheSharedResolverReadsSharesCardTypeWithSacrificedInChangeZoneAll)
+{
+    startGame();
+    Server_Card *sacrificed = put(players[0], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(sacrificed && rock && bear);
+    Server_Card *spell = put(players[0], "Test Qual Sac Zone", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setPaidCards(QList<rules::CardFacts>{serverrules::factsOf(server.library, sacrificed, true)}, std::nullopt);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(where(rock), QString(ZoneNames::HAND)) << "the other Artifact shares a card type";
+    EXPECT_EQ(where(bear), QString(ZoneNames::TABLE));
 }
 
 } // namespace

@@ -38,24 +38,32 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount);
 
+/// What makes the mana a ProduceMana line is judged for.
+enum class MadeBy
+{
+    Tap,     ///< the ability of the permanent tapped for mana
+    Trigger, ///< a triggered mana ability that adds a bonus to it (Wild Growth)
+};
+
 /// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
-    QString own;             ///< the ability's own mana after the replacement
-    QString bonus;           ///< the bonus mana (a suffix of the produced string) after it
+    QString mana;            ///< the ability's mana after the replacement
     QString refuse;          ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
-/// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
+/// Applies every ProduceMana replacement that covers @p mana, made by one ability of @p source for @p activator.
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
-/// results is refused rather than guessed.
+/// results is refused rather than guessed. The bonus of a triggered mana ability is not made by the tapped permanent
+/// (CR 605.1b), so it takes its own call: MadeBy::Trigger, with the trigger's source (null when it is gone) and
+/// controller. Only a line about the abilities a player controls (`ValidSA$`, False Dawn) covers it.
 ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
                                 Server_Player *activator,
-                                const QString &own,
-                                const QString &bonus,
+                                const QString &mana,
                                 std::optional<int> amount,
+                                MadeBy madeBy,
                                 int chosenColor = -1);
 
 /// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
@@ -184,6 +192,11 @@ struct ManaRecord
     bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
     bool exileRecorded =
         false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
+    /// CAST-OPTION: the payment stored the chosen cast option on the spell; undoing puts the previous one back.
+    bool castOptionRecorded = false;
+    QString castOptionBefore;
+    bool castExilesBefore = false;
+    QString castLeaveReasonBefore;
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -203,6 +216,7 @@ struct ManaRecord
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
     /// it.
     bool altCostRecorded = false;
+    bool cleaveLine = false; ///< PayCost: the card has a cleave line, so paying either cost rejudges its arrows
     /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
@@ -310,8 +324,16 @@ struct ManaRecord
     int sacrificedCardId = -1;
     /// MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
     QList<int> sacrificedCardIds;
-    /// MANA-X-SAC: X for the rider's `Count$xPaid`; -1 when the cost has no X.
+    /// X-PAID: X for the rider's `Count$xPaid` (the permanents a `Sac<X>`/`tapXType<X>` cost took, or the counters a
+    /// `SubCounter<X/TYPE>` cost removed); -1 when the cost has no X.
     int xPaid = -1;
+    /// COST-PAID-LKI: the last-known facts of the cards a mana ability's cost moved, tapped or exiled, set on the
+    /// rider's token like CostPayer's paid cards.
+    QList<rules::CardFacts> paidSacrificed;
+    QList<rules::CardFacts> paidDiscarded;
+    QList<rules::CardFacts> paidExiled;
+    QList<rules::CardFacts> paidReturned;
+    QList<rules::CardFacts> paidTapped;
     ResolveUndoStep leftStep;
     /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
@@ -539,6 +561,14 @@ struct CostPayRequest
     int kicks = 0;
     bool buyback = false; ///< pay the Buyback cost too
     bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
+    /// An older client set alt_cost explicitly to false: that names the normal cost when it is possible.
+    bool hasAltCostFlag = false;
+    /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
+    /// normal cost is used when possible (in hand/command or through a plain permission); outside hand/command a free
+    /// or alternative-mana permission wins over it, and a sole permission or graveyard keyword is used otherwise.
+    /// Alternative costs are never guessed: an unresolved choice among several options is refused.
+    bool hasCastOption = false;
+    QString castOption;
     /// ALT-COST-PICK: what the payer picked for the alternative cost's card or opponent part: card ids (hand cards or
     /// permanents) or one player id. Not a protocol field: the server asks with a prompt and fills this from the
     /// answer.
@@ -618,7 +648,9 @@ struct CostPayResult
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
+    bool cleaveCharged = false;   ///< altCharged, and the alternative cost is the spell's Cleave line
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
+    QString altCostKind; ///< altCharged: the alternative-cost kind (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption
     {
@@ -642,6 +674,7 @@ struct CostPayResult
     } altPick;
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
+    QString castOption;        ///< CAST-OPTION: the option key priced (empty when none applied)
     ManaRecord record;
 };
 

@@ -403,13 +403,13 @@ void recordActivationGap(Server_Player *player,
                 }
             }
             if (!reasons.isEmpty()) {
-                gaplog::recordGaps(game, reasons, source->getName(), ability, api, QStringLiteral("activate"));
+                gaplog::noteResolveGaps(game, reasons, source->getName(), ability, api, QStringLiteral("activate"));
                 return;
             }
         }
     }
-    gaplog::recordGap(game, QStringLiteral("refused:activate"), source->getName(), ability, {}, result.reason,
-                      QStringLiteral("activate"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:activate"), source->getName(), ability, {}, result.reason,
+                           QStringLiteral("activate"));
 }
 } // namespace
 
@@ -929,6 +929,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
     // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
     token->setChosenColor(source->getChosenColor());
+    // Its keywords can be granted (an Equipment's Deathtouch and Lifelink) and leave with it when the cost or a
+    // state-based action moves it off the battlefield; keep the facts so its damage still reads them.
+    if (source->getZone() && source->getZone()->getName() == ZoneNames::TABLE && !source->getFaceDown()) {
+        token->setOfferedSourceFacts(serverrules::factsOf(library, source, source->getZone()->getPlayer() == player));
+    }
     // COMBAT-SAC-SOURCE: a cost that may sacrifice the source still lets the target check read its block relations:
     // copy them onto the ability now, before the payment (fillCombatRelations reads them once it is gone).
     if (costSacrifices(rules::Cost::parse(ability.param(QStringLiteral("Cost"))))) {
@@ -1112,6 +1117,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1, const_cast<Server_Card *>(granted.grantor)}, ges);
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
+    if (source->getZone() && source->getZone()->getName() == ZoneNames::TABLE && !source->getFaceDown()) {
+        token->setOfferedSourceFacts(serverrules::factsOf(library, source, source->getZone()->getPlayer() == player));
+    }
     // COMBAT-SAC-SOURCE: the same copy as a printed ability, before a cost that may sacrifice the source is paid.
     if (costSacrifices(rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))))) {
         serverrules::snapshotCombatRelations(token, source, player->getGame());

@@ -336,15 +336,21 @@ TEST_F(MasterDamageMapTest, NoWolvesDealsNothing)
     EXPECT_EQ(golem->getDamage(), 0);
 }
 
-TEST_F(MasterDamageMapTest, ALifelinkWolfStaysManual)
+TEST_F(MasterDamageMapTest, ALifelinkWolfGainsTheDamageItDeals)
 {
     startGame();
     Server_Card *wolf = put(players[0], "Test Wolf L", ZoneNames::TABLE);
     Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Hunt", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    const int before = life(players[0]);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(wolf->getTapped());
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_EQ(life(players[0]), before + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(wolf->getTapped());
     EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(life(players[0]), before);
 }

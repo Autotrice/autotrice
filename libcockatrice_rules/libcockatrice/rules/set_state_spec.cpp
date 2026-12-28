@@ -351,7 +351,8 @@ FaceLayout FaceLayout::of(const CardScript &script)
         l.nightbound = l.nightbound || k.nightbound;
     }
     const bool two = script.faces.size() == 2;
-    l.doubleFaced = two && script.alternateMode == QLatin1String("DoubleFaced");
+    l.doubleFaced =
+        two && (script.alternateMode == QLatin1String("DoubleFaced") || script.alternateMode == QLatin1String("Modal"));
     l.flip = two && script.alternateMode == QLatin1String("Flip");
     l.meld = script.alternateMode == QLatin1String("Meld");
     return l;

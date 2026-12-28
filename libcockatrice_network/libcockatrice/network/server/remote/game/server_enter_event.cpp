@@ -68,8 +68,8 @@ void recordUntappedGap(Server_Game *game, const Server_Card *card, EnterPlan &pl
         return;
     }
     plan.untappedGapRecorded = true;
-    gaplog::recordGap(game, QStringLiteral("refused:enters-untapped"), card->getName(), {}, QStringLiteral("Moved"),
-                      QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:enters-untapped"), card->getName(), {},
+                           QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
 }
 
 void emitPreMoveRefusal(Server_Game *game,
@@ -78,8 +78,8 @@ void emitPreMoveRefusal(Server_Game *game,
                         const EnterPlan::DeferredNotice &notice,
                         GameEventStorage &ges)
 {
-    gaplog::recordGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
-                      QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
+    gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
+                           QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
     Event_GameLogNotice eventNotice;
     eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     eventNotice.set_card_id(card->getId());
@@ -98,14 +98,8 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
-        return false;
-    }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        return false;
-    }
-    return true;
+    return rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
+           rules::effectZoneNames(ability, QStringLiteral("Battlefield"));
 }
 
 rules::Match matchQuietly(const rules::ValidSelector &selector, const rules::CardFacts &facts)
@@ -743,6 +737,13 @@ enum class EnterLineGate
     No,
     Unknown,
 };
+
+/// False when an enter choice is certainly not for this entry ("escapes with your choice of ..." on a card cast from
+/// a hand).
+bool choiceMayApply(const rules::EtbChooseSpec &spec, const rules::CardFacts &facts)
+{
+    return spec.gate.isEmpty() || rules::ValidSelector::parse(spec.gate).matches(facts) != rules::Match::No;
+}
 
 EnterLineGate selfEnterLineGate(const rules::ReplacementSpec &spec,
                                 const Server_Card *card,
@@ -2386,11 +2387,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     auto evalColorLine = [&](const Server_Player *owner, const Server_Card *sourceCard, const rules::CardFace *sFace,
                              const rules::ScriptAbility &ability, const serverrules::EffectStaticSource *effect,
                              quint64 timestamp, bool sourceIsSelf) {
-        // CR 113.6b: a SetColor line on its own card with `EffectZone$ All` also hosts from the battlefield.
-        const bool allZoneSetColor = ability.has(QStringLiteral("SetColor")) &&
-                                     ability.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
-                                     rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"));
-        if (ability.api != QLatin1String("Continuous") || (!hasBattlefieldEffectZone(ability) && !allZoneSetColor)) {
+        if (ability.api != QLatin1String("Continuous") || !hasBattlefieldEffectZone(ability)) {
             return;
         }
         bool isSet = false;
@@ -3679,7 +3676,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         card->resetOnEnterBattlefield();
         plan.etbResetDone = true;
     }
-    if (plan.manualFallback || card->getFaceDown()) {
+    if ((plan.manualFallback && !plan.onlyHostLeft) || card->getFaceDown()) {
         return std::nullopt;
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
@@ -3696,6 +3693,23 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const bool etbVetoed = rules::checkSupport(*face).etbVetoed;
     const EnterLookahead lookahead =
         evaluateEnterLookahead(game, library, controller, card, face, nullptr, &plan, enteringWith(game, card));
+
+    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants. Asked last.
+    const auto askAuraHost = [&]() -> std::optional<PendingResolve> {
+        const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
+        if (!plan.usedLines.contains(hostKey)) {
+            if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
+                plan.pendingLineKey = hostKey;
+                return q;
+            }
+            plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
+        }
+        return std::nullopt;
+    };
+
+    if (plan.onlyHostLeft) {
+        return askAuraHost();
+    }
 
     // CR 616.1c: an Effect's "the next time a creature or planeswalker enters, it enters as a copy of <the chosen
     // creature>" (Mystic Reflection) applies to every matching card of this event before the card's own lines.
@@ -3744,17 +3758,18 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
     if (!plan.usedLines.contains(chooseKey)) {
         const rules::EtbChooseSpec chooseSpec = rules::EtbChooseSpec::parse(*face);
-        if (chooseSpec.present && !etbVetoed) {
-            if (lookahead.losesOwnEtbAbilities()) {
+        if (chooseSpec.present) {
+            if (lookahead.losesOwnEtbAbilities() || !choiceMayApply(chooseSpec, lookahead.facts)) {
                 plan.usedLines.insert(chooseKey);
             } else if (lookahead.abilityLossUncertain()) {
-                emitPreMoveRefusal(
-                    game, controller, card,
-                    {lookahead.uncertaintyReason, QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")},
-                    ges);
+                emitPreMoveRefusal(game, controller, card,
+                                   {chooseSpec.refusalReason(card->getName(), lookahead.uncertaintyReason),
+                                    QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")},
+                                   ges);
                 plan.usedLines.insert(chooseKey);
                 plan.manualFallback = true;
-                return std::nullopt;
+                plan.onlyHostLeft = true;
+                return askAuraHost();
             }
         }
         if (!plan.usedLines.contains(chooseKey)) {
@@ -3770,7 +3785,8 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
             }
             if (refused) {
                 plan.manualFallback = true;
-                return std::nullopt;
+                plan.onlyHostLeft = true;
+                return askAuraHost();
             }
         }
     }
@@ -3873,17 +3889,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
-    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
-    const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
-    if (!plan.usedLines.contains(hostKey)) {
-        if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
-            plan.pendingLineKey = hostKey;
-            return q;
-        }
-        plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
-    }
-
-    return std::nullopt;
+    return askAuraHost();
 }
 
 std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
@@ -4989,9 +4995,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     }
                     if (!item.honoursEnterControl) {
                         // Refused before anything moves: this route would put the card on the wrong battlefield.
-                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
-                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
-                                          QStringLiteral("enter"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
                         if (errorOut) {
                             *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice; "
                                                        "resolve it as a spell, or enter it by hand")
@@ -5001,9 +5007,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     }
                     if (lookahead.abilityLossUncertain()) {
                         // The server can't tell whether the line still applies: never enter under the wrong player.
-                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
-                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
-                                          QStringLiteral("enter"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
                         if (errorOut) {
                             *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
                                                        "and the server can't tell whether that still applies (%2)")
@@ -5018,9 +5024,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         }
                     }
                     if (options.isEmpty()) {
-                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
-                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
-                                          QStringLiteral("enter"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
                         if (errorOut) {
                             *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
                                                        "and there is no opponent to choose")
@@ -5185,28 +5191,28 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
             if (!plan.usedLines.contains(chooseKey)) {
                 const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(*face);
-                if (spec.present && !etbVetoed) {
-                    if (lookahead.losesOwnEtbAbilities()) {
+                if (spec.present) {
+                    if (lookahead.losesOwnEtbAbilities() || !choiceMayApply(spec, lookahead.facts)) {
                         plan.usedLines.insert(chooseKey);
                     } else if (lookahead.abilityLossUncertain()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
-                        plan.deferredNotices.append({lookahead.uncertaintyReason,
+                        plan.deferredNotices.append({spec.refusalReason(cardLabel, lookahead.uncertaintyReason),
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
+                        break;
+                    } else if (etbVetoed || (!spec.coinFlip && spec.sacrificeAll.isEmpty() && !spec.isReadable())) {
+                        plan.usedLines.insert(chooseKey);
+                        plan.manualFallback = true;
+                        plan.deferredNotices.append(
+                            {spec.refusalReason(cardLabel, etbVetoed ? kVetoedChoice : QString()),
+                             QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
                         break;
                     } else if (spec.coinFlip) {
                         // Asks nothing: the coin is flipped once the card is there.
                         plan.coinFlipPending = true;
                     } else if (!spec.sacrificeAll.isEmpty()) {
                         plan.sacrificeAllPending = true;
-                    } else if (!spec.isReadable()) {
-                        plan.usedLines.insert(chooseKey);
-                        plan.manualFallback = true;
-                        plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
-                                                     QStringLiteral("enters with a choice"),
-                                                     QStringLiteral("enter-copy")});
-                        break;
                     } else if (!spec.branchSvars.isEmpty() && riotBranchesOnly(*face, spec)) {
                         // KW-RIOT: a counter or haste, asked like the Command_MoveCard enter prompt.
                         PromptSpec pspec;

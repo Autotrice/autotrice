@@ -138,8 +138,9 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
         // #2900: the pass is only planned here. "You may repeat this process" is decided on what it did, so
         // it runs first and the question is asked when the resolve carries on at this marker.
         if (!allowPause) {
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"),
-                              QStringLiteral("repeat:optional-no-pause"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                   QStringLiteral("Repeat"), QStringLiteral("repeat:optional-no-pause"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("whether to repeat this depends on what each pass does, and the server can't "
                                   "stop here to ask; resolve it by hand");
         }
@@ -173,8 +174,9 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
         // t8-818a: the next pass holds a coin, die or choice: it is expanded now, like the first, with the
         // roll and question counters where the expansion left them and the SVars the plan has stored so far.
         if (passes >= effectsupport::kMaxOptionalPasses || links > 64) {
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"),
-                              QStringLiteral("repeat:late-pass:limit"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                   QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:limit"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("this repeats too many times to plan; resolve it by hand");
         }
         linkexpand::ExpansionState lateState = linkexpand::resumeLate(
@@ -197,8 +199,9 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
         // t8-818b: a nested RepeatEach's tables are carried over below; a branch or an unless range in a
         // late pass is still not modelled (payments are: t8-818c).
         if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty()) {
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"),
-                              QStringLiteral("repeat:late-pass:tables"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                   QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:tables"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("this repeated effect can't be planned; resolve it by hand");
         }
         // t8-818c: the payments the pass's unless links made run first, at the marker's place in the plan.
@@ -242,8 +245,8 @@ inline std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paus
         }
     }
     if (verdict == effectsupport::RepeatVerdict::Refuse) {
-        gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"), why,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"),
+                               why, QStringLiteral("resolve"));
         return why == QLatin1String("repeat:Repeat.too-many")
                    ? QStringLiteral("this repeats too many effects to plan; resolve it by hand")
                    : QStringLiteral("when this effect stops repeating can't be worked out before it runs; "

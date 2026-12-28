@@ -675,19 +675,29 @@ TEST_F(RepeatEachTest, RealCharmWithNoCreaturesDoesNothing)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(RepeatEachTest, RealCharmStaysManualWhenACreatureHasLifelink)
+TEST_F(RepeatEachTest, RealCharmAppliesLifelinkOfACreature)
 {
     NEED_SCRIPTS();
     startGame();
+    put(players[1], "Test Bear");
     put(players[1], "Test Leech");
     CAST(spell, "Rakdos Charm", players[0]);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    int damageMode = -1;
+    for (int i = 0; i < ask.prompt().options_size(); ++i) {
+        if (QString::fromStdString(ask.prompt().options(i).label()).startsWith(QLatin1String("Each creature deals"))) {
+            damageMode = i;
+        }
+    }
+    ASSERT_GE(damageMode, 0);
     GameEventStorage done;
-    const Response::ResponseCode code = answer(players[0], requestOf(ges).prompt().prompt_id(), {2}, done);
-    EXPECT_NE(code == Response::RespOk && players[1]->getLifeTotal() != 40, true) << "the damage must not be applied";
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {unsigned(damageMode)}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // Each creature deals 1 to its controller; the Lifelink Leech gains that 1 back, the Bear still costs 1.
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
 }
 
 TEST_F(RepeatEachTest, SelectorPicksTheCardsAndZoneIsRead)

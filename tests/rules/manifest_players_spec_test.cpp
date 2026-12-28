@@ -21,8 +21,12 @@ bool supported(const char *ability, const char *extra = "")
 TEST(ManifestPlayersSpecTest, OpponentAndPlayerAreSupported)
 {
     EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Opponent"));
+    EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Player.Opponent"));
+    EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Player.Other"));
     EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Player | Amount$ 2"));
     EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Opponent"));
+    EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Player.Opponent"));
+    EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Player.Other"));
     EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Player"));
 }
 
@@ -30,6 +34,7 @@ TEST(ManifestPlayersSpecTest, OtherPlayerFormsStayManual)
 {
     EXPECT_FALSE(supported("Manifest | DefinedPlayer$ ChosenPlayer"));
     EXPECT_FALSE(supported("Manifest | DefinedPlayer$ TriggeredPlayer"));
+    EXPECT_FALSE(supported("Manifest | DefinedPlayer$ Opponent.withMoreLandsThanYou"));
     EXPECT_FALSE(supported("Incubate | Amount$ 2 | DefinedPlayer$ Opponent"));
 }
 

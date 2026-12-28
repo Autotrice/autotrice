@@ -47,6 +47,34 @@ struct ScriptAbility;
 namespace effectsupport
 {
 
+/// CR 400.7 / 608.2b: whether a recorded object (a card and the zone-change count it had when recorded) is still the
+/// same object, is gone or is a new object, or the server has no record to judge it by (Unknown).
+enum class ObjectState
+{
+    Same,
+    Gone,
+    Unknown
+};
+
+/// The state of @p card compared with the zone-change count @p recordedZoneChanges it had when recorded. A negative
+/// record is Unknown (nothing to compare with).
+[[nodiscard]] ObjectState objectState(const Server_Card *card, int recordedZoneChanges);
+
+/// The state of the source an offered trigger or activated ability came from, from its recorded source and
+/// getOfferedSourceZoneChanges(). An offer with no recorded source zone count is Unknown.
+[[nodiscard]] ObjectState offeredSourceState(const Server_Card *spell);
+
+/// The state of the source of @p ctx's spell (same as offeredSourceState(ctx.spell)).
+[[nodiscard]] inline ObjectState offeredSourceState(const EffectPlanContext &ctx)
+{
+    return offeredSourceState(ctx.spell);
+}
+
+/// CR 113.7a / 608.2h: the card an offered trigger came from when it has left its battlefield or stack and is now in
+/// another zone, so its last-known information is read from the card in that zone. Null when the source is not gone,
+/// has ceased to exist (a token), or is a new object on a battlefield or the stack (CR 400.7).
+[[nodiscard]] Server_Card *departedOfferedSource(const Server_Card *spell);
+
 /// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
 /// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
 inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards *remembered)
@@ -541,7 +569,7 @@ QString stunRemovalRefusal(Server_Game *game,
                            const QString &gapSource = {});
 
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
-/// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
+/// when blocked, produces a clear refusal reason and records the gap via gaplog::noteResolveGap() when @p game
 /// is non-null (unless gaplog::QuietProbe::active()).
 EventGateResult eventGate(Server_Game *game,
                           const rules::CardScriptLibrary &library,
@@ -624,7 +652,7 @@ struct CounterPlacement
     const Server_Card *card = nullptr;
     const Server_Player *controller = nullptr;
     const Server_Player *player = nullptr;
-    QString counterType; ///< any spelling; empty or a comma list when the kind isn't one known kind
+    QString counterType;         ///< any spelling; empty or a comma list when the kind isn't one known kind
     bool unnamedCounter = false; ///< a counter without a name, as a plain coloured one: not a kind a line can name
     const Server_Player *source = nullptr;
     const Server_Card *ability = nullptr;
@@ -1165,6 +1193,14 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
 /// `Server_Game::seatsFrom`, skipping players who have left; -1 for a table of one or an unreadable seat order.
 /// @p players is kept for the existing callers; the game's seat order is authoritative.
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
+
+/// The `targetedBy` / `NotDefinedTargeted` facts of @p card from the effect's targets: a card in the chain's target
+/// set is targeted; when @p ctx has `targetsKnown` every other card is known not to be.
+void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Card *card);
+
+/// `RememberTargets$ True`: keeps the link's own target cards and players in the resolve's remembered set (before the
+/// link plans, so its own amounts can read them). `ForgetOtherTargets$ True` clears the earlier memory first.
+void applyRememberTargets(const rules::ScriptAbility &link, const EffectPlanContext &ctx);
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
 /// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),

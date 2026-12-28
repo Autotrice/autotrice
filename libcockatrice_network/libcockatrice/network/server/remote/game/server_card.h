@@ -283,6 +283,13 @@ struct CardRulesState
     /// them back, and the full state that follows notes the values it carries.
     QString eotBuffsReported;
     QStringList grantedKeywordsReported;
+    /// ATTACK-REQ (#4306): the attack-requirement markers shown on the card (goaded_by / must_attack) and what
+    /// clients were last told (Event_CardEffectsChanged). Derived from the board by syncCardEffects; not compared by
+    /// the snapshot undo equality (they say nothing the board doesn't). Z: any reset; R: no; U: kept live.
+    QStringList attackGoadedBy;
+    bool attackMustAttack = false;
+    QStringList attackGoadedByReported;
+    bool attackMustAttackReported = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -468,6 +475,19 @@ struct CardRulesState
         bool known = false;
     };
     QList<DepartedMemory> departedMemory;
+    /// CR 608.2h: the last known power, toughness and counters a permanent had when it last left the battlefield,
+    /// one record per leaving (the zoneChanges the leaving event ran at), newest last. Z: appended by the reset,
+    /// never cleared by it; R: no; U: yes (whole struct).
+    struct DepartedStats
+    {
+        int zoneChanges = -1;
+        bool powerKnown = false;
+        int power = 0;
+        int toughness = 0;
+        bool countersKnown = false;
+        QMap<QString, int> counters;
+    };
+    QList<DepartedStats> departedStats;
     /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
     /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
     /// Z: any reset; R: no; U: yes.
@@ -481,6 +501,16 @@ struct CardRulesState
     /// castFromZone (cleared on any move off the stack, reset on a new cast); R: no (server-only); U: yes
     /// (whole-struct snapshot).
     int castInOwnMainPhase = -1;
+    /// CAST-OPTION, server-only: the cast option chosen for this spell (the key `castOptionsFor` listed: "normal",
+    /// "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...", "cleave"). Set when a cast route puts the spell on the
+    /// stack and replaced by the option CostPayer actually prices. `castOptionExilesOnLeave` and
+    /// `castOptionLeaveReason` are the stack-leave decision of that option (Flashback, Harmonize, Jump-start,
+    /// Aftermath, Beam me up), so stackLeaveDestination reads the chosen option, never the card's keywords. Z: cleared
+    /// on any move to/from the stack; R: no; U: yes (whole-struct snapshot; undoing the payment restores the previous
+    /// option).
+    QString castOption;
+    bool castOptionExilesOnLeave = false;
+    QString castOptionLeaveReason;
     /// KW-MADNESS (CR 702.35), server-only: 1 while the card sits in exile after a discard waiting for its owner to
     /// choose whether to cast it for its madness cost; 2 while it is on the stack cast that way (priced at the madness
     /// cost). Z: Pending on any zone change, Cast on any move off the stack; R: no (server-only, the open prompt is the
@@ -590,6 +620,12 @@ struct CardRulesState
     /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     int altCostPaid = -1;
+    /// CLEAVE, server-only: CostPayer charged this spell's cleave cost (the second `SP$` line), not another
+    /// alternative cost such as a granted Harmonize. Z, R, U as altCostPaid.
+    bool cleaveCast = false;
+    /// The alternative-cost kind CostPayer charged (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...), empty for the
+    /// printed cost or when no payment was recorded. Z, R, U as altCostPaid.
+    QString altCostKind;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -684,6 +720,9 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The cards a `Reveal<N/...>` cost revealed from hand (`Revealed$CardPower`), as they were when paid. Z, R, U: as
+    /// paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidRevealed;
     /// The creatures this permanent devoured as it entered (`Count$Devoured`), as they were. Z: cleared when it leaves
     /// the battlefield; R: no (server-only); U: yes (whole-struct snapshot).
     std::optional<QList<rules::CardFacts>> devoured;
@@ -835,9 +874,17 @@ struct CardRulesState
     /// so a history lookup keyed by the source object still finds it after the source has left; -1 when unknown (a
     /// grouped offer moved on to another member). Z: cleared with the token; R: no (server-only); U: yes (restore()).
     int offeredSourceZoneChanges = -1;
+    /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
+    /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
+    bool offeredSourceOnBattlefield = false;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
+    /// LKI (CR 113.7a / 608.2h): on an ability or trigger token, the source permanent's facts as they were when it
+    /// last left the battlefield (or when an activated ability was put on the stack, before its cost was paid). Kept so
+    /// a source that has left still deals damage with the keywords it had there. Z: cleared with the token; R: no
+    /// (server-only); U: yes (restore() copies the struct).
+    std::optional<rules::CardFacts> offeredSourceFacts;
     /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
     /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
     /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
@@ -896,6 +943,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
+    /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
+    QMap<int, int> previousCardIds;
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
     CardRef cardRef;
@@ -1193,6 +1243,18 @@ public:
     {
         rules.offeredSourceZoneChanges = n;
     }
+    bool isOfferedSourceOnBattlefield() const
+    {
+        return rules.offeredSourceOnBattlefield;
+    }
+    const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
+    {
+        return rules.offeredSourceFacts;
+    }
+    void setOfferedSourceFacts(const rules::CardFacts &facts)
+    {
+        rules.offeredSourceFacts = facts;
+    }
     quint64 getStackStamp() const
     {
         return rules.stackStamp;
@@ -1383,6 +1445,25 @@ public:
     {
         rules.castFromZone = fromZone;
         rules.castTaxOwed = taxOwed;
+    }
+    /// CAST-OPTION: the option this spell was cast with and whether it leaves the stack into exile.
+    const QString &getCastOption() const
+    {
+        return rules.castOption;
+    }
+    bool getCastOptionExilesOnLeave() const
+    {
+        return rules.castOptionExilesOnLeave;
+    }
+    const QString &getCastOptionLeaveReason() const
+    {
+        return rules.castOptionLeaveReason;
+    }
+    void setCastOption(const QString &key, bool exilesOnLeave = false, const QString &leaveReason = QString())
+    {
+        rules.castOption = key;
+        rules.castOptionExilesOnLeave = exilesOnLeave;
+        rules.castOptionLeaveReason = leaveReason;
     }
     enum MadnessState
     {
@@ -1614,6 +1695,22 @@ public:
     void setAltCostPaid(int value)
     {
         rules.altCostPaid = value;
+    }
+    bool isCleaveCast() const
+    {
+        return rules.cleaveCast;
+    }
+    void setCleaveCast(bool value)
+    {
+        rules.cleaveCast = value;
+    }
+    const QString &getAltCostKind() const
+    {
+        return rules.altCostKind;
+    }
+    void setAltCostKind(const QString &value)
+    {
+        rules.altCostKind = value;
     }
     int getLoyaltyPaidEpoch() const
     {
@@ -1890,6 +1987,14 @@ public:
     {
         return rules.paidReturned;
     }
+    const std::optional<QList<rules::CardFacts>> &getPaidRevealed() const
+    {
+        return rules.paidRevealed;
+    }
+    void setPaidRevealed(std::optional<QList<rules::CardFacts>> revealed)
+    {
+        rules.paidRevealed = std::move(revealed);
+    }
     const std::optional<QList<rules::CardFacts>> &getPaidTapped() const
     {
         return rules.paidTapped;
@@ -2120,6 +2225,18 @@ public:
     void setId(int _id)
     {
         id = _id;
+    }
+    /// #4501: the id this object had while @p playerId controlled it, or -1 when it has not been there.
+    [[nodiscard]] int previousCardIdOf(int playerId) const
+    {
+        return previousCardIds.value(playerId, -1);
+    }
+    /// #4501: remembers the id this object had while @p playerId controlled it, before a control change to another.
+    void rememberPreviousCardId(int playerId, int cardId)
+    {
+        if (playerId >= 0 && cardId >= 0) {
+            previousCardIds.insert(playerId, cardId);
+        }
     }
     void setCoords(int x, int y)
     {
@@ -2387,6 +2504,9 @@ public:
         bool known = false; ///< false: the memory was unknown when it left (an automated write was missed)
     };
     std::optional<DepartedView> departedMemoryAt(int zoneChangesThen) const;
+    /// CR 608.2h: the last known power, toughness and counters this permanent had when it left the battlefield at
+    /// @p zoneChangesThen (the count its leaving event recorded), or null when nothing was recorded for that leaving.
+    [[nodiscard]] const CardRulesState::DepartedStats *departedStatsAt(int zoneChangesThen) const;
     /// F3-4: true once a chain that remembers was refused since this permanent entered.
     bool isRememberedMissed() const
     {
@@ -2625,16 +2745,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredAbility = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false);
     int getOfferedTrigger() const
     {
         return offeredTrigger;
@@ -2877,16 +2988,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredTrigger = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false);
     const QString &getActiveFace() const
     {
         return rules.activeFace;
@@ -2900,14 +3002,34 @@ public:
     {
         rules.hasteReported = haste;
     }
-    /// Notes what clients are told is applied to the permanent; false when they were told the same before.
-    bool noteEffectsReported(const QString &eotBuffs, const QStringList &grantedKeywords)
+    /// ATTACK-REQ (#4306): the markers syncCardEffects computed for this card.
+    void setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack)
     {
-        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords) {
+        rules.attackGoadedBy = goadedBy;
+        rules.attackMustAttack = mustAttack;
+    }
+    const QStringList &getAttackGoadedBy() const
+    {
+        return rules.attackGoadedBy;
+    }
+    bool getAttackMustAttack() const
+    {
+        return rules.attackMustAttack;
+    }
+    /// Notes what clients are told is applied to the permanent; false when they were told the same before.
+    bool noteEffectsReported(const QString &eotBuffs,
+                             const QStringList &grantedKeywords,
+                             const QStringList &goadedBy,
+                             bool mustAttack)
+    {
+        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords &&
+            rules.attackGoadedByReported == goadedBy && rules.attackMustAttackReported == mustAttack) {
             return false;
         }
         rules.eotBuffsReported = eotBuffs;
         rules.grantedKeywordsReported = grantedKeywords;
+        rules.attackGoadedByReported = goadedBy;
+        rules.attackMustAttackReported = mustAttack;
         return true;
     }
     quint64 getControlStamp() const

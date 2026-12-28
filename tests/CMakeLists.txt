@@ -309,6 +309,41 @@ endfunction()
 
 file(WRITE "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "")
 
+# The GoogleTest filter for all tests in one source file. GoogleTest names the tests of TEST_P
+# "<instance>/<suite>.<test>/<n>" and those of TYPED_TEST "<suite>/<n>.<test>", with "<instance>/" in front for
+# TYPED_TEST_P. Stops at a way to add tests that it doesn't know: tools/claude/check.sh would pass without running them.
+function(cockatrice_test_filter _source _out)
+  file(READ "${_source}" _text)
+  if(_text MATCHES "RegisterTest[ \t\r\n]*\\(")
+    message(FATAL_ERROR "${_source}: cockatrice_test_filter() doesn't know the tests of RegisterTest()")
+  endif()
+  set(_macro "\n[ \t]*([A-Z_]*TEST[A-Z_]*)[ \t\r\n]*\\([ \t\r\n]*([A-Za-z0-9_]*)")
+  string(REGEX MATCHALL "${_macro}" _uses "\n${_text}")
+  set(_filter "")
+  foreach(_use IN LISTS _uses)
+    string(REGEX MATCH "${_macro}" _use "${_use}")
+    set(_name "${CMAKE_MATCH_1}")
+    set(_suite "${CMAKE_MATCH_2}")
+    if(_name MATCHES "^TEST(_F)?$")
+      list(APPEND _filter "${_suite}.*")
+    elseif(_name STREQUAL "TEST_P")
+      list(APPEND _filter "${_suite}.*" "*/${_suite}.*")
+    elseif(_name STREQUAL "TYPED_TEST")
+      list(APPEND _filter "${_suite}/*.*")
+    elseif(_name STREQUAL "TYPED_TEST_P")
+      list(APPEND _filter "${_suite}/*.*" "*/${_suite}/*.*")
+    elseif(NOT _name MATCHES "TEST_SUITE" AND _use MATCHES "^\n[A-Z]") # indented ones such as GTEST_SKIP add no test
+      message(FATAL_ERROR "${_source}: cockatrice_test_filter() doesn't know the macro ${_name}()")
+    endif()
+  endforeach()
+  if(NOT _filter)
+    message(FATAL_ERROR "${_source}: found no tests in this grouped test")
+  endif()
+  list(REMOVE_DUPLICATES _filter)
+  string(JOIN ":" _filter ${_filter})
+  set(${_out} "${_filter}" PARENT_SCOPE)
+endfunction()
+
 # Partition independent single-file tests into BUCKETS grouped executables, keeping each original
 # target name as an alias target and recording its GoogleTest suite filter in test-suite-map.tsv.
 function(cockatrice_add_grouped_tests)
@@ -345,18 +380,8 @@ function(cockatrice_add_grouped_tests)
     set(_src "${CMAKE_CURRENT_SOURCE_DIR}/${_name}.cpp")
     list(APPEND _bucket_srcs_${_b} "${_src}")
 
-    file(STRINGS "${_src}" _test_lines REGEX "^[ \t]*TEST(_F)?[ \t]*\\(")
-    set(_suites "")
-    foreach(_line IN LISTS _test_lines)
-      if(_line MATCHES "TEST(_F)?[ \t]*\\([ \t]*([A-Za-z0-9_]+)[ \t]*,")
-        list(APPEND _suites "${CMAKE_MATCH_2}.*")
-      endif()
-    endforeach()
-    list(REMOVE_DUPLICATES _suites)
-    if(_suites)
-      string(JOIN ":" _filter ${_suites})
-      file(APPEND "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "${_name}\t${ARG_PREFIX}_${_b}\t${_filter}\n")
-    endif()
+    cockatrice_test_filter("${_src}" _filter)
+    file(APPEND "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "${_name}\t${ARG_PREFIX}_${_b}\t${_filter}\n")
 
     add_custom_target(${_name} DEPENDS "${ARG_PREFIX}_${_b}")
     math(EXPR _idx "${_idx} + 1")
@@ -492,6 +517,18 @@ cockatrice_add_test(
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/email_parser.cpp
   email_parser_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  forgot_password_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/forgot_password.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/email_parser.cpp
+  forgot_password_test.cpp
   INCLUDE_DIRS
   ${CMAKE_SOURCE_DIR}/servatrice/src
   LABELS

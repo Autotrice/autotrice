@@ -53,13 +53,19 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return one(ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : nullptr);
         case Kind::Targeted: {
-            QList<EffectTarget> named = effectsupport::linkTargets(ctx);
+            // `Defined$ Targeted` on a card-condition names every target card the chain chose, as a spell's target
+            // choices add up across its links; a player target (Chandra, Pyromaster's first link) is not a card.
+            const QList<EffectTarget> named =
+                ctx.chainTargets.isEmpty() ? effectsupport::linkTargets(ctx) : ctx.chainTargets;
             if (named.isEmpty()) {
                 return manual;
             }
             for (const EffectTarget &each : named) {
+                if (!each.card) {
+                    continue;
+                }
                 if (const QString reason = one(each.card); !reason.isEmpty()) {
-                    return reason; // a player target: no card to check
+                    return reason;
                 }
             }
             return {};

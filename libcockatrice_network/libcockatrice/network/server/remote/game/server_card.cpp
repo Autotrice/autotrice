@@ -135,6 +135,32 @@ void Server_Card::resetState(bool keepAnnotations)
     rules.resetPermanent(keepAnnotations);
 }
 
+void Server_Card::setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges)
+{
+    offeredAbility = index;
+    offeredTriggerSource = source;
+    if (!keepZoneChanges) {
+        rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceOnBattlefield =
+            source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
+    }
+    offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
+}
+
+void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges)
+{
+    offeredTrigger = index;
+    offeredTriggerSource = source;
+    if (!keepZoneChanges) {
+        rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceOnBattlefield =
+            source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
+    }
+    offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
+}
+
 void CardRulesState::resetPermanent(bool keepAnnotations)
 {
     if (!keepAnnotations) {
@@ -174,6 +200,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     hasteReported = false;
     eotBuffsReported.clear();
     grantedKeywordsReported.clear();
+    attackGoadedBy.clear();
+    attackMustAttack = false;
+    attackGoadedByReported.clear();
+    attackMustAttackReported = false;
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -208,6 +238,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     harnessed = false; // nor harnessed
     cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
+    offeredSourceFacts.reset();
+    offeredSourceOnBattlefield = false;
     timestamp = 0;
     defaultControllerId = -1;
 }
@@ -268,11 +300,16 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         costRollResult = -1;
         costRollName.clear();
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
         manaSpent.clear();
         convoked = -1;
         convokedObjects.clear();
         spentFrom = {};
         altCostPaid = -1;
+        cleaveCast = false;
+        altCostKind.clear();
         timesKicked = -1;
         timesReplicated = -1;
         timesCostRepeated = -1;
@@ -296,6 +333,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidRevealed.reset();
         paidReturned.reset();
         paidTapped.reset();
         paidTappedObjects.clear();
@@ -322,6 +360,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
     }
     if (!toTable && !toStack) {
         costCountersRemoved = -1;
@@ -333,6 +374,8 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         convokedObjects.clear();
         spentFrom = {};
         altCostPaid = -1;
+        cleaveCast = false;
+        altCostKind.clear();
         timesKicked = -1;
         timesReplicated = -1;
         timesCostRepeated = -1;
@@ -356,6 +399,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidRevealed.reset();
         paidReturned.reset();
         paidTapped.reset();
         paidTappedObjects.clear();
@@ -399,7 +443,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         exhaustKey.clear();
     }
     if (fromZone == ZoneNames::STACK && !toStack) {
-        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
+        combatBlockSnapshot.reset();        // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
+        offeredSourceFacts.reset();         // LKI belongs to the stack entry
+        offeredSourceOnBattlefield = false; // and so does whether the source was a permanent when it was made
     }
 }
 
@@ -478,6 +524,10 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveHasteReported = hasteReported;
     const QString liveEotBuffsReported = eotBuffsReported;
     const QStringList liveGrantedKeywordsReported = grantedKeywordsReported;
+    const QStringList liveAttackGoadedBy = attackGoadedBy;
+    const bool liveAttackMustAttack = attackMustAttack;
+    const QStringList liveAttackGoadedByReported = attackGoadedByReported;
+    const bool liveAttackMustAttackReported = attackMustAttackReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -492,13 +542,50 @@ void CardRulesState::restore(const CardRulesState &snap)
     hasteReported = liveHasteReported;
     eotBuffsReported = liveEotBuffsReported;
     grantedKeywordsReported = liveGrantedKeywordsReported;
+    attackGoadedBy = liveAttackGoadedBy;
+    attackMustAttack = liveAttackMustAttack;
+    attackGoadedByReported = liveAttackGoadedByReported;
+    attackMustAttackReported = liveAttackMustAttackReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
 
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
 {
+    if (fromZone != toZone) {
+        previousCardIds.clear(); // #4501: a new object (CR 400.7) has no controller to return to
+    }
     const QString priorActiveFace = rules.activeFace;
+    // CR 608.2h: keep the permanent's last known power, toughness and counters as it leaves the battlefield, keyed by
+    // the zone-change count of this leaving (the count before the move).
+    if (resetsCard && fromZone == ZoneNames::TABLE && toZone != ZoneNames::TABLE) {
+        CardRulesState::DepartedStats stats;
+        stats.zoneChanges = rules.zoneChanges;
+        if (int p = 0, t = 0; rules::parsePT(getPT(), p, t)) {
+            stats.powerKnown = true;
+            stats.power = p;
+            stats.toughness = t;
+        }
+        stats.countersKnown = true;
+        for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+            const QString type = getCounterType(it.key());
+            if (it.value() > 0 && type.isEmpty()) {
+                stats.countersKnown = false; // an unnamed counter may be of any kind
+            }
+            if (type.isEmpty() || it.value() <= 0) {
+                continue;
+            }
+            const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                                  : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                                   : type.toUpper();
+            stats.counters[forge] += it.value();
+        }
+        constexpr int kKeptDepartures = 4;
+        rules.departedStats.append(stats);
+        while (rules.departedStats.size() > kKeptDepartures) {
+            rules.departedStats.removeFirst();
+        }
+    }
     if (resetsCard) {
         resetState(toZone == ZoneNames::STACK);
     }
@@ -624,6 +711,19 @@ std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneC
         }
     }
     return std::nullopt;
+}
+
+const CardRulesState::DepartedStats *Server_Card::departedStatsAt(int zoneChangesThen) const
+{
+    if (zoneChangesThen < 0) {
+        return nullptr;
+    }
+    for (int i = rules.departedStats.size() - 1; i >= 0; --i) {
+        if (rules.departedStats.at(i).zoneChanges == zoneChangesThen) {
+            return &rules.departedStats.at(i);
+        }
+    }
+    return nullptr;
 }
 
 void Server_Card::setDepartedAttachedTo(Server_Card *host)
@@ -1120,6 +1220,14 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
             const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
+            }
+            if (!hidden && game->getAutomateCardEffects()) {
+                for (const QString &goader : rules.attackGoadedBy) {
+                    info->add_goaded_by(goader.toStdString());
+                }
+                if (rules.attackMustAttack) {
+                    info->set_must_attack(true);
+                }
             }
             // Keywords the battlefield's statics grant this card, recomputed from the board for each snapshot.
             if (!hidden && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {

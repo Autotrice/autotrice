@@ -111,8 +111,8 @@ public:
     static QString planDivided(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {

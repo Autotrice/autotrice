@@ -104,6 +104,9 @@ inline bool placeFoundCard(Server_Player *player,
     }
     effectsupport::moveCards(ges, player, exile, {card}, foundTo, x);
     if (cast && card->getZone() == foundTo) {
+        // CAST-OPTION: cascade / discover is a free cast from exile; the spell records that option.
+        card->setCastInfo(ZoneNames::EXILE, 0);
+        card->setCastOption(QStringLiteral("cascade:free"));
         // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
         card->setManaSpent(QList<int>(6, 0));
         card->setConvoked(0); // nothing to pay, so nothing convoked

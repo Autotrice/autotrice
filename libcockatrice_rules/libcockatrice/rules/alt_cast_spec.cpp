@@ -3,6 +3,7 @@
 #include "alt_cast_spec.h"
 
 #include "gap_report.h"
+#include "player_spec.h"
 
 #include <algorithm>
 
@@ -756,6 +757,42 @@ namespace
 {
 const QStringList kColorWords = {"White", "Blue", "Black", "Red", "Green"};
 
+/// Grandeur and similar cost scripts write a card name with its comma unescaped (`Discard<1/Card.namedOriss, Samite
+/// Guardian>`). The comma belongs to the name: escape it the way the selector reader expects (`\,`), so its comma-
+/// separated alternatives are not split inside the `named` property (up to the next `+` or `;`).
+QString protectNamedCommas(QString text)
+{
+    for (int at = text.indexOf(QLatin1String("named")); at >= 0;
+         at = text.indexOf(QLatin1String("named"), at + 1)) {
+        const bool propertyStart =
+            at == 0 || text.at(at - 1) == QLatin1Char('.') || text.at(at - 1) == QLatin1Char('+') ||
+            text.at(at - 1) == QLatin1Char(';') || text.at(at - 1) == QLatin1Char(',');
+        if (!propertyStart) {
+            continue;
+        }
+        int end = at + 5;
+        while (end < text.size() && text.at(end) != QLatin1Char('+') && text.at(end) != QLatin1Char(';')) {
+            ++end;
+        }
+        for (int i = end - 1; i > at + 5; --i) {
+            if (text.at(i) == QLatin1Char(',') && text.at(i - 1) != QLatin1Char('\\')) {
+                text.insert(i, QLatin1Char('\\'));
+            }
+        }
+    }
+    return text;
+}
+
+bool hasUnescapedComma(const QString &text)
+{
+    for (int i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QLatin1Char(',') && (i == 0 || text.at(i - 1) != QLatin1Char('\\'))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Reads one pick part into @p pick (its kind is set). False, with the reasons appended, when the server can't use it.
 bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons, bool allowSelf)
 {
@@ -768,14 +805,14 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         return false;
     }
     pick.count = amount;
-    const QString selector = part.selector.trimmed();
+    const QString selector = protectNamedCommas(part.selector.trimmed());
     if (pick.kind == AltCostPick::OpponentGainsLife) {
-        if (selector == QLatin1String("Player.Opponent") || selector == QLatin1String("Opponent")) {
-            return true;
-        }
         // `Player.Other`: each other player gains the life (Reverent Silence, Skyshroud Cutter), not one chosen one.
         if (selector == QLatin1String("Player.Other")) {
             pick.eachOther = true;
+            return true;
+        }
+        if (PlayerSpec::parse(selector).isOpponentsOnly()) {
             return true;
         }
         reasons.append(tag + QStringLiteral(":") + selector);
@@ -787,7 +824,8 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     // activated from.
     if (allowSelf &&
         (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard ||
-         pick.kind == AltCostPick::ExileFromGrave) &&
+         pick.kind == AltCostPick::ExileFromGrave ||
+         (pick.kind == AltCostPick::ReturnToHand && pick.exileDestination)) &&
         selector == QLatin1String("CARDNAME")) {
         pick.self = true;
         return true;
@@ -797,7 +835,7 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         pick.originalHost = true;
         return true;
     }
-    if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || selector.contains(QLatin1Char(','))) {
+    if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || hasUnescapedComma(selector)) {
         reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
         return false;
     }
@@ -850,6 +888,9 @@ void readPicks(AlternativeCostStatic &out)
             pick.kind = AltCostPick::Sacrifice;
         } else if (part.kind == QLatin1String("Return")) {
             pick.kind = AltCostPick::ReturnToHand;
+        } else if (part.kind == QLatin1String("Exile")) {
+            pick.kind = AltCostPick::ReturnToHand;
+            pick.exileDestination = true;
         } else if (part.kind == QLatin1String("GainLife")) {
             pick.kind = AltCostPick::OpponentGainsLife;
         } else if (part.kind == QLatin1String("Discard")) {
@@ -1348,6 +1389,9 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Discard;
     } else if (part.kind == QLatin1String("Return")) {
         out.kind = ReturnToHand; // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+    } else if (part.kind == QLatin1String("Exile")) {
+        out.kind = ReturnToHand; // a battlefield permanent the payer picks is exiled (`Exile<N/valid>`)
+        out.exileDestination = true;
     } else if (part.kind == QLatin1String("ExileFromGrave")) {
         out.kind = ExileFromGrave; // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
     } else if (part.kind == QLatin1String("ExileFromHand")) {

@@ -254,6 +254,13 @@ const char *kScripts[][2] = {
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
      "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
      "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    // Lines the server can't apply: one about effects only, one about whoever puts the counters.
+    {"odd_season", "Name:Test Odd Season\nManaCost:4 G\nTypes:Enchantment\n"
+                   "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+                   "EffectOnly$ True | ReplaceWith$ Odd\nSVar:Odd:DB$ Draw | NumCards$ 1\n"},
+    {"odd_tide", "Name:Test Odd Tide\nManaCost:4 G\nTypes:Enchantment\n"
+                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+                 "ReplaceWith$ Odd\nSVar:Odd:DB$ Draw | NumCards$ 1\n"},
     {"vorinclex",
      "Name:Vorinclex, Monstrous Raider\nManaCost:4 G G\nTypes:Legendary Creature Phyrexian Praetor\nPT:6/6\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
@@ -312,6 +319,8 @@ std::string makeDeck(bool withBinding)
                              "Test White Trinket",
                              "Test Prophecy",
                              "Doubling Season",
+                             "Test Odd Season",
+                             "Test Odd Tide",
                              "Vorinclex, Monstrous Raider",
                              "Test Named Spell",
                              "Test Named Spell",
@@ -841,6 +850,27 @@ TEST_F(SagaChaptersTest, TheTurnsLoreCounterMeetsOnlyTheLinesAboutMoreThanEffect
     ASSERT_NE(enter(players[0], "Doubling Season"), nullptr);
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     EXPECT_EQ(lore(saga), 2);
+}
+
+// The same for a line the server can't apply: about effects only, it isn't about this counter and doesn't stop it.
+TEST_F(SagaChaptersTest, ALineAboutEffectsThatCantBeAppliedLeavesTheTurnsLoreCounterAlone)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_NE(enter(players[0], "Test Odd Season"), nullptr);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 2);
+}
+
+TEST_F(SagaChaptersTest, ALineThatCantBeAppliedStillStopsTheTurnsLoreCounter)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_NE(enter(players[0], "Test Odd Tide"), nullptr);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 1);
 }
 
 TEST_F(SagaChaptersTest, AnOpponentsVorinclexStopsTheTurnsLoreCounter)

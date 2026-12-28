@@ -129,8 +129,8 @@ QString resolveOwners(const QString &word,
             QStringLiteral("the player this effect belongs to (%1) is not known; apply this effect by hand").arg(word);
     }
     if (!reason.isEmpty()) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {}, link.api,
-                          QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                               link.api, QStringLiteral("param:Effect.EffectOwner"), QStringLiteral("resolve"));
     }
     return reason;
 }
@@ -455,6 +455,7 @@ private:
                     -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
                 g.sourceZone = QString();
                 g.duration = m.duration;
+                g.reason = serverrules::PlayReason::Impulse;
                 if (m.host) {
                     // UntilHostLeavesPlay: the host itself, by identity and zone-change count; sourceCardId stays -1
                     // so the lapse needs no controller and no zone.
@@ -625,8 +626,9 @@ public:
             if (line.prevention.present && line.prevention.chosenSource) {
                 if (!ctx.remembered || !ctx.remembered->chosenProduced || ctx.remembered->chosen.size() != 1 ||
                     !ctx.remembered->chosen.first()->getZone() || !ctx.caster) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api, QStringLiteral("chosen-source:none"), QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                           effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                           QStringLiteral("chosen-source:none"), QStringLiteral("resolve"));
                     return QStringLiteral("no source was chosen for this effect; apply it by hand");
                 }
                 Server_Card *const chosenCard = ctx.remembered->chosen.first();
@@ -640,9 +642,9 @@ public:
                                              chosenCard == ctx.sourcePermanent, false, ctx.sourcePermanent);
                     const rules::Match m = line.prevention.source.matches(facts);
                     if (m == rules::Match::Unknown) {
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
-                                          QStringLiteral("chosen-source:narrowing"), QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                               effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                               QStringLiteral("chosen-source:narrowing"), QStringLiteral("resolve"));
                         return QStringLiteral("can't tell whether %1 fits the choice; apply it by hand")
                             .arg(effecthandlers::nameOf(chosenCard));
                     }
@@ -675,9 +677,9 @@ public:
                     }
                     if (!imprintRead || named.size() != 1 || !named.first().card || !named.first().card->getZone() ||
                         named.first().card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
-                                          QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                               effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                               QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
                         return QStringLiteral("the creature this shield protects is not known; apply it by hand");
                     }
                     victim = named.first().card;
@@ -696,9 +698,9 @@ public:
                         victimController = target.player;
                     }
                     if (ctx.targets.size() != 1 || !victimController) {
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
-                                          QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                               effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                               QStringLiteral("chosen-source:victim"), QStringLiteral("resolve"));
                         return QStringLiteral("what this shield protects is not known; apply it by hand");
                     }
                 }
@@ -722,8 +724,9 @@ public:
         // when the source isn't there (CR 611.2b).
         if (spec.tiedToSource()) {
             if (!fromAbility) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, QStringLiteral("source-tied-duration:spell"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, QStringLiteral("source-tied-duration:spell"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("a spell isn't something that stays on the battlefield once it resolved; apply "
                                       "this effect by hand");
             }
@@ -738,8 +741,8 @@ public:
         // battlefield. A spell, or a source that left, has no permanent to exile or sacrifice, so that stays manual.
         if (spec.atEot != 0 && (!fromAbility || !ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
                                 ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                              link.api, QStringLiteral("AtEOT:no-source-permanent"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                   link.api, QStringLiteral("AtEOT:no-source-permanent"), QStringLiteral("resolve"));
             return QStringLiteral("this effect ends with its source permanent leaving at end of turn, which is no "
                                   "longer on the battlefield; apply it by hand");
         }
@@ -882,8 +885,9 @@ public:
             // `SetChosenNumber$ X`: worked out now, from the spell or ability that made the effect (its paid X).
             int chosen = 0;
             if (!effectsupport::evalAmount(spec.chosenNumber, ctx, &chosen)) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, QStringLiteral("param:Effect.SetChosenNumber"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, QStringLiteral("param:Effect.SetChosenNumber"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("the number this effect stamps (%1) can't be worked out; apply it by hand")
                     .arg(spec.chosenNumber);
             }
@@ -940,9 +944,9 @@ public:
         // has (Server_Player::setupZones). Without it nothing could ever offer or activate them: refuse, don't
         // silently drop them.
         if (!spec.effectAbilities.isEmpty() && !ctx.game->getCommanderRules()) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                              link.api, QStringLiteral("param:Effect.Abilities.no-command-zone"),
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                   link.api, QStringLiteral("param:Effect.Abilities.no-command-zone"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("the effect's activated abilities need the command zone, which this game has not; "
                                   "apply it by hand");
         }
@@ -1184,9 +1188,9 @@ public:
             QList<Server_Player *> named;
             const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
             if (!reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, QStringLiteral("param:Effect.RememberObjects.") + who,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, QStringLiteral("param:Effect.RememberObjects.") + who,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
             for (Server_Player *p : named) {
@@ -1196,8 +1200,8 @@ public:
             }
         }
         if (!playerForms.isEmpty() && playerIds.isEmpty()) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                              link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                   link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
             return QStringLiteral("this effect remembers a player, but none is known; apply it by hand");
         }
         entry.remembersPlayer = !playerIds.isEmpty();
@@ -1228,8 +1232,9 @@ public:
                     return {}; // `Self & Targeted` with "up to one" and none chosen: the rest of the set stands
                 }
                 if (named.isEmpty()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                           effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                           QStringLiteral("targets:none"), QStringLiteral("resolve"));
                     return QStringLiteral("this effect remembers a target, but there is none; apply it by hand");
                 }
                 for (const EffectTarget &target : named) {
@@ -1241,9 +1246,9 @@ public:
                 if (forRemember && spec.remembersSelfToo) {
                     Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
                     if (!selfInPlace(self)) {
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                          effecthandlers::nameOf(ctx.spell), {}, link.api,
-                                          QStringLiteral("self:left-battlefield"), QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                               effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                               QStringLiteral("self:left-battlefield"), QStringLiteral("resolve"));
                         return QStringLiteral(
                             "the permanent this effect remembers has left the battlefield; apply it by hand");
                     }
@@ -1254,8 +1259,9 @@ public:
             } else if (forRemember && !spec.rememberValid.isEmpty()) {
                 // `RememberObjects$ Valid <selector>`: the permanents that match now, as the effect resolves.
                 const auto refuse = [&](const QString &reason) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api, reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                           effecthandlers::nameOf(ctx.spell), {}, link.api, reason,
+                                           QStringLiteral("resolve"));
                     return reason;
                 };
                 if (!ctx.library) {
@@ -1319,10 +1325,10 @@ public:
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr;
                 if (!attacker || !attacker->getZone() ||
                     attacker->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api,
-                                      QStringLiteral("param:Effect.RememberObjects.TriggeredAttackerLKICopy"),
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                           effecthandlers::nameOf(ctx.spell), {}, link.api,
+                                           QStringLiteral("param:Effect.RememberObjects.TriggeredAttackerLKICopy"),
+                                           QStringLiteral("resolve"));
                     return QStringLiteral(
                         "the attacker this effect remembers is not known or has left the battlefield; "
                         "apply it by hand");
@@ -1398,17 +1404,17 @@ public:
         // empty card list means no live card is ever read.
         if (spec.remembersTargetedNames) {
             if (!ctx.library || cards.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
             }
             for (const Server_Card *card : cards) {
                 const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false);
                 if (!facts.nameKnown) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(
+                        ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {}, link.api,
+                        QStringLiteral("param:Effect.RememberObjects.Targeted:name"), QStringLiteral("resolve"));
                     return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
                 }
                 if (!entry.rememberedNames.contains(facts.name)) {
@@ -1651,6 +1657,7 @@ public:
             g.duration = serverrules::PlayDuration::ThisTurn;
             g.epoch = game->getTurnHistoryEpoch();
             g.exileAfter = true;
+            g.reason = serverrules::PlayReason::Flashback;
             g.altManaCost = altCost;
             g.card = card;
             g.cardZoneChanges = card->getZoneChanges();
@@ -1742,8 +1749,8 @@ public:
                 reason = definedresolver::resolveCards(defined, ctx, ZoneNames::GRAVE, named);
             }
             if (!reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, reason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, reason, QStringLiteral("resolve"));
                 return reason;
             }
         } else if (!ctx.targeted) {

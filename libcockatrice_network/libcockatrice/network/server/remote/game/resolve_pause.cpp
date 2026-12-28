@@ -252,7 +252,7 @@ void finishPausedResolve(Server_Game *game,
                              : paused.pauseNoun;
 
     if (!answered) {
-        gaplog::recordGap(
+        gaplog::noteResolveGap(
             game, paused.redirected ? QStringLiteral("pick:discard-redirected") : QStringLiteral("pick:unanswered"),
             pending.cardName, {}, gapApi, why, QStringLiteral("resolve"));
     }

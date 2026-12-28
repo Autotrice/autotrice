@@ -564,8 +564,9 @@ namespace
 /// MANA-SPENT-TRIGGER (CR 106.6, 603.2, 605.1a): a spell paid with mana its source tagged with `TriggersWhenSpent$`
 /// raises that source's SpellCast line once per mana spent, controlled by the caster, when the line's `ValidCard$` and
 /// `ValidActivatingPlayer$` accept the spell. The offer is a granted-trigger token named for the source (the face
-/// holding the SVars). Only mana tapped for this very payment is counted (low > 0); mana floated earlier, and a
-/// payment made by hand, tag nothing.
+/// holding the SVars). A source is counted only when it is certain its tagged mana was spent (low > 0): mana tapped for
+/// this payment, or floating mana that was all spent. A mixed pool that can't tell which mana went, and a payment made
+/// by hand, offer nothing.
 void offerSpentManaTriggers(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const QList<TriggerEvent> &events,
@@ -868,8 +869,8 @@ void offerTriggers(Server_Game *game,
             const rules::CardFace &face = lookup.script->faces[lookup.face];
             const rules::FaceSupport support = rules::checkSupport(face);
             if (support.vetoed && !stateCheck) {
-                gaplog::recordGaps(game, support.vetoReasons, name, QStringLiteral("veto"), {},
-                                   QStringLiteral("trigger"));
+                gaplog::noteResolveGaps(game, support.vetoReasons, name, QStringLiteral("veto"), {},
+                                        QStringLiteral("trigger"));
             }
             if (!support.abilitiesVetoed) {
                 entry.face = &face;
@@ -905,7 +906,8 @@ void offerTriggers(Server_Game *game,
                             reasons << QStringLiteral("trigger:unsupported");
                         }
                         for (const QString &reason : reasons) {
-                            gaplog::recordGap(game, reason, name, source, {}, {}, QStringLiteral("trigger"), spec.mode);
+                            gaplog::noteResolveGap(game, reason, name, source, {}, {}, QStringLiteral("trigger"),
+                                                   spec.mode);
                         }
                     }
                     if (!supported ||
@@ -1509,8 +1511,8 @@ void offerTriggers(Server_Game *game,
             return;
         }
         reportedUnknownLoss.insert(key);
-        gaplog::recordGap(game, QStringLiteral("trigger:lose-abilities-unknown"), cardName, source, {}, {},
-                          QStringLiteral("trigger"), mode);
+        gaplog::noteResolveGap(game, QStringLiteral("trigger:lose-abilities-unknown"), cardName, source, {}, {},
+                               QStringLiteral("trigger"), mode);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         notice.set_card_name(cardName.toStdString());
@@ -2601,6 +2603,10 @@ void offerTriggers(Server_Game *game,
                     continue; // printed triggers removed in layer 6
                 }
                 const rules::TriggerSpec &spec = prep.specs[i];
+                // Name the card whose trigger line is being judged, so a rules gap (e.g. valid:unknown) says which
+                // card's script it could not read.
+                const QString scopeCard = watcher.name.isEmpty() && prep.face ? prep.face->name : watcher.name;
+                gaplog::GapScope specScope(game, scopeCard, QStringLiteral("T:%1").arg(i));
                 // HOST-STAT-X: `ValidCard$ Creature.powerGTX` with `X:Count$CardPower` compares the moved card with
                 // the watcher's own power (or toughness). An unreadable host leaves X unbound, so the test is Unknown.
                 context.facts.xValue = movedXValue;
@@ -4100,9 +4106,9 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
                 CardEffectResolver(this, player, *library).resolve(card, stack, ges, &record, &warning, &cursor);
             if (!reason.isEmpty() || cursor.needed.valid || cursor.paused) {
                 if (gapRecorder().total() == gapsBefore) {
-                    gaplog::recordGap(this, QStringLiteral("refused:static"), cardName, {}, {},
-                                      reason.isEmpty() ? QStringLiteral("the chain needs an answer") : reason,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(this, QStringLiteral("refused:static"), cardName, {}, {},
+                                           reason.isEmpty() ? QStringLiteral("the chain needs an answer") : reason,
+                                           QStringLiteral("resolve"));
                 }
                 continue; // refused or asking: nothing changed, the offer stays an ordinary one
             }

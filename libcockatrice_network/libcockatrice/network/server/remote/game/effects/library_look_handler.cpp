@@ -646,8 +646,8 @@ public:
         const bool imprintRest = link.param(QStringLiteral("ImprintRest")).trimmed() == QLatin1String("True");
         if ((changeLater && (!remember || !ctx.remembered)) || (imprintRest && !changeLater)) {
             const QString reason = QStringLiteral("this pick has no later move to make; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (isDig && (pickedZone.isEmpty() || restZone.isEmpty() || restZone == QLatin1String(ZoneNames::TABLE))) {
@@ -669,8 +669,8 @@ public:
                              definedWord == QLatin1String("TargetedPlayer"))) {
             if (!ctx.targetPlayer) {
                 const QString reason = QStringLiteral("%1 needs a player target").arg(api);
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
             lookers.append(ctx.targetPlayer);
@@ -685,8 +685,8 @@ public:
                     !playerReason.isEmpty()
                         ? playerReason
                         : QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(api);
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
         }
@@ -706,8 +706,8 @@ public:
                 reason = QStringLiteral("can't tell which one player %1$ means; resolve it by hand").arg(key);
             }
             if (!reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
             *out = named.first();
@@ -727,15 +727,15 @@ public:
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("Dig Attacking$ is only supported for Battlefield; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (attacking && (!ctx.game || !ctx.game->getCombat().isActive())) {
             const QString reason =
                 QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (attackingDefender) {
@@ -766,8 +766,8 @@ public:
                 const QString reason =
                     QStringLiteral("the defending player controls a planeswalker, so which it attacks is your choice; "
                                    "resolve the attack by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
         }
@@ -837,8 +837,8 @@ public:
             Server_Player *chooser = nullptr;
             bool chooserPending = false;
             if (const QString reason = digChooser(link, ctx, p, chooser, chooserPending); !reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
             if (chooserPending) {
@@ -885,8 +885,8 @@ public:
                                       .arg(nameOf(unknown))
                                 : QStringLiteral("Scry %1 is more than the server looks at; resolve it by hand")
                                       .arg(lookCount);
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
             }
@@ -1099,8 +1099,8 @@ public:
                         if (!facts.colorsKnown) {
                             const QString reason =
                                 QStringLiteral("Dig can't read the colors of %1; resolve it by hand").arg(c->getName());
-                            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                              link.api, reason, QStringLiteral("resolve"));
+                            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                                   link.api, reason, QStringLiteral("resolve"));
                             return reason;
                         }
                         if (facts.colors.size() != 2) {
@@ -1332,14 +1332,14 @@ public:
                     if (defenderPlayerId < 0) {
                         const QString reason =
                             QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
-                                          reason, QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                               reason, QStringLiteral("resolve"));
                         return reason;
                     }
                 } else if (const QString reason = chooseAttackDefender(ctx, enteringPlayer, defenderPlayerId, pending);
                            !reason.isEmpty()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 if (pending) {
@@ -1517,8 +1517,8 @@ public:
                 staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
                 if (const QString reason = effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
                     !reason.isEmpty()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
             }

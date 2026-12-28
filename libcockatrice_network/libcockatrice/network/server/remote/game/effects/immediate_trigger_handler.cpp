@@ -106,13 +106,15 @@ public:
                            QList<QPointer<Server_ArrowTarget>> _carried,
                            QList<int> _carriedPlayers,
                            QList<QPointer<Server_ArrowTarget>> _carriedChosen,
-                           TriggerEventRecord _spawnerEvent)
+                           TriggerEventRecord _spawnerEvent,
+                           std::optional<rules::CardFacts> _sourceFacts)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), sourceZoneChanges(_sourceZoneChanges),
           executeSvar(std::move(_executeSvar)), eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc),
           eventAmount(_eventAmount), rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)),
           carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
-          carriedChosen(std::move(_carriedChosen)), spawnerEvent(std::move(_spawnerEvent))
+          carriedChosen(std::move(_carriedChosen)), spawnerEvent(std::move(_spawnerEvent)),
+          sourceFacts(std::move(_sourceFacts))
     {
     }
 
@@ -149,6 +151,11 @@ public:
         // separate field, so it never answers TriggerCount$Amount.
         record.rememberedAmount = rememberedAmount;
         offer->setOfferedEvent(record);
+        if (sourceFacts) {
+            // CR 608.2h: a reflexive trigger whose source was sacrificed in the same resolve reads the source's
+            // last-known facts as it was when the trigger was made.
+            offer->setOfferedSourceFacts(*sourceFacts);
+        }
         // SPAWNER-REF: the reflexive trigger also keeps the record of the trigger that spawned it, for the
         // `Spawner>` subjects of its Execute chain (the card that set it off, the spell it was about...).
         offer->setSpawnerEvent(spawnerEvent);
@@ -203,10 +210,11 @@ private:
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
     QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
     TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
+    std::optional<rules::CardFacts> sourceFacts;       ///< the source permanent as it was when the trigger was made
 public:
     QPointer<Server_Player> requireController; ///< offer only if the source is then controlled by this player
-    bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
-    QList<int> tokenGroups;    ///< remembered tokens an earlier link makes as the plan runs
+    bool carriedKnown = false;                 ///< the offer carries @ref carried and @ref carriedPlayers
+    QList<int> tokenGroups;                    ///< remembered tokens an earlier link makes as the plan runs
 
     void bindTokens(const QHash<int, QList<Server_Card *>> &groups) override
     {
@@ -457,7 +465,8 @@ public:
                                                  "resolve it by hand");
                         return -1;
                     }
-                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the battlefield.
+                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the
+                    // battlefield.
                     if (const QString why = tally(self, false); !why.isEmpty()) {
                         *reason = why;
                         return -1;
@@ -503,8 +512,9 @@ public:
                 deferredController = ctx.parentTargets.first().player;
             }
             if (!deferredController || !ctx.sourcePermanent) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("param:ImmediateTrigger.ConditionPresent"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("param:ImmediateTrigger.ConditionPresent"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this reflexive trigger reads who controls the source, and the player an earlier "
                                       "link targeted isn't known; resolve it by hand");
             }
@@ -567,8 +577,8 @@ public:
         const QString triggerAmount = link.param(QStringLiteral("TriggerAmount")).trimmed();
         if (!triggerAmount.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("TriggerAmount"), ctx, &eventAmount)) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's amount (%1) can't be read; resolve it by hand")
                 .arg(triggerAmount);
         }
@@ -579,8 +589,9 @@ public:
         const QString rememberSVar = link.param(QStringLiteral("RememberSVarAmount")).trimmed();
         if (!rememberSVar.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &rememberedAmount)) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's remembered amount (%1) can't be read; resolve it by hand")
                 .arg(rememberSVar);
         }
@@ -595,8 +606,8 @@ public:
         // count when it is read (CR 400.7). The support check (rules/effects/immediate_trigger.cpp) vets the same
         // forms; keep the two in step.
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
         const auto readsRemembered = [&]() {
@@ -848,13 +859,20 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
+        std::optional<rules::CardFacts> sourceFacts;
+        if (ctx.sourcePermanent && ctx.library && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE) {
+            sourceFacts = serverrules::factsOf(*ctx.library, ctx.sourcePermanent,
+                                               ctx.sourcePermanent->getZone()->getPlayer() == ctx.caster, false);
+        }
         const auto makeEffect = [&](const QList<QPointer<Server_ArrowTarget>> &cards, const QList<int> &playerIds,
                                     const QList<QPointer<Server_ArrowTarget>> &chosen, bool known) {
             auto effect = std::make_shared<ImmediateTriggerEffect>(
                 ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
                 sourceCountOf(ctx), execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount,
                 rememberedAmount, annotation, cards, playerIds, chosen,
-                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
+                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent(),
+                sourceFacts);
             effect->carriedKnown = known;
             effect->requireController = deferredController;
             effect->tokenGroups = carriedGroups;

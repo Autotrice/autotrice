@@ -180,11 +180,15 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
     // A card that is not on the battlefield now (an OriginalHost that left) fails `inZoneBattlefield`.
     facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE);
-    // A selector naming the effect's target (`Targeted.Aura`): the target card is known; any other card is left
-    // unknown rather than answering No (the chain may have more than the one target kept here).
-    if (ctx.targetCard && card == ctx.targetCard) {
-        facts.targetedCardKnown = true;
-        facts.isTargetedCard = true;
+    effectsupport::applySpellChosenType(facts, ctx.remembered);
+    effectsupport::applyEffectTargetFacts(facts, ctx, card);
+    if (ctx.remembered && (ctx.remembered->produced || ctx.remembered->cleared)) {
+        facts.rememberedKnown = true;
+        facts.isRemembered = ctx.remembered->cards.contains(card);
+    }
+    if (ctx.remembered && ctx.remembered->chosenProduced) {
+        facts.chosenCardKnown = true;
+        facts.isChosenCard = ctx.remembered->chosen.contains(card);
     }
     return spec.selector.matches(facts);
 }
@@ -260,10 +264,25 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
     }
     switch (spec.kind) {
         case Kind::Self: {
+            // CR 400.7 / 608.2b: a source that has left the battlefield, or left and came back as a new object, is not
+            // the permanent this ability came from. A link that acts on the battlefield names nothing then, but a
+            // leaves-the-battlefield trigger may return the card from the graveyard or exile it went to (CR 400.7h).
+            const bool sourceGone = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                                    effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone;
+            if (sourceGone && !anywhere && zoneName != ZoneNames::GRAVE && zoneName != ZoneNames::EXILE) {
+                return {};
+            }
             Server_Card *self = ctx.sourcePermanent;
-            if (!self && spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
-                // EffectSource also names a source that has left the battlefield (the offer still records it).
-                self = ctx.spell->getOfferedTriggerSource();
+            if (!self && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                Server_Card *offered = ctx.spell->getOfferedTriggerSource();
+                Server_CardZone *offeredZone = offered ? offered->getZone() : nullptr;
+                // EffectSource also names a source that has left the battlefield, and a leaves trigger returning
+                // itself from the graveyard or exile still names its own card (the offer records it).
+                if (spec.effectSource ||
+                    (sourceGone && offeredZone &&
+                     (offeredZone->getName() == ZoneNames::GRAVE || offeredZone->getName() == ZoneNames::EXILE))) {
+                    self = offered;
+                }
             }
             if (!self && anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
                 self = ctx.spell; // the spell itself, on the stack
@@ -327,9 +346,16 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral(
                     "this effect needs the target of an earlier link, and there is none; resolve it by hand");
             }
+            // A spell can name a player on one link and a card on another (Chandra, Pyromaster): card definitions
+            // read the card targets, and only a set with no card at all is the player-only refusal.
+            const bool anyCard = std::any_of(named.cbegin(), named.cend(),
+                                             [](const EffectTarget &each) { return each.card != nullptr; });
+            if (!anyCard) {
+                return QStringLiteral("this spell targets a player, not a card");
+            }
             for (const EffectTarget &each : named) {
                 if (!each.card) {
-                    return QStringLiteral("this spell targets a player, not a card");
+                    continue;
                 }
                 // A filtered target list (`Targeted.Creature`): keep only the target cards matching it.
                 const rules::Match m = filterMatch(spec, ctx, each.card);
@@ -610,6 +636,11 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             Server_Card *spell = event ? event->spellPtr() : nullptr;
             Server_CardZone *stackZone = spell ? spell->getZone() : nullptr;
             auto *caster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+            // CR 608.2b: the triggering spell has left the stack (or was a copy that ceased to exist): the part that
+            // needs it does nothing instead of refusing the whole ability.
+            if (event && (!spell || !stackZone || stackZone->getName() != QLatin1String(ZoneNames::STACK))) {
+                return {};
+            }
             if (!spell || !caster) {
                 return QStringLiteral("the triggering spell is no longer on the stack; resolve it by hand");
             }
@@ -994,6 +1025,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                effectsupport::applyEffectTargetFacts(facts, ctx, card);
                 // `EquippedByTargeted` (Unforge's `Bookkeeping | RememberAll$ Creature.EquippedByTargeted`): the
                 // effect's one targeted card is an Equipment attached to this card.
                 const Server_Card *namedTarget = ctx.targetCard;
@@ -1298,7 +1330,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::TargetedPlayer:
             // DR2c: a card target is not a player; reading it as "nobody" would let the effect silently do nothing.
             if (!ctx.targetPlayer && (ctx.targetCard || !ctx.targets.isEmpty())) {
-                gaplog::recordGap(
+                gaplog::noteResolveGap(
                     ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
                     QStringLiteral("Defined$ %1 names a player, but the earlier target is a card").arg(spec.form),
                     QStringLiteral("resolve"));
@@ -1841,8 +1873,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             if (!ctx.game || !ctx.caster) {
                 return QStringLiteral("Defined$ %1 needs the seat order; resolve it by hand").arg(spec.form);
             }
-            const int step = spec.kind == Kind::NextPlayerToYourRight ? Server_Game::SEAT_STEP_RIGHT
-                                                                       : Server_Game::SEAT_STEP_LEFT;
+            const int step =
+                spec.kind == Kind::NextPlayerToYourRight ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
             const QList<int> seats = ctx.game->seatsFrom(ctx.caster->getPlayerId(), step);
             if (seats.isEmpty()) {
                 return QStringLiteral("Defined$ %1 can't read where %2 sits; resolve it by hand")
@@ -2079,7 +2111,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return {};
             }
             if (spec.form == QLatin1String("ParentTarget") && (ctx.targetCard || !ctx.targets.isEmpty())) {
-                gaplog::recordGap(
+                gaplog::noteResolveGap(
                     ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
                     QStringLiteral("Defined$ ParentTarget names a player, but the earlier target is a card"),
                     QStringLiteral("resolve"));

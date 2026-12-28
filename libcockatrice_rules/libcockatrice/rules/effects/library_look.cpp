@@ -54,8 +54,8 @@ bool scryAsksEachPlayer(const ScriptAbility &ability)
     const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     // A Vote trigger's lists ("you and each opponent who voted for a choice you voted for may scry 2", Model of Unity):
     // each of those players answers their own "may".
-    return who == QLatin1String("Player") || who == QLatin1String("Opponent") ||
-           who == QLatin1String("Player.Opponent") || who.startsWith(QLatin1String("TriggeredOpponentVoted"));
+    return who == QLatin1String("Player") || PlayerSpec::parse(who).isOpponentsOnly() ||
+           who.startsWith(QLatin1String("TriggeredOpponentVoted"));
 }
 
 namespace
@@ -214,8 +214,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     if (ability.has(QStringLiteral("Choser"))) {
         const QString choser = ability.param(QStringLiteral("Choser")).trimmed();
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        bool ok = choser == QLatin1String("You") || choser == QLatin1String("Opponent") ||
-                  choser == QLatin1String("Player.Opponent");
+        bool ok = choser == QLatin1String("You") || PlayerSpec::parse(choser).isOpponentsOnly();
         if (choser == QLatin1String("Targeted") || choser == QLatin1String("TargetedPlayer")) {
             const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
             ok = ability.has(QStringLiteral("ValidTgts")) && target.isSupported() &&

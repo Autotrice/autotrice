@@ -30,6 +30,7 @@
 #include "server_rules_support.h"
 #include "server_sba.h"
 #include "server_trigger_offers.h"
+#include "server_turn_hooks.h"
 #include "undo_entries.h"
 
 #include <QMap>
@@ -549,6 +550,7 @@ bool CombatState::clear()
     const bool changed = isActive() || damageStep_ != 0 || !issues_.isEmpty();
     attacks.clear();
     attackersConfirmed_ = false;
+    attackRequirementsAtConfirm_.clear();
     blockersConfirmed_ = false;
     blockConfirmedBy_.clear();
     damageStep_ = 0;
@@ -1282,6 +1284,48 @@ void attackStepBegan(Server_Game *game, GameEventStorage &ges)
     if (!game->getCombat().getIssues().isEmpty()) {
         sendChanged(game, ges);
     }
+}
+
+QString attackRequirementWarning(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int fromPhase,
+                                 int toPhase,
+                                 bool leavingTurn)
+{
+    if (!game || !game->getAutomateCardEffects() || game->getActivePlayer() < 0) {
+        return {};
+    }
+    // The declare attackers step is the one chance to satisfy these requirements (CR 508.1d): warn when it would be
+    // passed (a step past it) or when the turn would end before it.
+    const bool passesDeclareAttackers =
+        fromPhase <= DECLARE_ATTACKERS_PHASE && (leavingTurn || toPhase > DECLARE_ATTACKERS_PHASE);
+    if (!passesDeclareAttackers) {
+        return {};
+    }
+    // A combat that this move skips (Stonehorn Dignitary and kin) asks for no attack.
+    const int targetPhase = leavingTurn ? Server_Game::END_PHASE + 1 : toPhase;
+    if (targetPhase > fromPhase) {
+        QList<phasetrack::Skip> view;
+        for (const PhaseSkipState &skip : game->phaseSkipsSnapshot()) {
+            const bool applies = skip.live && skip.playerId == game->getActivePlayer();
+            view.append({applies ? skip.phaseMask : 0u, skip.span});
+        }
+        const phasetrack::SkipMatch match = phasetrack::matchSkip(view, fromPhase, targetPhase);
+        if (match.index != -1 && match.runStart <= DECLARE_ATTACKERS_PHASE && match.runEnd >= DECLARE_ATTACKERS_PHASE) {
+            return {};
+        }
+    }
+    const int activePlayer = game->getActivePlayer();
+    // The command arrives outside a recompute scope; the requirement check reads the same cached board facts as a
+    // recompute, so keep it in one scope instead of walking the board afresh for every fact.
+    const serverrules::BoardEvalScope evalScope(game, library);
+    QStringList reasons;
+    for (const CombatIssue &issue : attackRequirementIssues(game, library, game->getCombat().getAttacks())) {
+        if (issue.playerId == activePlayer && !issue.reason.isEmpty() && !reasons.contains(issue.reason)) {
+            reasons.append(issue.reason);
+        }
+    }
+    return reasons.join(QStringLiteral("; "));
 }
 
 void offerBlockTriggers(Server_Game *game,
@@ -2050,6 +2094,7 @@ QString confirmCombat(Server_Game *game,
         // ATTACKED-THIS-COMBAT: the offers are withdrawn, so a re-confirm counts the attackers once, not twice.
         game->forgetDeclaredAttackers();
         state.setAttackersConfirmed(false);
+        state.setAttackRequirementsAtConfirm({});
         sendChanged(game, ges);
         return {};
     }
@@ -2059,6 +2104,19 @@ QString confirmCombat(Server_Game *game,
     }
     if (game->getActivePhase() != DECLARE_ATTACKERS_PHASE) {
         return QStringLiteral("attackers are confirmed in the declare attackers step");
+    }
+    // ATTACK-REQ (#4306): remember the requirements already unmet by this declaration before the attackers tap and
+    // confirmation ends the chance to change it. A creature that only becomes able or required later is not held to it,
+    // but a creature that stayed home while required keeps the step stopped.
+    if (game->getAutomateCardEffects()) {
+        const serverrules::BoardEvalScope evalScope(game, library);
+        QSet<QPair<int, int>> unmet;
+        for (const CombatIssue &issue : attackRequirementIssues(game, library, state.getAttacks())) {
+            if (issue.playerId == playerId && issue.cardId >= 0) {
+                unmet.insert({issue.playerId, issue.cardId});
+            }
+        }
+        state.setAttackRequirementsAtConfirm(unmet);
     }
     // Attackers tap as they are declared, except those with vigilance (and those already tapped).
     game->clearTriggerEvents();
@@ -2667,8 +2725,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 bool kindKnown = false;
                 damageCounterKind(library, target, kindKnown);
                 if (!kindKnown) {
-                    gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
-                                      QStringLiteral("attacked permanent type unreadable"), QStringLiteral("combat"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
+                                           QStringLiteral("attacked permanent type unreadable"),
+                                           QStringLiteral("combat"));
                     refuse(QStringLiteral("can't tell how damage to %1 is applied; send the damage by hand")
                                .arg(nameOf(target)),
                            tpid, tcid);
@@ -2720,8 +2779,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // trample is the one shape left by hand.
         if (attack.blocked && keywords.contains(QStringLiteral("Trample")) &&
             groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers))) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("attacker blocked by banding with trample"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                   QStringLiteral("attacker blocked by banding with trample"),
+                                   QStringLiteral("combat"));
             refuse(QStringLiteral("%1 is blocked by banding and tramples, so the defending player assigns its "
                                   "damage; send the damage by hand")
                        .arg(nameOf(card)),
@@ -2935,9 +2995,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             bool kindKnown = false;
             const QString counterKind = damageCounterKind(library, target, kindKnown);
             if (!kindKnown || counterKind.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
-                                  QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
-                                  QStringLiteral("combat"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
+                                       QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
+                                       QStringLiteral("combat"));
                 refuse(QStringLiteral("can't tell how damage to %1 is applied; send the damage by hand")
                            .arg(nameOf(target)),
                        attack.defenderPlayerId, attack.defenderCardId);
@@ -2961,8 +3021,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         int toxic = 0;
         if (!toxicOf(keywords, toxic)) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("toxic amount is not a plain number"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                   QStringLiteral("toxic amount is not a plain number"), QStringLiteral("combat"));
             refuse(QStringLiteral("%1 has toxic with an amount the server can't read; send the damage by hand")
                        .arg(nameOf(card)),
                    pid, cid);
@@ -3421,9 +3481,9 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
         Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
         QList<const Server_Card *> creatures;
         if (!defender || !creaturesOf(library, defender, creatures)) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("division keyword with unreadable defender creatures"),
-                              QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                   QStringLiteral("division keyword with unreadable defender creatures"),
+                                   QStringLiteral("combat"));
             return QStringLiteral("%1 may divide its damage, but the defender's creatures can't be read; send the "
                                   "damage by hand")
                 .arg(nameOf(card));
@@ -3463,8 +3523,9 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
             };
             go(0, power);
             if (divisions.size() > limit) {
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                                  QStringLiteral("division keyword with too many splits"), QStringLiteral("combat"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                       QStringLiteral("division keyword with too many splits"),
+                                       QStringLiteral("combat"));
                 return QStringLiteral("%1's damage has too many ways to divide; send the damage by hand")
                     .arg(nameOf(card));
             }
@@ -3739,8 +3800,8 @@ QString CombatResolver::askFreeDivision(int responderId,
     chosen.clear();
     if (divisions.size() < 2 || divisions.size() > 24) {
         if (divisions.size() > 24) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(source), {}, {},
-                              QStringLiteral("banding division with too many splits"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(source), {}, {},
+                                   QStringLiteral("banding division with too many splits"), QStringLiteral("combat"));
             return QStringLiteral("%1's damage has too many ways to divide among its %2; send the damage by hand")
                 .arg(nameOf(source), what);
         }

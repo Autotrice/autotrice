@@ -5,6 +5,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_combat_restrictions.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -1419,6 +1420,8 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
         buffed.insert({buff.targetPlayerId, buff.targetCardId});
         shieldForAll = shieldForAll || (buff.preventAmount > 0 && buff.preventAnyVictim);
     }
+    // ATTACK-REQ (#4306): the goaded_by / must_attack markers, computed in one pass over the board.
+    const QHash<const Server_Card *, AttackRequirementMarker> markers = attackRequirementMarkers(game, library);
     Event_CardEffectsChanged event;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         const int playerId = player->getPlayerId();
@@ -1428,7 +1431,12 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
                                          ? game->eotSummaryOf(playerId, card->getId())
                                          : QString();
             const QStringList keywords = shownGrantedKeywords(game, library, card);
-            if (!card->noteEffectsReported(eotBuffs, keywords) || !ges) {
+            const AttackRequirementMarker marker = markers.value(card);
+            const bool hidden = card->getFaceDown();
+            const QStringList goadedBy = hidden ? QStringList() : marker.goadedBy;
+            const bool mustAttack = hidden ? false : marker.mustAttack;
+            card->setAttackRequirementMarker(goadedBy, mustAttack);
+            if (!card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack) || !ges) {
                 continue;
             }
             auto *changed = event.add_cards();
@@ -1439,6 +1447,12 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             }
             for (const QString &keyword : keywords) {
                 changed->add_granted_keywords(keyword.toStdString());
+            }
+            for (const QString &goader : goadedBy) {
+                changed->add_goaded_by(goader.toStdString());
+            }
+            if (mustAttack) {
+                changed->set_must_attack(true);
             }
         }
     }

@@ -394,6 +394,24 @@ TEST_F(ValidTargetsMetaTest, TargetZonesAndAllowDuplicateTargets)
     EXPECT_FALSE(playerRes.allow_duplicate_targets());
 }
 
+TEST_F(ValidTargetsMetaTest, BattlefieldOriginChangeZoneTargetsOnlyTheBattlefield)
+{
+    startGame();
+    Server_Card *tableBear = put(players[1], "Plain Bear", ZoneNames::TABLE);
+    Server_Card *graveBear = put(players[1], "Plain Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Prompt Exile", ZoneNames::STACK);
+    ASSERT_NE(tableBear, nullptr);
+    ASSERT_NE(graveBear, nullptr);
+
+    const Response_ValidTargets res = query(players[0], spell);
+    ASSERT_EQ(res.status(), Response_ValidTargets::OK) << res.reason();
+    ASSERT_EQ(res.target_zones_size(), 1);
+    EXPECT_EQ(res.target_zones(0), "table");
+    EXPECT_NE(findCardRef(res.legal_cards(), players[1], tableBear), nullptr);
+    EXPECT_EQ(findCardRef(res.legal_cards(), players[1], graveBear), nullptr);
+    EXPECT_EQ(findCardRef(res.unknown_cards(), players[1], graveBear), nullptr);
+}
+
 TEST_F(ValidTargetsMetaTest, AfterStackSelectorBaseRestrictsPlayerTargets)
 {
     startGame();

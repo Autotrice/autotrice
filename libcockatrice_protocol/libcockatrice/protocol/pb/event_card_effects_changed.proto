@@ -21,6 +21,10 @@ message Event_CardEffectsChanged {
         optional string eot_buffs = 3;
         // see ServerInfo_Card.granted_keywords; empty: none any more
         repeated string granted_keywords = 4;
+        // see ServerInfo_Card.goaded_by; empty: not goaded any more
+        repeated string goaded_by = 5;
+        // see ServerInfo_Card.must_attack; omitted: false
+        optional bool must_attack = 6;
     }
 
     repeated CardEffects cards = 1;

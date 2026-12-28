@@ -54,9 +54,9 @@ bool fightDamagePrevented(const EffectPlanContext &ctx,
                           int power,
                           QString &by)
 {
-    return power > 0 && effectsupport::effectPreventsDamage(ctx.game, *ctx.library, dealer,
-                                                             dealerController->getPlayerId(), victim, victimCard,
-                                                             power, false, &by);
+    return power > 0 &&
+           effectsupport::effectPreventsDamage(ctx.game, *ctx.library, dealer, dealerController->getPlayerId(), victim,
+                                               victimCard, power, false, &by);
 }
 
 /// Mode$ Fight / FightOnce: each creature that fought gets an event of its own (a fight is mutual, CR 701.12).
@@ -321,8 +321,8 @@ public:
     static QString planTokenFight(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (ctx.targeted || link.has(QStringLiteral("ValidTgts")) || ctx.remembered->pendingTokenGroups.size() != 1 ||
@@ -499,8 +499,8 @@ public:
         }
         if (fighterTargets.size() != 2 || !fighterTargets[0].card || !fighterTargets[1].card) {
             const QString reason = QStringLiteral("a fight needs exactly two creatures; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         FightEffect::Fighter fighters[2];
@@ -601,8 +601,8 @@ public:
                     QStringLiteral("%1 both loses counters and gets them from %2's damage; resolve the fight "
                                    "by hand")
                         .arg(nameOf(victim.card), nameOf(fighters[dealer].card));
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             unpreventable[i] =
@@ -613,8 +613,8 @@ public:
                 {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, unpreventable[i]}},
                 false, 0, 0, ctx.ask);
             if (!removals[i].refusal.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  removals[i].refusal, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       removals[i].refusal, QStringLiteral("resolve"));
                 return removals[i].refusal;
             }
             if (removals[i].asking) {
@@ -650,8 +650,8 @@ public:
                                                                 fighters[dealer].controller, ctx.spell))) {
                     const QString reason = QStringLiteral("%1 changes how counters are put; resolve the fight by hand")
                                                .arg(nameOf(replacer));
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 victim.asCounters = true;
@@ -660,17 +660,19 @@ public:
                                                         kMinusCounter, victim.damage, fighters[dealer].controller);
                 marked = 0; // no damage is marked; the zero-toughness check sees the counters
             } else if (!excessSVar.isEmpty()) {
-                // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left).
-                int toughness = 0;
+                // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the damage left).
                 int plannedPower = 0;
                 int plannedToughness = 0;
                 plannedPt(ctx, victim.card, plannedPower, plannedToughness);
-                int capacity = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
-                                   ? qMax(0, toughness + plannedToughness - victim.card->getDamage())
-                                   : 0;
-                if (deathtouch[dealer]) {
-                    capacity = qMin(capacity, 1); // CR 702.2b: any damage from it is lethal
+                const creaturedamage::LethalLeft lethal =
+                    creaturedamage::lethalLeft(*ctx.library, victim.card, deathtouch[dealer], -1, plannedToughness);
+                if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           lethal.reason, QStringLiteral("resolve"));
+                    return lethal.reason;
                 }
+                const int capacity =
+                    lethal.status == creaturedamage::LethalLeftStatus::Known ? lethal.left : 0;
                 const int excess = qMax(0, victim.damage - capacity);
                 bool stores = excessCondition.isEmpty();
                 if (!stores) {
@@ -682,8 +684,8 @@ public:
                     if (m == rules::Match::Unknown) {
                         const QString reason = QStringLiteral("can't tell whether %1 is %2; resolve the fight by hand")
                                                    .arg(nameOf(victim.card), excessCondition);
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                          reason, QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                               link.api, reason, QStringLiteral("resolve"));
                         return reason;
                     }
                     stores = m == rules::Match::Yes;
@@ -694,14 +696,12 @@ public:
             }
             if (deathtouch[dealer]) {
                 // CR 702.2b: any damage from a deathtouch source is lethal, so the lethal pass gets at least that much.
-                int toughness = 0;
                 int plannedPower = 0;
                 int plannedToughness = 0;
                 plannedPt(ctx, victim.card, plannedPower, plannedToughness);
-                const int lethal = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
-                                       ? qMax(1, toughness + plannedToughness - victim.card->getDamage())
-                                       : 1;
-                marked = qMax(marked, lethal);
+                const creaturedamage::LethalLeft left =
+                    creaturedamage::lethalLeft(*ctx.library, victim.card, false, -1, plannedToughness);
+                marked = qMax(marked, left.status == creaturedamage::LethalLeftStatus::Known ? qMax(1, left.left) : 1);
             }
             if (marked > 0) {
                 ctx.markDamaged(victim.card, marked);
@@ -718,8 +718,8 @@ public:
             if (dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) {
                 const QString reason =
                     QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(dying);
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             for (const EffectTarget &each : ctx.targets) {
