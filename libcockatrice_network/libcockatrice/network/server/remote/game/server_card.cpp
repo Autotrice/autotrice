@@ -208,6 +208,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     harnessed = false; // nor harnessed
     cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
+    offeredSourceFacts.reset();
     timestamp = 0;
     defaultControllerId = -1;
 }
@@ -402,6 +403,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (fromZone == ZoneNames::STACK && !toStack) {
         combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
+        offeredSourceFacts.reset();  // LKI belongs to the stack entry
     }
 }
 

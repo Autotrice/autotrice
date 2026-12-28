@@ -775,6 +775,26 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     return event;
 }
 
+/// Keeps the last-known facts of @p source on every ability or trigger token that came from it, so an ability whose
+/// source has left the battlefield still reads the keywords it had there (CR 113.7a / 608.2h).
+static void recordOfferedSourceFacts(Server_Game *game, const Server_Card *source, const rules::CardFacts &facts)
+{
+    if (!game || !source) {
+        return;
+    }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+        if (!stack) {
+            continue;
+        }
+        for (Server_Card *token : stack->getCards()) {
+            if (token && token->isOfferedTrigger() && token->getOfferedTriggerSource() == source) {
+                token->setOfferedSourceFacts(facts);
+            }
+        }
+    }
+}
+
 /// Shared body of the KW-* unknown-cost riders: when @p keyword's cost was not seen paid (the spell's @p owned flag
 /// or @p skip says it was, or a copy), tell @p playerId to run the rider by hand if the face prints @p keyword or
 /// @p granted accepts the spell.
@@ -1082,6 +1102,9 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 }
                 game->noteTriggerEvent(zcEv);
             }
+        }
+        if (lki && lki->hasDiesFacts && !card.card->getFaceDown()) {
+            recordOfferedSourceFacts(game, card.card, lki->diesFacts);
         }
         const bool keepsCounters = countersRemainOnLeaving(game, startzone, card.card, lki);
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,

@@ -323,17 +323,16 @@ TEST_F(ContinuousKeywordZonesTest, TwoBannersLeaveTheCostToThePayer)
     EXPECT_FALSE(payFree(players[0], spell));
 }
 
-TEST_F(ContinuousKeywordZonesTest, GrantedLifelinkMakesADamagingSpellResolveByHand)
+TEST_F(ContinuousKeywordZonesTest, GrantedLifelinkGainsTheDamageTheSpellDeals)
 {
     startGame();
     put(players[0], "Test Leech");
     Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
     ASSERT_NE(zap, nullptr);
-    const int before = game->gapRecorder().total();
     GameEventStorage ges;
-    resolve(players[0], zap, ges);
-    EXPECT_GT(game->gapRecorder().total(), before);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "refusal leaves the spell on the stack";
+    ASSERT_EQ(resolve(players[0], zap, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "the spell dealt 2 damage and its granted Lifelink gained 2 life";
 }
 
 TEST_F(ContinuousKeywordZonesTest, WithoutTheGrantADamagingSpellResolves)
@@ -344,6 +343,7 @@ TEST_F(ContinuousKeywordZonesTest, WithoutTheGrantADamagingSpellResolves)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], zap, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "without Lifelink the spell only costs 2 life";
 }
 
 /// Moves the first deck card called @p name to its owner's hand.

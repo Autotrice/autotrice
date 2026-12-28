@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -411,6 +410,7 @@ TEST_F(AttachedDamageSourceFlowTest, EnchantedCreatureIsTheSource)
         } else if (QString(host) == "Test Snake") {
             EXPECT_TRUE(refusal.isEmpty()) << refusal.toStdString();
             EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0); // 2 deathtouch damage is lethal
+            EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
         } else {
             // An unattached Aura has no source to read.
             EXPECT_TRUE(refusal.contains("not attached")) << refusal.toStdString();

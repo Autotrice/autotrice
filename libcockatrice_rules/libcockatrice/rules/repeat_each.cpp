@@ -1956,8 +1956,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (sub.api == QLatin1String("DealDamage") && key == QLatin1String("DamageSource") &&
                            (trimmed == QLatin1String("Remembered") ||
                             (plan.useImprinted && trimmed == QLatin1String("Imprinted")))) {
+                    // The pass frames its card as the remembered/imprinted one, so the server reads the pass's card
+                    // as the damage source (its keywords, controller and damage replacement apply).
                     plan.damageFromCard = true;
-                    continue;
                 } else if (plan.useImprinted && key == QLatin1String("ConditionPresent") && readsPassImprint(value)) {
                     // CONDITION-GATE: the gate is measured while the pass runs, and the pass imprints the
                     // iteration card, so `sharesNameWith Imprinted` / `!IsImprinted` read that card. The link's

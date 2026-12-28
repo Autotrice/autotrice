@@ -65,8 +65,11 @@ DamagePlanner::DamagePlanner(Server_Game *_game,
     effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
     effectDamageSourceController = caster->getPlayerId();
     if (effectDamageSource && effectDamageSource != card) {
-        auto *sourceOwner = effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
-        effectDamageSourceController = sourceOwner ? sourceOwner->getPlayerId() : -1;
+        Server_CardZone *zone = effectDamageSource->getZone();
+        auto *sourceOwner = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
+        if (sourceOwner) {
+            effectDamageSourceController = sourceOwner->getPlayerId();
+        }
     }
 }
 
@@ -168,7 +171,8 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
         if (hit.source) {
             // The source is only read, never changed; the planner's own source member is not const.
             effectDamageSource = const_cast<Server_Card *>(hit.source);
-            auto *owner = hit.source->getZone() ? hit.source->getZone()->getPlayer() : nullptr;
+            Server_CardZone *zone = hit.source->getZone();
+            auto *owner = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
             effectDamageSourceController = owner ? owner->getPlayerId() : savedController;
         }
         result = damageRefusal(hit.source, hit.sourceMine);
@@ -199,11 +203,6 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
                                      const rules::CardFacts *lastKnown)
 {
     QStringList sourceKeywords = face.keywords;
-    if (!source) {
-        // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink (or another banned keyword)
-        // the printed face doesn't have; read it the same way, live.
-        sourceKeywords.append(grantedStackKeywordsOf(game, library, card).keywords);
-    }
     if (source) {
         // T8-914: a creature that died deals its damage as it last was, so its departed keywords decide.
         const rules::CardFacts facts =
@@ -213,13 +212,61 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
                 .arg(nameOf(source));
         }
         sourceKeywords = facts.keywords;
+    } else {
+        // A spell or an ability whose DamageSource$ names no other permanent deals damage as its own source: read
+        // the live keywords of the source permanent (an Equipment's granted Deathtouch and Lifelink included), its
+        // last-known facts once it has left, or the spell's printed and stack-granted keywords.
+        const Server_Card *defaultSource = card->isOfferedTrigger() ? sourcePermanent : nullptr;
+        bool readSource = false;
+        if (defaultSource) {
+            const Server_CardZone *zone = defaultSource->getZone();
+            const bool live = zone && zone->getName() == ZoneNames::TABLE && serverrules::exists(defaultSource);
+            const auto &event = card->getOfferedEvent();
+            if (live) {
+                const rules::CardFacts facts = serverrules::factsOf(
+                    library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
+                if (!facts.keywordsKnown) {
+                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                        .arg(nameOf(defaultSource));
+                }
+                sourceKeywords = facts.keywords;
+                readSource = true;
+            } else if (event.cardIsSource && event.cardLki) {
+                if (!event.cardLki->keywordsKnown) {
+                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                        .arg(nameOf(defaultSource));
+                }
+                sourceKeywords = event.cardLki->keywords;
+                readSource = true;
+            } else if (card->getOfferedSourceFacts()) {
+                // LKI (CR 113.7a / 608.2h): the source left the battlefield after the ability was put on the stack
+                // (sacrificed as a cost, died to a state-based action, destroyed in response). Its keywords are the
+                // ones it had there, including an Equipment's granted Deathtouch and Lifelink.
+                const rules::CardFacts &facts = *card->getOfferedSourceFacts();
+                if (!facts.keywordsKnown) {
+                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                        .arg(nameOf(defaultSource));
+                }
+                sourceKeywords = facts.keywords;
+                readSource = true;
+            } else if (defaultSource != card) {
+                const rules::CardFacts facts = serverrules::factsOf(
+                    library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
+                if (facts.keywordsKnown) {
+                    sourceKeywords = facts.keywords;
+                    readSource = true;
+                }
+            }
+        }
+        if (!readSource) {
+            // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink, Deathtouch, Infect or Wither
+            // the printed face doesn't have; read it the same way, live.
+            sourceKeywords.append(grantedStackKeywordsOf(game, library, card).keywords);
+        }
     }
     damageKeywords = sourceKeywords;
     if (serverrules::witherDamageActive(game, library)) {
         damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
-    }
-    if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(sourceKeywords); kind.lifelink) {
-        return QStringLiteral("this spell has Lifelink; resolve it by hand");
     }
     gateHits = !bodyFirst; // who is hit isn't known yet: hitRefusal asks the lines for each hit
     gateApi = damageApi;
@@ -417,11 +464,64 @@ bool DamagePlanner::divideAmong(const QList<Target> &hit,
     return true;
 }
 
+void DamagePlanner::gainLifelink(int amount)
+{
+    if (amount <= 0 || effectDamageSourceController < 0) {
+        return;
+    }
+    for (PendingLifelink &entry : pendingLifelink) {
+        if (entry.source == effectDamageSource && entry.controllerId == effectDamageSourceController) {
+            entry.amount += amount;
+            return;
+        }
+    }
+    pendingLifelink.append({effectDamageSource, effectDamageSourceController, amount});
+}
+
+void DamagePlanner::clearLifelink()
+{
+    pendingLifelink.clear();
+}
+
+void DamagePlanner::flushLifelink()
+{
+    for (const PendingLifelink &entry : pendingLifelink) {
+        if (entry.amount <= 0 || entry.controllerId < 0) {
+            continue;
+        }
+        if (Server_Player *gainer = findLivePlayer(game, entry.controllerId)) {
+            Step gain{Step::Life, {gainer}, entry.amount};
+            steps.append(gain);
+        }
+    }
+    pendingLifelink.clear();
+}
+
+void DamagePlanner::markDeathtouchDamage(Server_Card *card)
+{
+    if (!card) {
+        return;
+    }
+    deathtouchDamaged.insert(card);
+    // Wither/Infect damage is put as counters and no Damage step joins the lethal pass, so add the creature here.
+    if (!plannedDamage.contains(card)) {
+        auto *battlefield = card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+        if (battlefield) {
+            if (!damageOrder.contains(card)) {
+                damageOrder.append(card);
+                damageController.insert(card, battlefield);
+            }
+            plannedDamage.insert(card, 0);
+        }
+    }
+}
+
 QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *battlefield, int amount)
 {
     if (const QString refused = hitRefusal(battlefield, permanent, amount); !refused.isEmpty()) {
         return refused;
     }
+    const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (leaving.contains(permanent)) {
         return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
             .arg(nameOf(permanent));
@@ -482,17 +582,13 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
     // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.
     // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left, or the one loyalty/defense
     // counter) is stored for later links, or dealt to the permanent's controller instead.
-    const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (amount > 0 && (!excessSVar.isEmpty() || !excessDamageTo.isEmpty())) {
-        const creaturedamage::LethalLeft lethal =
-            creaturedamage::lethalLeft(library, permanent, keywordDamage.deathtouch,
-                                       permanent->getDamage() + plannedDamage.value(permanent));
+        const creaturedamage::LethalLeft lethal = creaturedamage::lethalLeft(
+            library, permanent, keywordDamage.deathtouch, permanent->getDamage() + plannedDamage.value(permanent));
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             return lethal.reason;
         }
-        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known
-                               ? qMax(0, amount - lethal.left)
-                               : 0;
+        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known ? qMax(0, amount - lethal.left) : 0;
         if (!excessSVar.isEmpty()) {
             bool stores = excessSVarCondition.isEmpty();
             if (!stores) {
@@ -578,11 +674,14 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
                     damageOrder.append(permanent);
                     damageController.insert(permanent, battlefield);
                 }
-                if (keywordDamage.deathtouch) {
-                    plannedDeathtouch.insert(permanent);
-                }
                 if (!damagedByLink.contains(permanent)) {
                     damagedByLink.append(permanent);
+                }
+                if (keywordDamage.lifelink) {
+                    gainLifelink(amount);
+                }
+                if (keywordDamage.deathtouch) {
+                    markDeathtouchDamage(permanent);
                 }
                 return QString();
             }
@@ -592,9 +691,6 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             }
             plannedDamage[permanent] += amount;
             plannedMaxSingle[permanent] = qMax(plannedMaxSingle.value(permanent), amount);
-            if (keywordDamage.deathtouch) {
-                plannedDeathtouch.insert(permanent);
-            }
             damageDealtByLink += amount;
             if (!damagedByLink.contains(permanent)) {
                 damagedByLink.append(permanent);
@@ -605,6 +701,12 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             step.dealsDamage = true;
             nameEventSource(step);
             steps.append(step);
+            if (keywordDamage.lifelink) {
+                gainLifelink(amount);
+            }
+            if (keywordDamage.deathtouch) {
+                markDeathtouchDamage(permanent);
+            }
         }
         return QString();
     }
@@ -620,6 +722,9 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         step.dealsDamage = true;
         nameEventSource(step);
         steps.append(step);
+        if (amount > 0 && keywordDamage.lifelink) {
+            gainLifelink(amount);
+        }
         return QString();
     }
     const rules::CardFace *permanentFace =
@@ -673,6 +778,9 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
                 damagedPlayersByLink.append(p);
             }
         }
+        if (keywordDamage.lifelink && hurt > 0) {
+            gainLifelink(hurt * static_cast<int>(to.size()));
+        }
         return QString();
     }
     Step hurtStep{Step::Life, to, -hurt};
@@ -684,6 +792,9 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
         if (!damagedPlayersByLink.contains(p)) {
             damagedPlayersByLink.append(p);
         }
+    }
+    if (keywordDamage.lifelink && hurt > 0) {
+        gainLifelink(hurt * static_cast<int>(to.size()));
     }
     return QString();
 }

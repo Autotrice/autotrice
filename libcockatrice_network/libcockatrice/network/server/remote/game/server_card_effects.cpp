@@ -6197,9 +6197,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             if (plan.damageFromCard) {
-                // The damage is dealt by each iteration's card, so what that card has matters; the server only
-                // plans damage from the spell, so a card whose keywords it can't read, or that changes damage,
-                // stays manual.
+                // The damage is dealt by each iteration's card; its keywords are read live by the damage planner.
+                // A card whose keywords can't be read stays manual.
                 for (const auto &entry : eachCard) {
                     const rules::CardFacts facts = factsOf(library, entry.first, entry.second == caster, false);
                     if (!facts.keywordsKnown) {
@@ -6208,20 +6207,6 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                                 .arg(nameOf(entry.first));
                         return;
-                    }
-                    for (const QString &keyword : facts.keywords) {
-                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        for (const QString &banned :
-                             {QStringLiteral("Lifelink"), QStringLiteral("Infect"), QStringLiteral("Wither"),
-                              QStringLiteral("Deathtouch"), QStringLiteral("Protection")}) {
-                            if (name == banned) {
-                                halted = true;
-                                prompts.refusal =
-                                    QStringLiteral("%1 has %2, which changes the damage it deals; resolve it by hand")
-                                        .arg(nameOf(entry.first), banned);
-                                return;
-                            }
-                        }
                     }
                 }
             }
@@ -11988,6 +11973,11 @@ QString runResolveSegment(SegmentContext &seg,
     const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     damageplanner::DamagePlanner damage(game, library, players, caster, card, sourcePermanent, face, spellAscends,
                                         steps, leaving, ask);
+    for (const QPointer<Server_Card> &card : seg.priorDeathtouch) {
+        if (card) {
+            damage.deathtouchDamaged.insert(card.data());
+        }
+    }
     auto &plannedDamage = damage.plannedDamage;
     leavePlanner.bindPlannedDamage(&plannedDamage);
     auto &plannedMaxSingle = damage.plannedMaxSingle;
@@ -12142,6 +12132,7 @@ QString runResolveSegment(SegmentContext &seg,
         return plannedDamage.contains(const_cast<Server_Card *>(c));
     };
     handlerContext.markDamaged = markPlannedDamage;
+    handlerContext.markDeathtouchDamage = [&damage](Server_Card *c) { damage.markDeathtouchDamage(c); };
     bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (ask(spec, keys)) {
@@ -13440,19 +13431,12 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (plan.damageFromCard) {
-                // The damage is dealt by each pass's card; the server only plans damage from the spell, so a card whose
-                // keywords it can't read, or that changes damage, stays manual (as in the plain card loop).
+                // The damage is dealt by each pass's card; its keywords are read live by the damage planner. A card
+                // whose keywords can't be read stays manual.
                 for (Server_Card *each : subjects) {
                     const rules::CardFacts facts =
                         factsOf(library, each, each->getZone()->getPlayer() == caster, false);
-                    bool changesDamage = false;
-                    for (const QString &keyword : facts.keywords) {
-                        const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        changesDamage = changesDamage || name == QLatin1String("Lifelink") ||
-                                        name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
-                                        name == QLatin1String("Deathtouch") || name == QLatin1String("Protection");
-                    }
-                    if (!facts.keywordsKnown || changesDamage) {
+                    if (!facts.keywordsKnown) {
                         return refuseRepeat(QStringLiteral("repeat:RepeatEach.damage-source"),
                                             QStringLiteral("can't tell what %1 does when it deals damage; resolve it "
                                                            "by hand")
@@ -15648,6 +15632,7 @@ QString runResolveSegment(SegmentContext &seg,
             // not reduce this link's damage (CR 615.12).
             damageUnpreventable =
                 planPreventionStopped || link.param(QStringLiteral("NoPrevention")).trimmed() == QLatin1String("True");
+            damage.clearLifelink();
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
             // information the server doesn't keep, so that stays manual).
@@ -15655,9 +15640,11 @@ QString runResolveSegment(SegmentContext &seg,
             effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
             effectDamageSourceController = caster->getPlayerId();
             if (effectDamageSource && effectDamageSource != card) {
-                auto *ownerZonePlayer =
-                    effectDamageSource->getZone() ? effectDamageSource->getZone()->getPlayer() : nullptr;
-                effectDamageSourceController = ownerZonePlayer ? ownerZonePlayer->getPlayerId() : -1;
+                Server_CardZone *zone = effectDamageSource->getZone();
+                auto *ownerZonePlayer = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
+                if (ownerZonePlayer) {
+                    effectDamageSourceController = ownerZonePlayer->getPlayerId();
+                }
             }
             resolvearms::DamageSourcePlan sourcePlan;
             {
@@ -15877,6 +15864,7 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!reason.isEmpty()) {
                         return halted ? prompts.refusal : reason;
                     }
+                    damage.flushLifelink(); // each source's hits are one damage event
                 }
             } else if (api == QLatin1String("DamageAll")) {
                 // L6a: "each <card> target player controls": the one targeted player's permanents only.
@@ -16168,6 +16156,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = true;
                 remembered.amount = remembered.amount.value_or(0) + damageDealtByLink;
             }
+            damage.flushLifelink(); // one life gain for all the damage this source dealt in the link
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
@@ -16439,7 +16428,7 @@ QString runResolveSegment(SegmentContext &seg,
                 toughness += planned;
             }
             const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
-            const bool deathtouch = damage.plannedDeathtouch.contains(creature);
+            const bool deathtouch = damage.deathtouchDamaged.contains(creature);
             const creaturedamage::LethalVerdict verdict =
                 toughnessKnown && (total > 0 || deathtouch)
                     ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
@@ -16455,7 +16444,9 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
-                lethalAt.insert(creature, toughness - plannedCounterLoss.value(creature));
+                // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
+                // plan added so an unexecuted guarded step still leaves the creature alive.
+                lethalAt.insert(creature, deathtouch ? qMax(1, total) : toughness - plannedCounterLoss.value(creature));
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
@@ -17530,6 +17521,10 @@ QString runResolveSegment(SegmentContext &seg,
         for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
             seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
         }
+        seg.paused->deathtouchDealt.clear();
+        for (Server_Card *hit : damage.deathtouchDamaged) {
+            seg.paused->deathtouchDealt.append(hit);
+        }
         auto resume = seg.paused->resume ? seg.paused->resume : std::make_shared<resolvepause::PauseResumeState>();
         resume->faceName = faceName;
         resume->face = face;
@@ -17666,6 +17661,10 @@ QString runResolveSegment(SegmentContext &seg,
         seg.paused->dealt.clear();
         for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
             seg.paused->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
+        }
+        seg.paused->deathtouchDealt.clear();
+        for (Server_Card *hit : damage.deathtouchDamaged) {
+            seg.paused->deathtouchDealt.append(hit);
         }
     } else {
         record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
@@ -17816,6 +17815,7 @@ QString resumeSegment(Server_Game *game,
     seg.exileCounters = st.exileCounters;
     seg.chapterResolvedNoted = st.chapterResolvedNoted;
     seg.priorDealt = paused.dealt;
+    seg.priorDeathtouch = paused.deathtouchDealt;
     seg.hasCursor = true;
     seg.isResume = true;
     seg.planOnly = planOnly;

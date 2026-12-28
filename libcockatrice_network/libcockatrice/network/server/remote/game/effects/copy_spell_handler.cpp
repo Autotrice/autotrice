@@ -170,6 +170,9 @@ public:
             if (original->isOfferedTrigger() || original->isOfferedAbility()) {
                 copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
                 copy->setOfferedChosenNumber(original->getOfferedChosenNumber());
+                if (original->getOfferedSourceFacts()) {
+                    copy->setOfferedSourceFacts(*original->getOfferedSourceFacts());
+                }
             }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());

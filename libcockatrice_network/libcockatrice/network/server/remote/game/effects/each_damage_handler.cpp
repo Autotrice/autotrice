@@ -3,9 +3,9 @@
 // "Each of these creatures deals damage to that creature" (a one-sided fight, many damagers). The damagers are
 // DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
 // damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
-// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
-// Lifelink or Deathtouch, damage replacement and prevention all send the link back to the player; Infect and
-// Wither are applied (T8-543): -1/-1 counters on a creature and, for Infect, poison counters on a player.
+// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damage replacement
+// and prevention send the link back to the player; Lifelink and Deathtouch (CR 702.15, 702.2), and Infect and
+// Wither (T8-543: -1/-1 counters on a creature and, for Infect, poison counters on a player), are applied.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -43,7 +43,10 @@ struct Hit
     int damage = 0;
     Server_Player *player = nullptr;     ///< a player recipient (card and controller are null)
     const Server_Card *source = nullptr; ///< the damager, for the damage replacement lines
+    Server_Player *sourceController = nullptr;
     int sourceControllerId = -1;
+    bool lifelink = false;   ///< the damager has Lifelink: its controller gains the damage dealt (CR 702.15b)
+    bool deathtouch = false; ///< the damager has Deathtouch: any damage to a creature is lethal (CR 702.2b)
     /// The recipient is a planeswalker or battle: the damage takes loyalty or defense counters off instead of
     /// marking damage (CR 120.3c, 120.3h).
     bool asCounter = false;
@@ -72,8 +75,27 @@ public:
     {
     }
 
+    static void addLifelink(const Hit &hit, QList<Hit> &gains)
+    {
+        if (!hit.lifelink || !hit.sourceController || hit.damage <= 0) {
+            return;
+        }
+        for (Hit &gain : gains) {
+            if (gain.source == hit.source && gain.sourceController == hit.sourceController) {
+                gain.damage += hit.damage;
+                return;
+            }
+        }
+        Hit gain;
+        gain.source = hit.source;
+        gain.sourceController = hit.sourceController;
+        gain.damage = hit.damage;
+        gains.append(gain);
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        QList<Hit> lifelinkGains; // one life gain per source and damage event (CR 702.15b)
         for (const Hit &hit : hits) {
             if (hit.removesCounters) {
                 if (hit.countersRemoved > 0 && hit.card && hit.controller) {
@@ -105,11 +127,13 @@ public:
             if (hit.asMinusCounters) {
                 // T8-543: Infect or Wither damage to a creature is -1/-1 counters (CR 120.3d, 120.3h).
                 effectsupport::putMinusOneCounters(ges, hit.controller, hit.card, hit.minusCounters, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.poison) {
                 // T8-543: Infect damage to a player is poison counters (CR 120.3a).
                 effectsupport::putPoisonCounters(ges, hit.player, hit.poisonCounters, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.asCounter) {
@@ -136,6 +160,7 @@ public:
                         }
                     }
                 }
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.player) {
@@ -150,6 +175,7 @@ public:
                     undoStep.lifeDelta = lifeDelta;
                     undoSteps.append(undoStep);
                 }
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             const int before = hit.card->getDamage();
@@ -161,6 +187,14 @@ public:
                 undoStep.playerId = hit.controller->getPlayerId();
                 undoStep.cardId = hit.card->getId();
                 undoStep.delta = delta;
+                undoSteps.append(undoStep);
+            }
+            addLifelink(hit, lifelinkGains);
+        }
+        for (const Hit &gain : lifelinkGains) {
+            ResolveUndoStep undoStep;
+            mutators::changeLife(gain.sourceController, ges, gain.damage, &undoStep);
+            if (undoStep.lifeDelta != 0) {
                 undoSteps.append(undoStep);
             }
         }
@@ -323,11 +357,6 @@ public:
             if (!facts.keywordsKnown && !damager.card->getFaceDown()) {
                 return QStringLiteral("the keywords of %1 are not known; do it by hand").arg(nameOf(damager.card));
             }
-            if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
-                kind.lifelink || kind.deathtouch) {
-                return QStringLiteral("%1 has %2; do it by hand")
-                    .arg(nameOf(damager.card), kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
-            }
             QStringList damageKeywords = facts.keywords;
             if (serverrules::witherDamageActive(ctx.game, *ctx.library)) {
                 damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
@@ -395,7 +424,10 @@ public:
                 hit.controller = recipient.controller;
                 hit.damage = amount;
                 hit.source = damager.card;
+                hit.sourceController = damager.controller;
                 hit.sourceControllerId = damager.controller->getPlayerId();
+                hit.lifelink = keywordDamage.lifelink;
+                hit.deathtouch = keywordDamage.deathtouch;
                 hit.asMinusCounters = keywordDamage.minusCounters && !counterRecipient;
                 hit.unpreventable = effectsupport::damageCantBePrevented(
                     ctx.game, *ctx.library, damager.card, damager.controller->getPlayerId(), false, recipient.card);
@@ -430,7 +462,10 @@ public:
                 hit.damage = amount;
                 hit.player = victim;
                 hit.source = damager.card;
+                hit.sourceController = damager.controller;
                 hit.sourceControllerId = damager.controller->getPlayerId();
+                hit.lifelink = keywordDamage.lifelink;
+                hit.deathtouch = keywordDamage.deathtouch;
                 hit.poison = keywordDamage.poison;
                 hits.append(hit);
             }
@@ -551,9 +586,15 @@ public:
         }
         for (const Hit &hit : hits) {
             if (!hit.card || hit.asCounter || hit.asMinusCounters) {
+                if (hit.card && hit.deathtouch && hit.damage > 0 && ctx.markDeathtouchDamage) {
+                    ctx.markDeathtouchDamage(hit.card); // -1/-1 counters still count as deathtouch damage
+                }
                 continue; // a planeswalker or battle takes counter loss, not marked damage
             }
             ctx.markDamaged(hit.card, hit.damage);
+            if (hit.deathtouch && hit.damage > 0 && ctx.markDeathtouchDamage) {
+                ctx.markDeathtouchDamage(hit.card);
+            }
         }
         out.effects.append(std::make_shared<EachDamageEffect>(hits));
         return {};

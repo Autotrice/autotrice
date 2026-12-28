@@ -93,6 +93,10 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:1/1\nK:Lifelink\n"},
+    {"watcher", "Name:Test Life Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigCounter | "
+                "TriggerDescription$ Whenever you gain life, put a +1/+1 counter on CARDNAME.\n"
+                "SVar:TrigCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Tester\nLoyalty:3\n"},
     {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:5\n"},
     {"doubler", "Name:Test Doubler\nManaCost:2 R\nTypes:Artifact\n"
@@ -134,6 +138,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Golem", "main");
         deck.addCard("Test Leech", "main");
+        deck.addCard("Test Life Watcher", "main");
         deck.addCard("Test Walker", "main");
         deck.addCard("Test Siege", "main");
     }
@@ -346,16 +351,41 @@ TEST_F(EachDamagePlayersTest, DefinedYouTakesTheDamage)
     EXPECT_EQ(life(players[0]), 38);
 }
 
-TEST_F(EachDamagePlayersTest, LifelinkDamagerStaysManual)
+TEST_F(EachDamagePlayersTest, LifelinkDamagerGainsTheDamageItDeals)
 {
     startGame();
     put(players[0], "Test Leech");
     Server_Card *spell = put(players[0], "Test Zap", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(life(players[0]), 41) << "the 1/1 Lifelink Leech gained 1 life";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(EachDamagePlayersTest, EachDamageLifelinkGainsLifeOnceForTheDamageEvent)
+{
+    startGame();
+    put(players[0], "Test Life Watcher");
+    put(players[0], "Test Leech");
+    Server_Card *spell = put(players[0], "Test Burn All", ZoneNames::STACK);
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 42) << "the Leech dealt 1 to each of two opponents";
+    int offered = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offered += card->getOfferCount();
+        }
+    }
+    EXPECT_EQ(offered, 1) << "one lifelink event offers one LifeGained trigger";
 }
 
 TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
