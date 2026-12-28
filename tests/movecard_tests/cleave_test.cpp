@@ -9,6 +9,7 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_options.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -250,6 +251,16 @@ protected:
                 if (cards[i]->getName() != name) {
                     continue;
                 }
+                if (qstrcmp(to, ZoneNames::STACK) == 0 && qstrcmp(from, ZoneNames::DECK) == 0) {
+                    // A card cast in these tests starts from the hand, not straight from the library.
+                    CardToMove toHand;
+                    toHand.set_card_id(i);
+                    GameEventStorage handGes;
+                    EXPECT_EQ(
+                        player->moveCard(handGes, zone(player, from), {&toHand}, zone(player, ZoneNames::HAND), 0, 0),
+                        Response::RespOk);
+                    return put(player, name, to);
+                }
                 const QList<Server_Card *> before = zone(player, to)->getCards();
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
@@ -367,11 +378,17 @@ TEST_F(CleaveTest, NormalCastPaysThePrintedCostAndRunsTheNormalLine)
     Server_Player *p = players[0];
     Server_Card *spell = put(p, "Test Cleave");
     ASSERT_NE(spell, nullptr);
+    QStringList options;
+    for (const serverrules::CastOption &option : serverrules::castOptionsFor(game, server.library, p, spell)) {
+        options << option.key;
+    }
+    ASSERT_TRUE(options.contains(QStringLiteral("normal"))) << options.join(',').toStdString();
+    ASSERT_TRUE(options.contains(QStringLiteral("cleave"))) << options.join(',').toStdString();
     setPool(p, "u", 2);
     const int hand = handSize(p);
     GameEventStorage ges;
     const Paid paid = pay(p, spell, ges, false);
-    ASSERT_EQ(paid.code, Response::RespOk);
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_FALSE(paid.response.alt_cost_paid());
     EXPECT_EQ(pool(p, "u"), 0);

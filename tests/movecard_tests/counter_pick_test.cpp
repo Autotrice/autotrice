@@ -1,7 +1,7 @@
 /** @file counter_pick_test.cpp
  *  @brief Tests for RemoveCounter (CounterType$ Any) and MoveCounter (CNT-S5): the support check, the counter-kind
- *         pick prompt, refusing a source without the counters, stale answers and undo. Scripts are made-up cards,
- *         apart from Lavabrink Floodgates' real one.
+ *         pick prompt, removing what is there when fewer counters are present, stale answers and undo. Scripts are
+ *         made-up cards, apart from Lavabrink Floodgates' and Thrull Parasite's real ones.
  *  @ingroup Tests
  */
 
@@ -16,6 +16,9 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
+
+#include <QFile>
+#include <QProcessEnvironment>
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -156,6 +159,14 @@ const char *kScripts[][2] = {
      "SVar:TrigDamage:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 6\n"},
 };
 
+/// Real Forge script (FORGE_CARDSFOLDER); the tests that need it skip when it is unset.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
 std::string makeDeck()
 {
     DeckList deck;
@@ -164,6 +175,9 @@ std::string makeDeck()
           "Test Toggle", "Test Toggle Trig", "Test Toggle Plus", "Test Toggle Two", "Test Toggle Pick",
           "Test Toggle Pick", "Test Each Toggle", "Test Counter Doubler", "Lavabrink Floodgates"}) {
         deck.addCard(name, "main");
+    }
+    if (!realScript("t/thrull_parasite.txt").isEmpty()) {
+        deck.addCard("Thrull Parasite", "main");
     }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
@@ -212,6 +226,9 @@ protected:
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        if (const QString text = realScript("t/thrull_parasite.txt"); !text.isEmpty()) {
+            server.library.addScript("t/thrull_parasite.txt", text);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -894,7 +911,7 @@ TEST_F(CounterPickTest, RemoveTwoPicksOneAtATimeAndTakesAllWithoutAsking)
     EXPECT_EQ(countOf(other, "oil") + countOf(other, "charge"), 0);
 }
 
-TEST_F(CounterPickTest, RefusesWhenTheCardLacksTheCounters)
+TEST_F(CounterPickTest, RemovesWhatIsThereWhenTheCardLacksTheCountersAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -902,9 +919,76 @@ TEST_F(CounterPickTest, RefusesWhenTheCardLacksTheCounters)
     Server_Card *spell = put(players[0], "Test Strip", ZoneNames::STACK); // needs two
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("counter")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_FALSE(refusalOf(ges).contains("of a named kind"));
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(countOf(bear, "oil"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "oil"), 1);
+}
+
+TEST_F(CounterPickTest, RemoveAnyWithNoCountersResolvesAsANoOp)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Strip One", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_FALSE(refusalOf(ges).contains("of a named kind"));
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+    EXPECT_EQ(countOf(bear, "oil"), 0);
+}
+
+TEST_F(CounterPickTest, RemoveAnyStillRefusesAnUnnamedCounterKind)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear->setCounter(0, 1)); // a plain coloured counter: no kind the server can name
+    Server_Card *spell = put(players[0], "Test Strip One", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(refusalOf(ges).contains("unnamed kind")) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(refusalOf(ges).contains("of a named kind"));
+    EXPECT_EQ(bear->getCounters().value(0), 1);
+}
+
+TEST_F(CounterPickTest, ThrullParasiteRemovesAnyKindOfCounterAndNeverRefusesFewer)
+{
+    if (realScript("t/thrull_parasite.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *parasite = put(players[0], "Thrull Parasite", ZoneNames::TABLE);
+    ASSERT_NE(parasite, nullptr);
+    parasite->setSummoningSick(false);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+
+    // A legal target with no counters: resolves, removes nothing, never refuses.
+    Server_Card *ability = activate(players[0], parasite, 0);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
+    GameEventStorage empty;
+    ASSERT_EQ(resolve(players[0], ability, empty), Response::RespOk) << refusalOf(empty).toStdString();
+    EXPECT_EQ(refusalOf(empty), QString());
+    EXPECT_EQ(pendingId(), 0u);
+
+    // A +1/+1 counter is removed and undo puts it back.
+    setCounter(players[1], bear, "+1/+1", 1);
+    parasite->setTapped(false);
+    Server_Card *second = activate(players[0], parasite, 0);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(arrow(players[0], second, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], second, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 1);
 }
 
 TEST_F(CounterPickTest, AStaleAnswerIsRefused)
@@ -950,24 +1034,43 @@ TEST_F(CounterPickTest, MoveAnyPicksTheKindAndMovesOneUndoUnit)
     EXPECT_EQ(countOf(bear, "oil"), 0);
 }
 
-TEST_F(CounterPickTest, MoveFixedKindNeedsNoPromptAndRefusesWithoutIt)
+TEST_F(CounterPickTest, MoveFixedKindTakesWhatIsThereAndUndoes)
 {
     startGame();
     Server_Card *mover = put(players[0], "Test Mover", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     setCounter(players[0], mover, "+1/+1", 1);
-    Server_Card *refused = activate(players[0], mover, 1); // OIL: the source has none
-    ASSERT_EQ(arrow(players[0], refused, bear), Response::RespOk);
+    Server_Card *move = activate(players[0], mover, 1); // OIL: the source has none
+    ASSERT_EQ(arrow(players[0], move, bear), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], refused, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("oil")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], move, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
     EXPECT_EQ(countOf(bear, "oil"), 0);
     setCounter(players[0], mover, "oil", 1);
+    Server_Card *second = activate(players[0], mover, 1);
+    ASSERT_EQ(arrow(players[0], second, bear), Response::RespOk);
     GameEventStorage ok;
-    ASSERT_EQ(resolve(players[0], refused, ok), Response::RespOk) << refusalOf(ok).toStdString();
+    ASSERT_EQ(resolve(players[0], second, ok), Response::RespOk) << refusalOf(ok).toStdString();
     EXPECT_EQ(countOf(bear, "oil"), 1);
     EXPECT_EQ(countOf(mover, "oil"), 0);
     EXPECT_EQ(countOf(mover, "+1/+1"), 1);
+}
+
+TEST_F(CounterPickTest, RemoveAnyIgnoresAnUnnamedMarkerWhenNamedCountersCoverTheAmount)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "+1/+1", 1);
+    ASSERT_TRUE(bear->setCounter(0, 1)); // a plain coloured marker counter
+    Server_Card *spell = put(players[0], "Test Strip One", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+    EXPECT_EQ(bear->getCounters().value(0), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 1);
 }
 
 TEST_F(CounterPickTest, MoveEachNotOnMovesOnlyMissingKindsAndUndoes)

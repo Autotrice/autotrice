@@ -5,9 +5,18 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/cost_modifier.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/life_static.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/protection_spec.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -51,6 +60,25 @@ TEST(PlayerWordPredicate, OpponentsOnlyIsThePlainOpponentWords)
     for (const char *form : {"Opponent.withMoreLandsThanYou", "Opponent.IsCorrupted", "Player", "You", "Opponents",
                              "OppNonTriggeredTarget", "TriggeredCardOpponent", "Player.OppCtrl", ""}) {
         EXPECT_FALSE(PlayerSpec::parse(form).isOpponentsOnly()) << form;
+    }
+}
+
+TEST(PlayerWordPredicate, PlayerYouReadsAsYou)
+{
+    // Forge's `Player.You` spelling is the bare `You` word (the property forms already use that base).
+    for (const char *form : {"You", "Player.You", " Player.You "}) {
+        EXPECT_EQ(PlayerSpec::parse(form).kind, PlayerSpec::Kind::You) << form;
+        EXPECT_FALSE(PlayerSpec::parse(form).isOpponentsOnly()) << form;
+    }
+    // The CantTarget player-word reader reads `Player.You` as You, not None (which would report it unsupported).
+    for (const char *who : {"You", "Player.You"}) {
+        const CantTargetStatic cant = CantTargetStatic::parse(ScriptAbility::parse(
+            QStringLiteral("Mode$ CantTarget | ValidTarget$ %1 | Activator$ %1").arg(QLatin1String(who))));
+        ASSERT_TRUE(cant.present) << who;
+        EXPECT_TRUE(cant.isSupported()) << who << ": " << cant.reasons.join(',').toStdString();
+        EXPECT_TRUE(cant.hasPlayer) << who;
+        EXPECT_EQ(cant.players, ValidSelector::PlayerWord::You) << who;
+        EXPECT_EQ(cant.activator, ValidSelector::PlayerWord::You) << who;
     }
 }
 
@@ -165,6 +193,243 @@ TEST(PlayerWordPredicate, DrawChainTakesEveryOpponentSpelling)
     }
     const Line some = line(with(text, QStringLiteral("Opponent.withMoreLandsThanYou")));
     EXPECT_FALSE(some.spec.bodySupported(some.face));
+}
+
+TEST(PlayerWordPredicate, PlayerCounterRemovalTakesEveryOpponentSpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        const ScriptAbility line = ScriptAbility::parse(
+            QStringLiteral("DB$ RemoveCounter | Defined$ %1 | CounterType$ All | CounterNum$ All").arg(who));
+        EXPECT_TRUE(removesPlayerCounters(line)) << who.toStdString();
+        EXPECT_EQ(checkAbilityLink(line), QStringList{}) << who.toStdString();
+    }
+    for (const char *who : {"Opponent.withMoreLandsThanYou", "Player", "TriggeredPlayer", "Opponents"}) {
+        const ScriptAbility line =
+            ScriptAbility::parse(QStringLiteral("DB$ RemoveCounter | Defined$ %1 | CounterType$ All | CounterNum$ All")
+                                     .arg(QString::fromLatin1(who)));
+        EXPECT_FALSE(removesPlayerCounters(line)) << who;
+    }
+}
+
+TEST(PlayerWordPredicate, LibraryLookOpponentWordsTakeEverySpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        const QString scry = QStringLiteral("DB$ Scry | ScryNum$ 1 | Defined$ %1 | Optional$ True").arg(who);
+        const QString surveil = QStringLiteral("DB$ Surveil | Amount$ 1 | Defined$ %1 | Optional$ True").arg(who);
+        const QString dig = QStringLiteral("DB$ Dig | DigNum$ 3 | ChangeNum$ 1 | Choser$ %1 | DestinationZone$ Exile | "
+                                           "DestinationZone2$ Hand")
+                                .arg(who);
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(scry)), QStringList{}) << who.toStdString();
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(surveil)), QStringList{}) << who.toStdString();
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(dig)), QStringList{}) << who.toStdString();
+    }
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "DB$ Scry | ScryNum$ 1 | Defined$ Opponent.withMoreLandsThanYou | Optional$ True"))
+                    .contains(QStringLiteral("param:Scry.Optional")));
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ Dig | DigNum$ 3 | ChangeNum$ 1 | Choser$ Opponent.withMoreLandsThanYou | DestinationZone$ Exile | "
+                "DestinationZone2$ Hand"))
+            .contains(QStringLiteral("param:Dig.Choser")));
+}
+
+TEST(PlayerWordPredicate, ManifestDefinedPlayerTakesEveryOpponentSpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        for (const char *api : {"Manifest", "ManifestDread"}) {
+            const QString line = QStringLiteral("DB$ %1 | DefinedPlayer$ %2").arg(QLatin1String(api), who);
+            EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << api << " / " << who.toStdString();
+        }
+    }
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | DefinedPlayer$ Opponent.withMoreLandsThanYou"))
+                    .contains(QStringLiteral("param:Manifest.DefinedPlayer")));
+}
+
+TEST(PlayerWordPredicate, EtbReplacementChoosePlayerTakesEveryOpponentSpelling)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:ChooseP\n"
+                                        "SVar:ChooseP:DB$ ChoosePlayer | Defined$ You | Choices$ {who}\n");
+    for (const QString &who : kOpponentWords) {
+        const CardFace face = CardScript::parse(with(text, who)).faces[0];
+        const EtbChooseSpec spec = EtbChooseSpec::parse(face);
+        EXPECT_TRUE(spec.playerChoice) << who.toStdString();
+        EXPECT_TRUE(spec.opponentsOnly) << who.toStdString();
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << who.toStdString() << " " << spec.unsupported.join(',').toStdString();
+    }
+    const CardFace bad = CardScript::parse(with(text, QStringLiteral("Opponent.withMoreLandsThanYou"))).faces[0];
+    EXPECT_TRUE(EtbChooseSpec::parse(bad).unsupported.contains(QStringLiteral("etbchoose:player-choices")));
+}
+
+TEST(PlayerWordPredicate, LifeStaticTakesEveryOpponentSpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        const LifeStatic spec =
+            LifeStatic::parse(ScriptAbility::parse(QStringLiteral("Mode$ CantGainLife | ValidPlayer$ %1").arg(who)));
+        EXPECT_TRUE(spec.supported()) << who.toStdString();
+        EXPECT_EQ(spec.players, LifeStatic::Opponents) << who.toStdString();
+    }
+    EXPECT_FALSE(
+        LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Opponent.withMoreLandsThanYou"))
+            .supported());
+}
+
+TEST(PlayerWordPredicate, RepeatEachPlayersTakesEveryOpponentSpelling)
+{
+    const QMap<QString, QString> svars{{"A", "DB$ Draw | Defined$ You | NumCards$ 1"}};
+    for (const QString &who : kOpponentWords) {
+        const RepeatEachPlan plan = RepeatEachPlan::parse(
+            ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ %1 | RepeatSubAbility$ A").arg(who)),
+            svars);
+        EXPECT_TRUE(plan.isSupported()) << who.toStdString() << ": " << plan.reasons.join(',').toStdString();
+        EXPECT_EQ(plan.who, RepeatEachPlan::Who::Opponents) << who.toStdString();
+        const RepeatEachPlan clear = RepeatEachPlan::parse(
+            ScriptAbility::parse(QStringLiteral("SP$ RepeatEach | RepeatPlayers$ %1 | RepeatSubAbility$ A | "
+                                                "ClearRememberedBeforeLoop$ True")
+                                     .arg(who)),
+            svars);
+        EXPECT_TRUE(clear.isSupported()) << who.toStdString() << ": " << clear.reasons.join(',').toStdString();
+    }
+    const RepeatEachPlan property = RepeatEachPlan::parse(
+        ScriptAbility::parse("DB$ RepeatEach | RepeatPlayers$ Opponent.withMoreLandsThanYou | RepeatSubAbility$ A"),
+        svars);
+    EXPECT_FALSE(property.isSupported());
+}
+
+TEST(PlayerWordPredicate, AlternativeCostGainLifeReadsEveryOpponentSpelling)
+{
+    const auto alt = [](const QString &who) {
+        return AlternativeCostStatic::parse(
+            ScriptAbility::parse(QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | "
+                                                "Cost$ GainLife<6/%1/*>")
+                                     .arg(who)),
+            {});
+    };
+    for (const QString &who : kOpponentWords) {
+        const AlternativeCostStatic parsed = alt(who);
+        ASSERT_TRUE(parsed.isSupported()) << who.toStdString() << ": " << parsed.reasons.join(',').toStdString();
+        ASSERT_EQ(parsed.picks.size(), 1) << who.toStdString();
+        EXPECT_EQ(parsed.picks[0].kind, AltCostPick::OpponentGainsLife) << who.toStdString();
+        EXPECT_EQ(parsed.picks[0].eachOther, who == QStringLiteral("Player.Other")) << who.toStdString();
+    }
+    EXPECT_FALSE(alt(QStringLiteral("Opponent.withMoreLandsThanYou")).isSupported());
+}
+
+TEST(PlayerWordPredicate, CostModifierActivatorTakesEveryOpponentSpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        const CostModifier mod = CostModifier::parse(ScriptAbility::parse(
+            QStringLiteral("Mode$ RaiseCost | ValidCard$ Card | Activator$ %1 | Type$ Spell | Amount$ 1").arg(who)));
+        EXPECT_TRUE(mod.isSupported()) << who.toStdString() << ": " << mod.reasons.join(',').toStdString();
+        EXPECT_EQ(mod.activator, CostModifier::Activator::Opponent) << who.toStdString();
+    }
+    const ScriptAbility badLine = ScriptAbility::parse(
+        "Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent.withMoreLandsThanYou | Type$ Spell | Amount$ 1");
+    EXPECT_EQ(CostModifier::parse(badLine).activator, CostModifier::Activator::Other);
+    EXPECT_TRUE(
+        CostModifier::staticReasons(badLine).contains(QStringLiteral("activator:Opponent.withMoreLandsThanYou")));
+}
+
+TEST(PlayerWordPredicate, PausedPickPlayerGroupsTakeEveryOpponentSpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        EXPECT_TRUE(randomSacrificeAsksNobody(ScriptAbility::parse(
+            QStringLiteral("DB$ Sacrifice | Defined$ %1 | SacValid$ Creature | Random$ True").arg(who))))
+            << who.toStdString();
+        EXPECT_TRUE(unpromptedPick(
+            ScriptAbility::parse(QStringLiteral("DB$ Discard | Mode$ Random | NumCards$ 1 | Defined$ %1").arg(who))))
+            << who.toStdString();
+    }
+    for (const char *who : {"Opponent.withMoreLandsThanYou", "TriggeredPlayer", "Opponents"}) {
+        EXPECT_FALSE(randomSacrificeAsksNobody(
+            ScriptAbility::parse(QStringLiteral("DB$ Sacrifice | Defined$ %1 | SacValid$ Creature | Random$ True")
+                                     .arg(QString::fromLatin1(who)))))
+            << who;
+        EXPECT_FALSE(unpromptedPick(ScriptAbility::parse(
+            QStringLiteral("DB$ Discard | Mode$ Random | NumCards$ 1 | Defined$ %1").arg(QString::fromLatin1(who)))))
+            << who;
+    }
+}
+
+TEST(PlayerWordPredicate, ProtectionQualitiesReadEveryOpponentSpelling)
+{
+    for (const QString &who : kOpponentWords) {
+        const QString keyword = QStringLiteral("Protection:%1:each opponent").arg(who);
+        EXPECT_TRUE(isGrantableParamKeyword(keyword)) << keyword.toStdString();
+        const ProtectionSpec spec = ProtectionSpec::parse(keyword);
+        ASSERT_TRUE(spec.present) << keyword.toStdString();
+        ASSERT_TRUE(spec.selector.isSupported())
+            << keyword.toStdString() << ": " << spec.selector.unsupported.join(',').toStdString();
+        CardFacts facts;
+        facts.youControl = false;
+        EXPECT_EQ(spec.matches(facts), Match::Yes) << keyword.toStdString();
+        facts.youControl = true;
+        EXPECT_EQ(spec.matches(facts), Match::No) << keyword.toStdString();
+
+        const PlayerKeywordStatic statik = PlayerKeywordStatic::parse(
+            ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ %1").arg(keyword)));
+        EXPECT_TRUE(statik.supported()) << keyword.toStdString() << ": " << statik.reasons.join(',').toStdString();
+        EXPECT_EQ(statik.protections.size(), 1) << keyword.toStdString();
+    }
+    EXPECT_FALSE(isGrantableParamKeyword(QStringLiteral("Protection:Opponent.withMoreLandsThanYou:some")));
+    EXPECT_FALSE(isGrantableParamKeyword(QStringLiteral("Protection:Player.Nonsense:none")));
+
+    for (const QString &who : kOpponentWords) {
+        const CantTargetStatic cant = CantTargetStatic::parse(
+            ScriptAbility::parse(QStringLiteral("Mode$ CantTarget | ValidTarget$ %1 | Activator$ %1").arg(who)));
+        ASSERT_TRUE(cant.present) << who.toStdString();
+        EXPECT_TRUE(cant.isSupported()) << who.toStdString() << ": " << cant.reasons.join(',').toStdString();
+        EXPECT_TRUE(cant.hasPlayer) << who.toStdString();
+        EXPECT_EQ(cant.players, ValidSelector::PlayerWord::Opponent) << who.toStdString();
+        EXPECT_EQ(cant.activator, ValidSelector::PlayerWord::Opponent) << who.toStdString();
+    }
+    const CantTargetStatic property =
+        CantTargetStatic::parse(ScriptAbility::parse("Mode$ CantTarget | ValidTarget$ Opponent.withMoreLandsThanYou"));
+    EXPECT_FALSE(property.hasPlayer);
+}
+
+TEST(PlayerWordPredicate, EnterChoiceOpponentChooserTakesEveryOpponentSpelling)
+{
+    const QString text = QStringLiteral(
+        "Name:Test\nManaCost:4\nTypes:Artifact Creature Shapeshifter\nPT:*/*\n"
+        "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | Layer$ Copy | ReplacementResult$ Updated | "
+        "ReplaceWith$ MoldChoice | Description$ x\n"
+        "SVar:MoldChoice:DB$ GenericChoice | Defined$ {who} | Choices$ GroundMold,AirMold\n"
+        "SVar:GroundMold:DB$ Clone | Defined$ Self | SetPower$ 3 | SetToughness$ 3 | SpellDescription$ 3/3\n"
+        "SVar:AirMold:DB$ Clone | Defined$ Self | SetPower$ 2 | SetToughness$ 2 | SpellDescription$ 2/2\n");
+    for (const QString &who : kOpponentWords) {
+        const CardFace face = CardScript::parse(with(text, who)).faces[0];
+        const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
+        ASSERT_EQ(spec.kind, ReplacementSpec::EnterPromptLine) << who.toStdString();
+        EXPECT_EQ(spec.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::Choice) << who.toStdString();
+        EXPECT_TRUE(spec.enterPrompt.opponentChooses) << who.toStdString();
+        EXPECT_TRUE(spec.enterPrompt.reasons.isEmpty())
+            << who.toStdString() << ": " << spec.enterPrompt.reasons.join(',').toStdString();
+        const EtbChooseSpec choose = EtbChooseSpec::parse(face);
+        EXPECT_TRUE(choose.opponentChooses()) << who.toStdString();
+        EXPECT_TRUE(choose.branchSvars == (QStringList{QStringLiteral("GroundMold"), QStringLiteral("AirMold")}))
+            << who.toStdString();
+    }
+    const CardFace property = CardScript::parse(with(text, QStringLiteral("Opponent.withMoreLandsThanYou"))).faces[0];
+    const ReplacementSpec bad = ReplacementSpec::parse(property, property.replacements.first());
+    EXPECT_FALSE(bad.enterPrompt.opponentChooses);
+    EXPECT_TRUE(bad.enterPrompt.reasons.contains(QStringLiteral("etbchoice:shape")));
+}
+
+TEST(PlayerWordPredicate, ChooserNamesOnePlayerRefusesNarrowedOpponents)
+{
+    for (const QString &who : kOpponentWords) {
+        EXPECT_TRUE(chooserNamesOnePlayer(who)) << who.toStdString();
+    }
+    for (const char *who :
+         {"Opponent.withMoreLandsThanYou", "Player.Opponent+withMoreLandsThanYou", "Player.Other.withMoreLandsThanYou",
+          "Opponent.IsCorrupted", "OppNonRememberedController"}) {
+        EXPECT_TRUE(PlayerSpec::parse(QString::fromLatin1(who)).isNarrowedOpponents()) << who;
+        EXPECT_FALSE(chooserNamesOnePlayer(QString::fromLatin1(who))) << who;
+    }
+    for (const char *who : {"You", "Player", "Opponent", "Player.Opponent", "Player.Other"}) {
+        EXPECT_FALSE(PlayerSpec::parse(QString::fromLatin1(who)).isNarrowedOpponents()) << who;
+    }
 }
 
 TEST(PlayerWordPredicate, ReplacementBodiesSplitOnForgesJoiner)

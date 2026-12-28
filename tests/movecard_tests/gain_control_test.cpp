@@ -119,6 +119,9 @@ const char *kScripts[][2] = {
     {"wrongturn", "Name:Test Wrong Turn\nManaCost:2 U\nTypes:Sorcery\n"
                   "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBGive\n"
                   "SVar:DBGive:DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget\n"},
+    {"massborrow", "Name:Test Mass Borrow\nManaCost:3 U U\nTypes:Sorcery\n"
+                   "A:SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You | LoseControl$ EOT | "
+                   "Untap$ True\n"},
     // PLAYER-TARGET-GAIN: a permanent that hands itself to a targeted opponent.
     {"jinx", "Name:Test Jinx\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent\n"},
@@ -149,26 +152,12 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten",
-                             "Test Combat Loan",
-                             "Test Lease",
-                             "Test Steal",
-                             "Test Grab",
-                             "Test Borrow",
-                             "Test Borrow Artifact",
-                             "Test Aura Steal",
-                             "Test Giver",
-                             "Test Chain Steal",
-                             "Test Swap",
-                             "Test Aladdin",
-                             "Test Old Man",
-                             "Test Wrong Turn",
-                             "Aladdin",
-                             "Wrong Turn",
-                             "Test Jinx",
-                             "Test Ransom",
-                             "Test Rock",
-                             "Test Bear"}) {
+    for (const char *name :
+         {"Test Threaten", "Test Combat Loan",     "Test Lease",      "Test Steal",      "Test Grab",
+          "Test Borrow",   "Test Borrow Artifact", "Test Aura Steal", "Test Giver",      "Test Chain Steal",
+          "Test Swap",     "Test Aladdin",         "Test Old Man",    "Test Wrong Turn", "Test Mass Borrow",
+          "Aladdin",       "Wrong Turn",           "Test Jinx",       "Test Ransom",     "Test Rock",
+          "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1126,4 +1115,233 @@ TEST_F(GainControlDurationTest, RealWrongTurnGivesTheCreatureToTheTargetedOppone
     EXPECT_EQ(tableSize(players[0]), 0);
     ASSERT_EQ(tableSize(players[2]), 1);
     EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+}
+
+// #4501: the examples from the issue. A control change records the id the card had, and undo gives it back with the
+// stale "Owner: <name>" note dropped.
+TEST_F(GainControlTest, WrongTurnUndoRestoresIdAndDropsOwnerNote)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    const int originalId = bear->getId();
+    Server_Card *wrong = put(players[0], "Test Wrong Turn", ZoneNames::STACK);
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(wrong->getId());
+        cmd.set_target_player_id(players[2]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(arrow(players[0], wrong, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], wrong), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[2]);
+    ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: A"))) << bear->getAnnotation().toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getId(), originalId);
+    EXPECT_TRUE(bear->getAnnotation().isEmpty()) << bear->getAnnotation().toStdString();
+}
+
+TEST_F(GainControlTest, ExchangeUndoRestoresBothIdsAndDropsOwnerNotes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    mine->setAnnotation("keep this note");
+    const int mineId = mine->getId();
+    const int theirsId = theirs->getId();
+    ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, theirs), Response::RespOk);
+    ASSERT_EQ(theirs->getZone()->getPlayer(), players[0]);
+    ASSERT_EQ(mine->getZone()->getPlayer(), players[1]);
+    ASSERT_TRUE(theirs->getAnnotation().contains(QStringLiteral("Owner: B")));
+    ASSERT_TRUE(mine->getAnnotation().contains(QStringLiteral("Owner: A")));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(mine->getZone()->getPlayer(), players[0]);
+    EXPECT_EQ(theirs->getZone()->getPlayer(), players[1]);
+    EXPECT_EQ(mine->getId(), mineId);
+    EXPECT_EQ(theirs->getId(), theirsId);
+    EXPECT_EQ(mine->getAnnotation(), QStringLiteral("keep this note"));
+    EXPECT_TRUE(theirs->getAnnotation().isEmpty()) << theirs->getAnnotation().toStdString();
+}
+
+TEST_F(GainControlTest, ThreatenReturnAtEndOfTurnRestoresIdAndDropsOwnerNote)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int originalId = bear->getId();
+    ASSERT_EQ(castAt(players[0], "Test Threaten", bear), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+    ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: B")));
+    game->setActivePlayer(1);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
+    EXPECT_EQ(bear->getId(), originalId);
+    EXPECT_TRUE(bear->getAnnotation().isEmpty()) << bear->getAnnotation().toStdString();
+}
+
+TEST_F(GainControlTest, OwnerNoteCleanupKeepsTheOtherAnnotationLines)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    bear->setAnnotation(QStringLiteral("first note\nsecond note"));
+    const int originalId = bear->getId();
+    ASSERT_EQ(castAt(players[0], "Test Threaten", bear), Response::RespOk);
+    ASSERT_EQ(bear->getAnnotation(), QStringLiteral("Owner: B\n\nfirst note\nsecond note"));
+    game->setActivePlayer(1);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
+    EXPECT_EQ(bear->getId(), originalId);
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("first note\nsecond note"));
+}
+
+TEST_F(GainControlTest, ReturningCardTakesANewIdWhenItsOldIdIsTaken)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int originalId = bear->getId();
+    ASSERT_EQ(castAt(players[0], "Test Steal", bear), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(other, nullptr);
+    other->setId(originalId);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
+    EXPECT_NE(bear->getId(), originalId);
+    EXPECT_NE(bear->getId(), other->getId());
+    EXPECT_TRUE(bear->getAnnotation().isEmpty()) << bear->getAnnotation().toStdString();
+}
+
+TEST_F(GainControlDurationTest, EveryControlChangeHandlerStepGivesBackTheIdAndDropsTheOwnerNoteAfterUndo)
+{
+    enum class Step
+    {
+        Permanent,
+        Temporary,
+        Exchange,
+        WrongTurn,
+        Mass,
+        DefinedTarget,
+        WhileSource,
+    };
+    struct Expected
+    {
+        Server_Card *card;
+        Server_Player *owner;
+        int id;
+    };
+    const QList<Step> steps = {Step::Permanent, Step::Temporary,     Step::Exchange,   Step::WrongTurn,
+                               Step::Mass,      Step::DefinedTarget, Step::WhileSource};
+    for (Step step : steps) {
+        const char *label = "";
+        if (game) {
+            delete game;
+            game = nullptr;
+        }
+        startGame();
+        QList<Expected> expected;
+        switch (step) {
+            case Step::Permanent:
+            case Step::Temporary: {
+                label = step == Step::Permanent ? "permanent steal" : "until end of turn";
+                Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+                ASSERT_NE(bear, nullptr);
+                const int id = bear->getId();
+                ASSERT_EQ(castAt(players[0], step == Step::Permanent ? "Test Steal" : "Test Threaten", bear),
+                          Response::RespOk);
+                ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+                ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: B")));
+                expected.append({bear, players[1], id});
+                break;
+            }
+            case Step::Exchange: {
+                label = "exchange";
+                Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+                Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+                ASSERT_NE(mine, nullptr);
+                ASSERT_NE(theirs, nullptr);
+                const int mineId = mine->getId();
+                const int theirsId = theirs->getId();
+                ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, theirs), Response::RespOk);
+                ASSERT_TRUE(theirs->getAnnotation().contains(QStringLiteral("Owner: B")));
+                ASSERT_TRUE(mine->getAnnotation().contains(QStringLiteral("Owner: A")));
+                expected.append({mine, players[0], mineId});
+                expected.append({theirs, players[1], theirsId});
+                break;
+            }
+            case Step::WrongTurn: {
+                label = "wrong turn";
+                Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+                ASSERT_NE(bear, nullptr);
+                const int id = bear->getId();
+                Server_Card *spell = put(players[0], "Test Wrong Turn", ZoneNames::STACK);
+                ASSERT_NE(spell, nullptr);
+                Command_CreateArrow cmd;
+                cmd.set_start_player_id(players[0]->getPlayerId());
+                cmd.set_start_zone(ZoneNames::STACK);
+                cmd.set_start_card_id(spell->getId());
+                cmd.set_target_player_id(players[2]->getPlayerId());
+                ResponseContainer rc(0);
+                GameEventStorage ges;
+                ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+                ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+                ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+                ASSERT_EQ(bear->getZone()->getPlayer(), players[2]);
+                ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: A")));
+                expected.append({bear, players[0], id});
+                break;
+            }
+            case Step::Mass: {
+                label = "mass take";
+                Server_Card *bearB = put(players[1], "Test Bear", ZoneNames::TABLE);
+                Server_Card *bearC = put(players[2], "Test Bear", ZoneNames::TABLE);
+                ASSERT_NE(bearB, nullptr);
+                ASSERT_NE(bearC, nullptr);
+                const int idB = bearB->getId();
+                const int idC = bearC->getId();
+                Server_Card *spell = put(players[0], "Test Mass Borrow", ZoneNames::STACK);
+                ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+                ASSERT_EQ(bearB->getZone()->getPlayer(), players[0]);
+                ASSERT_EQ(bearC->getZone()->getPlayer(), players[0]);
+                ASSERT_TRUE(bearB->getAnnotation().contains(QStringLiteral("Owner: B")));
+                ASSERT_TRUE(bearC->getAnnotation().contains(QStringLiteral("Owner: C")));
+                expected.append({bearB, players[1], idB});
+                expected.append({bearC, players[2], idC});
+                break;
+            }
+            case Step::DefinedTarget: {
+                label = "defined target";
+                Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+                ASSERT_NE(bear, nullptr);
+                const int id = bear->getId();
+                ASSERT_EQ(castAt(players[0], "Test Chain Steal", bear), Response::RespOk);
+                ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+                ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: B")));
+                expected.append({bear, players[1], id});
+                break;
+            }
+            case Step::WhileSource: {
+                label = "while source";
+                Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+                Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+                ASSERT_NE(bear, nullptr);
+                ASSERT_NE(aladdin, nullptr);
+                const int id = bear->getId();
+                ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+                ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
+                ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: B")));
+                expected.append({bear, players[1], id});
+                break;
+            }
+        }
+        SCOPED_TRACE(label);
+        ASSERT_FALSE(expected.isEmpty());
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        for (const Expected &each : expected) {
+            EXPECT_EQ(each.card->getZone(), each.owner->getZones().value(ZoneNames::TABLE));
+            EXPECT_EQ(each.card->getId(), each.id);
+            EXPECT_FALSE(each.card->getAnnotation().contains(QStringLiteral("Owner:")))
+                << each.card->getAnnotation().toStdString();
+        }
+    }
 }

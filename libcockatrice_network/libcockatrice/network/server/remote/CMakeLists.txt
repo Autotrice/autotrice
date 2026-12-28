@@ -36,6 +36,7 @@ set(HEADERS
     game/server_match_result_strategy.h
     game/server_abilities.h
     game/server_mana.h
+    game/server_cast_options.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_lost_abilities.h
