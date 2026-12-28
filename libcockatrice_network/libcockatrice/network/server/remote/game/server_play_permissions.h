@@ -43,6 +43,7 @@ struct StaticCondition;
 namespace serverrules
 {
 
+/// How long a permission lasts. Clients are told with ServerInfo_PlayPermission.Duration: a new value needs one there.
 enum class PlayDuration
 {
     ThisTurn = 1,               ///< ends when the turn it was granted in ends
