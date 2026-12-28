@@ -54,7 +54,8 @@ void repeatPasses(const rules::ScriptAbility &link,
     for (QString key = head; !key.isEmpty() && passLinks <= 8; ++passLinks) {
         key = rules::ScriptAbility::parse(ctx.svars->value(key)).param(QStringLiteral("SubAbility")).trimmed();
     }
-    if ((optional ? qMin(times, 1) : times) * passLinks > 64) { // an optional Repeat plans one pass at a time
+    const int plannedPasses = optional ? qMin(times, 1) : times; // an optional Repeat plans one pass at a time
+    if (plannedPasses * passLinks > kMaxRepeatLinks) {
         *halted = true;
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
