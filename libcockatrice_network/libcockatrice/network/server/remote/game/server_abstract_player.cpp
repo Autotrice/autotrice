@@ -1148,6 +1148,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 zcEv.token = card.card->getDestroyOnZoneChange();
                 zcEv.originZone = startzone->getName();
                 zcEv.destinationZone = targetzone->getName();
+                zcEv.spellResolved = startzone->getName() == ZoneNames::STACK && card.card->isSpellResolved();
                 zcEv.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
                 zcEv.controllerId = fromTable ? startId : (toTable ? targetId : zcEv.ownerId);
                 zcEv.turnPlayerId = game->getActivePlayer();

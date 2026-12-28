@@ -6207,8 +6207,8 @@ private:
         }
         QList<Server_Card *> hosts;
         if (untargeted) {
-            // CR 702.99a: encoding is untargeted; the "may" is the Optional$ question, then the controller picks a
-            // creature.
+            // CR 702.99a: encoding is untargeted; the Optional$ "may" is asked here, once a creature can be picked,
+            // and then the controller picks a creature.
             if (!ctx.caster || !ctx.library || !ctx.ask) {
                 return QStringLiteral("can't choose a creature to encode on; resolve it by hand");
             }
@@ -6217,7 +6217,7 @@ private:
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = ctx.caster->getPlayerId();
-            prompt.min = 1; // the "may" is the generic Optional$ question asked before the plan
+            prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose a creature you control to encode the card on");
             Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
@@ -6243,7 +6243,22 @@ private:
                 byKey.insert(option.key, permanent);
             }
             if (prompt.options.isEmpty()) {
-                return {}; // no creature to encode on: the card stays in the graveyard
+                return {}; // no creature to encode on: skip the "may", the card stays in the graveyard
+            }
+            if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.responderId = ctx.caster->getPlayerId();
+                may.text = QStringLiteral("Do you want to ChangeZone?");
+                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                               {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList mayKeys;
+                if (!ctx.ask(may, mayKeys)) {
+                    return {}; // the resolver reports the question
+                }
+                if (mayKeys.value(0) != QLatin1String("yes")) {
+                    return {}; // declined: the card stays in the graveyard
+                }
             }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
