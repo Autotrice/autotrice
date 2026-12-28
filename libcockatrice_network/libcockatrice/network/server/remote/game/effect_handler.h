@@ -601,7 +601,8 @@ QString planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                              const QList<Server_Card *> &cards,
                              EffectPlan &out,
                              std::shared_ptr<QSet<const Server_Card *>> moved = nullptr);
-/// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
+/// `DB$ Shuffle` (library_search_handler.cpp): the player `Defined$` names shuffles their library (the caster by
+/// default, or the player a `ValidTgts$ Player` target names).
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
 /// (effects/zone_handler.cpp). Handlers that put such a card onto the battlefield emit emitManualEnterNotice so players
