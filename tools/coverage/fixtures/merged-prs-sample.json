@@ -1,0 +1,38 @@
+[
+  {
+    "number": 149,
+    "title": "Ward: non-mana ward costs",
+    "body": "",
+    "mergedAt": "2025-12-01T00:00:00Z"
+  },
+  {
+    "number": 201,
+    "title": "FORETELL: {2} foretell payment",
+    "body": "",
+    "mergedAt": "2026-01-10T00:00:00Z"
+  },
+  {
+    "number": 202,
+    "title": "STATION: threshold abilities",
+    "body": "",
+    "mergedAt": "2026-01-11T00:00:00Z"
+  },
+  {
+    "number": 203,
+    "title": "Crew X is automated",
+    "body": "Still manual: KW-SUSPEND stays open for the leftover forms.",
+    "mergedAt": "2026-01-12T00:00:00Z"
+  },
+  {
+    "number": 204,
+    "title": "Unrelated cleanup",
+    "body": "No coverage rows here.",
+    "mergedAt": "2026-01-13T00:00:00Z"
+  },
+  {
+    "number": 301,
+    "title": "Ward and Dice cleanup",
+    "body": "KW-DICE remains on the wiki.",
+    "mergedAt": "2026-02-01T00:00:00Z"
+  }
+]
