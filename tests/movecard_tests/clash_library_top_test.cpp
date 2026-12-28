@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effects/minigame_expand.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -189,6 +190,14 @@ const char *kScripts[][2] = {
      "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
      "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
      "2\n"},
+    // Woodland Guidance's shape: return a card from a graveyard to hand, then clash. The ChangeZone never touches a
+    // library, so it must not stop the clash.
+    {"woodlandclash",
+     "Name:Test Woodland Clash\nManaCost:3 G\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Card | Origin$ Graveyard | "
+     "Destination$ Hand | SubAbility$ DBClash\n"
+     "SVar:DBClash:DB$ Clash | WinSubAbility$ DBWin | OtherwiseSubAbility$ DBLose\n"
+     "SVar:DBWin:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ "
+     "2\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -209,7 +218,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Lapse Clash", "Test Rearrange Clash", "Test Strangle Clash", "Test Gravebane", "Test Goat",
           "Test Manifest Clash", "Test Cloak Clash", "Test Connive Clash", "Test Colossus", "Test Leng",
-          "Test Discard Clash", "Test Stroke Clash", "Test Gain Clash"}) {
+          "Test Discard Clash", "Test Stroke Clash", "Test Gain Clash", "Test Woodland Clash"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -553,6 +562,38 @@ TEST_F(ClashTopTest, ClashAfterPlainDestroyStillClashes)
     EXPECT_TRUE(answerAll());
     EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::GRAVE));
     EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+// Woodland Guidance / Revive the Fallen: a ChangeZone from a graveyard to hand leaves the library alone, so a clash
+// right after it still runs and returns the targeted card.
+TEST_F(ClashTopTest, ClashAfterGraveyardToHandChangeZoneStillClashes)
+{
+    startGame();
+    stackTop(players[0], {"Test Goat"});
+    stackTop(players[1], {"Forest"});
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Woodland Clash", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, players[0], bear, ZoneNames::GRAVE), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(answerAll());
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
+    EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::HAND));
+}
+
+// A ChangeZone that does touch a library still refuses the clash: the declared origin or destination counts.
+TEST(ClashLibraryTopShapeTest, OnlyChangeZonesTouchingALibraryChangeItsTop)
+{
+    const auto changes = [](const char *line) {
+        return minigames::changesLibraryTop(rules::ScriptAbility::parse(QString::fromLatin1(line)));
+    };
+    EXPECT_FALSE(changes("DB$ ChangeZone | ValidTgts$ Card | Origin$ Graveyard | Destination$ Hand"));
+    EXPECT_FALSE(changes("DB$ ChangeZone | ValidTgts$ Card | Origin$ Stack | Destination$ Hand"));
+    EXPECT_TRUE(changes("DB$ ChangeZone | ValidTgts$ Card | Origin$ Library | Destination$ Hand"));
+    EXPECT_TRUE(changes("DB$ ChangeZone | ValidTgts$ Card | Origin$ Graveyard | Destination$ Library"));
+    EXPECT_TRUE(changes("DB$ ChangeZone | ValidTgts$ Card | Origin$ Graveyard | Destination$ TopOfLibrary"));
+    EXPECT_TRUE(changes("DB$ ChangeZoneAll | Origin$ Library | Destination$ Exile | ChangeType$ Card"));
 }
 
 // Forge ManifestEffect: with no Defined$ the caster manifests their top card (the Goat) before the clash reveals the

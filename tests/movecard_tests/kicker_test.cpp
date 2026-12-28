@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -102,12 +103,23 @@ const char *kScripts[][2] = {
              "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"exi", "Name:Test Exile\nManaCost:G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBExile\nSVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n\n"},
     {"two", "Name:Test Two\nManaCost:U\nTypes:Instant\nK:Kicker:1:G\nA:SP$ Draw | NumCards$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Marshal's Anthem's shape: multikicker, then an enters trigger returning up to X creature cards, X the times
+    // kicked.
+    {"marshal", "Name:Test Marshal Anthem\nManaCost:2 W W\nTypes:Enchantment\nK:Multikicker:1 W\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigReturn\n"
+                "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 0 | "
+                "TargetMax$ X | ValidTgts$ Creature.YouCtrl\n"
+                "SVar:X:Count$TimesKicked\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac", "Test Two", "Test Kicked Creature", "Test Kicked Creature", "Test Exile"}) {
+    for (const char *name : {"Test Bolt", "Test Many", "Test Buy", "Test Cond", "Test Cond", "Test Cond", "Test Sac",
+                             "Test Two", "Test Kicked Creature", "Test Kicked Creature", "Test Exile", "Test Bear",
+                             "Test Bear", "Test Marshal Anthem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -631,6 +643,41 @@ TEST_F(KickerTest, KickedEntersTriggerStaysSilentWhenKickedIsUnknown)
     ASSERT_NE(byHand, nullptr);
     enterByCommand(p, byHand);
     EXPECT_EQ(offerCount(p), 0) << "a spell the server never saw paid is not known to be kicked";
+}
+
+// Marshal's Anthem: the enters trigger's TargetMax$ X is Count$TimesKicked, so a kicked cast can return a creature
+// card from the graveyard (and the unkicked one cannot target any).
+TEST_F(KickerTest, KickedEntersTriggerTargetMaxReadsTimesKicked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Marshal Anthem", p);
+    setPool(p, "w", 6);
+    GameEventStorage payEvents;
+    ASSERT_TRUE(pay(p, spell, payEvents, Pay{.kicks = 1}).response.paid());
+    enterByCommand(p, spell);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(p->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(offer->getId());
+    arrow.set_target_player_id(p->getPlayerId());
+    arrow.set_target_zone(ZoneNames::GRAVE);
+    arrow.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowEvents;
+    ASSERT_EQ(p->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, offer, resolveEvents), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), zone(p, ZoneNames::TABLE)) << "TargetMax$ X read the one kick";
 }
 
 } // namespace

@@ -3538,12 +3538,23 @@ public:
                        !reason.isEmpty()) {
                 return reason;
             }
+            // An illegal target is dropped like any other target that no longer matches (CR 608.2b); a link
+            // left with fewer than its minimum still refuses, so nothing half-done happens.
+            QList<EffectTarget> kept;
             for (const EffectTarget &each : targets) {
-                if (!each.card || !named.contains(each.controller)) {
-                    return QStringLiteral(
-                        "every target must be in the zone of the player the spell names; change an arrow");
+                if (each.card && named.contains(each.controller)) {
+                    kept.append(each);
                 }
             }
+            int minTargets = 1;
+            if (!effectsupport::amountOf(link, QStringLiteral("TargetMin"), ctx, &minTargets, QStringLiteral("1"))) {
+                minTargets = 1;
+            }
+            if (int(kept.size()) < minTargets) {
+                return QStringLiteral(
+                    "every target must be in the zone of the player the spell names; change an arrow");
+            }
+            targets = kept;
         }
         if (!spec.maxTotalTargetCmc.isEmpty()) {
             // MaxTotalTargetCMC: the targets' total mana value may not pass the limit. Nothing has moved yet, so a

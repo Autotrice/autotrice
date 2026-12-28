@@ -8571,9 +8571,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             onlySacX = false;
         }
     }
-    const bool hasAnyX = printedCostHasX || lifeXParts > 0 || hasXPart;
-    const bool legacySacX =
-        hasAnyX && !printedCostHasX && lifeXParts == 0 && hasXPart && onlySacX && !request.hasX;
+    // A raise static can add an X-sized cost part or mana shard (Waterbend<X>, Crashing Wave): the announced
+    // X pays those too and is what `Count$xPaid` reads at resolve.
+    bool extraHasXPart = false;
+    for (const rules::CostModifier &mod : changes.modifiers) {
+        extraHasXPart = extraHasXPart || mod.colors.xCount() > 0 || mod.addMana.xCount() > 0 ||
+                        std::any_of(mod.extraParts.cbegin(), mod.extraParts.cend(),
+                                    [](const rules::CostPart &part) { return part.amountIsX; });
+    }
+    const bool hasAnyX = printedCostHasX || lifeXParts > 0 || hasXPart || extraHasXPart;
+    const bool legacySacX = hasAnyX && !printedCostHasX && lifeXParts == 0 && hasXPart && onlySacX && !request.hasX;
     if (request.hasX && costProblems.isEmpty() && hasAnyX) {
         int maxX = kMaxX;
         if (cost.mana.xCount() > 0) {
@@ -8605,6 +8612,23 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         // X-PAID: the payer chose X, so every X in the cost is that amount.
         cost = cost.withX(request.x);
+        for (rules::CostModifier &mod : changes.modifiers) {
+            if (!mod.extraParts.isEmpty()) {
+                rules::Cost parts;
+                parts.parts = mod.extraParts;
+                mod.extraParts = parts.withX(request.x).parts;
+            }
+            if (!mod.addMana.isEmpty()) {
+                rules::Cost mana;
+                mana.mana = mod.addMana;
+                mod.addMana = mana.withX(request.x).mana;
+            }
+            if (!mod.colors.isEmpty()) {
+                rules::Cost colors;
+                colors.mana = mod.colors;
+                mod.colors = colors.withX(request.x).mana;
+            }
+        }
         if (request.x == 0) {
             // An X of zero asks for no cards, counters or life: drop those parts so the plan pays the rest.
             for (int i = xPartIndices.size() - 1; i >= 0; --i) {

@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -105,7 +106,7 @@ QString realScript(const QString &relative)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Krosan Reclamation", "Aphetto Vulture", "Test Bear", "Test Zombie"}) {
+    for (const char *name : {"Krosan Reclamation", "Aphetto Vulture", "Test Bear", "Test Zombie", "Rite of Renewal"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -121,6 +122,7 @@ class ChangeZoneV6Test : public ::testing::Test
 protected:
     QString krosan;
     QString vulture;
+    QString rite;
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
@@ -137,11 +139,15 @@ protected:
         }
         krosan = realScript(QStringLiteral("k/krosan_reclamation.txt"));
         vulture = realScript(QStringLiteral("a/aphetto_vulture.txt"));
+        rite = realScript(QStringLiteral("r/rite_of_renewal.txt"));
         if (!krosan.isEmpty()) {
             server.library.addScript(QStringLiteral("krosan_reclamation"), krosan);
         }
         if (!vulture.isEmpty()) {
             server.library.addScript(QStringLiteral("aphetto_vulture"), vulture);
+        }
+        if (!rite.isEmpty()) {
+            server.library.addScript(QStringLiteral("rite_of_renewal"), rite);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -328,7 +334,7 @@ TEST_F(ChangeZoneV6Test, SupportCheck)
     if (vulture.isEmpty()) {
         GTEST_SKIP() << "set FORGE_CARDSFOLDER";
     }
-    for (const char *name : {"Aphetto Vulture"}) {
+    for (const char *name : {"Aphetto Vulture", "Rite of Renewal"}) {
         const auto lookup = server.library.find(QString::fromLatin1(name));
         ASSERT_TRUE(lookup) << name;
         for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
@@ -380,6 +386,55 @@ TEST_F(ChangeZoneV6Test, AphettoVultureRefusesAZombieInAnotherGraveyard)
     EXPECT_NE(offerOn(p), nullptr) << "refused: the trigger stays on the stack";
     EXPECT_EQ(zombie->getZone()->getName(), QString(ZoneNames::GRAVE)) << "the zombie stays in the graveyard";
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(ChangeZoneV6Test, RiteOfRenewalDropsATargetOutsideTheNamedPlayersGraveyard)
+{
+    startGame();
+    if (rite.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER";
+    }
+    Server_Player *p = players[0];
+    Server_Card *mine = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *other = put(players[1], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *spell = put(p, QStringLiteral("Rite of Renewal"), ZoneNames::STACK);
+    ASSERT_TRUE(mine && other && spell);
+    ASSERT_EQ(arrow(p, spell, mine), Response::RespOk);
+    ASSERT_EQ(arrowToPlayer(p, spell, p), Response::RespOk);
+    ASSERT_EQ(arrow(p, spell, other), Response::RespOk);
+    const auto resolveOnce = [&]() {
+        GameEventStorage ges;
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        ASSERT_EQ(p->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        // The first link's range is 0 to 2, so the resolve asks which arrow is its target; the drawn order puts the
+        // own-graveyard Bear first. The TargetOnly link then asks for its player, and A is listed first.
+        for (const char *expected : {"ChangeZone", "TargetOnly"}) {
+            const PendingResolve *pending = game->getPendingResolve();
+            ASSERT_NE(pending, nullptr) << expected;
+            EXPECT_TRUE(pending->spec.text.contains(QString::fromLatin1(expected)))
+                << pending->spec.text.toStdString();
+            Command_PromptResponse reply;
+            reply.set_prompt_id(pending->promptId);
+            reply.add_option(0);
+            ResponseContainer answerRc(0);
+            GameEventStorage answerGes;
+            ASSERT_EQ(p->cmdPromptResponse(reply, answerRc, answerGes), Response::RespOk);
+        }
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+    };
+    resolveOnce();
+    EXPECT_EQ(mine->getZone()->getName(), QString(ZoneNames::HAND)) << "the legal own-graveyard target returns";
+    EXPECT_EQ(other->getZone()->getName(), QString(ZoneNames::GRAVE))
+        << "the mismatched card target is dropped, not moved";
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(mine->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(other->getZone()->getName(), QString(ZoneNames::GRAVE));
+    resolveOnce();
+    EXPECT_EQ(mine->getZone()->getName(), QString(ZoneNames::HAND)) << "redo returns it again";
+    EXPECT_EQ(other->getZone()->getName(), QString(ZoneNames::GRAVE)) << "and still leaves the other one alone";
 }
 
 TEST_F(ChangeZoneV6Test, AphettoVultureReturnsItsControllersZombieToTheTopOfTheirLibrary)
