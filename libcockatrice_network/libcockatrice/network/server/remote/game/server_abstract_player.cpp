@@ -788,7 +788,8 @@ static void recordOfferedSourceFacts(Server_Game *game, const Server_Card *sourc
             continue;
         }
         for (Server_Card *token : stack->getCards()) {
-            if (token && token->isOfferedTrigger() && token->getOfferedTriggerSource() == source) {
+            if (token && token->isOfferedTrigger() && token->getOfferedTriggerSource() == source &&
+                token->getOfferedSourceZoneChanges() == source->getZoneChanges()) {
                 token->setOfferedSourceFacts(facts);
             }
         }

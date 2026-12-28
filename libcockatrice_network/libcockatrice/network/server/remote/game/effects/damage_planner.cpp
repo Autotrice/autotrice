@@ -214,48 +214,19 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
         sourceKeywords = facts.keywords;
     } else {
         // A spell or an ability whose DamageSource$ names no other permanent deals damage as its own source: read
-        // the live keywords of the source permanent (an Equipment's granted Deathtouch and Lifelink included), its
-        // last-known facts once it has left, or the spell's printed and stack-granted keywords.
-        const Server_Card *defaultSource = card->isOfferedTrigger() ? sourcePermanent : nullptr;
+        // its source's keywords (live while it is the same object, else its last-known facts), or the spell's printed
+        // and stack-granted keywords.
         bool readSource = false;
-        if (defaultSource) {
-            const Server_CardZone *zone = defaultSource->getZone();
-            const bool live = zone && zone->getName() == ZoneNames::TABLE && serverrules::exists(defaultSource);
-            const auto &event = card->getOfferedEvent();
-            if (live) {
-                const rules::CardFacts facts = serverrules::factsOf(
-                    library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
-                if (!facts.keywordsKnown) {
+        if (card->isOfferedTrigger()) {
+            const serverrules::OwnSourceKeywords own = serverrules::ownSourceKeywords(
+                library, card, sourcePermanent, effectDamageSourceController == caster->getPlayerId());
+            if (own.sourceKnown) {
+                if (!own.keywordsKnown) {
                     return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
-                        .arg(nameOf(defaultSource));
+                        .arg(own.name.isEmpty() ? nameOf(card) : own.name);
                 }
-                sourceKeywords = facts.keywords;
+                sourceKeywords = own.keywords;
                 readSource = true;
-            } else if (event.cardIsSource && event.cardLki) {
-                if (!event.cardLki->keywordsKnown) {
-                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
-                        .arg(nameOf(defaultSource));
-                }
-                sourceKeywords = event.cardLki->keywords;
-                readSource = true;
-            } else if (card->getOfferedSourceFacts()) {
-                // LKI (CR 113.7a / 608.2h): the source left the battlefield after the ability was put on the stack
-                // (sacrificed as a cost, died to a state-based action, destroyed in response). Its keywords are the
-                // ones it had there, including an Equipment's granted Deathtouch and Lifelink.
-                const rules::CardFacts &facts = *card->getOfferedSourceFacts();
-                if (!facts.keywordsKnown) {
-                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
-                        .arg(nameOf(defaultSource));
-                }
-                sourceKeywords = facts.keywords;
-                readSource = true;
-            } else if (defaultSource != card) {
-                const rules::CardFacts facts = serverrules::factsOf(
-                    library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
-                if (facts.keywordsKnown) {
-                    sourceKeywords = facts.keywords;
-                    readSource = true;
-                }
             }
         }
         if (!readSource) {
