@@ -4451,8 +4451,10 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             return true;
         }
         // A redirect to the zone the card is already going to changes nothing (the position is only known for a
-        // library move, where it can still matter, so a library redirect is kept).
-        if (dest == destination && dest != QLatin1String("Library")) {
+        // library move, where it can still matter, so a library redirect is kept). A `FoundSearchingLibrary$` line
+        // still runs its follow-up (Opposition Agent's play permission) when the search already exiles the card.
+        if (dest == destination && dest != QLatin1String("Library") &&
+            !(foundSearching && body && spec.moveBody.foundSearching)) {
             return false;
         }
         MoveFollowUp followUp;

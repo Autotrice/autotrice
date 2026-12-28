@@ -1281,8 +1281,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // A line that is not about found cards but would move the card stays with blockingReplacer below. The line's
     // follow-up (the Agent's play permission) is planned for the line's controller and runs after the move.
     QList<std::shared_ptr<PlannedEffect>> foundFollowUps;
-    if (mode == SearchMode::Move && searchesOwnLibrary && searcher && !chosenCards.isEmpty() &&
-        destination != QLatin1String(ZoneNames::EXILE)) {
+    bool foundRedirected = false;
+    if ((mode == SearchMode::Move || mode == SearchMode::Position) && searchesOwnLibrary && searcher &&
+        !chosenCards.isEmpty()) {
         int redirected = 0;
         bool plainLine = false;
         for (Server_Card *chosen : chosenCards) {
@@ -1338,6 +1339,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 return QStringLiteral("only some found cards are exiled instead; resolve it by hand");
             }
             destination = QString(ZoneNames::EXILE);
+            if (mode == SearchMode::Position) {
+                mode = SearchMode::Move; // the card leaves the library instead of going on top or at the bottom
+            }
+            receiver = nullptr; // exiled in its owner's zone: no other player receives it
+            foundRedirected = true;
         } else {
             foundFollowUps.clear();
         }
@@ -1427,7 +1433,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // support check judges the names and the amount).
     QString counterType;
     int counterAmount = 0;
-    if (!spec.withCountersType.isEmpty()) {
+    if (!spec.withCountersType.isEmpty() && !foundRedirected) {
+        // The Agent's replacement exiles the found cards instead of entering the battlefield, so the counters drop.
         if (destination != ZoneNames::TABLE) {
             return manual;
         }
