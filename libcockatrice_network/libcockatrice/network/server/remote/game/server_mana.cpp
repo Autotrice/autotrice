@@ -4750,6 +4750,15 @@ struct CostChanges
             faceDownVetoFromSpell = fromSpell;
         }
     }
+
+    /// True when a change in here, applied or in doubt, comes from a static that names the face-down cast.
+    bool namesFaceDownCast() const
+    {
+        return !faceDownVetoer.isEmpty() ||
+               std::any_of(modifiers.cbegin(), modifiers.cend(), [](const rules::CostModifier &mod) {
+                   return mod.validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown"));
+               });
+    }
 };
 
 /// Forge's zone word for one of our zone names.
@@ -5772,23 +5781,27 @@ CostChanges costChanges(Server_Game *game,
                 buff.duration.card.data() != spell) {
                 continue;
             }
-            if (!granted.certain) {
-                if (out.vetoer.isEmpty()) {
-                    out.vetoer = spell->getName();
-                }
-                continue;
-            }
             const auto lookup = library.find(buff.sourceName);
             if (!lookup) {
+                if (!granted.certain) {
+                    out.veto(spell->getName(), true);
+                }
                 continue;
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
+            // Lines that may be lost only leave a doubt: what they would change goes to a probe.
+            CostChanges probe;
+            CostChanges &target = granted.certain ? out : probe;
             for (const QString &name : granted.lines) {
                 if (grantor.svars.contains(name)) {
-                    considerCostStatic(out, game, pricedFor, library, rules::grantedAbilityLine(grantor, name), grantor,
-                                       spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt, castFacts);
+                    considerCostStatic(target, game, pricedFor, library, rules::grantedAbilityLine(grantor, name),
+                                       grantor, spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt,
+                                       castFacts);
                 }
+            }
+            if (!granted.certain) {
+                out.veto(spell->getName(), true, probe.namesFaceDownCast());
             }
         }
     }
@@ -5827,10 +5840,8 @@ CostChanges costChanges(Server_Game *game,
                         considerCostStatic(probe, game, pricedFor, library, s, *face, card, zoneName, other, subject,
                                            caster, false, std::nullopt, castFacts);
                         if (!probe.vetoer.isEmpty() || !probe.modifiers.isEmpty()) {
-                            if (out.vetoer.isEmpty()) {
-                                out.vetoer = card->getName();
-                            }
-                            break;
+                            // No break: a later line may be the one that names the face-down cast.
+                            out.veto(card->getName(), false, probe.namesFaceDownCast());
                         }
                         continue;
                     }
