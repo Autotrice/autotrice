@@ -1330,7 +1330,26 @@ TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndUntappedLandIsAsked)
 }
 
 // #4238/#4466: decline without asking only when nothing the payer controls could pay the short pool.
-TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndNoUntappedSourceIsNotAsked)
+TEST_F(TriggerCostTest, AnotherPayerWithAnEmptyHandAndNoUntappedSourceIsNotAsked)
+{
+    startGame();
+    Server_Card *forest = place(players[1], QStringLiteral("Forest"), ZoneNames::TABLE);
+    ASSERT_NE(forest, nullptr);
+    forest->setTapped(true);
+    watcher(QStringLiteral("Test Xtoll"));
+    // The trigger's own draw left one card in the hand; move it away so the hand is empty.
+    ASSERT_FALSE(zone(players[1], ZoneNames::HAND)->getCards().isEmpty());
+    ASSERT_EQ(
+        moveCmd(players[1], zone(players[1], ZoneNames::HAND)->getCards().first(), ZoneNames::HAND, ZoneNames::GRAVE),
+        Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing they control could pay: declined without asking";
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #4238/#4466: with every permanent tapped, a non-empty hand still brings the question, without revealing its card.
+TEST_F(TriggerCostTest, AnotherPayerWithACardInHandAndNoUntappedSourceIsAsked)
 {
     startGame();
     place(players[1], QStringLiteral("Test Bear"), ZoneNames::HAND);
@@ -1338,10 +1357,10 @@ TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndNoUntappedSourceIsNotAsked)
     ASSERT_NE(forest, nullptr);
     forest->setTapped(true);
     watcher(QStringLiteral("Test Xtoll"));
-    const int life = lifeOf(players[0]);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing they control could pay: declined without asking";
-    EXPECT_EQ(lifeOf(players[0]), life);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the hand is not empty, so they are asked rather than leaking it";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
 }
 
 TEST_F(TriggerCostTest, PaidXBesideAColouredShardIsOfferedFromASurplusPool)

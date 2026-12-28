@@ -1100,48 +1100,55 @@ bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const
     return rules::planPayment(mana, pool, 0, {}, conversion).status == rules::PaymentPlan::Insufficient;
 }
 
-/// #4238: whether @p payer might still pay a short mana pool from sources they control while asked (CR 117.3, 605).
-/// True when the server sees an untapped source that could make mana, when an untapped land or artifact (or a card
-/// they could exile from hand for mana) might, or when the source can't be read (a face-down permanent, a permanent
-/// whose mana facts are unknown); false only when nothing they control could pay. Callers ask the payer instead of
-/// silently declining when this is true.
-bool unlessPayerCouldPayMana(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *payer)
+/// #4238: whether @p payer might still pay a short mana pool while asked. A permanent can make mana if it is untapped
+/// and has a mana ability the server knows or cannot read, or if it is tapped but has a mana ability that does not
+/// tap it (a sacrificed Eldrazi Spawn, for example). A non-empty hand also counts: asking whenever the hand is not
+/// empty keeps the question from revealing which card they hold (Elvish Spirit Guide can pay from hand).
+bool unlessPayerMightPayMana(const Server_Player *payer, const rules::CardScriptLibrary &library)
 {
-    if (!ManaTapper(game, payer, library).sources().isEmpty()) {
+    const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
+    if (hand && !hand->getCards().isEmpty()) {
         return true;
     }
-    const rules::ValidSelector landOrArtifact = rules::ValidSelector::parse(QStringLiteral("Land,Artifact"));
     for (const Server_Card *each : serverrules::permanentsOf(payer)) {
-        if (each->getTapped()) {
-            continue;
-        }
         if (each->getFaceDown()) {
-            return true; // can't tell what an untapped face-down permanent could do
+            if (!each->getTapped()) {
+                return true; // can't tell what an untapped face-down permanent could do
+            }
+            continue; // a tapped face-down permanent has no abilities (CR 708.2)
         }
         const rules::CardFacts facts = serverrules::factsOf(library, each, true);
-        if (!facts.manaFactsKnown || facts.hasManaAbility || !facts.producedMana.isEmpty() ||
-            landOrArtifact.matches(facts) != rules::Match::No) {
-            return true; // a mana ability, an unreadable ability, or a land/artifact that may make mana
-        }
-    }
-    const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
-    for (const Server_Card *each : hand ? hand->getCards() : QList<Server_Card *>()) {
-        if (each->getFaceDown()) {
-            return true; // can't tell
-        }
-        const rules::CardFace *face = serverrules::printedFaceOf(library, each);
-        if (!face) {
-            return true; // no script: can't tell what it could do
-        }
-        for (const rules::ScriptAbility &line : face->abilities) {
-            if (line.kind == QLatin1String("AB") &&
-                (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) &&
-                line.param(QStringLiteral("ActivationZone")).contains(QLatin1String("Hand"))) {
-                return true; // e.g. Elvish Spirit Guide: exile this card from hand for mana
+        if (each->getTapped()) {
+            if (!facts.manaFactsKnown) {
+                return true; // can't tell whether a non-tap ability could still make mana
             }
+            const serverrules::FaceChoice chosen = serverrules::chooseFace(library, each);
+            if (!chosen) {
+                return true;
+            }
+            const rules::CardFace &face = chosen.script->faces[chosen.face];
+            for (const rules::ManaAbility &ability : rules::manaAbilities(face)) {
+                if (!ability.taps || ability.untaps) {
+                    return true; // e.g. Eldrazi Spawn: sacrifice this permanent for mana while tapped
+                }
+            }
+            continue;
+        }
+        if (!facts.manaFactsKnown || facts.hasManaAbility || !facts.producedMana.isEmpty()) {
+            return true;
         }
     }
     return false;
+}
+
+/// True only when @p cost's mana is short from @p pool and nothing @p payer controls could still produce mana for it.
+bool unlessManaUnpayable(const rules::Cost &cost,
+                         const Server_Player *payer,
+                         const rules::ManaPool &pool,
+                         const rules::ManaConversion &conversion,
+                         const rules::CardScriptLibrary &library)
+{
+    return unlessManaShort(cost, pool, conversion) && !unlessPayerMightPayMana(payer, library);
 }
 
 /// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
@@ -8890,7 +8897,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
-                bool askedShortUnless = false; // #4466: asked with a short pool, so takeUnlessMana lets them tap mana
+                // Asked while the pool was short, so takeUnlessMana may re-ask for mana.
+                bool askedWithShortMana = false;
                 int waterbendTaps = 0; // t8-1037: permanents the payer taps toward a Waterbend cost
                 bool amountsKnown = true;
                 // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
@@ -9115,11 +9123,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     const bool shortPool =
                         unless.hasMana &&
                         unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()], unlessConv(payer, library));
-                    if (shortPool && othersPayable) {
-                        // #4238/#4466: a short floating pool does not mean the payer can't pay; they may tap sources
+                    if (shortPool) {
+                        // #4238: a short floating pool does not mean the payer can't pay; they may tap sources
                         // first. Ask them like the plain mana-only UnlessCost, declining only when nothing they
                         // control could pay.
-                        othersPayable = unlessPayerCouldPayMana(game, library, payer);
+                        othersPayable = othersPayable && unlessPayerMightPayMana(payer, library);
                     }
                     if (capacity < 1 || !othersPayable) {
                         keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
@@ -9168,7 +9176,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             }
                             amountsKnown = all;
                         }
-                        askedShortUnless = shortPool && keys.first() == QLatin1String("pay");
+                        askedWithShortMana = shortPool && keys.first() == QLatin1String("pay");
                         if (!shortPool && !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
                             return; // a re-ask answer from a plan where the pool was short decides
                         }
@@ -9243,7 +9251,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 paid = keys.first() == QLatin1String("pay");
                 if (paid && !owedFree) {
-                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore || askedShortUnless,
+                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore || askedWithShortMana,
                                         keys, paid)) {
                         return;
                     }
