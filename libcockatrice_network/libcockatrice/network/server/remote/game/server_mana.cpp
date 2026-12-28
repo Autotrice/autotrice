@@ -4131,7 +4131,7 @@ QString ManaTapper::undo(Server_Game *game,
         Server_CardZone *controllerTable =
             controller ? controller->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
         Server_Card *card = controllerTable ? controllerTable->getCard(pick.cardId) : nullptr;
-        if (!card || card->getName() != pick.name) {
+        if (!card || serverrules::publicIdentityOf(card).name != pick.name) {
             return QStringLiteral("%1 is no longer on the battlefield").arg(pick.name);
         }
         if (card->getTapped()) {
@@ -6925,7 +6925,7 @@ void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) 
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::COST_PAID);
     notice.set_card_id(spell->getId());
-    notice.set_card_name(spell->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
     notice.set_value(0);
     notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
                           .arg(owed)

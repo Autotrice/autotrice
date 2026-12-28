@@ -28,8 +28,11 @@
 #include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -135,14 +138,19 @@ const char *kScripts[][2] = {
                     "T:Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                     "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Coastal Piracy: a face-down attacker is still a creature you control dealing combat damage to an opponent.
+    {"coastal", "Name:Test Coastal Piracy\nManaCost:2 U U\nTypes:Enchantment\n"
+                "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Opponent | CombatDamage$ True | "
+                "Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Truth", "Test Willbender", "Test Mirth", "Test Devil", "Test Explore Watcher", "Test Explorer",
-          "Test Explore Spell", "Test Cipher", "Test Red Sorcery", "Test Red Watcher", "Test Any Watcher"}) {
+    for (const char *name : {"Test Truth", "Test Willbender", "Test Mirth", "Test Devil", "Test Explore Watcher",
+                             "Test Explorer", "Test Explore Spell", "Test Cipher", "Test Red Sorcery",
+                             "Test Red Watcher", "Test Any Watcher", "Test Coastal Piracy"}) {
         deck.addCard(name, "main");
     }
     // Two of the Willbender shape: the deck helper gives each script wall enough copies for the tests above.
@@ -344,6 +352,43 @@ protected:
         ges.sendToGame(game);
     }
 
+    /// Attacks with @p attacker against @p defender unblocked and deals combat damage, sending the events to the game.
+    void strike(Server_Player *player, Server_Card *attacker, Server_Player *defender)
+    {
+        ResponseContainer rc(0);
+        game->setActivePhase(5); // declare attackers
+        {
+            Command_DeclareAttacker cmd;
+            cmd.set_card_id(attacker->getId());
+            cmd.set_defender_player_id(defender->getPlayerId());
+            cmd.set_defender_card_id(-1);
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+            ges.sendToGame(game);
+        }
+        {
+            Command_ConfirmCombat cmd;
+            cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+            ges.sendToGame(game);
+        }
+        game->setActivePhase(6); // declare blockers
+        {
+            Command_ConfirmCombat cmd;
+            cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+            GameEventStorage ges;
+            ASSERT_EQ(defender->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+            ges.sendToGame(game);
+        }
+        {
+            Command_DealCombatDamage cmd;
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+            ges.sendToGame(game);
+        }
+    }
+
     Server_Card *castFaceDown(Server_Player *player, Server_Card *card)
     {
         GameCommand command;
@@ -434,6 +479,20 @@ TEST_F(FaceDownIdentityTest, CipherOffersAFaceDownCreatureAsHost)
     EXPECT_EQ(links.first().first, host->getId());
 }
 
+TEST_F(FaceDownIdentityTest, CoastalPiracySeesAFaceDownCreatureDealCombatDamageToAnOpponent)
+{
+    startGame();
+    Server_Card *piracy = put(players[0], "Test Coastal Piracy");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    ASSERT_TRUE(piracy && attacker);
+    attacker->setFaceDown(true);
+    attacker->setPT(QStringLiteral("2/2")); // the server reads P/T from the client's card state
+    strike(players[0], attacker, players[1]);
+    const QList<Server_Card *> offers = triggerOffers(players[0]);
+    ASSERT_EQ(offers.size(), 1) << "the face-down 2/2 creature is a creature you control that dealt combat damage";
+    EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Coastal Piracy"));
+}
+
 TEST_F(FaceDownIdentityTest, AFaceDownCastOfAColouredNonCreatureLeaksNoColourOrName)
 {
     startGame();
@@ -491,6 +550,7 @@ TEST(FaceDownIdentityGuardTest, TriggerIdentityAndNameRefsComeFromTheHelper)
     const QRegularExpression directName(QStringLiteral(R"(\.(?:name|subjectName)\s*=\s*[^;\n]*(?:->|\.)getName\(\))"));
     const QRegularExpression nameRefGetName(
         QStringLiteral(R"(\.(?:names|targetedNames|sourceNameRef|rememberedRef)\b[^;\n]*getName\(\))"));
+    const QRegularExpression setCardName(QStringLiteral(R"(\.set_card_name\s*\([^;\n]*getName\s*\(\))"));
     QStringList hits;
     QString effectSupport;
     int scanned = 0;
@@ -509,10 +569,11 @@ TEST(FaceDownIdentityGuardTest, TriggerIdentityAndNameRefsComeFromTheHelper)
         for (int i = 0; i < lines.size(); ++i) {
             const QString trimmed = lines[i].trimmed();
             if (trimmed.startsWith(QLatin1String("//")) || trimmed.startsWith(QLatin1Char('*')) ||
-                trimmed.startsWith(QLatin1String("/*"))) {
+                trimmed.startsWith(QLatin1String("/*")) || lines[i].contains(QLatin1String("hidden-name:"))) {
                 continue;
             }
-            bool bad = eventField.match(lines[i]).hasMatch() || nameRefGetName.match(lines[i]).hasMatch();
+            bool bad = eventField.match(lines[i]).hasMatch() || nameRefGetName.match(lines[i]).hasMatch() ||
+                       setCardName.match(lines[i]).hasMatch();
             if (name != QStringLiteral("server_rules_support.cpp")) {
                 bad = bad || directName.match(lines[i]).hasMatch();
             }

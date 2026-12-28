@@ -59,7 +59,7 @@ void refuse(Server_Game *game,
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_id(card->getId());
-    notice.set_card_name(card->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
     notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
     game->enqueueRefusal(notice, controller->getPlayerId(), card, ges);
@@ -1916,7 +1916,7 @@ void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage 
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
     notice.set_card_id(card->getId());
-    notice.set_card_name(card->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
     notice.set_zone_name(ZoneNames::TABLE);
     ges.enqueueGameEvent(notice, controller->getPlayerId());
 }
@@ -2590,7 +2590,7 @@ Response::ResponseCode answerEnterAttachHost(Server_Game *game,
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
         notice.set_card_id(card->getId());
-        notice.set_card_name(card->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(card).toStdString());
         notice.set_reason(hostPlayer->getPlayerName().toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
     }

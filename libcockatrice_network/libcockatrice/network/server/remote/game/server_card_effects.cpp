@@ -17997,7 +17997,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 Event_GameLogNotice notice;
                                 notice.set_notice_type(Event_GameLogNotice::ENTERED_ATTACKING);
                                 notice.set_card_id(token->getId());
-                                notice.set_card_name(token->getName().toStdString());
+                                notice.set_card_name(nameOf(token).toStdString());
                                 notice.set_reason(defenderName.toStdString());
                                 notices.append(notice);
                             }
@@ -21336,10 +21336,10 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
                                why, QStringLiteral("duty"));
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(permanent->getName().toStdString());
+        notice.set_card_name(nameOf(permanent).toStdString());
         notice.set_value(0);
         notice.set_reason(
-            QStringLiteral("%1 was not dealt with: %2; do it by hand").arg(permanent->getName(), why).toStdString());
+            QStringLiteral("%1 was not dealt with: %2; do it by hand").arg(nameOf(permanent), why).toStdString());
         game->enqueueRefusal(notice, permanent->getZone() ? permanent->getZone()->getPlayer()->getPlayerId() : -1,
                              permanent, ges);
     };

@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -219,7 +220,7 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     if (!changed.isEmpty()) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::PHASED_IN);
-        notice.set_card_name(changed.first()->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
         notice.set_value(static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         Q_UNUSED(game);
@@ -265,7 +266,7 @@ int phaseOutKeywordForPlayer(Server_Game *game,
         notePhaseOutAll(changed);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::PHASED_OUT);
-        notice.set_card_name(changed.first()->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
         notice.set_value(static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         Q_UNUSED(game);

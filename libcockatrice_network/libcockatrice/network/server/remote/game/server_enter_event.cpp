@@ -83,7 +83,7 @@ void emitPreMoveRefusal(Server_Game *game,
     Event_GameLogNotice eventNotice;
     eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     eventNotice.set_card_id(card->getId());
-    eventNotice.set_card_name(card->getName().toStdString());
+    eventNotice.set_card_name(effecthandlers::nameOf(card).toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
     game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);

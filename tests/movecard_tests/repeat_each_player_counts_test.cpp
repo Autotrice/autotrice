@@ -718,14 +718,14 @@ TEST_F(RepeatEachPlayerCountsTest, AnUnknownCardMakesTheEffectManual)
     expectLife(40, 40, 40);
 }
 
-TEST_F(RepeatEachPlayerCountsTest, AFaceDownCardMakesTheEffectManual)
+TEST_F(RepeatEachPlayerCountsTest, AFaceDownCreatureCountsForItsController)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_NE(bear, nullptr);
     bear->setFaceDown(true);
-    EXPECT_NE(cast("Test Creatures"), Response::RespOk) << "as the other battlefield counts do";
-    expectLife(40, 40, 40);
+    ASSERT_EQ(cast("Test Creatures"), Response::RespOk) << "CR 708.2: a face-down permanent is a creature";
+    expectLife(40, 39, 40);
 }
 
 TEST_F(RepeatEachPlayerCountsTest, ACountAnEarlierLinkMayChangeStaysManual)

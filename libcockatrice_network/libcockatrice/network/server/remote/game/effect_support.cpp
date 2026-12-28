@@ -4880,7 +4880,7 @@ int usePreventShields(Server_Game *game,
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
         notice.set_card_id(cardId);
-        notice.set_card_name(card ? card->getName().toStdString() : controller->getPlayerName().toStdString());
+        notice.set_card_name(card ? nameOf(card).toStdString() : controller->getPlayerName().toStdString());
         notice.set_value(prevented);
         notice.set_reason(sources.join(QStringLiteral(", ")).toStdString());
         ges.enqueueGameEvent(notice, noticePlayerId);
@@ -6735,17 +6735,6 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     if (events.isEmpty() || !game->getAutomateCardEffects()) {
         return created;
     }
-    // A face-down source is not a card the watchers can name. One that was granted triggers still has its own.
-    const auto unnamed = [game](const TriggerEvent &e) {
-        const auto *source = qobject_cast<const Server_Card *>(e.subject.data());
-        return e.faceDown && !(source && std::any_of(game->getEotBuffs().cbegin(), game->getEotBuffs().cend(),
-                                                     [&e, source](const EndOfTurnBuff &buff) {
-                                                         return !buff.addTriggers.isEmpty() &&
-                                                                buff.targetPlayerId == e.controllerId &&
-                                                                buff.targetCardId == source->getId();
-                                                     }));
-    };
-    events.erase(std::remove_if(events.begin(), events.end(), unnamed), events.end());
     // CR 120.4a: damage beyond what a creature's toughness takes is excess. The marked damage is on the creature by
     // now, so what this deal added past its toughness is the excess; a second hit on the same creature in the batch
     // only counts what the first left over. The excess is its own event (`excessDamage`), seen only by ExcessDamage

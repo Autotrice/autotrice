@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "dump_zone_range.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/replacement_body.h"
 #include "game/server_abstract_participant.h"
@@ -216,8 +217,11 @@ static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
     event.set_card_id(card->getId());
     event.set_face_down(card->getFaceDown());
 
-    if (!card->getFaceDown() || revealFacedownInfo) {
-        event.set_card_name(card->getName().toStdString());
+    if (!card->getFaceDown()) {
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
+        event.set_card_provider_id(card->getProviderId().toStdString());
+    } else if (revealFacedownInfo) {
+        event.set_card_name(card->getName().toStdString()); // hidden-name: reveal to the owner's own view
         event.set_card_provider_id(card->getProviderId().toStdString());
     }
 
@@ -885,7 +889,7 @@ static void noteUnknownCastRider(Server_Game *game,
                            QStringLiteral("trigger"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(spell->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
     notice.set_reason(noticeReason.toStdString());
     ges.enqueueGameEvent(notice, playerId);
 }
@@ -2678,7 +2682,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
     if (!faceDown) {
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());

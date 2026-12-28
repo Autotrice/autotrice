@@ -636,7 +636,7 @@ void offerSpentManaTriggers(Server_Game *game,
                                        QStringLiteral("trigger"), spec.mode);
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name(host->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
                 notice.set_reason(reason.toStdString());
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
                 continue;
@@ -657,7 +657,7 @@ void offerSpentManaTriggers(Server_Game *game,
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
                 notice.set_card_id(offer->getId());
-                notice.set_card_name(host->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
             }
         }
@@ -4031,7 +4031,7 @@ void offerAttackCosts(Server_Game *game,
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
             notice.set_card_id(offer->getId());
-            notice.set_card_name(card->getName().toStdString());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }

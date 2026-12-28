@@ -90,7 +90,7 @@ struct Batch
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
         notice.set_card_id(token->getId());
-        notice.set_card_name(saga->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(saga).toStdString());
         ges->enqueueGameEvent(notice, controller->getPlayerId());
         return true;
     }

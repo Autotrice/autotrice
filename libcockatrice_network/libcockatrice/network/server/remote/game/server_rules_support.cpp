@@ -3856,19 +3856,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // The script of the face read below, kept for the mana-ability facts (which need the final types).
         const rules::CardFace *manaFace = nullptr;
-        const Server_CardZone *identityZone = card->getZone();
-        const bool faceDownOnBattlefieldOrStack =
-            publicIdentity.faceDown && identityZone &&
-            (identityZone->getName() == ZoneNames::TABLE || identityZone->getName() == ZoneNames::STACK);
-        if (faceDownOnBattlefieldOrStack) {
-            facts.typesKnown = true; // a face-down permanent or spell is a 2/2 creature with no other types
+        if (publicIdentity.faceDown) {
+            // CR 708.2: a face-down card is a nameless, colourless 2/2 creature with no mana cost and mana value 0.
+            // This is its public mask in any zone; its hidden face is never read here.
+            facts.typesKnown = true;
             facts.types = {QStringLiteral("Creature")};
-            facts.cmcKnown = true;      // a face-down permanent has mana value 0
-            facts.manaCostKnown = true; // and no mana cost
-            facts.colorsKnown = true;   // and is colourless
-        } else if (publicIdentity.faceDown) {
-            // A face-down card outside the battlefield and stack has no public characteristics; its hidden face is
-            // never read here.
+            facts.cmcKnown = true;
+            facts.manaCostKnown = true;
+            facts.colorsKnown = true;
         } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() &&
                    card->getCopyOf().isEmpty()) {
             facts.typesKnown = true;
