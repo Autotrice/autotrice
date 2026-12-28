@@ -787,6 +787,171 @@ GameStateSnapshot GameStateSnapshot::capture(const Server_Game *game)
     return snapshot;
 }
 
+GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
+{
+    GameStateSnapshot out = *this;
+    const QMap<int, Server_AbstractPlayer *> livePlayers = game->getPlayers();
+    QSet<int> livePlayerIds;
+    QSet<const Server_CardZone *> liveZones;
+    QMap<int, QSet<QString>> liveZoneNames;
+    for (auto it = livePlayers.cbegin(); it != livePlayers.cend(); ++it) {
+        livePlayerIds.insert(it.key());
+        for (const Server_CardZone *zone : it.value()->getZones()) {
+            liveZones.insert(zone);
+            liveZoneNames[it.key()].insert(zone->getName());
+        }
+    }
+    QSet<int> gonePlayers;
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        const int playerId = it.key();
+        if (!livePlayerIds.contains(playerId)) {
+            gonePlayers.insert(playerId);
+            continue;
+        }
+        bool hadZones = false;
+        bool hasLiveZone = false;
+        for (auto zone = zones.cbegin(); zone != zones.cend(); ++zone) {
+            if (zone.key().first != playerId) {
+                continue;
+            }
+            hadZones = true;
+            if (liveZoneNames.value(playerId).contains(zone.key().second)) {
+                hasLiveZone = true;
+            }
+        }
+        if (hadZones && !hasLiveZone) {
+            gonePlayers.insert(playerId);
+        }
+    }
+    QSet<const Server_Card *> goneCards;
+    for (auto it = zones.cbegin(); it != zones.cend(); ++it) {
+        if (!gonePlayers.contains(it.key().first) && liveZoneNames.value(it.key().first).contains(it.key().second)) {
+            continue;
+        }
+        for (const Server_Card *card : it.value().cards) {
+            if (card) {
+                goneCards.insert(card);
+            }
+        }
+        for (const auto &row : it.value().coordinateMap) {
+            for (const Server_Card *card : row) {
+                if (card) {
+                    goneCards.insert(card);
+                }
+            }
+        }
+        out.zones.remove(it.key());
+    }
+    for (auto it = cards.cbegin(); it != cards.cend(); ++it) {
+        const Server_CardState &state = it.value();
+        if (gonePlayers.contains(state.ownerPlayerId) || (state.zone && !liveZones.contains(state.zone))) {
+            goneCards.insert(it.key());
+        }
+    }
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        for (const Server_Card *gone : std::as_const(goneCards)) {
+            const auto state = cards.constFind(const_cast<Server_Card *>(gone));
+            if (state == cards.cend()) {
+                continue;
+            }
+            if (state.value().stashedCard && !goneCards.contains(state.value().stashedCard)) {
+                goneCards.insert(state.value().stashedCard);
+                grew = true;
+            }
+            for (const Server_Card *merged : state.value().mergedCards) {
+                if (merged && !goneCards.contains(merged)) {
+                    goneCards.insert(merged);
+                    grew = true;
+                }
+            }
+        }
+    }
+    for (const Server_Card *gone : std::as_const(goneCards)) {
+        out.cards.remove(const_cast<Server_Card *>(gone));
+    }
+    for (int playerId : std::as_const(gonePlayers)) {
+        out.players.remove(playerId);
+    }
+    for (auto it = out.zones.begin(); it != out.zones.end(); ++it) {
+        CardZoneState &zone = it.value();
+        zone.cards.removeIf([&goneCards](const Server_Card *card) { return !card || goneCards.contains(card); });
+        for (auto row = zone.coordinateMap.begin(); row != zone.coordinateMap.end();) {
+            for (auto cell = row.value().begin(); cell != row.value().end();) {
+                if (!cell.value() || goneCards.contains(cell.value())) {
+                    cell = row.value().erase(cell);
+                } else {
+                    ++cell;
+                }
+            }
+            if (row.value().isEmpty()) {
+                row = zone.coordinateMap.erase(row);
+            } else {
+                ++row;
+            }
+        }
+    }
+    for (auto it = out.players.begin(); it != out.players.end(); ++it) {
+        PlayerState &player = it.value();
+        QList<ArrowValue> arrows;
+        for (const ArrowValue &arrow : std::as_const(player.arrows)) {
+            if ((arrow.startCard && goneCards.contains(arrow.startCard)) ||
+                (arrow.targetCard && goneCards.contains(arrow.targetCard))) {
+                continue;
+            }
+            if (!arrow.targetCard && arrow.targetItem) {
+                bool liveTarget = false;
+                for (auto live = livePlayers.cbegin(); live != livePlayers.cend(); ++live) {
+                    if (static_cast<const Server_ArrowTarget *>(live.value()) == arrow.targetItem &&
+                        !gonePlayers.contains(live.key())) {
+                        liveTarget = true;
+                        break;
+                    }
+                }
+                if (!liveTarget) {
+                    continue;
+                }
+            }
+            arrows.append(arrow);
+        }
+        player.arrows = arrows;
+        player.ps.commanders.removeIf([&goneCards](const Server_Card *card) { return goneCards.contains(card); });
+        for (auto it2 = player.ps.commanderTaxCounters.begin(); it2 != player.ps.commanderTaxCounters.end();) {
+            it2 = goneCards.contains(it2.key()) ? player.ps.commanderTaxCounters.erase(it2) : std::next(it2);
+        }
+        for (auto it2 = player.ps.commanderDamageCounters.begin(); it2 != player.ps.commanderDamageCounters.end();) {
+            it2 = goneCards.contains(it2.key()) ? player.ps.commanderDamageCounters.erase(it2) : std::next(it2);
+        }
+    }
+    const auto goneTarget = [&goneCards](const Server_ArrowTarget *target) {
+        for (const Server_Card *gone : goneCards) {
+            if (static_cast<const Server_ArrowTarget *>(gone) == target) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (auto it = out.cards.begin(); it != out.cards.end(); ++it) {
+        Server_CardState &state = it.value();
+        if (state.parentCard && goneCards.contains(state.parentCard)) {
+            state.parentCard = nullptr;
+        }
+        state.attachedCards.removeIf([&goneCards](const Server_Card *card) { return goneCards.contains(card); });
+        if (state.stashedCard && goneCards.contains(state.stashedCard)) {
+            state.stashedCard = nullptr;
+        }
+        state.mergedCards.removeIf([&goneCards](const Server_Card *card) { return goneCards.contains(card); });
+        if (state.offeredTriggerSource && goneTarget(state.offeredTriggerSource.data())) {
+            state.offeredTriggerSource = nullptr;
+        }
+        if (state.originalHost && goneTarget(state.originalHost.data())) {
+            state.originalHost = nullptr;
+        }
+    }
+    return out;
+}
+
 QSet<const Server_Card *> GameStateSnapshot::referencedCards() const
 {
     QSet<const Server_Card *> out;

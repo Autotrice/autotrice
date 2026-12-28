@@ -135,7 +135,8 @@ inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
-    return same(a.departedCard, b.departedCard) && same(a.player, b.player) && same(a.cmc, b.cmc) &&
+    return same(a.departedCard, b.departedCard) && same(a.player, b.player) &&
+           same(a.abilityController, b.abilityController) && same(a.cmc, b.cmc) &&
            same(a.owner, b.owner) && same(a.amount, b.amount) && same(a.addedCounterType, b.addedCounterType) &&
            same(a.rollHighest, b.rollHighest) && same(a.scryBottom, b.scryBottom) &&
            same(a.rememberedAmount, b.rememberedAmount) && same(a.returnedFromExile, b.returnedFromExile) &&

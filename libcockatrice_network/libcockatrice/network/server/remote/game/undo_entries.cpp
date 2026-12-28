@@ -785,13 +785,36 @@ void forgetHistory(Server_Game *game)
     }
     // The captures kept for records of the forgotten history name zones that are gone. Records made after this
     // (the exile returns and state-based actions a concession or unconcede leaves) start from the table as it is now.
-    // So does an open question waiting while the history went: the resolve it will finish must not name zones or a
-    // player that are no longer there, and another player leaving while it waits does not belong to its undo.
-    auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
-    game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
+    // An open question waiting while the history went keeps its own start (the part of the resolve that already ran,
+    // and the turn history from before it), without the zones, cards and player entry that are gone now: a player
+    // leaving while it waits does not belong to its undo, and what the first part added is still an addition of it.
+    std::shared_ptr<const gamestate::GameStateSnapshot> fresh;
+    const auto ensureFresh = [&]() -> std::shared_ptr<const gamestate::GameStateSnapshot> {
+        if (!fresh) {
+            fresh =
+                std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+            game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
+        }
+        return fresh;
+    };
     QSet<const gamestate::GameStateSnapshot *> stale = state.temporaryBaselines;
     state.temporaryBaselines.clear();
     if (open) {
+        std::shared_ptr<const gamestate::GameStateSnapshot> base;
+        if (open->paused && open->paused->record.beforeCapture) {
+            base = open->paused->record.beforeCapture;
+        } else if (open->beforeCapture) {
+            base = open->beforeCapture;
+        } else if (state.promptBefore) {
+            base = state.promptBefore;
+        }
+        std::shared_ptr<const gamestate::GameStateSnapshot> question;
+        if (base) {
+            question = std::make_shared<const gamestate::GameStateSnapshot>(base->withoutGone(game));
+            game->snapshotRegistry().hold(question.get(), question->referencedCards());
+        } else {
+            question = ensureFresh();
+        }
         if (state.promptBefore) {
             stale.insert(state.promptBefore.get());
         }
@@ -801,24 +824,25 @@ void forgetHistory(Server_Game *game)
         if (open->paused && open->paused->record.beforeCapture) {
             stale.insert(open->paused->record.beforeCapture.get());
         }
-        open->beforeCapture = fresh;
+        stale.remove(question.get());
+        open->beforeCapture = question;
         if (open->paused) {
-            open->paused->record.beforeCapture = fresh;
-            open->paused->committedDelta.reset();
+            open->paused->record.beforeCapture = question;
         }
-        state.promptBefore = fresh;
+        state.promptBefore = question;
     } else if (state.promptBefore && stale.contains(state.promptBefore.get())) {
         stale.remove(state.promptBefore.get());
         state.temporaryBaselines.insert(state.promptBefore.get());
     }
     for (const gamestate::GameStateSnapshot *snapshot : std::as_const(stale)) {
-        if (snapshot != fresh.get()) {
+        if (snapshot != (fresh ? fresh.get() : nullptr)) {
             game->snapshotRegistry().release(snapshot);
         }
     }
     if (state.scopeDepth <= 0) {
         return;
     }
+    const auto now = ensureFresh();
     state.lastRecordId = -1;
     state.lastRecordBefore.reset();
     state.lastRecordCarriesPrefix = false;
@@ -826,9 +850,9 @@ void forgetHistory(Server_Game *game)
     state.tailBefore.reset();
     state.joinedRecord = false;
     state.joinedRecordId = -1;
-    state.temporaryBaselines.insert(fresh.get());
-    state.commandBefore = fresh;
-    state.recordBefore = fresh;
+    state.temporaryBaselines.insert(now.get());
+    state.commandBefore = now;
+    state.recordBefore = now;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

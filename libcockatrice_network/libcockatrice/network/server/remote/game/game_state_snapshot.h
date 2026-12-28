@@ -260,6 +260,9 @@ struct GameStateSnapshot
 
     /// A value copy of the whole game's cards, zones and players.
     [[nodiscard]] static GameStateSnapshot capture(const Server_Game *game);
+    /// A copy without the zones, cards and player entries that @p game no longer has (a player who left or conceded
+    /// while a resolve waited). Everything else, including the turn history, stays as captured.
+    [[nodiscard]] GameStateSnapshot withoutGone(const Server_Game *game) const;
     /// The cards this snapshot needs alive to be restored (hand them to SnapshotRegistry::hold).
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
     /// Every captured value equal to the other's (see game_state_same.h: a type with no comparison counts as

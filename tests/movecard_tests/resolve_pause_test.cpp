@@ -1119,6 +1119,83 @@ TEST_F(ResolvePauseTest, BystanderConcedesKeepsThePrompt)
     EXPECT_FALSE(game->hasResolveHistory());
 }
 
+/// A bystander leaving while the sacrifice question waits does not make the token the first part made part of the
+/// undo's start: sacrificing it and undoing leaves no Snake behind.
+TEST_F(ResolvePauseTest, BystanderLeavingAndTheMadeTokenIsSacrificed)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        pauseLevyWithWatchers();
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        int snakeId = -1;
+        for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (!card->getTokenScript().isEmpty()) {
+                snakeId = card->getId();
+            }
+        }
+        ASSERT_GE(snakeId, 0);
+        GameEventStorage ges;
+        ASSERT_EQ(answer(players[0], snakeId, ges), Response::RespOk);
+        EXPECT_EQ(snakesOn(players[0]), 0);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        EXPECT_EQ(snakesOn(players[0]), 0);
+        EXPECT_EQ(offers(players[0]), 0);
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// Undoing the resolve after a bystander left also takes back the draw from the turn history.
+TEST_F(ResolvePauseTest, BystanderLeavingAndTheDrawIsTakenBackFromTheTurnHistory)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        Server_Card *rock = put(players[0], "Test Rock", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Study", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, rock), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId()), 1);
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        int drawnId = -1;
+        for (const Server_Card *card : players[0]->getZones().value(ZoneNames::HAND)->getCards()) {
+            if (card->getName() != QLatin1String("Test Rock")) {
+                drawnId = card->getId();
+            }
+        }
+        ASSERT_GE(drawnId, 0);
+        GameEventStorage answerGes;
+        ASSERT_EQ(answer(players[0], drawnId, answerGes), Response::RespOk);
+        EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId()), 1);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 0);
+        EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Rock"});
+        EXPECT_TRUE(names(players[0], ZoneNames::HAND).isEmpty());
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Study"});
+        delete game;
+        game = nullptr;
+    }
+}
+
 TEST_F(ResolvePauseTest, TimeoutFlushesHeldTriggersOnce)
 {
     startGame();

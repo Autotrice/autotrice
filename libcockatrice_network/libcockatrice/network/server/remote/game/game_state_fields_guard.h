@@ -53,7 +53,7 @@ static_assert(HasAllCardRulesStateFields<CardRulesState>,
 template <class T>
 concept HasAllTriggerEventRecordFields = requires(const T &s) {
     [](const T &x) {
-        const auto &[departedCard, player, cmc, owner, amount, addedCounterType, scryBottom, rollHighest,
+        const auto &[departedCard, player, abilityController, cmc, owner, amount, addedCounterType, scryBottom, rollHighest,
                      rememberedAmount, returnedFromExile, opponentsAttacked, attackers, matchedAttackers, card, spell,
                      sourceSa, activator, cardController, defendingPlayer, defendingCardId, defendingIsPlaneswalker,
                      attackerController, damagedPlayer, damagedCard, damagedCardZoneChanges, cardLki, cardIsSource,
