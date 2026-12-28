@@ -42,6 +42,8 @@ LOCAL = re.compile(r"local tests by ([\w ./-]{1,40}?)(?::|$)")
 WAITING = "GitHub has to start its run again; if nothing happens, close and reopen the PR"
 RESTARTED = "GitHub started its run again"
 RESULTS = "full-suite.xml"
+REVERTS = re.compile(r"^This reverts commit ([0-9a-f]{40})\b", re.MULTILINE)  # the line `git revert` writes
+PURE_REVERT = "a pure revert of "
 
 PULLS = """query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
@@ -393,7 +395,42 @@ def needs_tests():
     last = next(iter(statuses(os.environ["HEAD_SHA"])), None)
     if is_live(last) or (last and last["state"] == "success" and LOCAL.match(last["description"] or "")):
         return False, last["description"]
+    reverted = pure_revert(os.environ["PR_NUMBER"], os.environ["HEAD_SHA"])
+    if reverted:
+        return False, f"{PURE_REVERT}{reverted[:10]}: develop is back to code that passed before it"
     return True, "no local run"
+
+
+def changed(base, head):
+    """The files that differ between two commits, with their old names, or None when GitHub can't list them all."""
+    files = api(f"compare/{base}...{head}?per_page=100").get("files", [])
+    if len(files) >= 300:
+        return None
+    return {name for f in files for name in (f["filename"], f.get("previous_filename")) if name}
+
+
+def pure_revert(number, head):
+    """The commit that the PR only reverts, or None.
+
+    A pure revert is one commit made by `git revert` that changes only the reverted commit's files, and leaves each of
+    them as it was before the reverted commit. The rest of the PR is develop, so its code passed or was reverted to.
+    """
+    commits = api(f"pulls/{number}/commits?per_page=100")
+    if len(commits) != 1 or commits[0]["sha"] != head or len(commits[0]["parents"]) != 1:
+        return None
+    match = REVERTS.search(commits[0]["commit"]["message"])
+    if not match:
+        return None
+    reverted = match[1]
+    before = api(f"commits/{reverted}")["parents"]
+    if len(before) != 1:
+        return None
+    change = changed(before[0]["sha"], reverted)
+    revert = changed(commits[0]["parents"][0]["sha"], head)
+    left = changed(before[0]["sha"], head)
+    if not change or revert is None or left is None or not revert <= change or left & change:
+        return None
+    return reverted
 
 
 def gate():
@@ -402,6 +439,10 @@ def gate():
     except (RuntimeError, KeyError, ValueError) as error:
         wanted, why = True, f"could not find out whether they are needed: {error}"
     print(f"::notice::{'Running' if wanted else 'Not running'} the tests: {why}")
+    if not wanted and why.startswith(PURE_REVERT):
+        # The result job is skipped, so nothing else sets the status the PR waits for.
+        run = f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+        set_status(os.environ["HEAD_SHA"], "success", why, f"{os.environ['GITHUB_SERVER_URL']}/{run}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"run={str(wanted).lower()}\n")
 

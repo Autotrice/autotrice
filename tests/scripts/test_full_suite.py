@@ -32,6 +32,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.pulls, self.statuses, self.runs, self.checks = {}, {}, [], []
+        self.pr_commits, self.commits, self.diffs = {}, {}, {}  # a PR's commits, commits by sha, files by "base...head"
         self.unknown_for = 0  # how many looks at the PRs it takes until GitHub knows whether they merge
         self.changes = []
         self.on_rerun = lambda: None  # what else happens on GitHub at that moment
@@ -68,8 +69,15 @@ class FakeGitHub:
             run["status"] = "completed" if verb == "cancel" else "queued"
             if verb == "rerun":
                 self.on_rerun()
+        elif tail.startswith("pulls/") and "/commits" in tail:
+            return json.dumps(self.pr_commits.get(int(tail.split("/")[1]), []))
         elif tail.startswith("pulls/"):
             return json.dumps(self.pulls[int(tail.split("/")[1])])
+        elif tail.startswith("commits/") and "/" not in tail.removeprefix("commits/"):
+            return json.dumps(self.commits[tail.split("/")[1]])
+        elif tail.startswith("compare/"):
+            files = self.diffs.get(tail.removeprefix("compare/").split("?")[0], [])
+            return json.dumps({"files": [{"filename": name} for name in files]})
         elif "/check-runs" in tail:
             return json.dumps({"check_runs": self.checks})
         elif "/statuses" in tail:
@@ -263,6 +271,53 @@ class GateTest(Base):
     def test_tests_run_when_github_does_not_answer(self):
         with mock.patch.object(fs, "gh", side_effect=RuntimeError("503")):
             self.assertEqual(self.gate(), "run=true\n")
+
+
+class RevertGateTest(Base):
+    REVERTED, BEFORE, BASE = "c" * 40, "p" * 40, "d" * 40
+
+    def revert(self, message=None, parents=1, files=("a.cpp", "b_test.cpp"), reverted_files=("a.cpp", "b_test.cpp"),
+               left=()):  # fmt: skip
+        self.hub.pull()
+        message = message or f'Revert "x"\n\nThis reverts commit {self.REVERTED}.'
+        self.hub.pr_commits[5] = [{"sha": SHA, "commit": {"message": message}, "parents": [{"sha": self.BASE}]}]
+        self.hub.commits[self.REVERTED] = {"parents": [{"sha": self.BEFORE}] * parents}
+        self.hub.diffs = {f"{self.BEFORE}...{self.REVERTED}": reverted_files, f"{self.BASE}...{SHA}": files,
+                          f"{self.BEFORE}...{SHA}": left}  # fmt: skip
+
+    def gate(self, *args, **kwargs):
+        env = {"GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+        with mock.patch.dict(os.environ, env):
+            return GateTest.gate(self, *args, **kwargs)
+
+    def test_a_pure_revert_passes_without_tests(self):
+        self.revert(left=("unrelated.cpp",))  # develop moved on elsewhere
+        self.assertEqual(self.gate(), "run=false\n")
+        self.assertEqual(self.hub.changes, [("status", "success", f"{fs.PURE_REVERT}cccccccccc: develop is back to "
+                                                                  "code that passed before it")])  # fmt: skip
+
+    def test_anything_else_is_tested(self):
+        cases = {
+            "not made by git revert": {"message": 'Revert "x"'},
+            "reverts a merge": {"parents": 2},
+            "changes another file": {"files": ("a.cpp", "c.cpp")},
+            "leaves a file changed": {"left": ("a.cpp",)},
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                self.hub.changes.clear()
+                self.revert(**case)
+                self.assertEqual(self.gate(), "run=true\n")
+                self.assertEqual(self.hub.changes, [])
+
+    def test_a_second_commit_is_tested(self):
+        self.revert()
+        self.hub.pr_commits[5].append({"sha": "e" * 40, "commit": {"message": ""}, "parents": [{"sha": SHA}]})
+        self.assertEqual(self.gate(), "run=true\n")
+
+    def test_main_is_tested(self):
+        self.revert()
+        self.assertEqual(self.gate(base="main"), "run=true\n")
 
 
 class ConcludeTest(Base):
