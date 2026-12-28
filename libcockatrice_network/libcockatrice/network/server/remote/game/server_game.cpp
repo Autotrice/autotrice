@@ -11825,7 +11825,6 @@ const QList<EndStepDuty> &Server_Game::getEndStepDuties() const
 
 const QList<EndOfTurnBuff> &Server_Game::getEotBuffs() const
 {
-    rebindEndOfTurnBuffs();             // a token made again by undo is the same object: follow its new place
     followBuffTargets(rules->eotBuffs); // S5-1: a card may have moved earlier in this command
     return rules->eotBuffs;
 }
@@ -12178,14 +12177,29 @@ void Server_Game::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
 
 void Server_Game::rebindEndOfTurnBuffs() const
 {
-    auto find = [this](quintptr serial) -> const Server_Card * {
-        return serial == 0 ? nullptr : serverrules::findCardBySerial(const_cast<Server_Game *>(this), serial);
+    if (rules->eotBuffs.isEmpty()) {
+        return;
+    }
+    // One pass over the live zones per recompute, not one scan per buff.
+    QHash<quintptr, const Server_Card *> onTable;
+    for (Server_AbstractPlayer *abstractPlayer : getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            onTable.insert(card->getSerial(), card);
+        }
+    }
+    const auto find = [&onTable](quintptr serial) -> const Server_Card * {
+        return serial == 0 ? nullptr : onTable.value(serial, nullptr);
     };
     for (EndOfTurnBuff &buff : rules->eotBuffs) {
         if (buff.targetSerial != 0 && buff.targetCardId >= 0) {
             const Server_Card *card = find(buff.targetSerial);
-            const Server_CardZone *zone = card ? card->getZone() : nullptr;
-            if (zone && zone->getPlayer() && zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+            if (card) {
+                const Server_CardZone *zone = card->getZone();
                 const int newPlayer = zone->getPlayer()->getPlayerId();
                 const int newCard = card->getId();
                 if (buff.targetPlayerId != newPlayer || buff.targetCardId != newCard) {
@@ -12200,8 +12214,8 @@ void Server_Game::rebindEndOfTurnBuffs() const
         }
         if (buff.mustBlockAttackerSerial != 0 && buff.mustBlockAttackerCardId >= 0) {
             const Server_Card *card = find(buff.mustBlockAttackerSerial);
-            const Server_CardZone *zone = card ? card->getZone() : nullptr;
-            if (zone && zone->getPlayer() && zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+            if (card) {
+                const Server_CardZone *zone = card->getZone();
                 const int newPlayer = zone->getPlayer()->getPlayerId();
                 const int newCard = card->getId();
                 if (buff.mustBlockAttackerPlayerId != newPlayer || buff.mustBlockAttackerCardId != newCard) {

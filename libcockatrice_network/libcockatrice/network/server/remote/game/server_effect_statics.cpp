@@ -107,6 +107,17 @@ void refreshSourceLki(Server_Game *game, const rules::CardScriptLibrary &library
 
 Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object)
 {
+    const auto inLiveZone = [game](const Server_Card *card) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        const Server_AbstractPlayer *player = zone ? zone->getPlayer() : nullptr;
+        return player && !player->getConceded() && player->getGame() == game;
+    };
+    if (object.recorded && !object.object.isNull()) {
+        auto *card = qobject_cast<Server_Card *>(object.object.data());
+        if (card && (object.serial == 0 || card->getSerial() == object.serial) && inLiveZone(card)) {
+            return card; // the common case: the recorded object is still in a live zone
+        }
+    }
     if (object.serial != 0) {
         if (Server_Card *bySerial = findCardBySerial(game, object.serial)) {
             return bySerial;
