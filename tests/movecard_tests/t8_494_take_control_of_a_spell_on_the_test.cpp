@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -77,9 +78,11 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        sentEvents.append(container);
     }
+    QList<GameEventContainer> sentEvents;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -236,20 +239,43 @@ protected:
         return nullptr;
     }
 
+    void recordArrowEvent(const GameEvent &event)
+    {
+        if (event.HasExtension(Event_CreateArrow::ext)) {
+            const ServerInfo_Arrow &info = event.GetExtension(Event_CreateArrow::ext).arrow_info();
+            shown[event.player_id()].insert(info.id(), info);
+        } else if (event.HasExtension(Event_DeleteArrow::ext)) {
+            shown[event.player_id()].remove(event.GetExtension(Event_DeleteArrow::ext).arrow_id());
+        }
+    }
+
+    void drainSentEvents()
+    {
+        for (auto *ui : uis) {
+            for (const GameEventContainer &container : ui->sentEvents) {
+                for (const GameEvent &event : container.event_list()) {
+                    recordArrowEvent(event);
+                }
+            }
+            ui->sentEvents.clear();
+        }
+    }
+
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
+        for (auto *ui : uis) {
+            ui->sentEvents.clear();
+        }
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        // A rewind resync (for example when an undo gives a card back its old id) sends the events and full state
+        // inside processGameCommand; otherwise they stay in ges until the caller sends them.
+        drainSentEvents();
         for (const auto *item : ges.getGameEventList()) {
-            const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_CreateArrow::ext)) {
-                const ServerInfo_Arrow &info = event.GetExtension(Event_CreateArrow::ext).arrow_info();
-                shown[event.player_id()].insert(info.id(), info);
-            } else if (event.HasExtension(Event_DeleteArrow::ext)) {
-                shown[event.player_id()].remove(event.GetExtension(Event_DeleteArrow::ext).arrow_id());
-            }
+            recordArrowEvent(item->getGameEvent());
         }
         ges.sendToGame(game);
+        drainSentEvents();
         return response;
     }
 
@@ -532,11 +558,13 @@ TEST_F(ControlSpellTest, UndoTakesTheSpellBackToItsControllerAndSlot)
     Server_Card *snatch = place(players[0], "Test Snatch", ZoneNames::HAND);
     ASSERT_TRUE(bear && bolt && snatch);
     ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int originalId = bolt->getId();
     ASSERT_EQ(arrowTo(players[1], bolt, players[2], bear), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
     ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]);
+    ASSERT_TRUE(bolt->getAnnotation().contains(QStringLiteral("Owner: B")));
 
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]) << "back on its controller's stack";
@@ -544,6 +572,8 @@ TEST_F(ControlSpellTest, UndoTakesTheSpellBackToItsControllerAndSlot)
     const QList<Server_Arrow *> arrows = arrowsFrom(players[1], bolt);
     ASSERT_EQ(arrows.size(), 1);
     EXPECT_EQ(arrows.first()->getTargetItem(), bear);
+    EXPECT_EQ(bolt->getId(), originalId) << "#4501: the spell gets back the id it had on its controller's stack";
+    EXPECT_FALSE(bolt->getAnnotation().contains(QStringLiteral("Owner:"))) << bolt->getAnnotation().toStdString();
 }
 
 TEST_F(ControlSpellTest, StealsWhatAnEarlierLinkTargeted)

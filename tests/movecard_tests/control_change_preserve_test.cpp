@@ -695,4 +695,21 @@ TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain
     EXPECT_EQ(steal->getZone(), zone(players[0], ZoneNames::STACK));
 }
 
+TEST_F(ControlChangePreserveTest, ManualTableToTableMoveBackGivesOldIdAndDropsOwnerNote)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    bear->setAnnotation(QStringLiteral("my note"));
+    const int originalId = bear->getId();
+    GameEventStorage there;
+    ASSERT_EQ(moveCmd(players[1], bear, players[0], ZoneNames::TABLE, 0, 0, there), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    ASSERT_EQ(bear->getAnnotation(), QStringLiteral("Owner: B\n\nmy note"));
+    GameEventStorage back;
+    ASSERT_EQ(moveCmd(players[0], bear, players[1], ZoneNames::TABLE, 0, 0, back), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getId(), originalId);
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("my note"));
+}
+
 } // namespace
