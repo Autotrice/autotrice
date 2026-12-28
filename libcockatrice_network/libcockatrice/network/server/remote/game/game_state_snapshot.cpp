@@ -964,12 +964,16 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
     }
     if (!(before.game == after.game)) {
         delta.game = before.game;
+        delta.gameAfter = after.game;
     }
     if (before.rules && after.rules) {
         const bool turnMoved = before.game.turnNumber != after.game.turnNumber ||
                                before.game.activePlayer != after.game.activePlayer ||
                                before.game.activePhase != after.game.activePhase;
         delta.rules = diffRules(*before.rules, *after.rules, turnMoved);
+        if (delta.rules) {
+            delta.rulesAfter = after.rules;
+        }
     }
     return delta;
 }
@@ -1146,6 +1150,7 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
     } else if (later.game) {
         out.game = later.game;
     }
+    out.gameAfter = later.game ? later.gameAfter : gameAfter;
     if (rules && later.rules) {
         out.rules = mergedRules(*rules, *later.rules);
     } else if (rules) {
@@ -1153,6 +1158,7 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
     } else if (later.rules) {
         out.rules = later.rules;
     }
+    out.rulesAfter = later.rules ? later.rulesAfter : rulesAfter;
     out.payerId = payerId >= 0 ? payerId : later.payerId;
     out.payerSerial = payerId >= 0 ? payerSerial : later.payerSerial;
     return out;
@@ -1169,6 +1175,65 @@ int counterTarget(const Server_Player *player, const CounterValue &before, int a
 {
     const qint64 count = qint64(baseCount) + before.count - afterCount;
     return int(qBound(qint64(counterLeast(player, before.id)), count, qint64(std::numeric_limits<int>::max())));
+}
+
+template <class T> T reconcileField(const T &before, const T &after, const T &base, const T &now)
+{
+    if (rsame(now, before)) {
+        return now;
+    }
+    if (rsame(now, after) && rsame(base, after)) {
+        return before;
+    }
+    if (!rsame(base, now)) {
+        return now; // changed by a hand-written step
+    }
+    if (!rsame(base, after)) {
+        return now; // changed after the record
+    }
+    return before;
+}
+
+/// Transient command queues: a step touching them is internal work, not a state the undo should keep.
+template <class T> T reconcileQueueField(const T &before, const T &after, const T &base, const T &now)
+{
+    if (rsame(now, before)) {
+        return now;
+    }
+    if (rsame(base, after)) {
+        return before;
+    }
+    return now;
+}
+
+GameScalars
+reconcileGame(const GameScalars &before, const GameScalars &after, const GameScalars &base, const GameScalars &now)
+{
+    GameScalars out = now;
+    out.activePlayer = reconcileField(before.activePlayer, after.activePlayer, base.activePlayer, now.activePlayer);
+    out.activePhase = reconcileField(before.activePhase, after.activePhase, base.activePhase, now.activePhase);
+    out.serverUntapTurn =
+        reconcileField(before.serverUntapTurn, after.serverUntapTurn, base.serverUntapTurn, now.serverUntapTurn);
+    out.serverUntapKeptTapped = reconcileField(before.serverUntapKeptTapped, after.serverUntapKeptTapped,
+                                               base.serverUntapKeptTapped, now.serverUntapKeptTapped);
+    out.turnNumber = reconcileField(before.turnNumber, after.turnNumber, base.turnNumber, now.turnNumber);
+    out.dayTime = reconcileField(before.dayTime, after.dayTime, base.dayTime, now.dayTime);
+    out.enduringStory =
+        reconcileField(before.enduringStory, after.enduringStory, base.enduringStory, now.enduringStory);
+    out.enduringStoryTracked = reconcileField(before.enduringStoryTracked, after.enduringStoryTracked,
+                                              base.enduringStoryTracked, now.enduringStoryTracked);
+    out.startingPlayerId =
+        reconcileField(before.startingPlayerId, after.startingPlayerId, base.startingPlayerId, now.startingPlayerId);
+    out.turnsTaken = reconcileField(before.turnsTaken, after.turnsTaken, base.turnsTaken, now.turnsTaken);
+    out.rolledFirstPlayer = reconcileField(before.rolledFirstPlayer, after.rolledFirstPlayer, base.rolledFirstPlayer,
+                                           now.rolledFirstPlayer);
+    out.turnOrderReversed = reconcileField(before.turnOrderReversed, after.turnOrderReversed, base.turnOrderReversed,
+                                           now.turnOrderReversed);
+    out.pendingTriggerEvents = reconcileQueueField(before.pendingTriggerEvents, after.pendingTriggerEvents,
+                                                   base.pendingTriggerEvents, now.pendingTriggerEvents);
+    out.staticOfferQueue =
+        reconcileQueueField(before.staticOfferQueue, after.staticOfferQueue, base.staticOfferQueue, now.staticOfferQueue);
+    return out;
 }
 
 QList<rules::ManaLot> lotsOnlyIn(const QList<rules::ManaLot> &from, const QList<rules::ManaLot> &subtract)
@@ -1426,10 +1491,21 @@ bool GameStateDelta::reconcile(Server_Game *game,
         }
     }
     if (this->game && !(*this->game == now.game)) {
-        remaining.game = this->game;
+        if (gameAfter) {
+            const GameScalars target = reconcileGame(*this->game, *gameAfter, base.game, now.game);
+            if (!(target == now.game)) {
+                remaining.game = target;
+            }
+        } else {
+            remaining.game = this->game;
+        }
     }
     if (rules) {
-        remaining.rules = now.rules ? remainingRuleGroups(*rules, now) : rules;
+        if (rulesAfter && now.rules) {
+            remaining.rules = reconcileRuleGroups(*rules, *rulesAfter, *base.rules, *now.rules);
+        } else {
+            remaining.rules = now.rules ? remainingRuleGroups(*rules, now) : rules;
+        }
     }
     if (remaining.isEmpty()) {
         return true;

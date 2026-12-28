@@ -41,7 +41,8 @@ concept HasAllCardRulesStateFields = requires(const T &s) {
                      renowned, enterHaste, tributePaid, tributeDeclined, saddledEpoch, saddlerEpoch, saddledMountIds,
                      crewedEpoch, pendingCrewCount, suspected, prepared, solved, plotted, harnessed, unlockedDoors,
                      zoneChanges, timestamp, stackStamp, defaultControllerId, exhausted, exhaustKey,
-                     exhaustSourceZoneChanges, offeredSourceZoneChanges, offeredChosenNumber, offeredSourceFacts,
+                     exhaustSourceZoneChanges, offeredSourceZoneChanges, offeredSourceOnBattlefield,
+                     offeredChosenNumber, offeredSourceFacts,
                      mayLookFaceDownPlayers] = x;
     }(s);
 };

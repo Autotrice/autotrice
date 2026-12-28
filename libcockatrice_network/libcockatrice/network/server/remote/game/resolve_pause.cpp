@@ -331,9 +331,8 @@ QString undoPausedResolve(Server_Game *game, GameEventStorage &ges)
         if (!reason.isEmpty()) {
             return reason;
         }
-        if (changed) {
-            game->markRewindResync();
-        }
+        // A paused undo closed a question the clients still show and may have moved cards by its steps: resync them.
+        game->markRewindResync();
     } else {
         game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch); // as popResolveRecord does
     }

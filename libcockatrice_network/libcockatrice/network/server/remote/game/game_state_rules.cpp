@@ -1,5 +1,8 @@
 #include "game_state_rules.h"
 
+#include "effect_duration.h"
+#include "server_card_effects.h"
+
 namespace gamestate
 {
 
@@ -230,6 +233,207 @@ std::shared_ptr<const RulesCapture> remainingRuleGroups(const RulesCapture &befo
         any = true;
     }
     return any ? std::shared_ptr<const RulesCapture>(remaining) : nullptr;
+}
+
+namespace
+{
+template <class T> T reconcileField(const T &before, const T &after, const T &base, const T &now)
+{
+    if (rsame(now, before)) {
+        return now;
+    }
+    if (rsame(now, after) && rsame(base, after)) {
+        return before;
+    }
+    if (!rsame(base, now)) {
+        return now; // a hand-written step changed it; its result is kept
+    }
+    if (!rsame(base, after)) {
+        return now; // it changed after the record; keep the later value
+    }
+    return before;
+}
+
+/// History is not edited by the hand-written steps (takeResolveRecord leaves it to reconcile when the record has a
+/// delta), so a field with no change since the record goes back even if a step touched the shared history pointer.
+template <class T> T reconcileHistoryField(const T &before, const T &after, const T &base, const T &now)
+{
+    if (rsame(now, before)) {
+        return now;
+    }
+    if (rsame(base, after)) {
+        return before;
+    }
+    return now;
+}
+
+template <class G, size_t... I>
+G pickGroup(const G &before, const G &after, const G &base, const G &now, std::index_sequence<I...>)
+{
+    return G(reconcileField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now))...);
+}
+
+template <class G, size_t... I>
+G pickHistoryGroup(const G &before, const G &after, const G &base, const G &now, std::index_sequence<I...>)
+{
+    return G(reconcileHistoryField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now))...);
+}
+
+int lastMomentId(const RulesCapture &rules)
+{
+    if (!rules.moments) {
+        return -1;
+    }
+    const auto &moments = std::get<0>(*rules.moments);
+    return moments.isEmpty() ? -1 : moments.last().id;
+}
+
+bool expiredSince(const serverrules::Duration &duration, const QList<PassedMoment> &moments, int from)
+{
+    using serverrules::DurationMoment;
+    return std::any_of(moments.cbegin(), moments.cend(), [&](const PassedMoment &at) {
+        return at.id >= from && !at.isDuty && !at.takenBack &&
+               serverrules::expiredAt(duration, {static_cast<DurationMoment::Kind>(at.kind), at.playerId, at.turn});
+    });
+}
+
+bool effectLapsedSince(EffectStatic &effect, const QList<PassedMoment> &moments, int from)
+{
+    using serverrules::DurationMoment;
+    bool turnEnds = false;
+    for (const PassedMoment &at : moments) {
+        if (at.id < from || at.isDuty || at.takenBack) {
+            continue;
+        }
+        const auto kind = static_cast<DurationMoment::Kind>(at.kind);
+        effect.armed = effect.armed || (effect.delayed && turnEnds && kind != DurationMoment::TurnEnd);
+        turnEnds = kind == DurationMoment::TurnEnd;
+        if ((!turnEnds || !effect.delayed || effect.armed) &&
+            serverrules::expiredAt(effect.duration, {kind, at.playerId, at.turn})) {
+            return true;
+        }
+    }
+    effect.armed = effect.armed || (effect.delayed && turnEnds);
+    return false;
+}
+
+bool dutyDueSince(const EndStepDuty &duty, const QList<PassedMoment> &moments, int afterLast)
+{
+    bool madeInEndStep = duty.madeInEndStep;
+    for (const PassedMoment &at : moments) {
+        if (at.id <= afterLast || at.takenBack) {
+            continue;
+        }
+        madeInEndStep = madeInEndStep && !at.again;
+        if (!at.isDuty) {
+            if (at.kind == serverrules::DurationMoment::TurnEnd) {
+                madeInEndStep = false;
+            }
+            continue;
+        }
+        const auto moment = static_cast<DutyMoment>(at.kind);
+        const bool endStep = !madeInEndStep && (moment == DutyMoment::EndStep || moment == DutyMoment::TurnEnded);
+        bool due = false;
+        switch (duty.when()) {
+            case EndStepDuty::When::EndStep:
+                due = endStep;
+                break;
+            case EndStepDuty::When::YourEndStep:
+                due = endStep && duty.creatorId == at.playerId;
+                break;
+            case EndStepDuty::When::EndOfCombat:
+                due = moment == DutyMoment::EndOfCombat;
+                break;
+            case EndStepDuty::When::YourUpkeep:
+                due = moment == DutyMoment::Upkeep && duty.creatorId == at.playerId;
+                break;
+            case EndStepDuty::When::Upkeep:
+                due = moment == DutyMoment::Upkeep;
+                break;
+            case EndStepDuty::When::Cleanup:
+                due = moment == DutyMoment::TurnEnded;
+                break;
+        }
+        if (due) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &before,
+                                                        const RulesCapture &after,
+                                                        const RulesCapture &base,
+                                                        const RulesCapture &now)
+{
+    auto out = std::make_shared<RulesCapture>();
+    bool any = false;
+    const int afterLast = lastMomentId(after);
+    const QList<PassedMoment> nowMoments = now.moments ? std::get<0>(*now.moments) : QList<PassedMoment>();
+#define RECONCILE_RULE_GROUP(g)                                                                                        \
+    if (before.g && after.g && base.g && now.g) {                                                                      \
+        const g##Group target =                                                                                        \
+            pickGroup(*before.g, *after.g, *base.g, *now.g, std::make_index_sequence<std::tuple_size_v<g##Group>>{});  \
+        if (!rsame(target, *now.g)) {                                                                                  \
+            out->g = target;                                                                                           \
+            any = true;                                                                                                \
+        }                                                                                                              \
+    }
+    RECONCILE_RULE_GROUP(stack)
+    if (before.prompts && after.prompts && base.prompts && now.prompts) {
+        promptsGroup target = pickGroup(*before.prompts, *after.prompts, *base.prompts, *now.prompts,
+                                        std::make_index_sequence<std::tuple_size_v<promptsGroup>>{});
+        // An answered question is gone: undoing its record must not put the old prompt (or the queue that would open
+        // it again) back on the game. What waits now (an undo while a paused resolve waits) is kept as it is.
+        std::get<0>(target) = std::get<0>(*now.prompts);
+        std::get<6>(target) = std::get<6>(*now.prompts);
+        if (!rsame(target, *now.prompts)) {
+            out->prompts = target;
+            any = true;
+        }
+    }
+    RECONCILE_RULE_GROUP(turn)
+    RECONCILE_RULE_GROUP(moments)
+    RECONCILE_RULE_GROUP(marks)
+    if (before.history && after.history && base.history && now.history) {
+        const historyGroup target =
+            pickHistoryGroup(*before.history, *after.history, *base.history, *now.history,
+                             std::make_index_sequence<std::tuple_size_v<historyGroup>>{});
+        if (!rsame(target, *now.history)) {
+            out->history = target;
+            any = true;
+        }
+    }
+    if (before.effects && after.effects && base.effects && now.effects) {
+        effectsGroup target = pickGroup(*before.effects, *after.effects, *base.effects, *now.effects,
+                                        std::make_index_sequence<std::tuple_size_v<effectsGroup>>{});
+        const QList<PassedMoment> effectiveMoments = out->moments ? std::get<0>(*out->moments) : nowMoments;
+        const int effectsFrom = after.moments ? std::get<1>(*after.moments) : 0;
+        const int controlFrom = after.moments ? std::get<2>(*after.moments) : 0;
+        auto &statics = std::get<0>(target);
+        statics.removeIf([&](const EffectStatic &effect) {
+            EffectStatic probe = effect;
+            return effectLapsedSince(probe, effectiveMoments, effectsFrom);
+        });
+        auto &buffs = std::get<3>(target);
+        buffs.removeIf(
+            [&](const EndOfTurnBuff &buff) { return expiredSince(buff.duration, effectiveMoments, effectsFrom); });
+        auto &controls = std::get<5>(target);
+        controls.removeIf([&](const ControlEffect &control) {
+            return expiredSince(control.duration, effectiveMoments, controlFrom);
+        });
+        auto &duties = std::get<7>(target);
+        duties.removeIf([&](const EndStepDuty &duty) { return dutyDueSince(duty, effectiveMoments, afterLast); });
+        auto &unearths = std::get<8>(target);
+        unearths.removeIf([&](const EndStepDuty &duty) { return dutyDueSince(duty, effectiveMoments, afterLast); });
+        if (!rsame(target, *now.effects)) {
+            out->effects = std::move(target);
+            any = true;
+        }
+    }
+#undef RECONCILE_RULE_GROUP
+    return any ? std::shared_ptr<const RulesCapture>(out) : nullptr;
 }
 
 std::shared_ptr<const RulesCapture> mergedRules(const RulesCapture &first, const RulesCapture &second)

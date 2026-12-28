@@ -7456,6 +7456,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
             }
         }
         ges.flushToGame(this);
+        undoentries::sealRecordCapture(this);
         beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
         const int leaving = activePhase;
         setActivePhase(phase);

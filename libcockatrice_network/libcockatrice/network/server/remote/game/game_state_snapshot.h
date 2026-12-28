@@ -237,6 +237,14 @@ void restoreRules(Server_Game *game, const RulesCapture &state);
 /// already matches @p now.
 [[nodiscard]] std::shared_ptr<const RulesCapture> remainingRuleGroups(const RulesCapture &before,
                                                                       const GameStateSnapshot &now);
+/// The rule fields to put back after steps ran: @p before holds the changed groups' before-values, @p after the
+/// whole rules state after the record, @p base the rules before the steps ran and @p now the rules after them. Fields
+/// the steps changed, or that changed after the record, are kept as @p now has them; buffs, effects and duties that
+/// lapsed or came due after the record are left out. Null when nothing is left to put back.
+[[nodiscard]] std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &before,
+                                                                      const RulesCapture &after,
+                                                                      const RulesCapture &base,
+                                                                      const RulesCapture &now);
 /// The groups of @p first, plus those of @p second that @p first lacks, for two reverse deltas applied one after the
 /// other (the first keeps its before-values).
 [[nodiscard]] std::shared_ptr<const RulesCapture> mergedRules(const RulesCapture &first, const RulesCapture &second);
@@ -271,7 +279,10 @@ struct GameStateDelta
     QHash<const Server_Card *, ZoneKey> places;      ///< where the attached cards and arrow ends named above were
     QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
     std::optional<GameScalars> game;                 ///< the before-values when they changed
-    std::shared_ptr<const RulesCapture> rules;       ///< only the rule groups that changed (null: none did)
+    std::optional<GameScalars> gameAfter;      ///< the after-values when game changed (reconcile keeps later changes)
+    std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
+    std::shared_ptr<const RulesCapture>
+        rulesAfter;       ///< the full rule state after the change (reconcile keeps later changes)
     int payerId = -1;     ///< undoentries::keepEntry: the player whose payment this takes back
     int payerSerial = -1; ///< and the number of that mana action (ManaRecord::serial)
 

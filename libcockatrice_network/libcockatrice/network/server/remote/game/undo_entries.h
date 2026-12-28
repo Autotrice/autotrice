@@ -94,6 +94,8 @@ struct State
     std::shared_ptr<const gamestate::GameStateSnapshot> promptBefore;
     std::shared_ptr<const gamestate::GameStateSnapshot> lastRecordBefore;
     int lastRecordId = -1;
+    int primaryRecordId = -1;
+    std::shared_ptr<const gamestate::GameStateSnapshot> primaryRecordBefore;
     QSet<const gamestate::GameStateSnapshot *> temporaryBaselines;
     bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
     bool keepsEntry = false; ///< see keepEntry, as the two below
@@ -193,6 +195,10 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record);
 /// Called when the outer Scope finishes: extends the delta of the command's last record to the final state, merges a
 /// joined command's changes into the record it joined, and releases the captures held for the command.
 void finishRecordCapture(Server_Game *game);
+/// Finalizes the delta of the record pushed last in the open command at the current state before the server's
+/// automatic step advance, so a phase change after the record is not taken back with it. No-op outside a command
+/// or without a record.
+void sealRecordCapture(Server_Game *game);
 /// Puts back what @p record's delta changed and its hand-written steps did not; empty on success, else the reason.
 /// @p beforeSteps is the game right before the steps ran (see GameStateDelta::reconcile).
 QString reconcileRecord(Server_Game *game,
