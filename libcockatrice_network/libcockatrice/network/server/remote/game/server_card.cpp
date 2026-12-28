@@ -135,6 +135,32 @@ void Server_Card::resetState(bool keepAnnotations)
     rules.resetPermanent(keepAnnotations);
 }
 
+void Server_Card::setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges)
+{
+    offeredAbility = index;
+    offeredTriggerSource = source;
+    if (!keepZoneChanges) {
+        rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceOnBattlefield =
+            source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
+    }
+    offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
+}
+
+void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges)
+{
+    offeredTrigger = index;
+    offeredTriggerSource = source;
+    if (!keepZoneChanges) {
+        rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceOnBattlefield =
+            source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
+    }
+    offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
+}
+
 void CardRulesState::resetPermanent(bool keepAnnotations)
 {
     if (!keepAnnotations) {
@@ -213,6 +239,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
     offeredSourceFacts.reset();
+    offeredSourceOnBattlefield = false;
     timestamp = 0;
     defaultControllerId = -1;
 }
@@ -410,8 +437,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         exhaustKey.clear();
     }
     if (fromZone == ZoneNames::STACK && !toStack) {
-        combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
-        offeredSourceFacts.reset();  // LKI belongs to the stack entry
+        combatBlockSnapshot.reset();        // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
+        offeredSourceFacts.reset();         // LKI belongs to the stack entry
+        offeredSourceOnBattlefield = false; // and so does whether the source was a permanent when it was made
     }
 }
 

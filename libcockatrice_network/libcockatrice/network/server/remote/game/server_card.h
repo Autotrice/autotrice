@@ -865,6 +865,9 @@ struct CardRulesState
     /// so a history lookup keyed by the source object still finds it after the source has left; -1 when unknown (a
     /// grouped offer moved on to another member). Z: cleared with the token; R: no (server-only); U: yes (restore()).
     int offeredSourceZoneChanges = -1;
+    /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
+    /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
+    bool offeredSourceOnBattlefield = false;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
@@ -1227,6 +1230,10 @@ public:
     void setOfferedSourceZoneChanges(int n)
     {
         rules.offeredSourceZoneChanges = n;
+    }
+    bool isOfferedSourceOnBattlefield() const
+    {
+        return rules.offeredSourceOnBattlefield;
     }
     const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
     {
@@ -2695,16 +2702,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredAbility = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false);
     int getOfferedTrigger() const
     {
         return offeredTrigger;
@@ -2947,16 +2945,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredTrigger = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false);
     const QString &getActiveFace() const
     {
         return rules.activeFace;
