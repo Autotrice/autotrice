@@ -760,6 +760,19 @@ public:
         // source has ceased to exist or is a new object. Only one that carries triggers alone (a boon): nothing in it
         // reads the departed card again, so it is held like a detached source's.
         EffectStatic departed;
+        const bool triggersOnly = !spec.triggers.isEmpty() && spec.statics.isEmpty() && spec.replacements.isEmpty() &&
+                                  spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0;
+        // The card a departed source has become goes its own way: exiled, back in play or shuffled away, or gone with
+        // its owner. An effect that can do without it doesn't hold it. Another one keeps a snapshot below, which ends
+        // with its owner's game, so a source of another player stays by hand.
+        const bool sourceLeft = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                                !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger()) &&
+                                (sourceGone || ctx.spell->getOfferedEvent().cardIsSource);
+        if (sourceLeft && source &&
+            (spec.imprintOnHost || triggersOnly || !source->getZone() ||
+             source->getZone()->getPlayer() != ctx.caster)) {
+            source = nullptr;
+        }
         // `ImprintOnHost$` (a play-until-you-exile-another permission): the host's own ability still makes its Effect
         // when the host is a token copy that ceased to exist before the ability resolved. The ability on the stack
         // names the host, so its printed face is read by name.
@@ -774,9 +787,7 @@ public:
             source = nullptr;
         }
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
-            (sourceGone || ctx.spell->getOfferedEvent().cardIsSource) && !spec.triggers.isEmpty() &&
-            spec.statics.isEmpty() && spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() &&
-            !spec.tiedToSource() && spec.atEot == 0) {
+            (sourceGone || ctx.spell->getOfferedEvent().cardIsSource) && triggersOnly) {
             departed.detachedSource = true;
             departed.sourceName = ctx.spell->getName();
             departed.sourceProviderId = ctx.spell->getProviderId();
@@ -944,10 +955,15 @@ public:
         if (source && source->getDestroyOnZoneChange() && entry.hostZoneChanges < 0) {
             spellCopy = serverrules::snapshotSpellCopy(source);
         }
+        // A departed source is read from a snapshot from the start: whatever the card becomes next is another object.
+        const bool keepsNoCard = sourceLeft && source && !spec.watchesEffectSource;
+        if (keepsNoCard) {
+            spellCopy = serverrules::snapshotSpellCopy(source);
+        }
         if (spellCopy) {
             entry.spellCopy = spellCopy;
-            entry.sourceCard = source;
-            entry.sourceObject = const_cast<Server_Card *>(source);
+            entry.sourceCard = keepsNoCard ? spellCopy.get() : source;
+            entry.sourceObject = keepsNoCard ? spellCopy.get() : const_cast<Server_Card *>(source);
             entry.sourceRecorded = true;
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read

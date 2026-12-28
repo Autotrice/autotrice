@@ -160,18 +160,17 @@ bool effectsupport::bindDelayedTriggerSource(const EffectPlanContext &ctx,
         if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
             entry.sourceZoneChanges = source->getZoneChanges(); // tells a source that left and came back
         }
-        if (holdsLine(serverrules::printedFaceOf(*ctx.library, source))) {
+        const bool departed = source != ctx.spell && source != ctx.sourcePermanent;
+        if (!departed || source->getName() != ctx.spell->getName()) {
             describe(source);
-            return true;
-        }
-        if (source == ctx.spell || source == ctx.sourcePermanent) {
-            return false;
+            return holdsLine(serverrules::printedFaceOf(*ctx.library, source));
         }
     } else {
         entry.sourcePlayerId = ctx.caster->getPlayerId();
         entry.sourceCardId = -1;
     }
-    // The ability on the stack names its source and the face that was up, which a card that left no longer shows.
+    // The ability on the stack names its source and the face that was up. A card that left no longer shows that face, and
+    // may come back as a copy of something else, so the entry keeps the face.
     describe(ctx.spell);
     const rules::CardFace *face = serverrules::detachedFaceOf(*ctx.library, entry);
     if (!holdsLine(face)) {

@@ -125,6 +125,10 @@ const char *kScripts[][2] = {
                "SVar:TrigEffect:DB$ Effect | Triggers$ TrigUpkeep | Duration$ Permanent\n"
                "SVar:TrigUpkeep:Mode$ Phase | Phase$ Upkeep | Execute$ TrigHeal | TriggerDescription$ Gain 2 life.\n"
                "SVar:TrigHeal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"banner", "Name:Test Banner\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+               "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigEffect\n"
+               "SVar:TrigEffect:DB$ Effect | StaticAbilities$ Rally | Duration$ Permanent\n"
+               "SVar:Rally:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Description$ +1/+0.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -133,7 +137,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Trainer", "Test Trainer", "Test Mover", "Test Mover", "Test Zack", "Test Zack",
                              "Test Offer", "Test Offer", "Test Bear", "Test Bear", "Test Bear", "Test Bear",
-                             "Test Herald", "Test Phoenix", "Test Martyr", "Test Oracle"}) {
+                             "Test Herald", "Test Phoenix", "Test Martyr", "Test Oracle", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -352,6 +356,35 @@ protected:
         GameEventStorage ges;
         return players[0]->createTokenCard(zone(players[0], ZoneNames::TABLE), {name, QString()}, 0, 0, QString(), true,
                                            ges);
+    }
+
+    static Response::ResponseCode moveAcross(Server_Card *card, Server_CardZone *target)
+    {
+        auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        return holder->moveCard(ges, card->getZone(), {&move}, target, 0, 0);
+    }
+
+    /// What the attack trigger of @p name made still does its work.
+    void expectStillWorks(const QString &name, const Server_Card *bear)
+    {
+        if (name == QLatin1String("Test Banner")) {
+            EXPECT_EQ(bear->getPT(), QStringLiteral("3/2"));
+            return;
+        }
+        if (name == QLatin1String("Test Oracle")) {
+            game->setActivePlayer(players[0]->getPlayerId());
+            game->setActivePhase(1);
+        } else {
+            game->setActivePhase(10);
+        }
+        const QList<Server_Card *> waiting = offers(players[0]);
+        ASSERT_EQ(waiting.size(), 1);
+        const int before = lifeOf(players[0]);
+        ASSERT_EQ(resolve(players[0], waiting.first()), Response::RespOk);
+        EXPECT_EQ(lifeOf(players[0]), before + 2);
     }
 
     /// The end step comes: resolves the one delayed trigger it sets off.
@@ -612,6 +645,54 @@ TEST_F(ObjectGoneResolutionTest, ASourceThatLeftStillMakesItsEffect)
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
         EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    }
+}
+
+// The card its source has become goes its own way: what the ability made doesn't end or change with it.
+TEST_F(ObjectGoneResolutionTest, WhatADepartedSourceMadeLastsWhenItsCardMovesAgain)
+{
+    for (const char *name : {"Test Herald", "Test Oracle", "Test Banner"}) {
+        for (const char *to : {ZoneNames::EXILE, ZoneNames::TABLE, ZoneNames::DECK, ZoneNames::HAND}) {
+            SCOPED_TRACE(std::string(name) + " to " + to);
+            startAgain();
+            Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+            Server_Card *source = put(players[0], QString::fromLatin1(name));
+            ASSERT_NE(bear, nullptr);
+            ASSERT_NE(source, nullptr);
+            Server_Card *ability = attackTrigger(source);
+            ASSERT_NE(ability, nullptr);
+            ASSERT_EQ(moveTo(source, ZoneNames::GRAVE), Response::RespOk);
+            ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+            ASSERT_EQ(moveTo(source, to), Response::RespOk);
+            if (QByteArray(to) == ZoneNames::TABLE) {
+                source->setCopyOf(QStringLiteral("Test Bear")); // it came back as a copy of something else
+            }
+            GameEventStorage ges;
+            game->recomputeStatics(ges);
+            ASSERT_EQ(game->getEffectStatics().size(), 1);
+            expectStillWorks(QString::fromLatin1(name), bear);
+        }
+    }
+}
+
+// CR 800.4a: the effect is its controller's, so it goes on when the owner of the source leaves the game.
+TEST_F(ObjectGoneResolutionTest, WhatADepartedSourceMadeLastsWhenItsOwnerLeaves)
+{
+    for (const char *name : {"Test Herald", "Test Oracle"}) {
+        SCOPED_TRACE(name);
+        startAgain();
+        Server_Card *source = put(players[1], QString::fromLatin1(name));
+        ASSERT_NE(source, nullptr);
+        ASSERT_EQ(moveAcross(source, zone(players[0], ZoneNames::TABLE)), Response::RespOk);
+        Server_Card *ability = attackTrigger(source);
+        ASSERT_NE(ability, nullptr);
+        ASSERT_EQ(moveAcross(source, zone(players[1], ZoneNames::GRAVE)), Response::RespOk);
+        ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+        players[1]->setConceded(true);
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        ASSERT_EQ(game->getEffectStatics().size(), 1);
+        expectStillWorks(QString::fromLatin1(name), nullptr);
     }
 }
 
