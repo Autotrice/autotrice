@@ -16,8 +16,13 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
@@ -116,6 +121,8 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"peak", "Name:Test Peak\nTypes:Land\n"
+             "A:AB$ Mana | Cost$ T | Produced$ R | SpellDescription$ Add {R}.\n"},
     COST_WATCHER("mana", "Test Mana", "2", ""),
     COST_WATCHER("sac", "Test Sac", "Sac<1/Creature/creature>", ""),
     COST_WATCHER("disc", "Test Disc", "Discard<1/Card>", ""),
@@ -198,6 +205,9 @@ std::string makeDeck()
           "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",
           "Test Xrmana",  "Test Times",   "Test Evx",    "Test Xtoll"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Peak", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
@@ -371,6 +381,15 @@ protected:
         const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return code;
+    }
+
+    Response::ResponseCode tapForMana(Server_Player *player, Server_Card *land, int ability = 0)
+    {
+        GameCommand tap;
+        auto *tapMana = tap.MutableExtension(Command_TapForMana::ext);
+        tapMana->set_card_id(land->getId());
+        tapMana->set_ability_index(ability);
+        return send(player, tap);
     }
 
     Response::ResponseCode drawCmd(Server_Player *player, int number)
@@ -1290,6 +1309,140 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
+// #4238: a paid X (variable generic mana) with an empty pool and an untapped land asks the payer, who taps the land
+// and pays. Nothing is declined from the empty pool alone.
+TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAndUntappedLandIsAskedAndCanPay)
+{
+    startGame();
+    Server_Card *forest = place(players[0], QStringLiteral("Forest"), ZoneNames::TABLE);
+    ASSERT_NE(forest, nullptr);
+    watcher(QStringLiteral("Test Xmana"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "an untapped land can pay, so the payer is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the pool is still short: asked to tap mana first";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    ASSERT_EQ(tapForMana(players[0], forest), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay again, with one mana floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "now X is picked";
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, 1);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('G')), 0);
+    EXPECT_EQ(lifeOf(players[0]), life + 1 + 2) << "paid X = 1: the chain runs with that X";
+}
+
+// #4238: tapping the source while the first unless prompt is open also pays without a retry question.
+TEST_F(TriggerCostTest, PaidXManaWithEmptyPoolTappedWhileAskedPaysInOneQuestion)
+{
+    startGame();
+    Server_Card *forest = place(players[0], QStringLiteral("Forest"), ZoneNames::TABLE);
+    ASSERT_NE(forest, nullptr);
+    watcher(QStringLiteral("Test Xmana"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(tapForMana(players[0], forest), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay, the land already tapped
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, 1);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('G')), 0);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
+// #4238: `Cost$ X R` (manaX) with an empty pool and untapped lands asks the payer and lets them tap and pay.
+TEST_F(TriggerCostTest, PaidXManaBesideColourWithEmptyPoolAndUntappedLandsIsAskedAndCanPay)
+{
+    startGame();
+    Server_Card *first = place(players[0], QStringLiteral("Test Peak"), ZoneNames::TABLE);
+    Server_Card *second = place(players[0], QStringLiteral("Test Peak"), ZoneNames::TABLE);
+    ASSERT_TRUE(first && second);
+    watcher(QStringLiteral("Test Xrmana"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "untapped lands can pay, so the payer is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    ASSERT_EQ(tapForMana(players[0], first), Response::RespOk);
+    ASSERT_EQ(tapForMana(players[0], second), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay again, two red mana floating
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, 1);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(first->getTapped());
+    EXPECT_TRUE(second->getTapped());
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('R')), 0);
+    EXPECT_EQ(lifeOf(players[0]), life + 1 + 2) << "paid X = 1 and R";
+}
+
+// #4238: a paid-X-with-colour cost and a repeated mana cost with no possible source still decline unasked.
+TEST_F(TriggerCostTest, PaidXCostsWithEmptyPoolAndNoSourceAskNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xrmana"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing can pay: declined without asking";
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #4238: `Mana<1 R\NumTimes>` (manaTimes) with an empty pool and untapped lands asks the payer, who taps and pays.
+TEST_F(TriggerCostTest, PaidXManaRepeatWithEmptyPoolAndUntappedLandsIsAskedAndCanPay)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Times"));
+    ASSERT_NE(source, nullptr);
+    Server_Card *forest = place(players[0], QStringLiteral("Forest"), ZoneNames::TABLE);
+    Server_Card *peak = place(players[0], QStringLiteral("Test Peak"), ZoneNames::TABLE);
+    ASSERT_TRUE(forest && peak);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "untapped lands can pay, so the payer is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    ASSERT_EQ(tapForMana(players[0], forest), Response::RespOk);
+    ASSERT_EQ(tapForMana(players[0], peak), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay again, G and R floating
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, 1);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_TRUE(peak->getTapped());
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('G')), 0);
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('R')), 0);
+    const int plus = source->counterIdForType(QStringLiteral("+1/+1"));
+    EXPECT_EQ(source->getCounter(plus), 0) << "the counters wait for the reflexive trigger";
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(source->getCounter(plus), 1) << "paid one repeat";
+}
+
 // #4238/#4466: another payer whose pool is short but who has untapped lands is asked, like the plain mana-only cost.
 TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndUntappedLandIsAsked)
 {
@@ -1566,6 +1719,124 @@ TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
     }
     EXPECT_TRUE(reasonsOf("Test Mdd").contains(QStringLiteral("trigger-cost:Discard<1/Card> Discard<1/Card>")))
         << reasonsOf("Test Mdd").join(",").toStdString();
+}
+
+// #4238: guard test. No unless-cost route may judge payability from the floating pool alone and then decline without
+// asking: a short pool can still be paid by tapping sources. Only the shared unlessManaUnpayable (pool short AND no
+// source the payer controls could pay) may use unlessManaShort; the routes ask unlessPayerMightPayMana instead.
+TEST(UnlessCostGuardTest, NoRouteCallsUnlessManaShortToDeclineWithoutAsking)
+{
+    const QString relative =
+        QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/server_card_effects.cpp");
+    QString root;
+    QDir dir = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir();
+    for (int up = 0; up < 8; ++up) {
+        if (QFile::exists(dir.filePath(relative))) {
+            root = dir.absolutePath();
+            break;
+        }
+        if (!dir.cdUp()) {
+            break;
+        }
+    }
+    if (root.isEmpty()) {
+        dir = QDir::current();
+        for (int up = 0; up < 8 && root.isEmpty(); ++up) {
+            if (QFile::exists(dir.filePath(relative))) {
+                root = dir.absolutePath();
+                break;
+            }
+            if (!dir.cdUp()) {
+                break;
+            }
+        }
+    }
+    ASSERT_FALSE(root.isEmpty()) << "could not find the source tree from " << __FILE__;
+    const QString gameDir =
+        QDir(root).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    QFile file(QDir(root).filePath(relative));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
+    const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+    int unpayableStart = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (lines[i].contains(QLatin1String("bool unlessManaUnpayable("))) {
+            unpayableStart = i;
+            break;
+        }
+    }
+    ASSERT_GE(unpayableStart, 0) << "the shared unlessManaUnpayable helper must stay";
+    int unpayableEnd = -1;
+    int depth = 0;
+    bool opened = false;
+    for (int i = unpayableStart; i < lines.size(); ++i) {
+        for (const QChar c : lines[i]) {
+            if (c == QLatin1Char('{')) {
+                ++depth;
+                opened = true;
+            } else if (c == QLatin1Char('}')) {
+                --depth;
+            }
+        }
+        if (opened && depth == 0) {
+            unpayableEnd = i;
+            break;
+        }
+    }
+    ASSERT_GT(unpayableEnd, unpayableStart);
+    const QString unpayableBody = lines.mid(unpayableStart, unpayableEnd - unpayableStart + 1).join(QLatin1Char('\n'));
+    EXPECT_TRUE(unpayableBody.contains(QLatin1String("unlessManaShort(")));
+    EXPECT_TRUE(unpayableBody.contains(QLatin1String("unlessPayerMightPayMana(")))
+        << "the shared decline helper must ask whether the payer controls a possible mana source";
+
+    QStringList bad;
+    bool routeUsesSharedHelper = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString trimmed = lines[i].trimmed();
+        if (trimmed.startsWith(QLatin1String("//")) || trimmed.startsWith(QLatin1String("*"))) {
+            continue;
+        }
+        if (lines[i].contains(QLatin1String("unlessManaUnpayable(")) && i < unpayableStart - 1) {
+            routeUsesSharedHelper = true;
+        }
+        if (lines[i].contains(QLatin1String("unlessManaUnpayable(")) && i > unpayableEnd) {
+            routeUsesSharedHelper = true;
+        }
+        if (!lines[i].contains(QLatin1String("unlessManaShort("))) {
+            continue;
+        }
+        if (trimmed.startsWith(QLatin1String("bool unlessManaShort(")) ||
+            lines[i].contains(QLatin1String("return !unlessManaCovers("))) {
+            continue; // the definition / inverse helper itself
+        }
+        if (i >= unpayableStart && i <= unpayableEnd) {
+            continue; // the one shared decline check, which also calls unlessPayerMightPayMana
+        }
+        bad << QStringLiteral("server_card_effects.cpp:%1: %2").arg(i + 1).arg(trimmed);
+    }
+    EXPECT_TRUE(routeUsesSharedHelper) << "unless-cost routes must use the shared unlessManaUnpayable / payer check";
+    EXPECT_TRUE(bad.isEmpty()) << "unless-cost routes calling unlessManaShort directly can decline without asking a "
+                                  "payer whose untapped sources could pay (use unlessManaUnpayable / "
+                                  "unlessPayerMightPayMana instead):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+
+    // No other game source may call unlessManaShort either.
+    QDirIterator it(gameDir, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files,
+                    QDirIterator::Subdirectories);
+    QStringList other;
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (QFileInfo(path).fileName() == QLatin1String("server_card_effects.cpp")) {
+            continue;
+        }
+        QFile otherFile(path);
+        if (!otherFile.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        if (QString::fromUtf8(otherFile.readAll()).contains(QLatin1String("unlessManaShort("))) {
+            other << path;
+        }
+    }
+    EXPECT_TRUE(other.isEmpty()) << other.join(QLatin1Char('\n')).toStdString();
 }
 
 } // namespace

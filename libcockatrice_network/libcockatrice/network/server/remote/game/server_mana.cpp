@@ -1889,7 +1889,13 @@ void noteRiderNotRun(const Server_Game *game,
 
 void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
 {
-    for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
+    if (checked.record.payers.isEmpty()) {
+        ManaRecord::Payer own;
+        own.playerId = player->getPlayerId();
+        checked.record.payers.append(own);
+    }
+    ManaRecord::Payer &own = checked.record.payers.first();
+    for (auto it = own.counterDeltas.cbegin(); it != own.counterDeltas.cend(); ++it) {
         if (it.value() >= 0) {
             continue;
         }
@@ -1900,9 +1906,9 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
             int combat = 0;
             const int spent = player->takePersistentMana(type, -it.value(), before, &combat);
             if (spent > 0) {
-                checked.record.persistentSpent.at(type) += spent;
-                checked.record.combatSpent.at(type) += combat;
-                checked.record.persistentEpoch = game->getTurnEpoch();
+                own.persistentSpent.at(type) += spent;
+                own.combatSpent.at(type) += combat;
+                own.persistentEpoch = game->getTurnEpoch();
             }
         }
     }
@@ -2242,8 +2248,16 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         }
     }
 
-    for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
-        addToCounter(player, it.key(), it.value(), ges);
+    for (const ManaRecord::Payer &entry : checked.record.payers) {
+        Server_Player *payer = entry.playerId < 0 || entry.playerId == player->getPlayerId()
+                                   ? player
+                                   : qobject_cast<Server_Player *>(game->getPlayers().value(entry.playerId, nullptr));
+        if (!payer) {
+            continue;
+        }
+        for (auto it = entry.counterDeltas.cbegin(); it != entry.counterDeltas.cend(); ++it) {
+            addToCounter(payer, it.key(), it.value(), ges);
+        }
     }
     for (const rules::ManaLot &lot : checked.record.lotsAdded) {
         player->restrictedMana().add(lot);
@@ -3177,6 +3191,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     const int sacrificedId = victim ? victim->getId() : -1;
 
     ManaRecord record;
+    {
+        ManaRecord::Payer own;
+        own.playerId = player->getPlayerId();
+        record.payers.append(own);
+    }
     record.cardId = card->getId();
     record.cardName = card->getName();
     // a player who can't lose life pays none (refused above) and takes the damage without losing any
@@ -3248,7 +3267,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.altExiled.append(moved);
     }
     if (extra.energy > 0) {
-        record.counterDeltas[energyCounterId(player)] -= extra.energy;
+        record.payers.first().counterDeltas[energyCounterId(player)] -= extra.energy;
     }
     if (extra.loyaltyCost) {
         record.loyaltyRecorded = true;
@@ -3341,7 +3360,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             if (id < 0) {
                 return refused(QStringLiteral("this player has no %1 mana counter").arg(rules::ManaPool::letter(i)));
             }
-            record.counterDeltas[id] -= spent;
+            record.payers.first().counterDeltas[id] -= spent;
         }
     }
     for (const QChar letter : produced) {
@@ -3349,7 +3368,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (id < 0) {
             return refused(QStringLiteral("this player has no %1 mana counter").arg(letter));
         }
-        record.counterDeltas[id] += 1;
+        record.payers.first().counterDeltas[id] += 1;
     }
     {
         // CS8: where this mana came from, copied now: the permanent may be sacrificed (a Treasure) or change later. A
@@ -3477,7 +3496,12 @@ ManaTapResult ManaTapper::checkConvoke(Server_Card *card, QChar letter, const QS
     r.produced = QString(letter);
     r.record.cardId = card->getId();
     r.record.cardName = card->getName();
-    r.record.counterDeltas[id] += 1;
+    {
+        ManaRecord::Payer own;
+        own.playerId = player->getPlayerId();
+        own.counterDeltas[id] += 1;
+        r.record.payers.append(own);
+    }
     return r;
 }
 
@@ -3888,6 +3912,12 @@ QString ManaTapper::undo(Server_Game *game,
     QList<Server_Card *> toUntap;
     QList<Server_Card *> toTap;
     QList<QPair<Server_Player *, Server_Card *>> toTapForeign;
+    const auto payerOf = [&](const ManaRecord::Payer &entry) -> Server_Player * {
+        if (entry.playerId < 0 || entry.playerId == player->getPlayerId()) {
+            return player;
+        }
+        return qobject_cast<Server_Player *>(game->getPlayers().value(entry.playerId, nullptr));
+    };
     if (record.kind == ManaRecord::TapForMana) {
         if (record.sacrificed) {
             // The permanent was sacrificed: undo brings it back from the graveyard as the resolver's undo does.
@@ -4070,9 +4100,15 @@ QString ManaTapper::undo(Server_Game *game,
         }
     } else {
         // PoolEmptied: check that every drained mana counter still exists before restoring anything.
-        for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
-            if (!player->getCounters().contains(it.key())) {
-                return QStringLiteral("a mana counter is no longer there");
+        for (const ManaRecord::Payer &entry : record.payers) {
+            Server_Player *payer = payerOf(entry);
+            if (!payer) {
+                return QStringLiteral("a player who paid is no longer in the game");
+            }
+            for (auto it = entry.counterDeltas.cbegin(); it != entry.counterDeltas.cend(); ++it) {
+                if (!payer->getCounters().contains(it.key())) {
+                    return QStringLiteral("a mana counter is no longer there");
+                }
             }
         }
     }
@@ -4102,10 +4138,19 @@ QString ManaTapper::undo(Server_Game *game,
         }
         toTapForeign.append({controller, card});
     }
-    for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
-        const Server_Counter *counter = player->getCounters().value(it.key(), nullptr);
-        if (!counter || counter->getCount() < it.value()) {
-            return QStringLiteral("the mana is no longer in the pool");
+    for (const ManaRecord::Payer &entry : record.payers) {
+        Server_Player *payer = payerOf(entry);
+        if (!payer) {
+            if (!entry.counterDeltas.isEmpty()) {
+                return QStringLiteral("a player who paid is no longer in the game");
+            }
+            continue;
+        }
+        for (auto it = entry.counterDeltas.cbegin(); it != entry.counterDeltas.cend(); ++it) {
+            const Server_Counter *counter = payer->getCounters().value(it.key(), nullptr);
+            if (!counter || counter->getCount() < it.value()) {
+                return QStringLiteral("the mana is no longer in the pool");
+            }
         }
     }
     if (!record.lotsAdded.isEmpty()) {
@@ -4331,8 +4376,14 @@ QString ManaTapper::undo(Server_Game *game,
         // MANA-ADDKEYWORDS: the keyword the spent mana gave the spell goes with the payment.
         game->removeEotBuffs(record.keywordBuffs);
     }
-    for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
-        addToCounter(player, it.key(), -it.value(), ges);
+    for (const ManaRecord::Payer &entry : record.payers) {
+        Server_Player *payer = payerOf(entry);
+        if (!payer) {
+            continue;
+        }
+        for (auto it = entry.counterDeltas.cbegin(); it != entry.counterDeltas.cend(); ++it) {
+            addToCounter(payer, it.key(), -it.value(), ges);
+        }
     }
     for (const rules::ManaLot &lot : record.lotsSpent) {
         player->restrictedMana().add(lot);
@@ -4344,18 +4395,24 @@ QString ManaTapper::undo(Server_Game *game,
     }
     player->restrictedMana().removeProvenance(record.provAdded);
     player->syncRestrictedMana();
-    if (record.persistentEpoch == game->getTurnEpoch()) {
-        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-            if (record.persistentSpent.at(i) > 0) {
-                player->addPersistentMana(i, record.persistentSpent.at(i));
-            }
-            if (record.combatSpent.at(i) > 0) {
-                // The part that was CombatMana$ True keeps its end-of-combat bound.
-                player->addCombatMana(i, record.combatSpent.at(i));
+    for (const ManaRecord::Payer &entry : record.payers) {
+        Server_Player *payer = payerOf(entry);
+        if (!payer) {
+            continue;
+        }
+        if (entry.persistentEpoch == game->getTurnEpoch()) {
+            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                if (entry.persistentSpent.at(i) > 0) {
+                    payer->addPersistentMana(i, entry.persistentSpent.at(i));
+                }
+                if (entry.combatSpent.at(i) > 0) {
+                    // The part that was CombatMana$ True keeps its end-of-combat bound.
+                    payer->addCombatMana(i, entry.combatSpent.at(i));
+                }
             }
         }
+        payer->syncPersistentMana();
     }
-    player->syncPersistentMana();
     if (record.lifePaid != 0) {
         player->changeLife(record.lifePaid, ges);
     }
@@ -10219,6 +10276,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     record.cardZoneChanges = spell->getZoneChanges();
     record.cardName = result.cardName;
     record.lifePaid = result.spend.life;
+    {
+        ManaRecord::Payer own;
+        own.playerId = player->getPlayerId();
+        record.payers.append(own);
+    }
+    Server_Player *assistHelper = nullptr;
+    rules::ManaPool assistSpend;
+    if (request.assistAnswered && request.assistAmount > 0) {
+        assistHelper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId));
+        if (assistHelper) {
+            ManaRecord::Payer helperPayer;
+            helperPayer.playerId = assistHelper->getPlayerId();
+            record.payers.append(helperPayer);
+        }
+    }
     const int lifeBefore = player->getLifeTotal();
     int selfDamageApplied = 0;
     for (ManaTapResult &tap : taps) {
@@ -10239,8 +10311,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 record.riderRecord->steps.append(step);
             }
         }
-        for (auto it = tap.record.counterDeltas.cbegin(); it != tap.record.counterDeltas.cend(); ++it) {
-            record.counterDeltas[it.key()] += it.value();
+        if (!tap.record.payers.isEmpty()) {
+            const QMap<int, int> &tapDeltas = tap.record.payers.first().counterDeltas;
+            for (auto it = tapDeltas.cbegin(); it != tapDeltas.cend(); ++it) {
+                record.payers.first().counterDeltas[it.key()] += it.value();
+            }
         }
     }
     player->syncRestrictedMana();
@@ -10267,40 +10342,44 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spentFrom.phyrexianLife = qMax(0, result.spend.life - costLife) / 2;
     }
     grantSpentManaKeywords(game, player, library, spell, record);
-    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-        const int amount = result.spend.spend.at(i);
-        if (amount == 0) {
-            continue;
-        }
-        const int id = ManaTapper::counterIdFor(player, rules::ManaPool::letter(i));
-        const Server_Counter *counter = player->getCounters().value(id, nullptr);
-        const int before = counter ? counter->getCount() : 0;
-        int combat = 0;
-        const int persistent = player->takePersistentMana(i, amount, before, &combat);
-        if (persistent > 0) {
-            record.persistentSpent.at(i) += persistent;
-            record.combatSpent.at(i) += combat;
-            record.persistentEpoch = game->getTurnEpoch();
-        }
-        addToCounter(player, id, -amount, *ges);
-        record.counterDeltas[id] -= amount;
-    }
-    if (request.assistAnswered && request.assistAmount > 0) {
-        // KW-ASSIST: the helper pays their share from their own pool, any mana in type order (checked above).
-        if (auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId))) {
-            rules::ManaPool free = poolOf(helper);
-            int left = request.assistAmount;
-            for (int i = 0; i < rules::ManaPool::TypeCount && left > 0; ++i) {
-                const int take = qMin(left, free.at(i));
-                if (take > 0) {
-                    addToCounter(helper, ManaTapper::counterIdFor(helper, rules::ManaPool::letter(i)), -take, *ges);
-                    left -= take;
-                }
+    // One per-player payment step: takes the given mana types from that player's pool, counts down their persistent
+    // mana and records the counter changes and persistent mana spent for undo.
+    const auto spendFromPool = [&](Server_Player *payer, const rules::ManaPool &spend, ManaRecord::Payer &entry) {
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const int amount = spend.at(i);
+            if (amount == 0) {
+                continue;
             }
-            result.issues << QStringLiteral("%1 paid {%2} of the cost (assist)")
-                                 .arg(helper->getPlayerName())
-                                 .arg(request.assistAmount);
+            const int id = ManaTapper::counterIdFor(payer, rules::ManaPool::letter(i));
+            const Server_Counter *counter = payer->getCounters().value(id, nullptr);
+            const int before = counter ? counter->getCount() : 0;
+            int combat = 0;
+            const int persistent = payer->takePersistentMana(i, amount, before, &combat);
+            if (persistent > 0) {
+                entry.persistentSpent.at(i) += persistent;
+                entry.combatSpent.at(i) += combat;
+                entry.persistentEpoch = game->getTurnEpoch();
+            }
+            addToCounter(payer, id, -amount, *ges);
+            entry.counterDeltas[id] -= amount;
         }
+    };
+    spendFromPool(player, result.spend.spend, record.payers.first());
+    if (assistHelper) {
+        // KW-ASSIST: the helper pays their share from their own pool, any mana in type order (checked above).
+        const rules::ManaPool free = poolOf(assistHelper);
+        int left = request.assistAmount;
+        for (int i = 0; i < rules::ManaPool::TypeCount && left > 0; ++i) {
+            const int take = qMin(left, free.at(i));
+            if (take > 0) {
+                assistSpend.at(i) = take;
+                left -= take;
+            }
+        }
+        spendFromPool(assistHelper, assistSpend, record.payers.last());
+        result.issues << QStringLiteral("%1 paid {%2} of the cost (assist)")
+                             .arg(assistHelper->getPlayerName())
+                             .arg(request.assistAmount);
     }
     if (result.spend.life > 0) {
         {
@@ -10315,14 +10394,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // gives back exactly that.
         record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
-    for (auto it = record.counterDeltas.begin(); it != record.counterDeltas.end();) {
-        it = it.value() == 0 ? record.counterDeltas.erase(it) : std::next(it);
+    for (ManaRecord::Payer &entry : record.payers) {
+        for (auto it = entry.counterDeltas.begin(); it != entry.counterDeltas.end();) {
+            it = it.value() == 0 ? entry.counterDeltas.erase(it) : std::next(it);
+        }
     }
     if (spell->getZone() && spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
         // K-TAIL: the mana spent to cast it (Converge, Adamant, CastTotalManaSpent).
         QList<int> spent;
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-            spent << result.spend.spend.at(i);
+            spent << result.spend.spend.at(i) + assistSpend.at(i);
         }
         spell->setManaSpent(spent);
         // Count: `Convoked$Amount`. HAND-EXILE-DISCOUNT reads the number of cards exiled from the hand the same way.
@@ -10344,12 +10425,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spell->setMayFlashSacrificed(true);
         }
         const int manaSpent = result.spend.spend.total() - convokeCount;
-        if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost && manaSpent > 0) {
+        const int assistManaSpent = assistSpend.total();
+        if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost &&
+            (manaSpent > 0 || (assistHelper && assistManaSpent > 0))) {
             if (!record.turnHistoryBefore) {
                 record.turnHistoryBefore = game->getTurnHistory();
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
-            game->noteManaSpentToCastSpell(player->getPlayerId(), manaSpent);
+            if (manaSpent > 0) {
+                game->noteManaSpentToCastSpell(player->getPlayerId(), manaSpent);
+            }
+            if (assistHelper && assistManaSpent > 0) {
+                game->noteManaSpentToCastSpell(assistHelper->getPlayerId(), assistManaSpent);
+            }
         }
     }
     if (result.giftCharged) {

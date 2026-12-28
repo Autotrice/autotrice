@@ -799,12 +799,16 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     if (game->getEffectStatics().size() != fxBefore) {
         serverrules::invalidateActiveEvalCache(game);
     }
+    const Server_Game::EndedEffectNotes notesBefore = game->endedEffectNotes();
+    const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
 
     // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
     ResolveRecord record;
     record.noSpell = true;
     record.beforeCapture = undoentries::recordBeforeForCapture(game);
     record.spellName = QStringLiteral("State-based actions");
+    ResolveRecord *const previousSbaRecord = game->sbaRecord;
+    game->sbaRecord = &record;
     struct Moved
     {
         int controllerId;
@@ -1085,23 +1089,53 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     if (!record.steps.isEmpty()) {
         serverrules::invalidateActiveEvalCache(game);
-        record.casterPlayerId = !moved.isEmpty()          ? moved.first().controllerId
-                                : !movedWalkers.isEmpty() ? movedWalkers.first().controllerId
-                                : !movedAuras.isEmpty()   ? movedAuras.first().controllerId
-                                : lethalController >= 0   ? lethalController
-                                : unbestowController >= 0 ? unbestowController
-                                                          : cancelController;
-        // #2863: a state-based action belongs to the player whose command is open, not to whoever lost the permanent.
-        const undoentries::State &undo = game->undoState();
-        if (undo.scopeDepth > 0 && undo.outerKind == undoentries::ScopeKind::Command && undo.outerActor >= 0) {
-            record.casterPlayerId = undo.outerActor;
+        int diedController = -1;
+        for (const ResolveUndoStep &step : std::as_const(record.steps)) {
+            if (step.kind == ResolveUndoStep::LeaveBattlefield && !step.leftBattlefield.isEmpty()) {
+                diedController = step.leftBattlefield.first().playerId;
+                break;
+            }
         }
+        const int fallbackOwner = diedController >= 0       ? diedController
+                                  : !moved.isEmpty()        ? moved.first().controllerId
+                                  : !movedWalkers.isEmpty() ? movedWalkers.first().controllerId
+                                  : !movedAuras.isEmpty()   ? movedAuras.first().controllerId
+                                  : lethalController >= 0   ? lethalController
+                                  : unbestowController >= 0 ? unbestowController
+                                                            : cancelController;
+        int owner = fallbackOwner;
+        const undoentries::State &undo = game->undoState();
+        const auto inGame = [game](int playerId) {
+            const Server_AbstractPlayer *player = playerId >= 0 ? game->getPlayer(playerId) : nullptr;
+            return player && !player->getConceded();
+        };
+        const bool command =
+            undo.scopeDepth > 0 && undo.outerKind == undoentries::ScopeKind::Command && undo.outerActor >= 0;
+        bool owned = false;
+        if (command && undoentries::commandMadeResolve(game) && game->hasResolveHistory()) {
+            // #3653: the command finished a resolve, so the deaths belong to the resolve's caster, not the answerer.
+            const ResolveRecord &finished = game->lastResolveRecord();
+            if (inGame(finished.casterPlayerId)) {
+                owner = finished.casterPlayerId;
+                owned = true;
+            }
+        }
+        if (command && !owned && inGame(undo.outerActor)) {
+            // #2863: a state-based action belongs to the player whose command is open, while they are still here.
+            owner = undo.outerActor;
+        }
+        record.casterPlayerId = owner;
+        // The deaths get their record only after the effects ended, so their notes are on the record before it.
+        game->moveEndedEffectNotes(notesBefore, record);
+        game->keepEndedEffects(record, *effectsBefore);
+        record.undoBlockedBy = game->endedForGoodWith(record, effectsBefore->buffs, effectsBefore->effects);
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;
     } else {
         undoentries::discardRecordBefore(game, record.beforeCapture);
     }
+    game->sbaRecord = previousSbaRecord;
 
     // Which cards the next pass may treat as a planeswalker that lost its loyalty.
     state.loyaltySeen.clear();
