@@ -264,9 +264,27 @@ protected:
         return nullptr;
     }
 
-    /// Moves @p card from one zone of player 0 to another, face up or down.
+    /// Moves @p card from one zone of player 0 to another, face up or down. A face-down hand -> exile move uses the
+    /// explicit Foretell intent.
     Server_Card *move(Server_Card *card, const char *from, const char *to, bool faceDown)
     {
+        if (qstrcmp(from, ZoneNames::HAND) == 0 && qstrcmp(to, ZoneNames::EXILE) == 0 && faceDown) {
+            Command_MoveCard cmd;
+            cmd.set_start_player_id(players[0]->getPlayerId());
+            cmd.set_start_zone(ZoneNames::HAND);
+            cmd.set_target_player_id(players[0]->getPlayerId());
+            cmd.set_target_zone(ZoneNames::EXILE);
+            cmd.set_x(0);
+            cmd.set_y(0);
+            cmd.set_intent(Command_MoveCard::INTENT_FORETELL);
+            auto *m = cmd.mutable_cards_to_move()->add_card();
+            m->set_card_id(card->getId());
+            m->set_face_down(true);
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(players[0]->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+            return zone(players[0], to)->getCards().isEmpty() ? nullptr : zone(players[0], to)->getCards().last();
+        }
         CardToMove m;
         m.set_card_id(card->getId());
         m.set_face_down(faceDown);
@@ -480,14 +498,23 @@ TEST_F(T8_502Test, GrantedForetellIsNotReadOnAnOpponentsTurn)
     setPool(players[0], "x", 2);
     Server_Card *card = moveFromDeck(players[0], QStringLiteral("Test Plain Three"), ZoneNames::HAND);
     ASSERT_NE(card, nullptr);
-    Server_Card *exiled = move(card, ZoneNames::HAND, ZoneNames::EXILE, true);
-    ASSERT_NE(exiled, nullptr);
-    EXPECT_EQ(exiled->getForetoldEpoch(), -1); // CR 702.143a: only on your own turn
+    Command_MoveCard cmd;
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::HAND);
+    cmd.set_target_player_id(players[0]->getPlayerId());
+    cmd.set_target_zone(ZoneNames::EXILE);
+    cmd.set_x(0);
+    cmd.set_y(0);
+    cmd.set_intent(Command_MoveCard::INTENT_FORETELL);
+    auto *m = cmd.mutable_cards_to_move()->add_card();
+    m->set_card_id(card->getId());
+    m->set_face_down(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND)) << "a refused foretell leaves it in hand";
+    EXPECT_EQ(card->getForetoldEpoch(), -1); // CR 702.143a: only on your own turn
     EXPECT_EQ(totalPool(players[0]), 2);
-    game->setActivePlayer(0);
-    Server_Card *spell = move(exiled, ZoneNames::EXILE, ZoneNames::STACK, false);
-    ASSERT_NE(spell, nullptr);
-    EXPECT_EQ(preview(spell).cost(), "3 G"); // not foretold: its own cost
 }
 
 TEST_F(T8_502Test, PrintedForetellKeepsItsOwnCost)

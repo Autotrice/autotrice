@@ -289,6 +289,9 @@ protected:
         cmd->set_target_zone(toZone);
         cmd->set_x(0);
         cmd->set_y(0);
+        if (from->getName() != QLatin1String(ZoneNames::STACK) && qstrcmp(toZone, ZoneNames::STACK) == 0) {
+            cmd->set_intent(Command_MoveCard::INTENT_CAST);
+        }
         EXPECT_EQ(send(player, command), Response::RespOk);
         for (Server_Card *moved : zone(player, toZone)->getCards()) {
             if (!before.contains(moved)) {

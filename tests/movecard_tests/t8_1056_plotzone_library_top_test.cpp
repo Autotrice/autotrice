@@ -329,20 +329,26 @@ protected:
         return toTop(players[0], top);
     }
 
-    Server_Card *plotTop(GameEventStorage &ges)
+    Server_Card *plotTop(GameEventStorage &ges, bool expectOk = true)
     {
-        CardToMove move;
-        move.set_card_id(0);
-        const QList<Server_Card *> before = zone(players[0], ZoneNames::EXILE)->getCards();
-        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&move},
-                                       zone(players[0], ZoneNames::EXILE), 0, 0),
-                  Response::RespOk);
-        for (Server_Card *c : zone(players[0], ZoneNames::EXILE)->getCards()) {
-            if (!before.contains(c)) {
-                return c;
-            }
+        Server_Card *top = zone(players[0], ZoneNames::DECK)->getCards().first();
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::DECK);
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_PLOT);
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(0);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdMoveCard(cmd, rc, ges);
+        if (expectOk) {
+            EXPECT_EQ(code, Response::RespOk);
+        } else {
+            EXPECT_NE(code, Response::RespOk);
         }
-        return nullptr;
+        return top;
     }
 };
 
@@ -371,9 +377,11 @@ TEST_F(PlotZoneTest, TopLandIsNotPlotted)
 {
     ASSERT_NE(setUpTop(QStringLiteral("Test Mountain")), nullptr);
     GameEventStorage ges;
-    Server_Card *card = plotTop(ges);
+    Server_Card *card = plotTop(ges, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
     EXPECT_FALSE(card->isPlotted());
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::DECK)) << "a refused plot leaves the top card there";
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first(), card);
     EXPECT_EQ(totalPool(players[0]), 3);
     EXPECT_EQ(plotNotices(ges), 0);
 }
@@ -382,9 +390,11 @@ TEST_F(PlotZoneTest, WithoutThePlotZoneStaticNothingIsPlotted)
 {
     ASSERT_NE(setUpTop(QStringLiteral("Test Sorcery"), false), nullptr);
     GameEventStorage ges;
-    Server_Card *card = plotTop(ges);
+    Server_Card *card = plotTop(ges, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
     EXPECT_FALSE(card->isPlotted());
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::DECK));
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first(), card);
     EXPECT_EQ(totalPool(players[0]), 3);
 }
 
@@ -406,9 +416,10 @@ TEST_F(PlotZoneTest, OutsideTheMainPhaseIsNotAPlot)
     ASSERT_NE(setUpTop(QStringLiteral("Test Sorcery")), nullptr);
     game->setActivePhase(5);
     GameEventStorage ges;
-    Server_Card *card = plotTop(ges);
+    Server_Card *card = plotTop(ges, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
     EXPECT_FALSE(card->isPlotted());
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::DECK));
 }
 
 TEST_F(PlotZoneTest, UndoManaPutsTheCardBackOnTopAndRefunds)
@@ -464,9 +475,10 @@ TEST_F(PlotZoneTest, AutomationOffPlotsNothing)
     setPool(players[0], "x", 2);
     ASSERT_NE(toTop(players[0], QStringLiteral("Test Sorcery")), nullptr);
     GameEventStorage ges;
-    Server_Card *card = plotTop(ges);
+    Server_Card *card = plotTop(ges, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
     EXPECT_FALSE(card->isPlotted());
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::DECK));
     EXPECT_EQ(totalPool(players[0]), 3);
 }
 

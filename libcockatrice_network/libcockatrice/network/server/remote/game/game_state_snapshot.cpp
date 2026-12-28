@@ -102,8 +102,8 @@ bool PlayerScalars::operator==(const PlayerScalars &other) const
            same(detachedCommanderDamage, other.detachedCommanderDamage) && poisonCounterId == other.poisonCounterId &&
            completedDungeons == other.completedDungeons && speedCounterId == other.speedCounterId &&
            speedRaisedTurn == other.speedRaisedTurn && speedRaisedTo == other.speedRaisedTo &&
-           commanderMoveIsNotACast == other.commanderMoveIsNotACast && madnessQueue == other.madnessQueue &&
-           madnessHold == other.madnessHold && same(miracleCasts, other.miracleCasts);
+           madnessQueue == other.madnessQueue && madnessHold == other.madnessHold &&
+           same(miracleCasts, other.miracleCasts);
 }
 
 bool ManaState::operator==(const ManaState &other) const
@@ -191,7 +191,6 @@ PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
         state.ps.speedCounterId = p->speedCounterId;
         state.ps.speedRaisedTurn = p->speedRaisedTurn;
         state.ps.speedRaisedTo = p->speedRaisedTo;
-        state.ps.commanderMoveIsNotACast = p->commanderMoveIsNotACast;
         state.ps.madnessQueue = p->madnessQueue;
         state.ps.madnessHold = p->madnessHold;
         state.ps.miracleCasts = p->miracleCasts;
@@ -261,7 +260,6 @@ void Access::restoreScalars(Server_Player &p, const PlayerScalars &state)
     p.speedCounterId = state.speedCounterId;
     p.speedRaisedTurn = state.speedRaisedTurn;
     p.speedRaisedTo = state.speedRaisedTo;
-    p.commanderMoveIsNotACast = state.commanderMoveIsNotACast;
     p.madnessQueue = state.madnessQueue;
     p.madnessHold = state.madnessHold;
     p.miracleCasts = state.miracleCasts;

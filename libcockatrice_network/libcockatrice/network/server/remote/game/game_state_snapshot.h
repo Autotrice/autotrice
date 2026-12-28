@@ -137,7 +137,6 @@ struct PlayerScalars
     int speedCounterId = -1;
     int speedRaisedTurn = -1;
     int speedRaisedTo = 0;
-    bool commanderMoveIsNotACast = false;
     QList<int> madnessQueue;
     bool madnessHold = false;
     Access::MiracleCasts miracleCasts;

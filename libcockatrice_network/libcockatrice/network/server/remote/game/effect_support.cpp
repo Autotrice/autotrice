@@ -2408,11 +2408,6 @@ QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player
     return {};
 }
 
-namespace
-{
-thread_local int serverMoveDepth = 0; // moveCards calls running on this thread
-}
-
 Server_Card *cardInZone(const Server_CardZone *zone, int id)
 {
     if (!zone || id < 0) {
@@ -2449,11 +2444,6 @@ Server_Card *cardOfOptionKey(Server_Game *game, const QString &key, const QStrin
     return zone ? zone->getCard(cardId) : nullptr;
 }
 
-bool serverIsMovingCards()
-{
-    return serverMoveDepth > 0;
-}
-
 Response::ResponseCode moveCards(GameEventStorage &ges,
                                  Server_Player *mover,
                                  Server_CardZone *from,
@@ -2471,8 +2461,6 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
         }
         moves.append(move);
     }
-    ++serverMoveDepth;
-    const auto leave = qScopeGuard([] { --serverMoveDepth; });
     // onto the battlefield the server picks each card's row from its types
     const bool toTable = to->getName() == QLatin1String(ZoneNames::TABLE);
     const Response::ResponseCode result = mutators::moveCard(
