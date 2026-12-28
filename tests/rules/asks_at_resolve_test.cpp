@@ -226,6 +226,106 @@ TEST(AsksAtResolve, ChosenPicksAskAtResolve)
     }
 }
 
+/// The shared Discard Mode$ table: every row says whether the link asks, is quiet, or is quiet only with literal
+/// parameters; unpromptedPick, pausedPick, discardModeAsks and the server pick-arm flags all read the same row.
+TEST(AsksAtResolve, DiscardModeTableIsSharedByEveryReader)
+{
+    EXPECT_EQ(discardModeRules().size(), 9);
+    for (const DiscardModeRule &row : discardModeRules()) {
+        const QString text = QStringLiteral("DB$ Discard | Mode$ %1").arg(QLatin1String(row.mode));
+        const ScriptAbility link = ScriptAbility::parse(text);
+        EXPECT_EQ(discardModeRule(link), &row) << row.mode;
+        EXPECT_EQ(discardModeIs(link, row.mode), true) << row.mode;
+        EXPECT_EQ(discardModeAsks(link), row.rule == PickRule::Asks) << row.mode;
+        EXPECT_EQ(chosenPickAtResolve(link), row.rule == PickRule::Asks) << row.mode;
+        EXPECT_EQ(unpromptedPick(link), row.unprompted) << row.mode;
+        EXPECT_EQ(pausedPick(link), row.paused) << row.mode;
+    }
+    const DiscardModeRule *defined = discardModeRule(QStringLiteral("Defined"));
+    ASSERT_NE(defined, nullptr);
+    EXPECT_EQ(defined->rule, PickRule::Quiet);
+    EXPECT_FALSE(defined->unprompted); // quiet at resolve, but never an unprompted late pick
+    const DiscardModeRule *revealAll = discardModeRule(QStringLiteral("RevealDiscardAll"));
+    ASSERT_NE(revealAll, nullptr);
+    EXPECT_EQ(revealAll->rule, PickRule::Quiet);
+    EXPECT_FALSE(revealAll->unprompted);
+    const DiscardModeRule *random = discardModeRule(QStringLiteral("Random"));
+    ASSERT_NE(random, nullptr);
+    EXPECT_EQ(random->rule, PickRule::QuietWithLiteralParams);
+    EXPECT_FALSE(discardModeAsks(ScriptAbility::parse(QStringLiteral("DB$ Discard | Mode$ Random | NumCards$ X"))));
+    EXPECT_TRUE(unpromptedPick(ScriptAbility::parse(QStringLiteral("DB$ Discard | Mode$ Random | NumCards$ 1"))));
+    EXPECT_FALSE(unpromptedPick(ScriptAbility::parse(QStringLiteral("DB$ Discard | Mode$ Random | NumCards$ X"))));
+    // The server arm facts ride on the same rows.
+    const DiscardModeRule *revealYou = discardModeRule(QStringLiteral("RevealYouChoose"));
+    ASSERT_NE(revealYou, nullptr);
+    EXPECT_TRUE(revealYou->casterChooses);
+    EXPECT_TRUE(revealYou->revealsHand);
+    EXPECT_TRUE(revealYou->showsHand);
+    const DiscardModeRule *lookYou = discardModeRule(QStringLiteral("LookYouChoose"));
+    ASSERT_NE(lookYou, nullptr);
+    EXPECT_TRUE(lookYou->casterChooses);
+    EXPECT_FALSE(lookYou->revealsHand);
+    EXPECT_TRUE(lookYou->showsHand);
+    const DiscardModeRule *revealTgt = discardModeRule(QStringLiteral("RevealTgtChoose"));
+    ASSERT_NE(revealTgt, nullptr);
+    EXPECT_TRUE(revealTgt->targetChooses);
+    EXPECT_FALSE(revealTgt->casterChooses);
+    const DiscardModeRule *hand = discardModeRule(QStringLiteral("Hand"));
+    ASSERT_NE(hand, nullptr);
+    EXPECT_TRUE(hand->wholeHand);
+    EXPECT_FALSE(hand->random);
+}
+
+TEST(AsksAtResolve, UnknownOrMissingDiscardModeAsksAndNeverPausesOrUnprompts)
+{
+    for (const char *text :
+         {"DB$ Discard | Defined$ You | NumCards$ 1", "DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ NoSuchMode"}) {
+        const ScriptAbility link = ScriptAbility::parse(QString::fromLatin1(text));
+        EXPECT_EQ(discardModeRule(link), nullptr) << text;
+        EXPECT_TRUE(discardModeAsks(link)) << text;
+        EXPECT_TRUE(chosenPickAtResolve(link)) << text;
+        EXPECT_FALSE(unpromptedPick(link)) << text;
+        EXPECT_FALSE(pausedPick(link)) << text;
+    }
+}
+
+/// The shared ChangeZone pick key table: ChangeType$, Chooser$ and ChooseFromDefined$ ask, Hidden$ or AtRandom$
+/// alone are quiet, and ChangeType$ with AtRandom$ True still asks (the key is present though the server draws).
+TEST(AsksAtResolve, ChangeZonePickKeyTableAsksForEveryPickKey)
+{
+    for (const char *key : {"ChangeType", "Chooser", "ChooseFromDefined"}) {
+        const QString text =
+            QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | %1$ Card").arg(QLatin1String(key));
+        const ScriptAbility link = ScriptAbility::parse(text);
+        EXPECT_TRUE(changeZoneModeAsks(link)) << key;
+        EXPECT_TRUE(chosenPickAtResolve(link)) << key;
+        EXPECT_TRUE(asksPickAtResolve(link)) << key;
+        EXPECT_TRUE(voteWaitsFor(link)) << key;
+    }
+    for (const char *text :
+         {"DB$ ChangeZone | Origin$ All | Destination$ Exile | Hidden$ True | Defined$ ReplacedCard",
+          "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | AtRandom$ True | ChangeNum$ 1"}) {
+        const ScriptAbility link = ScriptAbility::parse(QString::fromLatin1(text));
+        EXPECT_FALSE(changeZoneModeAsks(link)) << text;
+        EXPECT_FALSE(chosenPickAtResolve(link)) << text;
+    }
+    for (const char *text : {"DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | AtRandom$ True",
+                             "DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent | AtRandom$ True",
+                             "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChooseFromDefined$ "
+                             "Remembered | AtRandom$ True"}) {
+        const ScriptAbility link = ScriptAbility::parse(QString::fromLatin1(text));
+        EXPECT_TRUE(changeZoneModeAsks(link)) << text;
+        EXPECT_TRUE(chosenPickAtResolve(link)) << text;
+        EXPECT_TRUE(asksPickAtResolve(link)) << text;
+        EXPECT_TRUE(voteWaitsFor(link)) << text;
+    }
+    // Hidden$ does not mask a pick key.
+    EXPECT_TRUE(changeZoneModeAsks(
+        ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Hidden$ True | ChangeType$ Creature"))));
+    // ChangeZoneAll has no pick-key classification of its own.
+    EXPECT_FALSE(changeZoneModeAsks(ScriptAbility::parse(QStringLiteral("DB$ ChangeZoneAll | ChangeType$ Card"))));
+}
+
 /// review-G6: the Discard Mode$ forms the list above leaves out. LookYouChoose and RevealTgtChoose leave the cards to
 /// someone's choice (Forge's DiscardEffect), so they ask at resolve and the vote waits for them; both are supported.
 /// A missing Mode$ and a mode with no reader ask too (discardModeAsks: the safe default), and the support check refuses

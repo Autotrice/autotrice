@@ -39,9 +39,7 @@ void RetireEffectEffect::execute(GameEventStorage &, QList<ResolveUndoStep> &und
 void GainPreventedLifeEffect::execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
 {
     if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(playerId))) {
-        ResolveUndoStep step;
-        mutators::changeLife(gainer, ges, amount, &step);
-        undoSteps.append(step);
+        mutators::changeLife(gainer, ges, amount, &undoSteps);
     }
 }
 
@@ -137,21 +135,17 @@ CombatApplied DamagePlanner::applyCombatAssignment(const CombatAssignment &a,
         result.lethal = a.deathtouch;
         combatDamaged.append({target, a.victim, result.marked, a.deathtouch});
     } else {
-        ResolveUndoStep step;
         if (a.poison) {
             const int landing = effectsupport::replacedPlayerCounterCount(
                 library, players, a.victim, QStringLiteral("poison"), a.amount, a.controller);
             effectsupport::putPoisonCounters(ges, a.victim, landing, undoSteps);
         } else {
             // S5c: combat damage, so `IsDamage$ True` life-loss replacements apply.
-            mutators::changeLife(a.victim, ges, -a.amount, &step, true);
-            undoSteps.append(step);
+            mutators::changeLife(a.victim, ges, -a.amount, &undoSteps, true);
         }
     }
     if (a.lifelink && a.controller) {
-        ResolveUndoStep gain;
-        mutators::changeLife(a.controller, ges, result.dealt, &gain);
-        undoSteps.append(gain);
+        mutators::changeLife(a.controller, ges, result.dealt, &undoSteps);
         result.lifeGained = result.dealt;
     }
     return result;
@@ -390,6 +384,15 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         put.controller = victim;
         put.counterType = counterType == QLatin1String("+1/+1") ? QStringLiteral("P1P1") : QStringLiteral("M1M1");
         steps.append(put);
+        if (put.counterType == QLatin1String("M1M1")) {
+            // The counters, not marked damage, decide lethality (the toughness already counts them), so the
+            // creature joins the lethal pass without planned damage.
+            damageCounterCards.insert(victimCard);
+            if (!damageOrder.contains(victimCard)) {
+                damageOrder.append(victimCard);
+                damageController.insert(victimCard, victim);
+            }
+        }
     }
     return result;
 }

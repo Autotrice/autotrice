@@ -204,6 +204,7 @@ struct ControlEffect
     QString sourceName;
     bool untapOnApply = false;
     int baselineControllerId = -1;
+    bool leftControlAsIs = false; ///< StaticAura whose Affected$ was unreadable; control was left unchanged
 };
 
 class SnapshotRegistry;

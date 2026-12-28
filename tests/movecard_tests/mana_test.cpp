@@ -1,5 +1,5 @@
 /** @file mana_test.cpp
- *  @brief Tests for Command_TapForMana and Command_UndoMana (plan-mana-costs.md, slice S2): tapping a
+ *  @brief Tests for Command_TapForMana and Command_UndoMana (docs/forge-rules.md, "Mana and costs"): tapping a
  *         permanent by its Forge mana ability adds mana to the six stock pool counters in one batch, and
  *         the player can undo it. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

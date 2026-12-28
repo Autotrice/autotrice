@@ -204,19 +204,12 @@ void executeLifeStep(Server_Game *game,
             // A gain names its cause too: Rain of Gore replaces what a spell or ability causes.
             const Server_Game::LifeLossCauseScope cause(
                 game, !step.dealsDamage && !step.noLossCause && caster ? caster->getPlayerId() : -1);
-            mutators::changeLife(p, ges, step.amount, nullptr, step.dealsDamage);
+            mutators::changeLife(p, ges, step.amount, &recordSteps, step.dealsDamage);
         }
         const int delta = p->getLifeTotal() - before;
         if (step.amount < 0 && step.dealsDamage) {
             // damage is dealt even to a player whose life total can't change
             noteDamage(step, p, delta < 0 ? -delta : -step.amount);
-        }
-        if (delta != 0) {
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::Life;
-            undoStep.playerId = p->getPlayerId();
-            undoStep.lifeDelta = delta;
-            recordSteps.append(undoStep);
         }
     }
 }
@@ -317,15 +310,7 @@ void landLifeTotal(Server_Game *game,
 {
     const int before = p->getLifeTotal();
     const Server_Game::LifeLossCauseScope cause(game, causeId);
-    mutators::changeLife(p, ges, newTotal - before);
-    const int delta = p->getLifeTotal() - before;
-    if (delta != 0) {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Life;
-        step.playerId = p->getPlayerId();
-        step.lifeDelta = delta;
-        undoSteps.append(step);
-    }
+    mutators::changeLife(p, ges, newTotal - before, &undoSteps);
 }
 
 /// SetLife (and Redistribute$): each player's life total becomes the one planned for them. Undone by the resolver's
@@ -430,13 +415,12 @@ public:
         if (delta > 0 ? !serverrules::canGainLife(player) : !serverrules::canLoseLife(player)) {
             return; // a lock stops half of the exchange: nothing changes
         }
-        ResolveUndoStep lifeStep;
+        const int lifeBefore = player->getLifeTotal();
         const Server_Game::LifeLossCauseScope cause(game, caster ? caster->getPlayerId() : -1);
-        mutators::changeLife(player, ges, delta, &lifeStep);
-        if (lifeStep.lifeDelta == 0) {
+        mutators::changeLife(player, ges, delta, &undoSteps);
+        if (player->getLifeTotal() == lifeBefore) {
             return;
         }
-        undoSteps.append(lifeStep);
 
         EndOfTurnBuff buff;
         buff.targetPlayerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;

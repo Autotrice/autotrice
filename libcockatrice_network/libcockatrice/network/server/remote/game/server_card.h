@@ -278,6 +278,9 @@ struct CardRulesState
     /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
     /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
+    /// EXILED-BY: the AttrExiledBy value clients were last told for a card in exile ("": none), so a change is sent
+    /// once. Z: any zone change; R: exiled_by_*; U: no, kept live (resynced after the undo).
+    QString exiledByReported;
     /// What clients were last told is applied to the permanent (eot_buffs / granted_keywords,
     /// Event_CardEffectsChanged), so a change is sent once. Z: any reset; R: both (recomputed from the board); U: a
     /// resolve undo keeps them live and the recompute after it sends the difference; a snapshot undo or rewind may put
@@ -962,8 +965,8 @@ private:
     bool facedown;
     QString color;
     QString ptString;
-    // Automated P/T (docs/forge-rules.md): the client's base for cards with no script P/T, and whether a
-    // manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
+    // Automated P/T (docs/forge-rules.md, "Automated P/T"): the client's base for cards with no script P/T, and
+    // whether a manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
     QString basePT;
     bool ptOverride;
     /// #1212: what the player's P/T edits added on top of the automated P/T; statics still apply under it.
@@ -3002,6 +3005,14 @@ public:
     void setHasteReported(bool haste)
     {
         rules.hasteReported = haste;
+    }
+    const QString &getExiledByReported() const
+    {
+        return rules.exiledByReported;
+    }
+    void setExiledByReported(const QString &value)
+    {
+        rules.exiledByReported = value;
     }
     /// ATTACK-REQ (#4306): the markers syncCardEffects computed for this card.
     void setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack)

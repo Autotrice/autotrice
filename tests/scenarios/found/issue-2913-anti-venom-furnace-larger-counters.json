@@ -1,0 +1,84 @@
+{
+  "name": "issue-2913-anti-venom-furnace-larger-counters",
+  "origin": "#2913 / #4371: Anti-Venom, Horrifying Healer with Furnace of Rath: 3 damage doubled to 6 becomes 6 +1/+1 counters (an 11/11), the order its controller wants",
+  "cards": [
+    {
+      "name": "Anti-Venom, Horrifying Healer",
+      "file": "a/anti_venom_horrifying_healer.txt"
+    },
+    "Furnace of Rath",
+    "Lightning Bolt",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Lightning Bolt"
+      ],
+      "battlefield": [
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Anti-Venom, Horrifying Healer",
+          "ready": true
+        },
+        "Furnace of Rath"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Lightning Bolt",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "target": {
+        "player": "B",
+        "card": "Anti-Venom, Horrifying Healer"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "payment": {
+        "r": 1
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Lightning Bolt",
+      "expect": {
+        "cards": [
+          {
+            "name": "Anti-Venom, Horrifying Healer",
+            "owner": "B",
+            "zone": "battlefield",
+            "damage": 0,
+            "pt": "11/11"
+          }
+        ]
+      }
+    }
+  ]
+}

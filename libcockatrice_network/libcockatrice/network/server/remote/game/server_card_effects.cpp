@@ -187,7 +187,10 @@ private:
 class TokenBatcher
 {
 public:
-    TokenBatcher(Server_Game *_game, const rules::CardScriptLibrary *_library) : game(_game), library(_library)
+    TokenBatcher(Server_Game *_game,
+                 const rules::CardScriptLibrary *_library,
+                 QSet<int> *_plannedEffectCopyIds = nullptr)
+        : game(_game), library(_library), plannedEffectCopyIds(_plannedEffectCopyIds)
     {
     }
 
@@ -211,12 +214,23 @@ public:
         deferredCreateSteps += createSteps;
     }
 
+    /// Notes the one-shot enter-as-a-copy Effects the deferred batch uses (its passes are one event, so they do
+    /// not exclude each other; later batches do once the batch is flushed).
+    void noteUsedEffectCopies(const QSet<int> &ids)
+    {
+        deferredEffectCopyIds.unite(ids);
+    }
+
     /// Appends the commit step for the waiting plans, if any.
     void flush(QList<Step> &steps)
     {
         if (deferredPlans.isEmpty()) {
             return;
         }
+        if (plannedEffectCopyIds) {
+            plannedEffectCopyIds->unite(deferredEffectCopyIds);
+        }
+        deferredEffectCopyIds.clear();
         commitNow(steps, std::move(deferredPlans), deferredCreateSteps);
         deferredPlans.clear();
         deferredCreateSteps = 0;
@@ -234,6 +248,8 @@ public:
 private:
     Server_Game *game;
     const rules::CardScriptLibrary *library;
+    QSet<int> *plannedEffectCopyIds = nullptr;
+    QSet<int> deferredEffectCopyIds;
     QList<EnterPlan> deferredPlans;
     int deferredCreateSteps = 0;
     int deferredGroup = -1;
@@ -763,19 +779,28 @@ inline QString planTokenArm(PlanArmContext &arm,
         steps.append(step);
     }
     if (!tokenEnterItems.isEmpty()) {
+        const auto pass = state.repeatPass.constFind(linkIndex);
+        const int group = pass == state.repeatPass.constEnd() ? -1 : pass->first;
+        const bool defer = group >= 0 && state.onlyMakesTokens(group) && state.batcher.accepts(group);
+        if (!defer) {
+            state.batcher.flush(steps); // publish its used Effects before this batch is planned
+        }
         QList<EnterPlan> tokenPlans;
         QString staleError;
-        if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, state.leaving, &staleError)) {
+        QSet<int> usedEffectCopies;
+        if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, state.leaving, &staleError,
+                                     handlerContext.plannedEffectCopyIds, &usedEffectCopies)) {
             outcome = ArmOutcome::Return;
             return staleError.isEmpty() ? prompts.refusal : staleError;
         }
-        const auto pass = state.repeatPass.constFind(linkIndex);
-        const int group = pass == state.repeatPass.constEnd() ? -1 : pass->first;
-        if (group >= 0 && state.onlyMakesTokens(group) && state.batcher.accepts(group)) {
+        if (defer) {
             state.batcher.defer(group, tokenPlans, createStepCount);
+            state.batcher.noteUsedEffectCopies(usedEffectCopies);
         } else {
-            state.batcher.flush(steps);
             state.batcher.commitNow(steps, std::move(tokenPlans), createStepCount);
+            if (handlerContext.plannedEffectCopyIds) {
+                handlerContext.plannedEffectCopyIds->unite(usedEffectCopies);
+            }
         }
     }
     tokensPlanned = runningTotal;
@@ -1139,6 +1164,16 @@ bool unlessPayerMightPayMana(const Server_Player *payer, const rules::CardScript
         }
     }
     return false;
+}
+
+/// True only when @p cost's mana is short from @p pool and nothing @p payer controls could still produce mana for it.
+bool unlessManaUnpayable(const rules::Cost &cost,
+                         const Server_Player *payer,
+                         const rules::ManaPool &pool,
+                         const rules::ManaConversion &conversion,
+                         const rules::CardScriptLibrary &library)
+{
+    return unlessManaShort(cost, pool, conversion) && !unlessPayerMightPayMana(payer, library);
 }
 
 /// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
@@ -4248,58 +4283,6 @@ bool pausableChain(const rules::CardFace &face,
         step = sub.isEmpty() ? rules::ScriptAbility() : rules::ScriptAbility::parse(face.svars.value(sub));
     }
     return !step.isValid();
-}
-
-/// F1-4: the parameters of a Discard or Sacrifice link that ask nobody; the parser's unpromptedPick reads the same list
-/// (paused_pick.h), and a link with anything else stays manual.
-bool onlyUnpromptedParams(const rules::ScriptAbility &link)
-{
-    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
-    const bool discard = link.api == QLatin1String("Discard");
-    const QString mode = link.param(QStringLiteral("Mode")).trimmed();
-    for (const auto &pair : link.params) {
-        const QString value = pair.second.trimmed();
-        bool ok = false;
-        if (common.contains(pair.first)) {
-            continue;
-        }
-        // A Branch arm link carries its gate (`ConditionCheckSVar$` / `ConditionSVarCompare$`) and a side
-        // description; neither asks anyone anything.
-        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description"))) {
-            continue;
-        }
-        if (discard) {
-            if ((pair.first == QLatin1String("Mode") &&
-                 (value == QLatin1String("Hand") || value == QLatin1String("Random"))) ||
-                (pair.first == QLatin1String("Defined") &&
-                 (value == QLatin1String("You") || value == QLatin1String("Player") ||
-                  rules::PlayerSpec::parse(value).isOpponentsOnly() || rules::isRememberedPlayer(value))) ||
-                (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&ok) >= 0 &&
-                 ok) ||
-                (pair.first == QLatin1String("RememberDiscarded") && value == QLatin1String("True"))) {
-                // Q8a: a RepeatEach iteration's player is fixed, and remembering the discard asks nothing.
-                continue;
-            }
-            return false;
-        }
-        // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display parameters
-        // ask nothing: only the sacrificed cards matter here (mirrors the parser's unpromptedPick).
-        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description")) ||
-            (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
-            continue;
-        }
-        if ((pair.first == QLatin1String("SacValid") &&
-             (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
-            (pair.first == QLatin1String("Defined") &&
-             (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
-            (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) ||
-            (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True"))) {
-            continue;
-        }
-        return false;
-    }
-    // A missing Defined$ is the effect's controller, as the resolver reads it.
-    return !discard || mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
 } // namespace
@@ -9237,11 +9220,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
                                               plannedEnergy, unlessGraveTaken.value(payer->getPlayerId())) ||
                            (unless.hasPart && unless.hasMana &&
-                            unlessManaShort(owedCost,
-                                            unlessPoolLeft.contains(payer->getPlayerId())
-                                                ? unlessPoolLeft[payer->getPlayerId()]
-                                                : CostPayer::poolOf(payer),
-                                            unlessConv(payer, library)))) {
+                            unlessManaUnpayable(owedCost, payer,
+                                                unlessPoolLeft.contains(payer->getPlayerId())
+                                                    ? unlessPoolLeft[payer->getPlayerId()]
+                                                    : CostPayer::poolOf(payer),
+                                                unlessConv(payer, library), library))) {
                     recordTriggeredSourceGap(unless, payer);
                     keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                 } else if (unless.mandatory) {
@@ -12190,6 +12173,7 @@ QString runResolveSegment(SegmentContext &seg,
     auto &plannedPrevented = damage.plannedPrevented;
     auto &plannedPlayerPrevented = damage.plannedPlayerPrevented;
     auto &plannedCounterLoss = damage.plannedCounterLoss;
+    auto &damageCounterCards = damage.damageCounterCards;
     auto &damageOrder = damage.damageOrder;
     auto &damageController = damage.damageController;
     auto &damageKeywords = damage.damageKeywords;
@@ -12521,6 +12505,8 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.libraryTouched = &libraryTouched;
     QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
     handlerContext.plannedDiscarded = &plannedDiscarded;
+    QSet<int> plannedEffectCopyIds; // one-shot enter-as-a-copy Effects enter batches of this plan already used
+    handlerContext.plannedEffectCopyIds = &plannedEffectCopyIds;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
     const std::function<bool(const PromptSpec &, QStringList &)> askFn = ask;
@@ -12653,6 +12639,7 @@ QString runResolveSegment(SegmentContext &seg,
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
+        QSet<int> plannedEffectCopyIds;  ///< one-shot enter-as-a-copy Effects the arm's enter batches used
         QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
@@ -12674,6 +12661,7 @@ QString runResolveSegment(SegmentContext &seg,
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
+        plannedEffectCopyIds = armSnapshot->plannedEffectCopyIds;
         remembered.pendingImprintGroups = armSnapshot->pendingImprintGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
         libraryShuffled = armSnapshot->libraryShuffled;
@@ -12762,7 +12750,7 @@ QString runResolveSegment(SegmentContext &seg,
     }
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
     // enter plans wait here and commit together once the last pass has made its tokens.
-    resolvearms::TokenBatcher tokenBatcher(game, &library);
+    resolvearms::TokenBatcher tokenBatcher(game, &library, &plannedEffectCopyIds);
     const auto flushDeferredTokens = [&]() { tokenBatcher.flush(steps); };
     const auto onlyMakesTokens = [&](int group) {
         for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
@@ -13939,6 +13927,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
+                                              plannedEffectCopyIds,
                                               remembered.pendingImprintGroups,
                                               tokenImprintPending,
                                               libraryShuffled,
@@ -15019,10 +15008,10 @@ QString runResolveSegment(SegmentContext &seg,
                                   : (boardChangedBy.isEmpty() ? landMoveBlockedBy : boardChangedBy));
             // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
             const bool discardLink = api == QLatin1String("Discard");
-            const bool randomLink =
-                discardLink && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Random");
+            const rules::DiscardModeRule *discardRule = discardLink ? rules::discardModeRule(link) : nullptr;
+            const bool randomLink = discardRule && discardRule->random;
             const rules::PlayerSpec pickSpec = rules::PlayerSpec::parse(defined);
-            if (targeted || !onlyUnpromptedParams(link) ||
+            if (targeted || !rules::unpromptedPick(rules::LinkGate::without(link)) ||
                 (discardLink && (pickSpec.kind == rules::PlayerSpec::Kind::TargetedPlayer ||
                                  pickSpec.kind == rules::PlayerSpec::Kind::TargetedOrController)) ||
                 (!discardLink && (!sourcePermanent || !sourcePermanent->getZone() ||
@@ -16742,8 +16731,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
             const bool deathtouch = damage.deathtouchDamaged.contains(creature);
+            // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
+            // still bring its toughness to 0; plannedPtDelta has already counted those counters.
             const creaturedamage::LethalVerdict verdict =
-                toughnessKnown && (total > 0 || deathtouch)
+                toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
                     ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
                                                     plannedMaxSingle.value(creature), deathtouch)
                     : creaturedamage::LethalVerdict::Survives;
@@ -17400,38 +17391,17 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::Draw:
                 for (Server_Player *p : step.players) {
                     Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                    Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
                     const QList<Server_Card *> deckTop =
                         deck ? deck->getCards().mid(0, step.amount) : QList<Server_Card *>();
-                    QSet<int> beforeIds;
-                    if (hand) {
-                        for (const Server_Card *c : hand->getCards()) {
-                            beforeIds.insert(c->getId());
-                        }
-                    }
-                    p->drawCards(ges, step.amount);
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Draw;
-                    undoStep.playerId = p->getPlayerId();
-                    if (hand) {
-                        for (const Server_Card *c : hand->getCards()) {
-                            if (!beforeIds.contains(c->getId())) {
-                                undoStep.drawnCardIds.append(c->getId());
-                            }
-                        }
-                    }
+                    // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its
+                    // undo).
+                    const ResolveUndoStep undoStep = p->drawCardsWithUndo(ges, step.amount, &record.steps);
                     for (int i = 0; i < qMin(deckTop.size(), undoStep.drawnCardIds.size()); ++i) {
                         stepRemaps.insert(deckTop.at(i), {p->getPlayerId(), QString::fromLatin1(ZoneNames::HAND),
                                                           undoStep.drawnCardIds.at(i)});
                     }
-                    if (!undoStep.drawnCardIds.isEmpty()) {
-                        record.steps.append(undoStep);
-                        // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its
-                        // undo).
-                        p->noteDrawEvents(undoStep.drawnCardIds.size());
-                        if (step.reveal) {
-                            effectsupport::noteRevealedDraw(ges, p, undoStep.drawnCardIds);
-                        }
+                    if (step.reveal && !undoStep.drawnCardIds.isEmpty()) {
+                        effectsupport::noteRevealedDraw(ges, p, undoStep.drawnCardIds);
                     }
                 }
                 break;

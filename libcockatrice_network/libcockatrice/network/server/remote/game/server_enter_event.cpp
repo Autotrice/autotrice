@@ -3545,6 +3545,115 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
     return pending;
 }
 
+struct EffectEnterCopyOutcome
+{
+    enum class Kind
+    {
+        None,
+        Refused,
+        Copy
+    };
+    Kind kind = Kind::None;
+    QString key; ///< `effcopy:<effectId>` usedLines key
+    int effectId = -1;
+    QString copiedName;
+    QString reason;
+};
+
+/// Resolves one live Effect's enter-as-a-copy line for @p face against @p facts, without changing any card or plan.
+static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
+                                                       const rules::CardScriptLibrary &library,
+                                                       const rules::CardFace *face,
+                                                       const serverrules::EffectReplacementSource &source,
+                                                       const rules::CardFacts &facts)
+{
+    EffectEnterCopyOutcome out;
+    for (const rules::ScriptAbility &line : source.lines) {
+        const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
+        if (spec.kind != rules::ReplacementSpec::EffectEnterCopyLine) {
+            continue;
+        }
+        const rules::Match matched = matchQuietly(spec.effectEnterCopy.validCard, facts);
+        if (matched == rules::Match::No) {
+            continue;
+        }
+        out.key = QStringLiteral("effcopy:%1").arg(source.effectId);
+        out.effectId = source.effectId;
+        const auto refuse = [&](const QString &reason) {
+            out.kind = EffectEnterCopyOutcome::Kind::Refused;
+            out.reason = reason;
+            return out;
+        };
+        if (matched != rules::Match::Yes) {
+            return refuse(QStringLiteral("whether it is a creature or planeswalker is not known"));
+        }
+        if (rules::EtbCopySpec::parse(*face).present) {
+            return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
+        }
+        const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
+        QString copiedName; // the name to copy: the live card's, or its last-known one when it has left
+        if (!copied && source.rememberedCount == 1) {
+            // The chosen creature left the battlefield: copy its last-known copiable values, which are the ones
+            // the turn history noted when it left (a token that ceased to exist has none and stays refused).
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.id != source.effectId || entry.remembered.size() != 1) {
+                    continue;
+                }
+                const RememberedObject &object = entry.remembered.first();
+                const Server_Card *left = object.recorded && object.object.isNull()
+                                              ? nullptr
+                                              : serverrules::findCardByObject(game, object.card);
+                // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
+                // has left it. Exactly one zone change since it was chosen means it is that same object,
+                // and the move out of the battlefield is the one the history noted.
+                if (!left || !history || object.zone != QLatin1String(ZoneNames::TABLE) || object.zoneChanges < 0 ||
+                    left->getZoneChanges() - object.zoneChanges != 1) {
+                    break;
+                }
+                for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
+                    if (move->card != reinterpret_cast<quintptr>(left) ||
+                        move->from != QLatin1String(ZoneNames::TABLE)) {
+                        continue;
+                    }
+                    if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
+                        !(move->facts.tokenKnown && move->facts.isToken)) {
+                        copied = left;
+                        copiedName = move->facts.name;
+                    }
+                    break;
+                }
+                break; // an Effect's id is unique
+            }
+        }
+        if (!copied) {
+            return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
+        }
+        if (copiedName.isEmpty()) {
+            copiedName = copied->getName();
+        }
+        QString blocked;
+        if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            blocked = effecthandlers::copyBlockReason(library, copied);
+        } else {
+            // Left the battlefield: judge the same limits on its last-known values (a plain printed card only).
+            const rules::CardFace *leftFace = serverrules::printedFaceOf(library, copied);
+            if (copied->getFaceDown() || !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty() ||
+                !copied->getActiveFace().isEmpty() || copied->isPrototyped() || !leftFace ||
+                !leftFace->copyFaceFrom.isEmpty()) {
+                blocked = QStringLiteral("it is a token, a copy or in another face; copy it by hand");
+            }
+        }
+        if (!blocked.isEmpty()) {
+            return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
+        }
+        out.kind = EffectEnterCopyOutcome::Kind::Copy;
+        out.copiedName = copiedName;
+        return out;
+    }
+    return out;
+}
+
 /// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
 /// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
 /// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card
@@ -3562,105 +3671,35 @@ static bool applyEffectEnterCopy(Server_Game *game,
         if (plan.usedLines.contains(key)) {
             continue;
         }
-        for (const rules::ScriptAbility &line : source.lines) {
-            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
-            if (spec.kind != rules::ReplacementSpec::EffectEnterCopyLine) {
-                continue;
-            }
-            const rules::CardFacts facts =
-                serverrules::factsOf(library, card, controller == source.controller, card == source.card);
-            const rules::Match matched = matchQuietly(spec.effectEnterCopy.validCard, facts);
-            if (matched == rules::Match::No) {
-                continue;
-            }
-            // The event uses the Effect up whether the copy is applied here or left to the players (CR 614.5).
-            const auto useUp = [&]() {
-                plan.usedLines.insert(key);
-                if (!plan.retireEffectIds.contains(source.effectId)) {
-                    plan.retireEffectIds.append(source.effectId);
-                }
-            };
-            const auto refuse = [&](const QString &reason) {
-                emitPreMoveRefusal(game, controller, card,
-                                   {reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")}, ges);
-                useUp();
-                plan.manualFallback = true;
-                plan.copyManualFallback = true;
-                return false;
-            };
-            if (matched != rules::Match::Yes) {
-                return refuse(QStringLiteral("whether it is a creature or planeswalker is not known"));
-            }
-            if (rules::EtbCopySpec::parse(*face).present) {
-                return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
-            }
-            const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
-            QString copiedName; // the name to copy: the live card's, or its last-known one when it has left
-            if (!copied && source.rememberedCount == 1) {
-                // The chosen creature left the battlefield: copy its last-known copiable values, which are the ones
-                // the turn history noted when it left (a token that ceased to exist has none and stays refused).
-                const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
-                for (const EffectStatic &entry : game->getEffectStatics()) {
-                    if (entry.id != source.effectId || entry.remembered.size() != 1) {
-                        continue;
-                    }
-                    const RememberedObject &object = entry.remembered.first();
-                    const Server_Card *left = object.recorded && object.object.isNull()
-                                                  ? nullptr
-                                                  : serverrules::findCardByObject(game, object.card);
-                    // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
-                    // has left it. Exactly one zone change since it was chosen means it is that same object,
-                    // and the move out of the battlefield is the one the history noted.
-                    if (!left || !history || object.zone != QLatin1String(ZoneNames::TABLE) || object.zoneChanges < 0 ||
-                        left->getZoneChanges() - object.zoneChanges != 1) {
-                        break;
-                    }
-                    for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
-                        if (move->card != reinterpret_cast<quintptr>(left) ||
-                            move->from != QLatin1String(ZoneNames::TABLE)) {
-                            continue;
-                        }
-                        if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
-                            !(move->facts.tokenKnown && move->facts.isToken)) {
-                            copied = left;
-                            copiedName = move->facts.name;
-                        }
-                        break;
-                    }
-                    break; // an Effect's id is unique
-                }
-            }
-            if (!copied) {
-                return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
-            }
-            if (copiedName.isEmpty()) {
-                copiedName = copied->getName();
-            }
-            QString blocked;
-            if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                blocked = effecthandlers::copyBlockReason(library, copied);
-            } else {
-                // Left the battlefield: judge the same limits on its last-known values (a plain printed card only).
-                const rules::CardFace *leftFace = serverrules::printedFaceOf(library, copied);
-                if (copied->getFaceDown() || !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty() ||
-                    !copied->getActiveFace().isEmpty() || copied->isPrototyped() || !leftFace ||
-                    !leftFace->copyFaceFrom.isEmpty()) {
-                    blocked = QStringLiteral("it is a token, a copy or in another face; copy it by hand");
-                }
-            }
-            if (!blocked.isEmpty()) {
-                return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
-            }
-            ResolveRecord record;
-            record.noSpell = true;
-            record.spellName = QStringLiteral("Enters as a copy");
-            record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyCloneCopy(card, controller, copiedName, ges, record.steps);
-            game->pushResolveRecord(record);
-            useUp();
-            ++plan.copyCount;
-            break;
+        const rules::CardFacts facts =
+            serverrules::factsOf(library, card, controller == source.controller, card == source.card);
+        const EffectEnterCopyOutcome outcome = effectEnterCopyForSource(game, library, face, source, facts);
+        if (outcome.kind == EffectEnterCopyOutcome::Kind::None) {
+            continue;
         }
+        // The event uses the Effect up whether the copy is applied here or left to the players (CR 614.5).
+        const auto useUp = [&]() {
+            plan.usedLines.insert(outcome.key);
+            if (!plan.retireEffectIds.contains(outcome.effectId)) {
+                plan.retireEffectIds.append(outcome.effectId);
+            }
+        };
+        if (outcome.kind == EffectEnterCopyOutcome::Kind::Refused) {
+            emitPreMoveRefusal(game, controller, card,
+                               {outcome.reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")}, ges);
+            useUp();
+            plan.manualFallback = true;
+            plan.copyManualFallback = true;
+            return false;
+        }
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters as a copy");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyCloneCopy(card, controller, outcome.copiedName, ges, record.steps);
+        game->pushResolveRecord(record);
+        useUp();
+        ++plan.copyCount;
     }
     return true;
 }
@@ -3713,8 +3752,13 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
 
     // CR 616.1c: an Effect's "the next time a creature or planeswalker enters, it enters as a copy of <the chosen
     // creature>" (Mystic Reflection) applies to every matching card of this event before the card's own lines.
+    const int copiesBefore = plan.copyCount;
     if (!applyEffectEnterCopy(game, library, controller, card, face, plan, ges)) {
         return std::nullopt;
+    }
+    if (plan.copyCount != copiesBefore) {
+        // CR 614.12 / 616.1f: the copy is what enters, so re-read its face before any other enter replacement.
+        return evaluateCopyOrChoiceOrDevour(game, library, controller, card, plan, ges);
     }
 
     // CR 616.1c: enters-as-a-copy precedes other enter replacements so CR 616.1f re-evaluates the copied profile.
@@ -4747,11 +4791,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             const int loss =
                 spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
             if (loss > 0 && controller->hasLifeCounter()) {
-                ResolveUndoStep lifeStep;
-                mutators::changeLife(controller, ges, -loss, &lifeStep);
-                if (undoSteps) {
-                    undoSteps->append(lifeStep);
-                }
+                mutators::changeLife(controller, ges, -loss, undoSteps);
             }
         }
 
@@ -4914,6 +4954,9 @@ std::optional<QString> EnterBatch::plannedManaCost(Server_Game *game,
     }
     // A live Effect's enter-as-a-copy line is applied only when the card has moved.
     for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        if (plan.usedLines.contains(QStringLiteral("effcopy:%1").arg(source.effectId))) {
+            continue; // planned already: the copied profile below is what enters
+        }
         for (const rules::ScriptAbility &line : source.lines) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
             if (spec.kind == rules::ReplacementSpec::EffectEnterCopyLine &&
@@ -4945,10 +4988,13 @@ bool EnterBatch::planPreMove(Server_Game *game,
                              const AskFn &ask,
                              QList<EnterPlan> &outPlans,
                              const QSet<const Server_Card *> &excludedFromBoard,
-                             QString *errorOut)
+                             QString *errorOut,
+                             const QSet<int> *alreadyUsedEffectCopies,
+                             QSet<int> *usedEffectCopiesOut)
 {
     outPlans.clear();
     outPlans.resize(items.size());
+    QSet<int> usedEffectCopies;
     for (int i = 0; i < items.size(); ++i) {
         const PreMoveEnterItem &item = items.at(i);
         EnterPlan &plan = outPlans[i];
@@ -5117,6 +5163,54 @@ bool EnterBatch::planPreMove(Server_Game *game,
                 }
                 if (askedControl) {
                     continue; // re-evaluate the profile with the choice made
+                }
+            }
+
+            // CR 614.12 / 616.1c: an Effect's "it enters as a copy of <the chosen creature>" (Mystic Reflection) is
+            // that copy's enter event, so choose it here and plan the rest against the copied profile.
+            {
+                const EffectEnterCopyOutcome outcome = [&]() {
+                    for (const serverrules::EffectReplacementSource &source :
+                         serverrules::effectReplacementSources(game, library)) {
+                        const QString key = QStringLiteral("effcopy:%1").arg(source.effectId);
+                        if (plan.usedLines.contains(key)) {
+                            continue;
+                        }
+                        if (alreadyUsedEffectCopies && alreadyUsedEffectCopies->contains(source.effectId)) {
+                            // An earlier enter batch of this resolve already used the one-shot Effect up. Note the
+                            // line as used here too, so plannedManaCost reads the uncopied card.
+                            plan.usedLines.insert(key);
+                            continue;
+                        }
+                        const rules::CardFacts facts = projectedFactsOf(
+                            library, item, plan, face, controller == source.controller, item.card == source.card);
+                        EffectEnterCopyOutcome found = effectEnterCopyForSource(game, library, face, source, facts);
+                        if (found.kind != EffectEnterCopyOutcome::Kind::None) {
+                            return found;
+                        }
+                    }
+                    return EffectEnterCopyOutcome{};
+                }();
+                if (outcome.kind != EffectEnterCopyOutcome::Kind::None) {
+                    // The event uses the Effect up whether the copy is applied or left to the players (CR 614.5).
+                    plan.usedLines.insert(outcome.key);
+                    if (!plan.effectCopyRetireIds.contains(outcome.effectId)) {
+                        plan.effectCopyRetireIds.append(outcome.effectId);
+                    }
+                    usedEffectCopies.insert(outcome.effectId);
+                    if (outcome.kind == EffectEnterCopyOutcome::Kind::Refused) {
+                        plan.manualFallback = true;
+                        plan.copyManualFallback = true;
+                        plan.deferredNotices.append(
+                            {outcome.reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
+                        break;
+                    }
+                    plan.chosenCopyName = outcome.copiedName;
+                    plan.copySourceCard.clear();
+                    plan.copySourceFace.clear();
+                    ++plan.copyCount;
+                    plan.tapDecided = false;
+                    continue;
                 }
             }
 
@@ -5761,6 +5855,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
         }
     }
 
+    if (usedEffectCopiesOut) {
+        usedEffectCopiesOut->unite(usedEffectCopies);
+    }
     return true;
 }
 
@@ -5835,9 +5932,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
 
         if (plan.payLifeTotal > 0 && controller->hasLifeCounter()) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(controller, ges, -plan.payLifeTotal, &lifeStep);
-            undoSteps.append(lifeStep);
+            mutators::changeLife(controller, ges, -plan.payLifeTotal, &undoSteps);
         }
 
         // Shows everyone those of @p cards that are still in the controller's hand; returns how many.
@@ -5858,23 +5953,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
         };
         revealFromHand(plan.revealCards);
 
-        // t8-958c: a card entering through the pre-move plan (a resolving spell, a created token) is copied by a live
-        // Effect's enter-as-a-copy line here too, because its Entered event is already marked replaced.
-        if (!game->getEffectStatics().isEmpty()) {
-            serverrules::BoardEvalScope evalScope(game, library);
-            const QList<int> retiredBefore = plan.retireEffectIds; // other lines' ids are retired by their own path
-            if (const rules::CardFace *effectFace = serverrules::printedFaceOf(library, card)) {
-                applyEffectEnterCopy(game, library, controller, card, effectFace, plan, ges);
-            }
-            const QList<int> added = plan.retireEffectIds.mid(retiredBefore.size());
-            plan.retireEffectIds = retiredBefore;
-            // Retired once after the whole batch: every matching card of one event is copied.
-            for (int effectId : added) {
-                if (!effectsToRetire.contains(effectId)) {
-                    effectsToRetire.append(effectId);
-                }
+        // One-shot Effect enter-as-a-copy lines chosen while planning retire once after the whole batch: every
+        // matching card of one event is copied.
+        for (int effectId : plan.effectCopyRetireIds) {
+            if (!effectsToRetire.contains(effectId)) {
+                effectsToRetire.append(effectId);
             }
         }
+        plan.effectCopyRetireIds.clear();
 
         if (!plan.chosenCopyName.isEmpty()) {
             rules::EtbCopySpec copySpec;

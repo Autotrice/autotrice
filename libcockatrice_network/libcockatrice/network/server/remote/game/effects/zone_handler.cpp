@@ -1814,10 +1814,14 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
     }
     QList<EnterPlan> enterPlans;
     QString staleError;
+    QSet<int> usedEffectCopies;
     if (!EnterBatch::planPreMove(ctx.game, *ctx.library, enterItems, ctx.ask, enterPlans, excludedFromBoard,
-                                 &staleError)) {
+                                 &staleError, ctx.plannedEffectCopyIds, &usedEffectCopies)) {
         pending = staleError.isEmpty();
         return staleError;
+    }
+    if (ctx.plannedEffectCopyIds) {
+        ctx.plannedEffectCopyIds->unite(usedEffectCopies);
     }
     for (int i = 0; ctx.remembered && i < enterItems.size(); ++i) {
         if (const Server_Card *card = enterItems.at(i).card) {

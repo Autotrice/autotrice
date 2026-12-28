@@ -35,6 +35,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_enter_event.h"
 #include "game/server_eval_cache.h"
+#include "game/server_exile_by.h"
 #include "game/server_exile_links.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_granted_abilities.h"
@@ -3459,9 +3460,7 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         record.noSpell = true;
         record.spellName = card->getName();
         record.casterPlayerId = playerId;
-        ResolveUndoStep lifeStep;
-        mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &lifeStep);
-        record.steps.append(lifeStep);
+        mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &record.steps);
         pushResolveRecord(record);
     }
     openDeferredEnterPrompt(ges);
@@ -4263,6 +4262,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain, true);
         syncCardEffects(this, *library, &ges);
         syncHasteStatics(this, *library, ges);
+        exileby::sync(this, ges);
         // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =
             !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !getEotBuffs().isEmpty();
@@ -6120,6 +6120,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
         auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
         const Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
         if (table) {
+            // One read-only scope for the count; it ends here, before phasing and the untap step change the board.
+            const serverrules::BoardEvalScope evalScope(this, *library);
             int lands = 0;
             for (const Server_Card *card : table->getCards()) {
                 if (card->getTapped() || !serverrules::exists(card)) {
@@ -7526,9 +7528,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Turn draw"),
                                      undoentries::ScopeKind::Pacing);
-        const int before = player->getZones().value(ZoneNames::HAND)->getCards().size();
-        player->drawCards(ges, 1);
-        player->noteDrawEvents(player->getZones().value(ZoneNames::HAND)->getCards().size() - before, &ges);
+        player->drawCardsWithUndo(ges, 1, nullptr, &ges);
         offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
         undoScope.finish();
     };
@@ -7963,11 +7963,12 @@ void Server_Game::runEndStepHooks()
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::MONARCH_DRAW);
         ges.enqueueGameEvent(notice, rules->monarchId);
-        monarch->drawCards(ges, draws);
+        monarch->drawCardsWithUndo(ges, draws);
     }
     if (loseLife > 0) {
         mutators::changeLife(monarch, ges, -loseLife);
     }
+    offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
     ges.sendToGame(this);
 }
 
@@ -11078,7 +11079,13 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
         if (!card || !zone || zone->getName() != ZoneNames::TABLE || !holder) {
             continue;
         }
-        if (!liveById.contains(holder->getPlayerId()) && cardOwnedByPlayer(card, holder, holder)) {
+        const bool holderLive = liveById.contains(holder->getPlayerId());
+        if (!holderLive && cardOwnedByPlayer(card, holder, holder)) {
+            continue;
+        }
+        // CR 702.26 / 502.1: a phased-out permanent stays where it is until it phases in; its control and Aura
+        // effects are kept. A borrowed one whose holder leaves still goes back to its owner.
+        if (card->getPhasedOut() && holderLive) {
             continue;
         }
         const ControlEffect *winner = nullptr;

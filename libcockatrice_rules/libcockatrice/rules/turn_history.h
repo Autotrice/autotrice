@@ -196,8 +196,8 @@ struct TurnHistory
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
-    /// Untapped lands the active player controlled as their upkeep began (after the untap step), for
-    /// `TriggeredPlayer$NumPowerSurgeLands`; no other player has an entry.
+    /// Untapped lands the active player controlled as the turn began (before the untap step, which is what Power
+    /// Surge counts), for `TriggeredPlayer$NumPowerSurgeLands`; no other player has an entry.
     QHash<int, int> untappedLandsAtTurnStart;
     /// Every player's hand size as this turn began (`Player.CardsInHandAtBeginningOfTurn`, Mindstorm Crown).
     QHash<int, int> handStarted;

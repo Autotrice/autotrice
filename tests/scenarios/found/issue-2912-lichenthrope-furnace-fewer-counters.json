@@ -80,6 +80,5 @@
         ]
       }
     }
-  ],
-  "xfail": "#2912 (open): Lichenthrope blocking a 3-power attacker under Furnace of Rath gets 6 -1/-1 counters and dies; the controller may choose to apply its own replacement first (3 counters, a 2/2)"
+  ]
 }

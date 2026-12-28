@@ -228,7 +228,7 @@ TEST(ForgeCoverage, Report)
     // Faces whose ONLY blocker is that reason, split by where it comes from.
     QHash<QString, int> soleSpell, soleAbility, soleStatic;
     int soleFaces = 0, multiFaces = 0;
-    // Cost parsing (plan-mana-costs.md S1): face ManaCost and every A: Cost$.
+    // Cost parsing (docs/forge-rules.md, "Mana and costs"): face ManaCost and every A: Cost$.
     int manaCosts = 0, manaCostsParsed = 0, abilityCosts = 0, abilityCostsParsed = 0, costsV1 = 0;
     QHash<QString, int> costReasons;
     // ValidTgts$ audit (informational): every ValidTgts$ value on abilities and SVar chain links, parsed as a selector.

@@ -327,10 +327,10 @@ struct EffectPlanContext
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
     std::function<void(const QString &name, const QString &value)> setSVar;
     /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own
-    /// choices (plan-prompt-protocol.md): returns true with the chosen option keys when the question was
-    /// answered earlier. When it returns false plan() must stop and return an empty string; the resolver then
-    /// reports the question, or the refusal for a stale answer, and nothing has changed. Questions are asked in
-    /// plan order, so a handler must ask the same ones in the same order every time.
+    /// choices (docs/forge-rules.md, "Prompt protocol"): returns true with the chosen option keys when the
+    /// question was answered earlier. When it returns false plan() must stop and return an empty string; the
+    /// resolver then reports the question, or the refusal for a stale answer, and nothing has changed. Questions
+    /// are asked in plan order, so a handler must ask the same ones in the same order every time.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
@@ -353,6 +353,9 @@ struct EffectPlanContext
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
+    /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
+    /// itself retires only when that batch commits, so later batches in the same plan must leave it out).
+    QSet<int> *plannedEffectCopyIds = nullptr;
     /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
     mutable std::shared_ptr<const QMap<QString, QString>> rolledSvars;
     /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing

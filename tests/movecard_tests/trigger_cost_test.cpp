@@ -1491,7 +1491,7 @@ TEST_F(TriggerCostTest, DecliningManaAndDiscardPaysNeither)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-TEST_F(TriggerCostTest, ManaAndDiscardWithoutTheManaAsksNothingAndDiscardsNothing)
+TEST_F(TriggerCostTest, ManaAndDiscardWithoutTheManaAsksAndDecliningDiscardsNothing)
 {
     startGame();
     place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
@@ -1501,6 +1501,10 @@ TEST_F(TriggerCostTest, ManaAndDiscardWithoutTheManaAsksNothingAndDiscardsNothin
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     const int life = lifeOf(players[0]);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    // A non-empty hand may hold a Spirit Guide, and asking whenever the hand is not empty keeps that private.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer({1}), Response::RespOk); // decline
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand) << "all or none";
     EXPECT_EQ(lifeOf(players[0]), life);

@@ -30,10 +30,10 @@ namespace gamestate
 struct GameStateDelta;
 }
 
-/// Level 3 resolve pause (docs/forge-rules.md): a resolve that runs an earlier part, leaves the spell on the stack and
-/// holds the triggers that part made (CR 603.3b), asks subsequent decisions against the live board (or skips/evaluates
-/// conditional Scry/Surveil/picks when reached), and finishes all executed segments inside one ResolveRecord. One
-/// prompt question is open at a time, so every exit goes through finishPausedResolve().
+/// Level 3 resolve pause (docs/forge-rules.md, "Resolve pause"): a resolve that runs an earlier part, leaves the
+/// spell on the stack and holds the triggers that part made (CR 603.3b), asks subsequent decisions against the live
+/// board (or skips/evaluates conditional Scry/Surveil/picks when reached), and finishes all executed segments inside
+/// one ResolveRecord. One prompt question is open at a time, so every exit goes through finishPausedResolve().
 namespace resolvepause
 {
 

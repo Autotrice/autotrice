@@ -41,14 +41,14 @@ A server in a container needs a mount for each of the three folders (see the REA
 
 | Topic | Decision |
 |---|---|
-| Opt-in | A separate game flag, "Automate card effects" (`automate_card_effects` on `Command_CreateGame`), independent of Commander rules, with a webatrice toggle. With no cardsfolder configured, creating a game with the flag is **refused**, never silently ignored. |
-| P/T | Server computes, players can override. Each card has a base (the script's P/T; for a card with no script, the P/T the client sent when it entered or was turned face up), the displayed P/T, and a sticky-override flag. Computed = base + additive static bonuses, which all commute in layer 7c. P/T counters are not counted (Cockatrice card counters have no names). A manual P/T edit sets the override; recomputes never touch it until the player clears it (empty P/T, or the base value). A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch), or whose selector needs types the server doesn't know, keeps its last number rather than show a wrong one. Statics are recomputed after every command. |
-| Resolving | An explicit resolve command and button. Moving a card by hand never runs an effect, with two exceptions: a card entering its mover's battlefield gets its own enter-state replacements (`R:` "enters tapped", "doesn't untap during your untap step") before any trigger is offered, with an `ENTERED_TAPPED` notice for the tapped case; and a `Moved` replacement the move verdict can apply (a supported redirect to another zone) is applied to the move. Triggers (e.g. ETB) are **offered** to their controller, never auto-run. An offer is a token on the controller's stack, announced by a `TRIGGER_OFFERED` notice (its `card_id` is the token) and an ordinary `Event_CreateToken`. The controller **resolves** it with `Command_ResolveCard` (the token is destroyed and `CARD_RESOLVED` is sent; a refusal keeps it with `RESOLVE_REFUSED`) and **declines** it by moving it to any other zone, which destroys it (even stack to battlefield). `Command_UndoResolve` brings a resolved offer back. Targets come from arrows drawn from the token. |
-| Coverage | Per ability chain, with domain-scoped face vetoes (`etbVetoed` / `abilitiesVetoed`). An ability is fully automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported and `abilitiesVetoed` is false. Independent ETB replacements (e.g. `SelfEntersTapped`) still run when `etbVetoed` is false, while `Command_QueryCardSupport` reports the face as `PARTIAL`. For a spell whose `SubAbility$` chain starts with a supported non-`Cleanup` prefix followed by unautomated links without targets (or that has a spell-level static/replacement), `Command_ResolveCard` runs only the prefix up to the first unsupported link, records it for Undo Resolve, and emits `CARD_PARTIALLY_RESOLVED` with a warning listing what to finish by hand. A spell whose first link is unsupported or whose skipped tail takes targets is refused (`RESOLVE_REFUSED`). |
-| Hidden info | Anything that reads a hidden zone (library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. `PeekAndReveal` is automated for the caster's own library only (a private look through the prompt protocol, or a public reveal notice, optionally remembering the cards); other libraries, `RevealValid`, `RevealOptional` and `ImprintRevealed` stay manual. |
-| Undo | Each Resolve emits one batch of ordinary game events and can be undone as a unit ("undo last resolve"). |
-| Damage | Marked damage is a `Server_Card` field (`AttrDamage`, `ServerInfo_Card.damage`), not a counter or the annotation; any zone change zeroes it. Toughness is the displayed P/T (else the script's base). Damage destroys a creature only inside the Resolve that dealt it (a last `LeaveBattlefield` step of the same record, so undo brings it back); everywhere else lethal damage is only flagged (`LETHAL_DAMAGE`). With card effects automated, `setActivePlayer` clears all damage. Planeswalkers and battles lose their one counter kind. |
-| Drift | No shadow rules state. Statics are recomputed from the live board after every command, so manual actions can't desync automation. |
+| **Opt-in** | A separate game flag, "Automate card effects" (`automate_card_effects` on `Command_CreateGame`), independent of Commander rules, with a webatrice toggle. With no cardsfolder configured, creating a game with the flag is **refused**, never silently ignored. |
+| **P/T** | Server computes, players can override. Each card has a base (the script's P/T; for a card with no script, the P/T the client sent when it entered or was turned face up), the displayed P/T, and a sticky-override flag. Computed = base + additive static bonuses, which all commute in layer 7c. P/T counters are not counted (Cockatrice card counters have no names). A manual P/T edit sets the override; recomputes never touch it until the player clears it (empty P/T, or the base value). A card touched by anything non-additive (copy/clone, face-down 2/2, "base P/T becomes X", switch), or whose selector needs types the server doesn't know, keeps its last number rather than show a wrong one. Statics are recomputed after every command. |
+| **Resolving** | An explicit resolve command and button. Moving a card by hand never runs an effect, with two exceptions: a card entering its mover's battlefield gets its own enter-state replacements (`R:` "enters tapped", "doesn't untap during your untap step") before any trigger is offered, with an `ENTERED_TAPPED` notice for the tapped case; and a `Moved` replacement the move verdict can apply (a supported redirect to another zone) is applied to the move. Triggers (e.g. ETB) are **offered** to their controller, never auto-run. An offer is a token on the controller's stack, announced by a `TRIGGER_OFFERED` notice (its `card_id` is the token) and an ordinary `Event_CreateToken`. The controller **resolves** it with `Command_ResolveCard` (the token is destroyed and `CARD_RESOLVED` is sent; a refusal keeps it with `RESOLVE_REFUSED`) and **declines** it by moving it to any other zone, which destroys it (even stack to battlefield). `Command_UndoResolve` brings a resolved offer back. Targets come from arrows drawn from the token. |
+| **Coverage** | Per ability chain, with domain-scoped face vetoes (`etbVetoed` / `abilitiesVetoed`). An ability is fully automated when everything its `SubAbility$`/`Execute$`/SVar chain uses is supported and `abilitiesVetoed` is false. Independent ETB replacements (e.g. `SelfEntersTapped`) still run when `etbVetoed` is false, while `Command_QueryCardSupport` reports the face as `PARTIAL`. For a spell whose `SubAbility$` chain starts with a supported non-`Cleanup` prefix followed by unautomated links without targets (or that has a spell-level static/replacement), `Command_ResolveCard` runs only the prefix up to the first unsupported link, records it for Undo Resolve, and emits `CARD_PARTIALLY_RESOLVED` with a warning listing what to finish by hand. A spell whose first link is unsupported or whose skipped tail takes targets is refused (`RESOLVE_REFUSED`). |
+| **Hidden info** | Anything that reads a hidden zone (library searches, `Dig`) is unsupported until it goes through the existing private-reveal paths (`cmdRevealCards`, zone visibility) and that is reviewed. `PeekAndReveal` is automated for the caster's own library only (a private look through the prompt protocol, or a public reveal notice, optionally remembering the cards); other libraries, `RevealValid`, `RevealOptional` and `ImprintRevealed` stay manual. |
+| **Undo** | Each Resolve emits one batch of ordinary game events and can be undone as a unit ("undo last resolve"). |
+| **Damage** | Marked damage is a `Server_Card` field (`AttrDamage`, `ServerInfo_Card.damage`), not a counter or the annotation; any zone change zeroes it. Toughness is the displayed P/T (else the script's base). Damage destroys a creature only inside the Resolve that dealt it (a last `LeaveBattlefield` step of the same record, so undo brings it back); everywhere else lethal damage is only flagged (`LETHAL_DAMAGE`). With card effects automated, `setActivePlayer` clears all damage. Planeswalkers and battles lose their one counter kind. |
+| **Drift** | No shadow rules state. Statics are recomputed from the live board after every command, so manual actions can't desync automation. |
 
 ## Script format (what the parser handles)
 
@@ -83,7 +83,9 @@ A server in a container needs a mount for each of the three folders (see the REA
   attribute), so clients see ordinary events. Per-card rules state is `CardRulesState` (`server_card.h`).
 - **Prompt protocol:** a server-to-player request and player response, for choices the scripts ask for: a type or
   color (`ChooseType`) and dividing amounts (`DividedAsYouChoose`). Offered triggers don't use it: they are resolved
-  or declined with the stack token (build order step 7).
+  or declined with the stack token (build order step 7). Every answer re-plans the resolve against the live board and
+  the answers stored so far (no suspended resolver, no locks); nothing changes until a plan is ready, and a stale
+  answer is refused or re-asked.
 - **Targets:** arrows the caster drew from the spell are read and checked against `ValidTgts$` at Resolve; an illegal
   or missing target refuses the resolve with a reason. Arrows have no order, amounts or target slots, and are deleted
   when cards move or the phase changes, so divided spells go through the prompt protocol.
@@ -254,6 +256,136 @@ A server in a container needs a mount for each of the three folders (see the REA
      state, and gives the designation back to the previous holder; it is refused if a milled card left the
      graveyard, the permanent's tapped state changed, or the designation moved on.
 
+## Rules subsystems
+
+### Card state lifecycle
+
+Per-card rules state is grouped in `CardRulesState` (`game/server_card.h`), server-only except what `fillInfo()`
+sends to a client. Every field's comment marks its lifecycle: `Z` = cleared on a zone change, `R` = reaches a
+reconnecting client (`fillInfo`), `U` = restored by undo (`restore`). Clearing on a zone change, serialising for a
+client and capturing for undo each go through one place, so a new field must declare its Z/R/U behaviour there.
+
+### Automated P/T
+
+Power and toughness are computed on the server from the script's base P/T (or the client's base for a card with no
+script P/T) plus additive layer-7c bonuses; a manual edit sets a sticky override that recomputes leave alone until
+cleared. Build order step 6 covers additive `S:Mode$ Continuous` statics, `CharacteristicDefining$` CDAs and
+`CountExpr` amounts; the Decisions table's P/T row says what stays manual. `Server_Card` keeps `basePT` and
+`ptOverride` for cards without a script P/T and for the sticky manual override.
+
+### Replacements
+
+A Forge `R:` line is classified by `rules::ReplacementSpec`: Inert (its event can never happen under automation, so
+it changes nothing and never vetoes), an applied kind (the replacement layer or `Server_Game::applyEnterReplacements`
+applies it), or Unsupported (the face stays manual, and while such a card is face-up on the battlefield a resolve
+that would cause one of its events is refused, naming the card). `checkSupport` and the server call the same spec so
+coverage and runtime agree.
+
+Manual moves do not pass through the general replacement layer. The one exception is self enter-state replacements
+(`SelfEntersTapped`, `SelfDoesntUntap`, later `K:etbCounter`): they apply when a card is moved by hand onto its
+mover's battlefield, before triggers are offered, so an offer sees the final state. Resolves apply replacements
+between planning and execution, so a refused resolve still changes nothing: per event, self-replacements go first,
+commuting ones apply in any order, and the non-commuting or `Optional$` case asks or stays manual. Each replacement
+applies once per event. Existing undo step kinds cover rewritten events; `ResolveRecord::appliedReplacements` logs
+the sources and `Event_GameLogNotice::REPLACEMENT_APPLIED` announces them.
+
+### Mana and costs
+
+The authoritative mana pool is the server's six stock `Server_Player` counters (`w`, `u`, `b`, `r`, `g`, and `x` /
+colourless), not a second pool object: it is already synced, reconnecting clients see it, and hand counter edits keep
+working. Mana restrictions and source colours the stock counters cannot hold are flagged rather than modelled.
+`rules::Cost` and `ManaCost` parse `ManaCost:` and `Cost$` (unsupported reasons feed the support check and coverage);
+`rules::ManaAbility` reads `AB$ Mana` lines with a simple `Cost$` and the intrinsic basic land abilities.
+
+Mana abilities go through `Command_TapForMana` (tap and pool counters in one batch; a needed choice replies
+`Response_TapForMana` and changes nothing) and `Command_UndoMana`. Costs are paid at cast, not at resolve:
+`Command_PayCost` works on a card on the sender's stack and calls the pure `rules::planPayment(cost, pool,
+commanderTax, modifiers, ...)`, then `CostPayer` deducts and records the payment. Auto-pay happens only when the
+payment is forced; otherwise the server returns `Response_PayCost` with the breakdown and needs-choice flag and
+changes nothing, and the client resends with its choice. A chosen payment is advisory: it is made even when it does
+not match, with mismatches reported as issues (except restricted mana the request forbids). It never hooks
+`Command_MoveCard` and never gates `Command_ResolveCard`, and there is no priority model. Commander tax is recorded
+on the card when a commander moves from the command zone onto a stack.
+
+Mana and payment records live in a per-player history on `Server_Player`, not the game-wide resolve history, because
+they touch only that player's pool and permanents and must not be blocked by another player's later action; undo is
+newest-first for that player. Cost modifiers: `rules::CostModifier` parses `ReduceCost`/`RaiseCost`/
+`SetCost` lines and applies pure arithmetic; the server computes which modifiers apply and shows the adjusted cost,
+leaving any modifier with unresolved reasons to manual/override payment. `Command_TapForMana` and cost parsing are
+tracked by `mana_test.cpp`, `pay_cost_test.cpp` and `forge_coverage_test.cpp`.
+
+### Activated abilities
+
+`Command_ActivateAbility` puts an activated ability on the activator's stack as an ability token, reusing the
+offered-trigger token pipeline instead of a second stack model. Resolving the token goes through
+`Command_ResolveCard` and the ordinary `CardEffectResolver`, so targeting, counterspells and undo work unchanged.
+The server refuses face-down or scriptless cards, an index that is not an activated ability, mana abilities (those
+stay on `Command_TapForMana`) and chains it does not automate; a loyalty-only cost is paid at activation and
+negative loyalty is refused. Other costs are advisory: the token's own `Cost$` is offered through `Command_PayCost`.
+Static-granted abilities (`AddStaticAbility$ AddAbility$`) are addressed by their grant key. Tests:
+`activate_ability_test.cpp`, `activation_zone_test.cpp`, `t8_779_changezone_allowlist_singletons_test.cpp`.
+
+### Resolve pause
+
+Level 3 of a resolve (CR 603.3b) is the pause: a pick cannot be asked up front because it depends on what an earlier
+link did. The resolver runs the safely planned prefix, leaves the spell on the stack and holds the triggers that
+prefix made, snapshots targets/remembered values by player, zone and card id (never raw pointers), and asks the next
+question against the live board. Resuming executes later segments into the same `ResolveRecord`, so undo after the
+resolve finishes reverts the whole chain, while undo during a pause reverts the executed prefix; a manual move that
+makes the answer stale refuses or re-asks. One prompt question is open at a time, so every exit goes through
+`finishPausedResolve()`. Code: `game/resolve_pause.{h,cpp}`, `server_prompt.h`; walkthrough: `docs/code-walkthrough.md`,
+"Interactive Prompts & Level 3 Resolve Pause".
+
+### Guarded effects
+
+A condition or pick that follows an earlier link of the same resolve is handled at the cheapest level that works:
+level 0, do not report a dependency that is not there; level 1, prove the earlier steps cannot change what the
+condition reads (`link_facts.h` write/read facts, including last-known information for bounced targets); level 2,
+measure the condition when the step runs: plan the conditional link as if it will happen and wrap it in a
+`GuardedEffect` (`game/effects/guarded_effect.h`), whose execute reads the board with a fresh context and either
+runs the real effects or does nothing (a skipped guard adds no undo entry, and the effects it runs share the record);
+level 3, pause for a pick about the changed board. Level 2 is accepted only when earlier links are planned in full,
+the condition is readable on the planning board, and later links are `Cleanup` or the same condition; `Branch` plans
+both arms under the same measured condition. Parser and server share the guardable-form check
+(`builtInGuardable` / `canGuardBuiltIn`). Tests: `branch_test.cpp`, `guarded_branch_spec_test.cpp`.
+
+### Shortcuts
+
+A shortcut repeats actions a fixed number of times (no conditional shortcuts): the server builds the same commands a
+client sent and runs each through `processGameCommand`, so every rule and refusal applies unchanged. The engine
+stops at the end of the current iteration when it can (mid-iteration when it must) on a differing result, a new
+offer or prompt, a player leaving, `Command_StopShortcut`, or the iteration limit (`shortcut_iteration_limit` in the
+ini, default 1,000), and reports why in `SHORTCUT_DONE`; a refusal changes nothing and logs `SHORTCUT_REFUSED`.
+Nothing is refused because a shortcut runs, and manual play is unchanged. L1 repeats one command span from the
+proposer's rolling turn journal for that proposer; the records a run makes fold into one undo unit, so one
+`Command_UndoResolve` takes the whole run back. No consent prompt is needed because any player can stop a run.
+Code: `game/server_journal.{h,cpp}`, `game/server_shortcut.{h,cpp}`; tests: `shortcut_test.cpp`.
+
+### State-based actions
+
+State-based actions are advisory and never block manual play. `computeAdvisorySbas` reads the live board fresh on
+every call, keeps no state and changes nothing; it returns deduplicated findings capped at `SBA_FINDING_CAP` plus one
+More entry: legend rule (skipped while a face-up `IgnoreLegendRule` static applies), zero toughness, unattached Aura
+(player-enchanting Curses skipped), named `+1/+1` and `-1/-1` counter cancellation (reported only) and a finished
+Saga. `runAdvisorySbas` runs after a command and its statics recompute when card effects are automated: zero-toughness
+creatures the server can trust go to their owner's graveyard through the normal move path (dies triggers offered) as
+one undo unit, along with trusted lethal-damage drops and zero-loyalty planeswalkers; `SBA_LEGEND_RULE`,
+`SBA_ZERO_TOUGHNESS`, `SBA_UNATTACHED_AURA` and `LOYALTY_ZERO` notices are capped at `SBA_NOTICE_CAP` per command.
+
+### Alternative casts
+
+`rules::AltCastSpec` parses a `K:` line for an alternative or additional cast keyword (Cycling and TypeCycling,
+Flashback, Unearth, Escape, Kicker/Multikicker/Buyback, Splice, Replicate, Madness, Morph/Disguise, Foretell,
+Miracle, Prowl, Surge, Mayhem and the others in `AltCastSpec::Kind`) into its cost, conditions and zones. It is a
+parser only: nothing in it casts, cycles or pays. A keyword it does not recognise returns `None`; a recognised
+keyword whose shape it cannot read keeps its kind but is unsupported and reports the reasons.
+
+### Attachment
+
+`rules::AttachSpec` parses what a card says about attaching: `K:Enchant:<valid>`, `K:Equip:<cost>` and the `Attach`
+ability API (`A:AB$`/`SP$ Attach` and `DB$ Attach` SVars) into selectors, cost, restriction and extras. It is
+parsing only: nothing in it attaches, pays or checks a target.
+
 ## Combat
 
 A `CombatState` on `Server_Game` (`server_combat.h/.cpp`) tracks combat. It holds ids only (attacker, controller,
@@ -319,9 +451,10 @@ or without combat state, and setting attacking by hand creates no combat entry.
   listed sources first (all checked before anything changes), auto-pays only a forced plan, and makes a chosen
   `payment` as given, reporting mismatches as issues; preview changes nothing. Commander tax comes from cast info
   recorded when a commander moves from the command zone onto a stack. Taps, mana and life undo as one
-  `Command_UndoMana` step while the spell is still on the stack. Cost statics (`ReduceCost`, `RaiseCost`, `SetCost`)
-  and cost keywords are detected, not computed: they turn auto-pay off. X, sacrifice and other v2 costs are paid by
-  hand. No `AttrCostPaid` card field yet.
+  `Command_UndoMana` step while the spell is still on the stack. Readable cost statics (`ReduceCost`, `RaiseCost`,
+  `SetCost`) are parsed into `rules::CostModifier` and applied by `planPayment`; any static or cost keyword the server
+  cannot read, and any modifier with unresolved reasons, turns auto-pay off. X, sacrifice and other v2 costs are paid
+  by hand. No `AttrCostPaid` card field yet.
 - Damage: lethal damage from a later toughness drop is only highlighted by clients, never acted on. The loyalty rule
   for planeswalkers and battles is a heuristic: a target with zero or several kinds of counter is refused.
 - Mill only mills into the graveyard (`Destination$` is refused) and reads only an integer amount. The end-step

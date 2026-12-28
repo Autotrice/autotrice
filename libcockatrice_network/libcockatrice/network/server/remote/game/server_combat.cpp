@@ -3462,6 +3462,9 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
     }
+    // The reads below share the caller's planning scope when there is one; a direct call still reads each defender
+    // creature once instead of building a board index per creature.
+    const serverrules::BoardEvalScope evalScope(game, library);
     const CombatState &state = game->getCombat();
     const StepInfo info = stepOf(game, library);
     for (const CombatAttack &attack : state.getAttacks()) {
@@ -3863,6 +3866,9 @@ QString CombatResolver::deal(Server_Player *dealer,
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
     CombatStepGuard combatStepGuard(game);
+    // The planning half only reads the board; the scope ends before the first change (a prompt or damage).
+    std::optional<serverrules::BoardEvalScope> planScope;
+    planScope.emplace(game, library);
     Plan plan;
     this->plan(cmd, plan);
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
@@ -3894,6 +3900,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                      QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
     }
     if (cursor.needed.valid) {
+        planScope.reset();
         if (game->getPendingResolve()) {
             return QStringLiteral(
                 "a player has to choose how the combat damage is dealt, and another question is open");
@@ -4273,6 +4280,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             victimCards.insert(i, tableCard(game, a.target_player_id(), a.target_card_id()));
         }
     }
+    planScope.reset(); // planning is done: from here on damage, counters and replacement bodies change the board
     for (int assignmentIndex = 0; assignmentIndex < plan.assignment_size(); ++assignmentIndex) {
         const CombatAssignment &a = plan.assignment(assignmentIndex);
         if (a.amount() <= 0) {
@@ -4369,9 +4377,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 // Effect to retire but still gains the life.
                 if (once.gainLifePlayerId >= 0) {
                     if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
-                        ResolveUndoStep lifeStep;
-                        mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
-                        record.steps.append(lifeStep);
+                        mutators::changeLife(gainer, ges, a.amount(), &record.steps);
                     }
                 }
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
@@ -4533,9 +4539,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                         continue;
                     }
                     if (body->hit.body.api == Body::GainLife) {
-                        ResolveUndoStep gain;
-                        mutators::changeLife(p, ges, body->amount, &gain);
-                        record.steps.append(gain);
+                        mutators::changeLife(p, ges, body->amount, &record.steps);
                         told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
                         continue;
                     }
@@ -4694,8 +4698,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 record.steps.append(undoStep);
             } else if (!poison) {
                 // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
-                mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
-                record.steps.append(undoStep);
+                mutators::changeLife(victim, ges, -dealtAmount, &record.steps, true);
             }
             noteDamage(source, controller, victim, nullptr, dealtAmount);
             // KW-RENOWN (CR 702.111): combat damage to a player from a creature with Renown that is not renowned
@@ -4771,9 +4774,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
         }
         if (a.lifelink()) {
-            ResolveUndoStep gain;
-            mutators::changeLife(controller, ges, dealtAmount, &gain);
-            record.steps.append(gain);
+            mutators::changeLife(controller, ges, dealtAmount, &record.steps);
         }
     }
     bool countersWent = false;
@@ -4923,6 +4924,8 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
         CombatStepGuard combatStepGuard(game);
+        // The checks only read the board; the scope ends before the prompt is closed or damage is dealt.
+        const serverrules::BoardEvalScope evalScope(game, *library);
         Plan plan;
         CombatResolver resolver(game, *library);
         resolver.plan(*cmd, plan);

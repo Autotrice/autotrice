@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -201,11 +202,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (Server_Player *p : players) {
-            ResolveUndoStep step;
-            mutators::changeLife(p, ges, amount, &step);
-            if (step.lifeDelta != 0) {
-                undoSteps.append(step);
-            }
+            mutators::changeLife(p, ges, amount, &undoSteps);
         }
     }
 
@@ -315,26 +312,8 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (Server_Player *p : players) {
-            const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
-            if (!hand) {
-                continue;
-            }
-            QSet<int> before;
-            for (const Server_Card *c : hand->getCards()) {
-                before.insert(c->getId());
-            }
-            p->drawCards(ges, amount);
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Draw;
-            step.playerId = p->getPlayerId();
-            for (const Server_Card *c : hand->getCards()) {
-                if (!before.contains(c->getId())) {
-                    step.drawnCardIds.append(c->getId());
-                }
-            }
-            if (!step.drawnCardIds.isEmpty()) {
-                undoSteps.append(step);
-                p->noteDrawEvents(step.drawnCardIds.size());
+            if (p->getZones().value(ZoneNames::HAND)) {
+                p->drawCardsWithUndo(ges, amount, &undoSteps);
             }
         }
     }
@@ -601,11 +580,7 @@ public:
                 if (preventing.gainLifePlayerId >= 0) {
                     if (auto *gainer =
                             qobject_cast<Server_Player *>(game->getPlayers().value(preventing.gainLifePlayerId))) {
-                        ResolveUndoStep gained;
-                        mutators::changeLife(gainer, ges, remaining, &gained);
-                        if (gained.lifeDelta != 0) {
-                            undoSteps.append(gained);
-                        }
+                        mutators::changeLife(gainer, ges, remaining, &undoSteps);
                     }
                 }
             }
@@ -686,12 +661,8 @@ public:
             noteDamageDealt();
             return;
         } else {
-            ResolveUndoStep step;
             // S5c: redirected damage is still damage, so `IsDamage$ True` life-loss replacements apply.
-            mutators::changeLife(victimPlayer, ges, -remaining, &step, true);
-            if (step.lifeDelta != 0) {
-                undoSteps.append(step);
-            }
+            mutators::changeLife(victimPlayer, ges, -remaining, &undoSteps, true);
         }
         noteDamageDealt();
     }
@@ -2049,7 +2020,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             // t8-911: "each opponent discards a card instead": every named player, in seat order, discards the
             // card(s) they pick from their own hand (all of it when it holds no more than the amount).
             int amount = 0;
-            if (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+            if (!rules::discardModeIs(link, "TgtChoose") ||
                 !effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
                 amount < 1) {
                 return refuse(request, link.api,

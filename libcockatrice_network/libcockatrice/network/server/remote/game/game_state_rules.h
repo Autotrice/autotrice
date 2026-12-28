@@ -447,7 +447,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.keptFromStack, b.keptFromStack) && rsame(a.timestamp, b.timestamp);
 }
 
-/// ControlEffect: every field (13).
+/// ControlEffect: every field (14).
 inline bool rsame(const ControlEffect &a, const ControlEffect &b)
 {
     return rsame(a.effectId, b.effectId) && rsame(a.subject, b.subject) &&
@@ -455,7 +455,8 @@ inline bool rsame(const ControlEffect &a, const ControlEffect &b)
            rsame(a.controllerId, b.controllerId) && rsame(a.kind, b.kind) && rsame(a.duration, b.duration) &&
            rsame(a.staticSourceKey, b.staticSourceKey) && rsame(a.staticSourceZc, b.staticSourceZc) &&
            rsame(a.whileSource, b.whileSource) && rsame(a.sourceName, b.sourceName) &&
-           rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId);
+           rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId) &&
+           rsame(a.leftControlAsIs, b.leftControlAsIs);
 }
 
 /// EndStepDuty: every field (13).

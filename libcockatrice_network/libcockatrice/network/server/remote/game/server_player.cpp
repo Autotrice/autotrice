@@ -1073,6 +1073,38 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     return Response::RespOk;
 }
 
+ResolveUndoStep Server_Player::drawCardsWithUndo(GameEventStorage &ges,
+                                                 int number,
+                                                 QList<ResolveUndoStep> *undoSteps,
+                                                 GameEventStorage *miracleGes)
+{
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    QSet<int> before;
+    if (hand) {
+        for (const Server_Card *card : hand->getCards()) {
+            before.insert(card->getId());
+        }
+    }
+    drawCards(ges, number);
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Draw;
+    step.playerId = playerId;
+    if (hand) {
+        for (const Server_Card *card : hand->getCards()) {
+            if (!before.contains(card->getId())) {
+                step.drawnCardIds.append(card->getId());
+            }
+        }
+    }
+    if (!step.drawnCardIds.isEmpty()) {
+        if (undoSteps) {
+            undoSteps->append(step);
+        }
+        noteDrawEvents(step.drawnCardIds.size(), miracleGes);
+    }
+    return step;
+}
+
 namespace
 {
 /// KW-FORETELL: what the board's foretell statics say for @p player foretelling a card.
@@ -1978,6 +2010,8 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     _deck->shuffle();
     ges.enqueueGameEvent(Event_Shuffle(), playerId);
 
+    // The mulligan draw stays out of drawCardsWithUndo on purpose: a mulligan is not a game draw (no Drawn events,
+    // no draw undo step), so it keeps the raw draw.
     drawCards(ges, number, false);
 
     Context_Mulligan context;
@@ -2270,10 +2304,8 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         return Response::RespContextError;
     }
 
-    const int before = zones.value(ZoneNames::HAND)->getCards().size();
-    const Response::ResponseCode response = drawCards(ges, cmd.number());
-    noteDrawEvents(zones.value(ZoneNames::HAND)->getCards().size() - before, &ges);
-    return response;
+    drawCardsWithUndo(ges, cmd.number(), nullptr, &ges);
+    return Response::RespOk;
 }
 
 Response::ResponseCode
@@ -4384,10 +4416,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             }
         }
         if (draws > 0) {
-            const int before = zones.value(ZoneNames::HAND)->getCards().size();
-            drawCards(ges, draws);
-            drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
-            noteDrawEvents(drawn); // a cycling draw is a draw like any other (CR 121.1)
+            // A cycling draw is a draw like any other (CR 121.1).
+            drawn = drawCardsWithUndo(ges, draws).drawnCardIds.size();
         }
         if (loseLife > 0) {
             mutators::changeLife(this, ges, -loseLife);

@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/memory_spec.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -71,7 +72,7 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     return handler && handler->handles(link);
 }
 
-/// F1-5: true for the plain built-in forms a guard can wrap: Level 2 of design-f1-step-conditions.md (the subject is
+/// F1-5: true for the plain built-in forms a guard can wrap (docs/forge-rules.md, "Guarded effects": the subject is
 /// fixed or an existing target, nothing is asked, now or when the step runs, and no earlier answer is read). The
 /// parser's builtInGuardable (script_support.cpp) must say the same.
 /// @p remembering: a "sacrifice this" may remember what it sacrificed (`RememberSacrificed$ True`). Only the resolver's
@@ -207,7 +208,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
              pair.second.trimmed() != QLatin1String("False")) ||
             (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
-            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            (pair.first == QLatin1String("Mode") && rules::discardModeIs(pair.second, "TgtChoose"))) {
             return false;
         }
     }
@@ -288,33 +289,6 @@ inline bool remembersCards(const rules::ScriptAbility &link)
     return false;
 }
 
-/// REFLEX-BOUND: true when the SVar @p name (an Execute$ or SubAbility$ body) or anything it names (a SubAbility$, an
-/// Execute$, an amount SVar) mentions the remembered set. Unknown names count as reading it, so an unreadable chain
-/// is refused, never bound.
-inline bool executeReadsRemembered(const QString &name, const QMap<QString, QString> *svars, int depth = 0)
-{
-    if (name.isEmpty()) {
-        return false;
-    }
-    if (!svars || !svars->contains(name) || depth > 8) {
-        return true;
-    }
-    for (const QString &part : svars->value(name).split(QLatin1Char('|'))) {
-        const int dollar = part.indexOf(QLatin1Char('$'));
-        const QString value = dollar < 0 ? part.trimmed() : part.mid(dollar + 1).trimmed();
-        const QString named = svars->value(value);
-        if (value.contains(QLatin1String("Remembered")) || named.contains(QLatin1String("Remembered"))) {
-            return true;
-        }
-        const QString key = dollar < 0 ? QString() : part.left(dollar).trimmed();
-        if ((key == QLatin1String("SubAbility") || key == QLatin1String("Execute")) &&
-            executeReadsRemembered(value, svars, depth + 1)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// REFLEX-BOUND: a reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
 /// (`ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card`, compare absent or GE1), carrying at
 /// most that memory and reading no remembered number. When the only writer of the memory is a guarded step before it,
@@ -323,35 +297,14 @@ inline bool executeReadsRemembered(const QString &name, const QMap<QString, QStr
 /// with it. Every other spelling (a filter, a zone, EQ0, RememberEach, TriggerAmount$, ...) is not bound and stays
 /// refused after a guarded remembering step, as is a trigger whose Execute$ chain (@p svars) reads the memory in any
 /// way, e.g. `NumDmg$ X` with `SVar:X:Remembered$Amount`: that number was planned from the memory, not measured.
+/// The shared rules check reads the gate and the chain; only this narrow context binds.
 inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
 {
-    if (link.api != QLatin1String("ImmediateTrigger") ||
-        link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("Remembered") ||
-        link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card")) {
+    if (link.api != QLatin1String("ImmediateTrigger")) {
         return false;
     }
-    const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
-    if (link.has(QStringLiteral("ConditionCompare")) && compare != QLatin1String("GE1")) {
-        return false;
-    }
-    static const QSet<QString> conditionKeys = {"ConditionDefined", "ConditionPresent", "ConditionCompare"};
-    static const QSet<QString> refused = {"IsPresent",    "PresentDefined", "PresentCompare",     "PresentZone",
-                                          "RememberEach", "TriggerAmount",  "RememberSVarAmount", "RememberDiscarded"};
-    for (const auto &pair : link.params) {
-        if ((pair.first.startsWith(QLatin1String("Condition")) && !conditionKeys.contains(pair.first)) ||
-            refused.contains(pair.first)) {
-            return false;
-        }
-    }
-    for (const QString &raw :
-         link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-        const QString form = raw.trimmed();
-        if (form != QLatin1String("Remembered") && form != QLatin1String("RememberedCard") &&
-            form != QLatin1String("RememberedLKI")) {
-            return false;
-        }
-    }
-    return !executeReadsRemembered(link.param(QStringLiteral("Execute")).trimmed(), svars);
+    return rules::checkImmediateTriggerInContext(link, false, svars, rules::immediateTriggerGuardedContext())
+        .reasons.isEmpty();
 }
 
 /// REFLEX-BOUND: a name or copy step gated only on there being a card in what the resolve remembered, bound to the

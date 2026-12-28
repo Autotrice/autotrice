@@ -40,4 +40,5 @@ per piece: a party card may carry a Forge-style `script` under a token-script ke
 triggers and replacements as a permanent effect. A piece without a script is played by hand
 ([rules-design-approach.md](rules-design-approach.md), "when unsure, leave it manual").
 
-Per-ruleset research, with citations and what is unverified, is in `cockatrice-plans/commander-party-rulesets.md`.
+Each catalog entry records whether its text is fully documented (`documented: true`) or a summary of unpublished text
+(`documented: false`); the catalog is the source of truth for what the server offers and what the UI shows.
