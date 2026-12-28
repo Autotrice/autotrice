@@ -18005,19 +18005,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 factsTogether.reset();
                 if (step.blockIn && !undoStep.createdTokenIds.isEmpty()) {
-                    // TOKEN-BLOCKING: each new token blocks the named attacker; the block triggers are offered after.
+                    // TOKEN-BLOCKING: each new token blocks the named attacker; the block reaches its whole band and
+                    // the block triggers are offered after.
                     CombatState &combatState = game->getCombat();
-                    const CombatAttack *attack =
-                        combatState.findAttack(step.blockAttackerPlayerId, step.blockAttackerCardId);
-                    bool becomesBlocked = attack && !attack->blocked;
                     QList<combat::BlockChange> changes;
                     for (int tokenId : undoStep.createdTokenIds) {
-                        if (combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
-                                                   owner->getPlayerId(), tokenId, true)) {
-                            changes.append({step.blockAttackerPlayerId, step.blockAttackerCardId, owner->getPlayerId(),
-                                            tokenId, becomesBlocked});
-                            becomesBlocked = false;
-                        }
+                        combatState.setBlocker(step.blockAttackerPlayerId, step.blockAttackerCardId,
+                                               owner->getPlayerId(), tokenId, true, &changes);
                     }
                     if (!changes.isEmpty()) {
                         combat::sendChanged(game, ges);

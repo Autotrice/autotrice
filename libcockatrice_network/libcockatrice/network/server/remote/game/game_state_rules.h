@@ -489,13 +489,14 @@ inline bool rsame(const serverrules::SpendAllowance &a, const serverrules::Spend
            rsame(a.flash, b.flash) && rsame(a.altManaCost, b.altManaCost) && rsame(a.castMode, b.castMode);
 }
 
-/// CombatAttack: every field (7).
+/// CombatAttack: every field (10).
 inline bool rsame(const CombatAttack &a, const CombatAttack &b)
 {
     return rsame(a.attackerPlayerId, b.attackerPlayerId) && rsame(a.attackerCardId, b.attackerCardId) &&
            rsame(a.defenderPlayerId, b.defenderPlayerId) && rsame(a.defenderCardId, b.defenderCardId) &&
            rsame(a.blockers, b.blockers) && rsame(a.blocked, b.blocked) &&
-           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId);
+           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId) &&
+           rsame(a.declineBanding, b.declineBanding) && rsame(a.declaredBlockers, b.declaredBlockers);
 }
 
 /// CombatIssue: every field (3).

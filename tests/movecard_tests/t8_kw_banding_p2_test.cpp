@@ -98,9 +98,8 @@ const char *kScripts[][2] = {
     {"banded2", "Name:Test Banded Two\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\n"},
     {"knight", "Name:Test Knight\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:Bands with other:Knight:knights\n"},
     {"knight2", "Name:Test Knight Two\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\n"},
-    {"captain",
-     "Name:Test Captain\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Bands with other:Creature.Legendary:legendary "
-     "creatures\n"},
+    {"captain", "Name:Test Captain\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\nK:Bands with "
+                "other:Creature.Legendary:legendary creatures\n"},
     {"legend", "Name:Test Legend\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
     {"legend2", "Name:Test Legend Two\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
     {"wildtrampler", "Name:Test Wild Trampler\nManaCost:1 G\nTypes:Creature Beast\nPT:3/3\nK:Trample\n"},
@@ -442,6 +441,33 @@ TEST_F(BandingP2Test, ABandingTramplerBlockedByANonBandingCreatureTramplesOver)
     EXPECT_EQ(dealDamage(players[0]), Response::RespOk);
     ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "lethal damage to the spider";
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Spider");
+}
+
+TEST_F(BandingP2Test, UndoingCombatDamageThatKilledABandMemberRestoresTheWholeBand)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Banded");
+    Server_Card *b = put(players[0], "Test Banded Two");
+    Server_Card *bear = put(players[1], "Test Bear");
+    fight(game, players, {a, b}, {{bear, a}});
+    ASSERT_NE(game->getCombat().findAttack(0, a->getId()), nullptr);
+    ASSERT_NE(game->getCombat().findAttack(0, a->getId())->bandId, 0);
+    ASSERT_EQ(game->getCombat().findAttack(0, a->getId())->bandId, game->getCombat().findAttack(0, b->getId())->bandId);
+    dealDamage(players[0]);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->responderId, 0);
+    // The blocker's 2 damage kills only b (0 to a, 2 to b).
+    ASSERT_EQ(answerDivide(game, players[0], {0, 2}), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    Command_UndoResolve undo;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    ASSERT_NE(game->getCombat().findAttack(0, a->getId()), nullptr);
+    ASSERT_NE(game->getCombat().findAttack(0, b->getId()), nullptr);
+    EXPECT_NE(game->getCombat().findAttack(0, a->getId())->bandId, 0);
+    EXPECT_EQ(game->getCombat().findAttack(0, a->getId())->bandId, game->getCombat().findAttack(0, b->getId())->bandId);
 }
 
 } // namespace
