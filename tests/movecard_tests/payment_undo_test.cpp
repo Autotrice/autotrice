@@ -439,6 +439,7 @@ TEST_F(PaymentUndoTest, UndoingAForetellPaymentWithdrawsTheExileTrigger)
     auto *moved = cmd->mutable_cards_to_move()->add_card();
     moved->set_card_id(card->getId());
     moved->set_face_down(true);
+    cmd->set_intent(Command_MoveCard::INTENT_FORETELL);
     GameEventStorage ges;
     ASSERT_EQ(send(p, command, ges), Response::RespOk);
     ASSERT_EQ(green(p), 0);

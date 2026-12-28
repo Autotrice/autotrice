@@ -162,6 +162,10 @@ void PlayerActions::playCard(CardState *card, bool faceDown)
         cmd.set_x(gridPoint.x());
         cmd.set_y(gridPoint.y());
     }
+    if ((cmd.target_zone() == ZoneNames::STACK && cmd.start_zone() != ZoneNames::STACK) ||
+        (currentZone == ZoneNames::COMMAND && cmd.target_zone() == ZoneNames::TABLE)) {
+        cmd.set_intent(Command_MoveCard::INTENT_CAST);
+    }
     sendGameCommand(cmd);
 }
 
@@ -702,6 +706,7 @@ void PlayerActions::actMoveTopCardToPlay()
     cmd.set_target_zone(ZoneNames::STACK);
     cmd.set_x(-1);
     cmd.set_y(0);
+    cmd.set_intent(Command_MoveCard::INTENT_CAST);
 
     sendGameCommand(cmd);
 }
@@ -894,6 +899,7 @@ void PlayerActions::actMoveBottomCardToPlay()
     cmd.set_target_zone(ZoneNames::STACK);
     cmd.set_x(-1);
     cmd.set_y(0);
+    cmd.set_intent(Command_MoveCard::INTENT_CAST);
 
     sendGameCommand(cmd);
 }
@@ -1740,6 +1746,86 @@ void PlayerActions::actCastFacedown(QList<CardState *> selectedCards)
         CardToMove *cardToMove = cmd.mutable_cards_to_move()->add_card();
         cardToMove->set_card_id(card->getId());
         cardToMove->set_face_down(true);
+        cmd.set_intent(Command_MoveCard::INTENT_CAST);
+        sendGameCommand(cmd);
+    }
+}
+
+void PlayerActions::actPlot(QList<CardState *> selectedCards)
+{
+    for (auto *card : selectedCards) {
+        if (!card || !card->getZone() || card->getZone()->getPlayer() != player) {
+            continue;
+        }
+        const QString zone = card->getZone()->getName();
+        if (zone != ZoneNames::HAND && zone != ZoneNames::DECK) {
+            continue;
+        }
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(card->getZone()->getPlayer()->getPlayerInfo().id);
+        cmd.set_start_zone(zone.toStdString());
+        cmd.set_target_player_id(player->getPlayerInfo().id);
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_PLOT);
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        sendGameCommand(cmd);
+    }
+}
+
+void PlayerActions::actPlotTopCard()
+{
+    Command_MoveCard cmd;
+    cmd.set_start_player_id(player->getPlayerInfo().id);
+    cmd.set_start_zone(ZoneNames::DECK);
+    cmd.set_target_player_id(player->getPlayerInfo().id);
+    cmd.set_target_zone(ZoneNames::EXILE);
+    cmd.set_x(0);
+    cmd.set_y(0);
+    cmd.set_intent(Command_MoveCard::INTENT_PLOT);
+    cmd.mutable_cards_to_move()->add_card()->set_card_id(0);
+    sendGameCommand(cmd);
+}
+
+void PlayerActions::actForetell(QList<CardState *> selectedCards)
+{
+    for (auto *card : selectedCards) {
+        if (!card || !card->getZone() || card->getZone()->getPlayer() != player ||
+            card->getZone()->getName() != ZoneNames::HAND) {
+            continue;
+        }
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(card->getZone()->getPlayer()->getPlayerInfo().id);
+        cmd.set_start_zone(ZoneNames::HAND);
+        cmd.set_target_player_id(player->getPlayerInfo().id);
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_FORETELL);
+        auto *cardToMove = cmd.mutable_cards_to_move()->add_card();
+        cardToMove->set_card_id(card->getId());
+        cardToMove->set_face_down(true);
+        sendGameCommand(cmd);
+    }
+}
+
+void PlayerActions::actPutCompanionIntoHand(QList<CardState *> selectedCards)
+{
+    for (auto *card : selectedCards) {
+        if (!card || !card->getZone() || card->getZone()->getPlayer() != player ||
+            card->getZone()->getName() != ZoneNames::SIDEBOARD) {
+            continue;
+        }
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(card->getZone()->getPlayer()->getPlayerInfo().id);
+        cmd.set_start_zone(ZoneNames::SIDEBOARD);
+        cmd.set_target_player_id(player->getPlayerInfo().id);
+        cmd.set_target_zone(ZoneNames::HAND);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_COMPANION);
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
         sendGameCommand(cmd);
     }
 }
@@ -2153,6 +2239,10 @@ void PlayerActions::moveCards(CardZoneLogic *startZone,
     cmd.set_target_zone(targetZone->getName().toStdString());
     cmd.set_x(x);
     cmd.set_y(y);
+    if (targetZone->getName() == ZoneNames::STACK && startZone->getName() != ZoneNames::STACK &&
+        startZone->getName() != ZoneNames::TABLE) {
+        cmd.set_intent(Command_MoveCard::INTENT_CAST);
+    }
 
     if (auto *viewLogic = qobject_cast<ZoneViewZoneLogic *>(targetZone)) {
         cmd.set_is_reversed(viewLogic->getIsReversed());

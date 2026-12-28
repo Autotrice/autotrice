@@ -935,8 +935,6 @@ public:
         const int slot = int(hand->getCards().indexOf(card));
         const QString name = card->getName();
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
-        // A commander put onto the battlefield from the command zone by an ability was not cast: no tax.
-        owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
         const bool wasCommander = card->isCommander();
         if (faceDown) {
             // Q2c: exiled face down (the card gets a new id; the undo step names both).
@@ -956,7 +954,6 @@ public:
         } else {
             moveCards(ges, enterer, hand, {card}, to, x);
         }
-        owner->commanderMoveIsNotACast = false;
         // Entering a command zone designates the card as a commander (tax and damage counters included); this
         // resolve made it one, so undo takes the designation back after moving the card out again.
         const bool becameCommander = !wasCommander && card->isCommander() && enterer->ownsCommander(card);
@@ -1343,8 +1340,6 @@ public:
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
-        // A commander an ability takes out of the command zone was not cast: no tax.
-        owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
         // CR 701.20: a card taken from outside the game (the sideboard) is revealed before it moves only when the
         // effect says to reveal it (`Reveal$ True`); a plain pick (Death Wish) stays secret.
         if (revealOutside && origin == QLatin1String(ZoneNames::SIDEBOARD)) {
@@ -1358,7 +1353,6 @@ public:
         }
         const bool toTable = to->getName() == QLatin1String(ZoneNames::TABLE);
         mutators::moveCard(enterer, ges, from, {&move}, to, x, toTable ? kAutoTableRow : 0);
-        owner->commanderMoveIsNotACast = false;
         if (movedLog) {
             movedLog->insert(card);
         }

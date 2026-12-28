@@ -358,6 +358,7 @@ protected:
         cmd->set_target_zone(ZoneNames::EXILE);
         cmd->set_x(0);
         cmd->set_y(0);
+        cmd->set_intent(Command_MoveCard::INTENT_PLOT);
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
