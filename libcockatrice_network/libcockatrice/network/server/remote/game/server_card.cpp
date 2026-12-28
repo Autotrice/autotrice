@@ -514,7 +514,9 @@ void CardRulesState::restore(const CardRulesState &snap)
 
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
 {
-    previousCardIds.clear(); // #4501: a new object (CR 400.7) has no controller to return to
+    if (fromZone != toZone) {
+        previousCardIds.clear(); // #4501: a new object (CR 400.7) has no controller to return to
+    }
     const QString priorActiveFace = rules.activeFace;
     // CR 608.2h: keep the permanent's last known power, toughness and counters as it leaves the battlefield, keyed by
     // the zone-change count of this leaving (the count before the move).
