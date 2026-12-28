@@ -315,6 +315,11 @@ message GameCommand {
         /// Server: Server_AbstractParticipant::cmdKeepHandSize
         /// Client: Event_GameLogNotice HAND_SIZE_KEPT, then the turn change
         KEEP_HAND_SIZE = 1372;
+
+        /// Pregame: the sender keeps their opening hand. Unkept players can still mulligan until their own keep or
+        /// first game action; the opening-hand effects are asked from the kept hands at the first step change, turn
+        /// pass or last keep. Server: Server_Player::cmdKeepHand. Client: reflected via game state
+        KEEP_HAND = 1373;
     }
 
     extensions 100 to max;

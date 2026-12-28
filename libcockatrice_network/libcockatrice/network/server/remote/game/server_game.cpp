@@ -1503,6 +1503,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     }
     drawTestPlayerHands();
     nextTurn();
+    pregameStartingPlayerId = activePlayer; // the starting player, fixed for real once every player has kept
     if (keep) {
         GameEventStorage ges;
         if (hasPendingTriggerEvents()) {
@@ -1679,6 +1680,8 @@ void Server_Game::resetRulesForNewGame()
     rules->mainTwoEndedThisTurn = false;
     rules->beginChainHeld = false;
     rules->openingHandOffered = false;
+    rules->keptPlayers.clear();
+    rules->keptHandCardIds.clear();
     rules->openingHandAsk.clear();
     rules->turnStartPending = false;
     serverUntapTurn = -1;
@@ -1686,6 +1689,7 @@ void Server_Game::resetRulesForNewGame()
     rules->publishedResolveIds.clear();
     dayTime = DayTime::Neither;
     startingPlayerId = -1;
+    pregameStartingPlayerId = -1;
     turnsTaken.clear();
     rolledFirstPlayer = -1;
     rules->extraTurnQueue.clear();
@@ -5343,6 +5347,11 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         if (gameStarted && playerActive) {
             nextTurn();
         }
+        if (gameStarted && finishPregameIfReady()) {
+            GameEventStorage offerGes;
+            offerOpeningHandEffects(offerGes);
+            offerGes.sendToGame(this);
+        }
     }
 
     ServerInfo_Game gameInfo;
@@ -6041,9 +6050,6 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->pendingSkippedSeats.clear();
     activePlayer = _activePlayer;
     ++turnNumber;
-    if (startingPlayerId < 0) {
-        startingPlayerId = _activePlayer; // S2a2: Count$StartingPlayer reads the first turn's player
-    }
     ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
     // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
     // here, so the effect waits for the turn that is actually taken.
@@ -6758,28 +6764,67 @@ OpeningHandForm readOpeningHandForm(const rules::CardFace &face, const QString &
 }
 } // namespace
 
+QList<QPair<int, int>> Server_Game::openingHandAsksForOwner(int ownerId) const
+{
+    QList<QPair<int, int>> asks;
+    const rules::CardScriptLibrary *library =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    const Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
+    const Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+    if (!library || !owner || !hand) {
+        return asks;
+    }
+    const QSet<int> openingHandCards = rules->keptHandCardIds.value(ownerId);
+    for (const Server_Card *card : hand->getCards()) {
+        if (!openingHandCards.contains(card->getId())) {
+            continue; // not in the hand this player kept: a later draw does not count as an opening-hand card
+        }
+        const rules::CardFace *face = serverrules::faceOf(*library, card);
+        for (const QString &line : face ? face->keywords : QStringList()) {
+            if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
+                continue;
+            }
+            // The Leyline form ("you may begin the game with it on the battlefield") and Gemstone Caverns' form
+            // (not for the starting player, CR 103.8; a counter on it, then exile a card from the hand). Other
+            // forms (reveal it, an effect at the first upkeep) stay manual.
+            const OpeningHandForm form = readOpeningHandForm(*face, line);
+            if (form.kind == OpeningHandForm::Unreadable) {
+                gaplog::noteResolveGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
+                                       QStringLiteral("only the begin-on-the-battlefield form is automated"));
+            } else if (form.kind != OpeningHandForm::NotFirst || ownerId != startingPlayerId) {
+                asks.append({ownerId, card->getId()});
+            }
+            break;
+        }
+    }
+    return asks;
+}
+
 void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
 {
-    if (rules->openingHandOffered || !automateCardEffects || !gameStarted) {
+    if (rules->openingHandOffered || !gameStarted) {
         return;
     }
     rules->openingHandOffered = true;
+    if (!automateCardEffects || startingPlayerId < 0) {
+        return;
+    }
     const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
     if (!library) {
         return;
     }
-    // CR 103.6a: starting with the starting player and going in turn order.
+    // CR 103.6a: starting with the fixed starting player and going in turn order.
+    const int startingPlayer = startingPlayerId;
     QList<int> order = seatOrder;
     if (turnOrderReversed) {
         std::reverse(order.begin(), order.end());
     }
-    const int startAt = order.indexOf(activePlayer);
+    const int startAt = order.indexOf(startingPlayer);
     if (startAt > 0) {
         std::rotate(order.begin(), order.begin() + startAt, order.end());
     }
     for (const int ownerId : order) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
-        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
         // The pre-game forms that run before the opening hand is drawn (a reveal from the deck, a choice made
         // before the draw, a starting hand size) are not automated: on record rather than silent.
         for (const char *zoneName : {ZoneNames::DECK, ZoneNames::COMMAND, ZoneNames::HAND, ZoneNames::SIDEBOARD}) {
@@ -6801,24 +6846,8 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
                 }
             }
         }
-        for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = serverrules::faceOf(*library, card);
-            for (const QString &line : face ? face->keywords : QStringList()) {
-                if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
-                    continue;
-                }
-                // The Leyline form ("you may begin the game with it on the battlefield") and Gemstone Caverns' form
-                // (not for the starting player, CR 103.8; a counter on it, then exile a card from the hand). Other
-                // forms (reveal it, an effect at the first upkeep) stay manual.
-                const OpeningHandForm form = readOpeningHandForm(*face, line);
-                if (form.kind == OpeningHandForm::Unreadable) {
-                    gaplog::noteResolveGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
-                                           QStringLiteral("only the begin-on-the-battlefield form is automated"));
-                } else if (form.kind != OpeningHandForm::NotFirst || ownerId != activePlayer) {
-                    rules->openingHandAsk.append({owner->getPlayerId(), card->getId()});
-                }
-                break;
-            }
+        for (const QPair<int, int> &ask : openingHandAsksForOwner(ownerId)) {
+            rules->openingHandAsk.append(ask);
         }
     }
     askOpeningHand(ges);
@@ -9050,6 +9079,183 @@ void Server_Game::endTurnToCleanup()
 int Server_Game::handSizeHeldPlayer() const
 {
     return rules->handSizeHold;
+}
+
+bool Server_Game::hasKeptOpeningHand(int playerId) const
+{
+    return rules->keptPlayers.contains(playerId);
+}
+
+bool Server_Game::canMulligan(int playerId) const
+{
+    return gameStarted && !rules->keptPlayers.contains(playerId);
+}
+
+bool Server_Game::allPlayersKept() const
+{
+    const auto players = getPlayers();
+    int seated = 0;
+    for (const Server_AbstractPlayer *player : players) {
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        ++seated;
+        if (!rules->keptPlayers.contains(player->getPlayerId())) {
+            return false;
+        }
+    }
+    return seated > 0;
+}
+
+bool Server_Game::keepOpeningHand(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted) {
+        return false;
+    }
+    const auto players = getPlayers();
+    const Server_AbstractPlayer *player = players.value(playerId, nullptr);
+    if (!player || player->getConceded()) {
+        return false;
+    }
+    if (rules->keptPlayers.contains(playerId)) {
+        return true;
+    }
+    if (!rules->keptHandCardIds.contains(playerId)) {
+        QSet<int> openingHandCards;
+        if (const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr)) {
+            for (const Server_Card *card : hand->getCards()) {
+                openingHandCards.insert(card->getId());
+            }
+        }
+        rules->keptHandCardIds.insert(playerId, openingHandCards);
+    }
+    rules->keptPlayers.insert(playerId);
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_kept_opening_hand(true);
+    ges.enqueueGameEvent(event, playerId);
+    finishPregameIfReady();
+    return true;
+}
+
+void Server_Game::fixOpeningHandsAtStepOrTurn()
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted || startingPlayerId >= 0) {
+        return;
+    }
+    const auto players = getPlayers();
+    for (const Server_AbstractPlayer *player : players) {
+        if (!player || player->getConceded() || rules->keptPlayers.contains(player->getPlayerId()) ||
+            rules->keptHandCardIds.contains(player->getPlayerId())) {
+            continue;
+        }
+        QSet<int> openingHandCards;
+        if (const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr)) {
+            for (const Server_Card *card : hand->getCards()) {
+                openingHandCards.insert(card->getId());
+            }
+        }
+        rules->keptHandCardIds.insert(player->getPlayerId(), openingHandCards);
+    }
+    startingPlayerId = pregameStartingPlayerId;
+    const Server_AbstractPlayer *startingPlayer = players.value(startingPlayerId, nullptr);
+    if (startingPlayerId < 0 || !startingPlayer || startingPlayer->getConceded()) {
+        startingPlayerId = activePlayer;
+    }
+    if (startingPlayerId < 0) {
+        for (int seat : seatOrder) {
+            const Server_AbstractPlayer *candidate = players.value(seat, nullptr);
+            if (candidate && !candidate->getConceded()) {
+                startingPlayerId = seat;
+                break;
+            }
+        }
+    }
+}
+
+void Server_Game::suspendOpeningHandQuestionForMulligan(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    rules->openingHandAsk.removeIf([playerId](const QPair<int, int> &ask) { return ask.first == playerId; });
+    if (rules->pendingResolve && rules->pendingResolve->openingHand &&
+        rules->pendingResolve->casterId == playerId) {
+        closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("the player took a mulligan"), ges);
+    }
+    rules->keptHandCardIds.remove(playerId);
+}
+
+void Server_Game::refreshOpeningHandQuestionAfterMulligan(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted || !rules->openingHandOffered || rules->keptPlayers.contains(playerId)) {
+        return;
+    }
+    QSet<int> openingHandCards;
+    if (const Server_AbstractPlayer *player = getPlayers().value(playerId, nullptr)) {
+        if (const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr)) {
+            for (const Server_Card *card : hand->getCards()) {
+                openingHandCards.insert(card->getId());
+            }
+        }
+    }
+    rules->keptHandCardIds.insert(playerId, openingHandCards);
+    if (!automateCardEffects) {
+        return;
+    }
+    const QList<QPair<int, int>> asks = openingHandAsksForOwner(playerId);
+    if (!asks.isEmpty()) {
+        QList<int> order = seatOrder;
+        if (turnOrderReversed) {
+            std::reverse(order.begin(), order.end());
+        }
+        const int startAt = order.indexOf(startingPlayerId);
+        if (startAt > 0) {
+            std::rotate(order.begin(), order.begin() + startAt, order.end());
+        }
+        const auto rankOf = [&order](int ownerId) {
+            const int index = order.indexOf(ownerId);
+            return index < 0 ? (1 << 30) : index;
+        };
+        const int myRank = rankOf(playerId);
+        int insertAt = rules->openingHandAsk.size();
+        for (int i = 0; i < rules->openingHandAsk.size(); ++i) {
+            const int ownerId = rules->openingHandAsk.at(i).first;
+            if (ownerId != playerId && rankOf(ownerId) > myRank) {
+                insertAt = i;
+                break;
+            }
+        }
+        for (const QPair<int, int> &ask : asks) {
+            rules->openingHandAsk.insert(insertAt++, ask);
+        }
+    }
+    askOpeningHand(ges);
+}
+
+bool Server_Game::finishPregameIfReady()
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted || startingPlayerId >= 0 || !allPlayersKept()) {
+        return false;
+    }
+    // All kept: the opening hands are fixed and so is the starting player, before any turn pass can move activePlayer.
+    const auto players = getPlayers();
+    startingPlayerId = pregameStartingPlayerId;
+    const Server_AbstractPlayer *startingPlayer = players.value(startingPlayerId, nullptr);
+    if (startingPlayerId < 0 || !startingPlayer || startingPlayer->getConceded()) {
+        startingPlayerId = activePlayer;
+    }
+    if (startingPlayerId < 0) {
+        for (int seat : seatOrder) {
+            const Server_AbstractPlayer *candidate = players.value(seat, nullptr);
+            if (candidate && !candidate->getConceded()) {
+                startingPlayerId = seat;
+                break;
+            }
+        }
+    }
+    return true;
 }
 
 bool Server_Game::keepHandSize(int playerId, GameEventStorage &ges)

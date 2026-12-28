@@ -1,5 +1,6 @@
 #pragma once
 
+#include "keep_hands_test_helper.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 

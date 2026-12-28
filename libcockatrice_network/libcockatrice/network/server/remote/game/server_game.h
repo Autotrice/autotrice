@@ -356,7 +356,8 @@ private:
     QSet<int> enduringStory;
     bool combatDamageStep = false;     ///< set while the combat damage deal runs (CombatDamage$ True shields count)
     bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
-    int startingPlayerId = -1;         ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
+    int startingPlayerId = -1;         ///< S2a2: the starting player, fixed when every player has kept
+    int pregameStartingPlayerId = -1;  ///< the first turn's player, kept while pregame actions may move activePlayer
     QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
@@ -1251,9 +1252,11 @@ public:
     void openDeferredMiraclePrompt(GameEventStorage &ges);
     /// OPTIONAL-UNTAP: asks the active player about the next held permanent that may stay tapped (one at a time).
     void askOptionalUntaps(GameEventStorage &ges);
-    /// KW-OPENING-HAND: once, when the first turn gets going (the mulligans are over), queues each card in an opening
-    /// hand with MayEffectFromOpeningHand and asks the owners, one player at a time.
+    /// KW-OPENING-HAND: once, when every player has kept, queues each card in an opening hand with
+    /// MayEffectFromOpeningHand and asks the owners in turn order from the fixed starting player.
     void offerOpeningHandEffects(GameEventStorage &ges);
+    /// KW-OPENING-HAND: whether every seated, non-conceded player has kept.
+    bool allPlayersKept() const;
     /// KW-OPENING-HAND: opens one question for all queued cards of the next player. The others don't see which cards or
     /// how many.
     void askOpeningHand(GameEventStorage &ges);
@@ -1638,11 +1641,39 @@ public:
     {
         return turnNumber;
     }
-    /// S2a2: who took the first turn (Forge `Count$StartingPlayer`), -1 before the first turn.
+    /// S2a2: the starting player, fixed when every player has kept (Forge `Count$StartingPlayer`), -1 before then.
     int getStartingPlayer() const
     {
         return startingPlayerId;
     }
+    /// KW-OPENING-HAND: true once every player has kept; the opening hands and the starting player are fixed then.
+    bool isPregameComplete() const
+    {
+        return startingPlayerId >= 0;
+    }
+    /// KW-OPENING-HAND: whether @p playerId has already kept their opening hand this game.
+    bool hasKeptOpeningHand(int playerId) const;
+    /// KW-OPENING-HAND: a mulligan is allowed for a player who has not kept yet, even after the first step change.
+    bool canMulligan(int playerId) const;
+    /// KW-OPENING-HAND: records @p playerId's keep, broadcasts their kept status, and fixes the starting player on
+    /// the last keep. Returns false when the player is not seated or has conceded. Idempotent. Does not offer
+    /// opening-hand effects itself.
+    bool keepOpeningHand(int playerId, GameEventStorage &ges);
+    /// KW-OPENING-HAND: legacy clients do not send Command_KeepHand; the first step change or turn pass fixes the
+    /// hands (including empty ones) and starting player so opening-hand effects are asked then, as on develop, while
+    /// unkept players can still mulligan until their own keep or first action.
+    void fixOpeningHandsAtStepOrTurn();
+    /// KW-OPENING-HAND: removes @p playerId's pending opening-hand question and snapshot before a mulligan moves
+    /// their hand; refreshOpeningHandQuestionAfterMulligan asks about the new hand.
+    void suspendOpeningHandQuestionForMulligan(int playerId, GameEventStorage &ges);
+    /// KW-OPENING-HAND: snapshots @p playerId's new hand after a mulligan and re-queues its opening-hand asks when
+    /// the pregame has already offered opening-hand effects.
+    void refreshOpeningHandQuestionAfterMulligan(int playerId, GameEventStorage &ges);
+    /// KW-OPENING-HAND: the ask list for @p ownerId's hand as it stands, limited to cards in their kept snapshot.
+    QList<QPair<int, int>> openingHandAsksForOwner(int ownerId) const;
+    /// KW-OPENING-HAND: fixes the starting player when every seated, non-conceded player has kept. Returns whether
+    /// the pregame ended on this call.
+    bool finishPregameIfReady();
     /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
     int getTurnsTaken(int playerId) const
     {
