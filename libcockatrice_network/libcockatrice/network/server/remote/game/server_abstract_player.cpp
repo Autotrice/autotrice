@@ -2863,18 +2863,16 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
         tokenId = taken ? -1 : nextTokenId;
         nextTokenId = -1;
     }
-    if (tokenId < 0 && (mark.abilityIndex >= 0 || mark.triggerIndex >= 0)) {
-        // The redo of an undone action: an offer comes back under the id the undone one had.
-        while (!releasedOfferIds.isEmpty() && tokenId < 0) {
-            const int candidate = releasedOfferIds.takeFirst();
-            bool taken = candidate >= nextCardId;
-            for (const Server_CardZone *z : zones) {
-                for (const Server_Card *c : z->getCards()) {
-                    taken = taken || c->getId() == candidate;
-                }
+    if (tokenId < 0 && !releasedTokenIds.isEmpty()) {
+        // The redo of an undone action: a token comes back under the id the undone one had, whichever link makes it.
+        const int candidate = releasedTokenIds.takeFirst();
+        bool taken = candidate >= nextCardId;
+        for (const Server_CardZone *z : zones) {
+            for (const Server_Card *c : z->getCards()) {
+                taken = taken || c->getId() == candidate;
             }
-            tokenId = taken ? -1 : candidate;
         }
+        tokenId = taken ? -1 : candidate;
     }
     auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
                                  xCoord, yCoord);

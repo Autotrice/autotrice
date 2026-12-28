@@ -90,7 +90,7 @@ bool CounterValue::operator==(const CounterValue &other) const
 bool AbstractPlayerScalars::operator==(const AbstractPlayerScalars &other) const
 {
     return nextCardId == other.nextCardId && same(nextTokenMark, other.nextTokenMark) &&
-           nextTokenId == other.nextTokenId && releasedOfferIds == other.releasedOfferIds &&
+           nextTokenId == other.nextTokenId && releasedTokenIds == other.releasedTokenIds &&
            freeformBattlefield == other.freeformBattlefield && crossOwnerMoves == other.crossOwnerMoves &&
            restoringSpell == other.restoringSpell && same(borrowedCasts, other.borrowedCasts);
 }
@@ -161,7 +161,7 @@ PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
     state.ap.nextCardId = player.nextCardId;
     state.ap.nextTokenMark = player.nextTokenMark;
     state.ap.nextTokenId = player.nextTokenId;
-    state.ap.releasedOfferIds = player.releasedOfferIds;
+    state.ap.releasedTokenIds = player.releasedTokenIds;
     state.ap.freeformBattlefield = player.freeformBattlefield;
     state.ap.crossOwnerMoves = player.crossOwnerMoves;
     state.ap.restoringSpell = player.restoringSpell;
@@ -215,7 +215,7 @@ void Access::restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerS
     player.nextCardId = state.nextCardId;
     player.nextTokenMark = state.nextTokenMark;
     player.nextTokenId = state.nextTokenId;
-    player.releasedOfferIds = state.releasedOfferIds;
+    player.releasedTokenIds = state.releasedTokenIds;
     player.freeformBattlefield = state.freeformBattlefield;
     player.crossOwnerMoves = state.crossOwnerMoves;
     player.restoringSpell = state.restoringSpell;

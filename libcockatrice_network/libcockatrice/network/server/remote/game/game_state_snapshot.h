@@ -115,7 +115,7 @@ struct AbstractPlayerScalars
     int nextCardId = 0;
     AbilityTokenMark nextTokenMark;
     int nextTokenId = -1;
-    QList<int> releasedOfferIds;
+    QList<int> releasedTokenIds;
     bool freeformBattlefield = false;
     bool crossOwnerMoves = false;
     bool restoringSpell = false;

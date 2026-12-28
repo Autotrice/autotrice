@@ -6879,7 +6879,7 @@ void removeOfferToken(Server_Player *owner, Server_Card *card, GameEventStorage 
     move.set_card_id(offerId);
     mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
     if (releaseId) {
-        owner->releaseOfferId(offerId);
+        owner->releaseTokenId(offerId);
     }
 }
 } // namespace
