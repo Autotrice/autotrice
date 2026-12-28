@@ -1118,6 +1118,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const ServerJournal::Pending journaled = ServerJournal::begin(g, getPlayerId(), command);
     // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
     // and the mana undo have their own stacks.
+    const bool promptWasOpen = undoentries::promptMakesRecord(g);
     std::optional<undoentries::Scope> undoScope;
     // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
     // chat instead of the last action.
@@ -1127,6 +1128,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
         undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden, card);
+        if (type == GameCommand::PROMPT_RESPONSE) {
+            undoentries::notePromptAnswerCommand(g);
+        }
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     auto *drawingPlayer = qobject_cast<Server_Player *>(g->getPlayers().value(getPlayerId()));
@@ -1310,7 +1314,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
+        undoScope->finish(!justPaused &&
+                          (!undoentries::promptMakesRecord(g) ||
+                           (promptWasOpen && !undoentries::promptPaused(g) && type != GameCommand::PROMPT_RESPONSE)) &&
                           (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.

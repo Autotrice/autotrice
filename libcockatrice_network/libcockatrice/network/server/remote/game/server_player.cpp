@@ -3629,14 +3629,17 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     }
     const ChainManaPersistence persistence = resolveManaPersistence(*library, card, pending.faceName);
     ResolveRecord record;
+    const auto beforeCapture = undoentries::recordBeforeForCapture(game);
     PromptCursor cursor(pending.answers);
     cursor.truncateAtReveal = true;
     QString warning;
     const QString reason = CardEffectResolver(game, this, *library)
                                .resolve(card, stack, ges, &record, &warning, &cursor, pending.faceName);
     if (!reason.isEmpty() || !cursor.truncated) {
+        undoentries::discardRecordBefore(game, beforeCapture);
         return; // nothing was drawn: the spell waits on the stack as it did
     }
+    record.beforeCapture = beforeCapture;
     record.resolvedById = pending.resolvedById;
     recordPersistentManaFromResolve(game, record, persistence);
     game->pushResolveRecord(record);
@@ -3691,6 +3694,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     const ChainManaPersistence persistence = resolveManaPersistence(*library, card, faceName);
     ResolveRecord record;
+    const auto beforeCapture = undoentries::recordBeforeForCapture(game);
     PromptCursor cursor(answers);
     cursor.canPause = true;
     const auto historyBefore = game->getTurnHistory(); // F1-6: a paused record is pushed by a later command
@@ -3699,6 +3703,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
     const QString reason =
         CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
+    record.beforeCapture = beforeCapture;
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -3708,6 +3713,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
             return Response::RespContextError;
         }
         // GAP-LOG-3: the resolve wrapper is the one recording point for its refusal.
+        undoentries::discardRecordBefore(game, beforeCapture);
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(reason.toStdString());
         game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve);
@@ -3731,6 +3737,9 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         cursor.paused->record = record;
         cursor.paused->record.turnHistoryBefore = historyBefore;
         cursor.paused->record.turnHistoryEpoch = historyEpoch;
+        if (!cursor.paused->record.beforeCapture) {
+            cursor.paused->record.beforeCapture = undoentries::currentCommandBefore(game);
+        }
         PendingResolve pending;
         pending.promptId = game->newPromptId();
         pending.casterId = playerId;
@@ -3739,6 +3748,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.cardName = cardName;
         pending.faceName = faceName;
         pending.answers = answers;
+        pending.beforeCapture = cursor.paused->record.beforeCapture;
         pending.paused = cursor.paused;
         pending.deadline = game->promptDeadline();
         resolvepause::askPausedPick(game, pending, ges);
@@ -3752,6 +3762,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         pending.cardId = card->getId();
         pending.cardName = cardName;
         pending.faceName = faceName;
+        pending.beforeCapture = record.beforeCapture;
         pending.responderId = cursor.needed.responderId >= 0 ? cursor.needed.responderId : playerId;
         pending.answers = answers;
         pending.spec = cursor.needed;
@@ -4112,15 +4123,28 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
 
         const QString spellName = record.displayName(maySeeName);
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
+        // A record with hand-written steps is put back atomically: if its delta cannot be reconciled after the steps
+        // ran, the game goes back to how it was before the undo (#4364).
+        std::optional<undoentries::KeptGame> stepKept;
+        const int stepEventsBefore = int(ges.getGameEventList().size());
+        if (!paused && record.kind != ResolveRecord::Snapshot && record.delta) {
+            stepKept.emplace(game);
+        }
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
         QString reason = paused ? resolvepause::undoPausedResolve(game, ges)
                          : record.kind == ResolveRecord::Snapshot
                              ? undoentries::undoEntryWithPayments(game, record, payments, ges)
                          : combatDamage ? CombatResolver::undo(game, record, ges)
                                         : CardEffectResolver::undo(game, record, ges);
+        if (reason.isEmpty() && !paused && record.kind != ResolveRecord::Snapshot && record.delta) {
+            reason = undoentries::reconcileRecord(game, record);
+        }
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             reason = CardEffectResolver::undo(game, *member, ges);
+            if (reason.isEmpty()) {
+                reason = undoentries::reconcileRecord(game, *member);
+            }
         }
         if (record.kind == ResolveRecord::Snapshot && !paused && reason.isEmpty()) {
             game->markRewindResync();
@@ -4128,6 +4152,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         Event_GameLogNotice event;
         event.set_card_name(spellName.toStdString());
         if (!reason.isEmpty()) {
+            if (stepKept && stepKept->putBack()) {
+                ges.dropEventsAfter(stepEventsBefore);
+            }
             gaplog::noteResolveGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
                                    QStringLiteral("undo")); // GAP-LOG-3
             // An undo to a point stops at the blocking record; what was already taken back stays undone, unless

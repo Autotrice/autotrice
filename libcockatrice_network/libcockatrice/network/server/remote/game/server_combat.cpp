@@ -4199,6 +4199,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     summary = describe(game, plan);
     ResolveRecord record;
     record.kind = ResolveRecord::CombatDamage;
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     record.casterPlayerId = game->getActivePlayer();
     record.spellName = QStringLiteral("Combat damage");
     record.combatStepBefore = state.getDamageStep();

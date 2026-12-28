@@ -10,6 +10,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_player.h"
+#include "undo_entries.h"
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -295,11 +296,21 @@ QString undoPausedResolve(Server_Game *game, GameEventStorage &ges)
     }
     ResolveRecord record = paused->record;
     record.noSpell = true; // the spell still waits on the stack
-    const QString reason = CardEffectResolver::undo(game, record, ges);
+    QString reason = CardEffectResolver::undo(game, record, ges);
     if (!reason.isEmpty()) {
         return reason; // checked before anything moved
     }
-    game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch); // as popResolveRecord does
+    if (record.beforeCapture) {
+        record.delta = std::make_shared<const gamestate::GameStateDelta>(
+            gamestate::GameStateDelta::diff(*record.beforeCapture, gamestate::GameStateSnapshot::capture(game)));
+        reason = undoentries::reconcileRecord(game, record);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+    }
+    if (!record.beforeCapture) {
+        game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch); // as popResolveRecord does
+    }
     paused->undone = true;
     game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges); // reaches finishPausedResolve
     return {};

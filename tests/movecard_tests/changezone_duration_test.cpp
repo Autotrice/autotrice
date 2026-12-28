@@ -379,11 +379,20 @@ TEST_F(ChangeZoneDurationTest, TheCardReturnsWhenTheHostLeavesAndThatUndoes)
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(game->getEffectStatics().size(), 0);
 
-    // Undo of the return puts the creature back in exile without a link.
+    // Undo puts the Priest back, the creature back in exile, and the link with it (#4247).
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
-    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().exileLink);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(banisher->getId()), banisher);
+
+    // The restored link works: the Priest leaving again returns the creature.
+    GameEventStorage again;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, again), Response::RespOk);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(ChangeZoneDurationTest, TheLinkDropsWhenTheExiledCardIsMovedByHand)

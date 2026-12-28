@@ -5,6 +5,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -750,6 +751,114 @@ TEST_F(UndoFidelityTest, UndoOfAPauseBeforeALateUnlessUndoesBothSegments)
     ASSERT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack, once";
     EXPECT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().first()->getId(), spellId);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+/// #3695 case 1: a card moved by hand while a prompt is open gets an entry of its own; answering the prompt pushes the
+/// resolve record after it, so undoing both takes back both in order and neither is refused.
+TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPromptAndTheAnswerBothWork)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Creature Bravo", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, "Test Search", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+
+    const int bearId = bear->getId();
+    GameCommand move;
+    auto *mc = move.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(0);
+    mc->set_start_zone(ZoneNames::HAND);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(bearId);
+    mc->set_target_player_id(0);
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage moved;
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(move, rc, moved), Response::RespOk);
+    ASSERT_EQ(zoneOf(p, ZoneNames::TABLE)->getCards().size(), 1);
+
+    GameEventStorage answered;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, answered), Response::RespOk)
+        << refusalOf(answered).toStdString();
+    ASSERT_EQ(zoneOf(p, ZoneNames::TABLE)->getCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk) << "the prompt answer";
+    ASSERT_EQ(undoResolve(p), Response::RespOk) << "the hand move";
+    EXPECT_TRUE(zoneOf(p, ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_NE(zoneOf(p, ZoneNames::HAND)->getCard(bearId), nullptr);
+}
+
+/// A resolve command keeps its before-capture on the record: after undo every captured field is the same as before,
+/// and after redo the same as the first after-state.
+TEST_F(UndoFidelityTest, UndoAndRedoOfAResolveMatchTheCapturedStates)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bolt = put(p, "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, bolt, ges), Response::RespOk);
+    const gamestate::GameStateSnapshot after = gamestate::GameStateSnapshot::capture(game);
+    ASSERT_EQ(life(p), 40 + 2);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(before));
+    ASSERT_EQ(resolve(p, bolt, ges), Response::RespOk);
+    EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(after));
+}
+
+/// #3695 case 1 with a paused prompt: a hand move made while the resolve waits joins the record the answer makes, so
+/// undoing that record takes both the answer and the hand move back.
+TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPausedPromptTakesBothBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Creature Bravo", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, "Test Search Vote", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int bearId = bear->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage searched;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, searched), Response::RespOk)
+        << refusalOf(searched).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the vote waits for an answer";
+
+    GameCommand move;
+    auto *mc = move.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(0);
+    mc->set_start_zone(ZoneNames::HAND);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(bearId);
+    mc->set_target_player_id(0);
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage moved;
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(move, rc, moved), Response::RespOk);
+    ASSERT_EQ(zoneOf(p, ZoneNames::TABLE)->getCards().size(), 1);
+
+    for (int guard = 0; guard < 4 && game->getPendingResolve(); ++guard) {
+        const PendingResolve *pending = game->getPendingResolve();
+        Server_Player *responder = pending->responderId == players[1]->getPlayerId() ? players[1] : players[0];
+        GameEventStorage answered;
+        ASSERT_EQ(answer(responder, pending->promptId, {0}, answered), Response::RespOk)
+            << refusalOf(answered).toStdString();
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(zoneOf(p, ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_NE(zoneOf(p, ZoneNames::HAND)->getCard(bearId), nullptr);
 }
 
 } // namespace

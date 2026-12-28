@@ -23,7 +23,8 @@
 namespace gamestate
 {
 struct GameStateDelta;
-}
+struct GameStateSnapshot;
+} // namespace gamestate
 
 namespace rules
 {
@@ -531,8 +532,12 @@ struct ResolveRecord
         /// A command that pushed no record of its own: undo applies `delta` (the reverse of what it changed).
         Snapshot,
     } kind = Spell;
-    /// Snapshot: what the command changed, as the values to put back (game_state_snapshot.h).
+    /// Every record keeps the command's reverse delta (game_state_snapshot.h): Snapshot entries from their start, and
+    /// records with hand-written steps so undo can put back what no step noted after the steps ran.
     std::shared_ptr<const gamestate::GameStateDelta> delta;
+    /// The game as it was before the command that made this record, carried while a prompt waits on its answer so the
+    /// record's delta spans all of its segments. Cleared once the record's delta is attached.
+    std::shared_ptr<const gamestate::GameStateSnapshot> beforeCapture;
     int combatStepBefore = 0;                     ///< CombatDamage: CombatState damage step before the deal
     int combatStepAfter = 0;                      ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal

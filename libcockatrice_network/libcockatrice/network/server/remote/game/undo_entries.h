@@ -22,6 +22,7 @@ class Server_Game;
 class GameCommand;
 class GameEventStorage;
 struct KeptUndoHistory;
+struct PendingResolve;
 struct ResolveRecord;
 
 namespace undoentries
@@ -83,6 +84,17 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
+    int joinedRecordId = -1;      ///< the record that command joined, if known
+    bool promptAnswerCmd = false; ///< the open command answers a prompt (or continues its resolve)
+    /// Capture kept on records with hand-written steps: the command's before state and the baseline for the next
+    /// record pushed in it, its last record for the final extension of that record's delta, and the before state of
+    /// an open prompt carried across commands.
+    std::shared_ptr<const gamestate::GameStateSnapshot> commandBefore;
+    std::shared_ptr<const gamestate::GameStateSnapshot> recordBefore;
+    std::shared_ptr<const gamestate::GameStateSnapshot> promptBefore;
+    std::shared_ptr<const gamestate::GameStateSnapshot> lastRecordBefore;
+    int lastRecordId = -1;
+    QSet<const gamestate::GameStateSnapshot *> temporaryBaselines;
     bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
     bool keepsEntry = false; ///< see keepEntry, as the two below
     int payerId = -1;
@@ -146,13 +158,43 @@ void closeSegment(Server_Game *game);
 /// True while a prompt is open whose answer makes the record that undo takes back, so the command that opened it makes
 /// no entry. A card's own enter question is not one (#2569): the card was played by the command itself.
 bool promptMakesRecord(const Server_Game *game);
+/// True while the open prompt belongs to a resolve that already ran part of its effect and waits for an answer.
+bool promptPaused(const Server_Game *game);
 
 /// A group of triggers one event fired together: a fresh group id (> 0) for the caller to put on every record.
 int newGroupId(Server_Game *game);
 
 /// The open command's work was added to an earlier resolve record (Server_Game::addToResolve), so undoing that record
 /// takes it back: the command records no Snapshot entry of its own. No-op outside a command.
-void noteJoinedRecord(Server_Game *game);
+void noteJoinedRecord(Server_Game *game, int recordId = -1);
+/// Marks the open command as answering a prompt, so a record pushed from it starts at the prompt's before-capture.
+void notePromptAnswerCommand(Server_Game *game);
+
+/// The before-capture of the command open now, for a prompt it opens to carry across commands (null outside a
+/// command).
+std::shared_ptr<const gamestate::GameStateSnapshot> currentCommandBefore(Server_Game *game);
+/// The before-capture for a record about to be made: the open command's (or prompt's), else a fresh capture held
+/// until the record's delta is attached (for tests and server paths that make a record outside a command Scope).
+std::shared_ptr<const gamestate::GameStateSnapshot> recordBeforeForCapture(Server_Game *game);
+/// Drops a before-capture taken by recordBeforeForCapture when the operation refused before pushing a record.
+void discardRecordBefore(Server_Game *game, const std::shared_ptr<const gamestate::GameStateSnapshot> &before);
+/// A prompt was opened: takes @p snapshot as its before-capture if it has none, holding its cards alive.
+void notePromptOpened(Server_Game *game, PendingResolve &pending);
+/// The open prompt closed: the before-capture it carried is kept until the command using it finishes.
+void notePromptClosed(Server_Game *game, const PendingResolve &pending);
+/// Releases the held before-capture of prompt @p pending (prompt closed without a record), no-op when it is still
+/// carried by another prompt or the open command.
+void releasePromptBefore(Server_Game *game, const PendingResolve &pending);
+
+/// Called by Server_Game::pushResolveRecord before the record is appended: attaches its reverse delta from the
+/// command's kept before-capture (the previous baseline for a second record of the same command) and advances the
+/// baseline. A record that already carries a before-capture (a paused resolve) uses that.
+void noteRecordPushed(Server_Game *game, ResolveRecord &record);
+/// Called when the outer Scope finishes: extends the delta of the command's last record to the final state, merges a
+/// joined command's changes into the record it joined, and releases the captures held for the command.
+void finishRecordCapture(Server_Game *game);
+/// Puts back what @p record's delta changed and its hand-written steps did not; empty on success, else the reason.
+QString reconcileRecord(Server_Game *game, const ResolveRecord &record);
 
 /// A command that records a mana action makes no entry, as Undo mana takes it back. This one it can't take back (a paid
 /// cycling), so it makes an entry all the same: without one, nothing below it could be undone any more.

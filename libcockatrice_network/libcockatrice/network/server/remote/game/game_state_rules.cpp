@@ -128,6 +128,28 @@ template <class G> bool sameGroup(const std::optional<G> &a, const std::optional
 {
     return rsame(a, b);
 }
+
+/// Turn histories are copy-on-write, so a replayed command makes an equal history a new pointer. The identity
+/// comparison used for diffs is enough there; the full state comparison compares their contents.
+bool sameHistoryGroup(const std::optional<historyGroup> &a, const std::optional<historyGroup> &b)
+{
+    if (!a || !b) {
+        return !a && !b;
+    }
+    const auto sameHistory = [](const auto &x, const auto &y) { return x.get() == y.get() || (x && y && *x == *y); };
+    return sameHistory(std::get<0>(*a), std::get<0>(*b)) && sameHistory(std::get<1>(*a), std::get<1>(*b)) &&
+           sameHistory(std::get<2>(*a), std::get<2>(*b)) && rsame(std::get<3>(*a), std::get<3>(*b)) &&
+           rsame(std::get<4>(*a), std::get<4>(*b)) && rsame(std::get<5>(*a), std::get<5>(*b));
+}
+
+template <class G> bool sameGroupForSnapshot(const std::optional<G> &a, const std::optional<G> &b)
+{
+    if constexpr (std::is_same_v<G, historyGroup>) {
+        return sameHistoryGroup(a, b);
+    } else {
+        return sameGroup(a, b);
+    }
+}
 } // namespace
 
 std::shared_ptr<const RulesCapture> captureRules(const Server_Game *game)
@@ -143,12 +165,95 @@ std::shared_ptr<const RulesCapture> captureRules(const Server_Game *game)
 bool sameRules(const RulesCapture &a, const RulesCapture &b)
 {
 #define GAMESTATE_SAME_GROUP(g)                                                                                        \
-    if (!sameGroup(a.g, b.g)) {                                                                                        \
+    if (!sameGroupForSnapshot(a.g, b.g)) {                                                                             \
         return false;                                                                                                  \
     }
     GAMESTATE_RULE_GROUPS(GAMESTATE_SAME_GROUP)
 #undef GAMESTATE_SAME_GROUP
     return true;
+}
+
+std::shared_ptr<const RulesCapture> remainingRuleGroups(const RulesCapture &before, const GameStateSnapshot &snapshot)
+{
+    if (!snapshot.rules) {
+        return std::make_shared<const RulesCapture>(before);
+    }
+    const RulesCapture &now = *snapshot.rules;
+    // Tokens undone by their steps are made again as new objects under the same id; a remembered token pointer from
+    // the before-state points at the old object then. Point it at its replacement before comparing or writing back.
+    const auto remapRemembered = [&snapshot](RememberedObject object) {
+        if (!object.card || snapshot.cards.contains(const_cast<Server_Card *>(object.card))) {
+            return object;
+        }
+        for (auto it = snapshot.zones.constBegin(); it != snapshot.zones.constEnd(); ++it) {
+            if (it.key().second != object.zone) {
+                continue;
+            }
+            for (Server_Card *card : it.value().cards) {
+                if (card->getId() == object.cardId && card->getDestroyOnZoneChange()) {
+                    return recordObject(card);
+                }
+            }
+        }
+        return object;
+    };
+    std::optional<effectsGroup> effectsBefore = before.effects;
+    if (effectsBefore) {
+        for (EffectStatic &entry : std::get<0>(*effectsBefore)) {
+            for (RememberedObject &object : entry.remembered) {
+                object = remapRemembered(object);
+            }
+            for (RememberedObject &object : entry.imprinted) {
+                object = remapRemembered(object);
+            }
+        }
+    }
+    auto remaining = std::make_shared<RulesCapture>();
+    bool any = false;
+#define GAMESTATE_REMAINING_GROUP(g)                                                                                   \
+    if (before.g && (!now.g || !sameGroup(before.g, now.g))) {                                                         \
+        remaining->g = before.g;                                                                                       \
+        any = true;                                                                                                    \
+    }
+    GAMESTATE_REMAINING_GROUP(stack)
+    GAMESTATE_REMAINING_GROUP(prompts)
+    GAMESTATE_REMAINING_GROUP(turn)
+    if (effectsBefore && (!now.effects || !sameGroup(effectsBefore, now.effects))) {
+        remaining->effects = effectsBefore;
+        any = true;
+    }
+    GAMESTATE_REMAINING_GROUP(moments)
+    GAMESTATE_REMAINING_GROUP(marks)
+    GAMESTATE_REMAINING_GROUP(history)
+    if (before.turnBack) {
+        remaining->turnBack = before.turnBack;
+        any = true;
+    }
+    return any ? std::shared_ptr<const RulesCapture>(remaining) : nullptr;
+}
+
+std::shared_ptr<const RulesCapture> mergedRules(const RulesCapture &first, const RulesCapture &second)
+{
+    auto merged = std::make_shared<RulesCapture>();
+    bool any = false;
+#define GAMESTATE_MERGE_GROUP(g)                                                                                       \
+    if (first.g) {                                                                                                     \
+        merged->g = first.g;                                                                                           \
+        any = true;                                                                                                    \
+    } else if (second.g) {                                                                                             \
+        merged->g = second.g;                                                                                          \
+        any = true;                                                                                                    \
+    }
+    GAMESTATE_RULE_GROUPS(GAMESTATE_MERGE_GROUP)
+#undef GAMESTATE_MERGE_GROUP
+    if (first.turnBack) {
+        merged->turnBack = first.turnBack;
+        any = true;
+    } else if (second.turnBack) {
+        merged->turnBack = second.turnBack;
+        any = true;
+    }
+    return any ? std::shared_ptr<const RulesCapture>(merged) : nullptr;
 }
 
 std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after, bool turnMoved)

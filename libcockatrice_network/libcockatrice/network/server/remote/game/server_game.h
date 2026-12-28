@@ -717,6 +717,9 @@ public:
                            const QString &cardProviderId = QString());
     /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
     void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
+    /// Replaces the delta of the history entry with @p id, if it is still there (a record with hand-written steps
+    /// gets its command's final reverse delta when the command ends).
+    void replaceResolveDelta(int id, std::shared_ptr<const gamestate::GameStateDelta> delta);
     /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
     void markRewindResync()
     {

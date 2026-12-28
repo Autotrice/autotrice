@@ -227,6 +227,13 @@ diffRules(const RulesCapture &before, const RulesCapture &after, bool turnMoved)
 void restoreRules(Server_Game *game, const RulesCapture &state);
 /// Names of the groups that differ, for test messages ("stack, effects").
 [[nodiscard]] QStringList differingRuleGroups(const RulesCapture &a, const RulesCapture &b);
+/// The groups of @p before that still differ from @p now, as a capture to restore; null when every recorded group
+/// already matches @p now.
+[[nodiscard]] std::shared_ptr<const RulesCapture> remainingRuleGroups(const RulesCapture &before,
+                                                                      const GameStateSnapshot &now);
+/// The groups of @p first, plus those of @p second that @p first lacks, for two reverse deltas applied one after the
+/// other (the first keeps its before-values).
+[[nodiscard]] std::shared_ptr<const RulesCapture> mergedRules(const RulesCapture &first, const RulesCapture &second);
 
 struct GameStateSnapshot
 {
@@ -255,12 +262,12 @@ struct GameStateDelta
     QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
-    QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
+    QHash<const Server_Card *, ZoneKey> places;      ///< where the attached cards and arrow ends named above were
     QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
-    std::optional<GameScalars> game;           ///< the before-values when they changed
-    std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
-    int payerId = -1;                          ///< undoentries::keepEntry: the player whose payment this takes back
-    int payerSerial = -1;                      ///< and the number of that mana action (ManaRecord::serial)
+    std::optional<GameScalars> game;                 ///< the before-values when they changed
+    std::shared_ptr<const RulesCapture> rules;       ///< only the rule groups that changed (null: none did)
+    int payerId = -1;     ///< undoentries::keepEntry: the player whose payment this takes back
+    int payerSerial = -1; ///< and the number of that mana action (ManaRecord::serial)
 
     /// What went from @p before to @p after, as the values to put back. Compares captured values only.
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
@@ -269,6 +276,13 @@ struct GameStateDelta
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
     /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;
+    /// After hand-written undo steps ran, puts back only what this delta changed and still differs from its
+    /// before-values. Validates everything before changing anything; false with @p reason naming what could not be
+    /// put back, and nothing changed, when it can't.
+    bool reconcile(Server_Game *game, QString *reason = nullptr) const;
+    /// This reverse delta followed by @p later: what was changed first keeps its before-value, the rest comes from
+    /// @p later. Used when a later command's work joins an earlier record.
+    [[nodiscard]] GameStateDelta mergedWith(const GameStateDelta &later) const;
 };
 
 } // namespace gamestate

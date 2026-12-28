@@ -803,6 +803,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
     ResolveRecord record;
     record.noSpell = true;
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     record.spellName = QStringLiteral("State-based actions");
     struct Moved
     {

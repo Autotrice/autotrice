@@ -490,6 +490,7 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
         rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
     }
     rules->pendingResolve = pending;
+    undoentries::notePromptOpened(this, *rules->pendingResolve);
     // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
     if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {
         if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND)) {
@@ -719,6 +720,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     }
     const PendingResolve pending = *rules->pendingResolve;
     rules->pendingResolve.reset();
+    undoentries::notePromptClosed(this, pending);
     const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
@@ -9934,15 +9936,20 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
 {
     ++rules->resolvesRecorded;
     ++rules->resolveDepth;
-    rules->resolveHistory.append(record);
-    rules->resolveHistory.last().id = rules->nextResolveRecordId++;
-    rules->resolveHistory.last().activePlayerId = activePlayer;
-    rules->resolveHistory.last().turn = turnNumber;
-    rules->resolveHistory.last().phase = activePhase;
-    if (!rules->resolveHistory.last().turnHistoryBefore) {
-        rules->resolveHistory.last().turnHistoryBefore = rules->historyAtCommandStart;
-        rules->resolveHistory.last().turnHistoryEpoch = rules->turnHistoryEpoch;
+    ResolveRecord entry = record;
+    entry.id = rules->nextResolveRecordId++;
+    entry.activePlayerId = activePlayer;
+    entry.turn = turnNumber;
+    entry.phase = activePhase;
+    if (!entry.turnHistoryBefore) {
+        entry.turnHistoryBefore = rules->historyAtCommandStart;
+        entry.turnHistoryEpoch = rules->turnHistoryEpoch;
     }
+    undoentries::noteRecordPushed(this, entry);
+    if (entry.delta) {
+        snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+    }
+    rules->resolveHistory.append(entry);
     trimResolveHistory();
 }
 
@@ -10004,6 +10011,23 @@ void Server_Game::replaceLastSnapshotDelta(std::shared_ptr<const gamestate::Game
     snapshotRegistry().release(entry.delta.get());
     entry.delta = std::move(delta);
     snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+}
+
+void Server_Game::replaceResolveDelta(int id, std::shared_ptr<const gamestate::GameStateDelta> delta)
+{
+    for (ResolveRecord &entry : rules->resolveHistory) {
+        if (entry.id != id) {
+            continue;
+        }
+        if (entry.delta) {
+            snapshotRegistry().release(entry.delta.get());
+        }
+        entry.delta = std::move(delta);
+        if (entry.delta) {
+            snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+        }
+        return;
+    }
 }
 
 void Server_Game::pushSnapshotEntry(int actorId,
@@ -10140,6 +10164,7 @@ bool Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers,
     if (number > 0 && index >= 0 && index < rules->resolveHistory.size()) {
         rules->resolveHistory[index].offeredTokens.append(offers);
         rules->resolveHistory[index].steps.append(steps);
+        undoentries::noteJoinedRecord(this, rules->resolveHistory[index].id);
         return true;
     }
     return false;
@@ -10208,7 +10233,8 @@ ResolveRecord Server_Game::takeResolveRecord()
 {
     // Undoing a resolve takes back what it did to this turn's history, when the turn is still the same.
     const ResolveRecord last = rules->resolveHistory.takeLast();
-    if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
+    // A record with its own delta already had the turn history put back by reconciling against it (#4364).
+    if (!last.delta && last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
         auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
         restored->keepAttackersOf(*rules->turnHistory);
         rules->turnHistory = std::move(restored);
