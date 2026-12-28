@@ -245,12 +245,17 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
-    /// Casts @p spell at @p target: puts it on the stack with an arrow and resolves it.
+    /// Casts @p spell at @p target: puts it on the stack with an arrow and resolves it through processGameCommand
+    /// so what the resolve puts onto the battlefield gets its triggers offered, as for a command from a client.
     Response::ResponseCode castAt(Server_Player *caster, const QString &spell, Server_Card *target)
     {
         Server_Card *onStack = put(caster, spell, ZoneNames::STACK);
         (void)arrow(caster, onStack, target); // an arrow to a face-down card is refused: the resolve then has no target
-        return resolve(caster, onStack);
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(onStack->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return caster->processGameCommand(command, rc, ges);
     }
 
     /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
