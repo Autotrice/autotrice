@@ -1008,7 +1008,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             for (const QString &part : spec.targets.unsupported) {
                 refuse(spec, QStringLiteral("valid:") + part);
             }
-            if (spec.targets.players != TargetSpec::None) {
+            if (!isAnimateAll && spec.targets.players != TargetSpec::None) {
                 refuse(spec, QStringLiteral("target:player"));
             }
         } else if (key == QLatin1String("ValidCards")) {
@@ -1365,8 +1365,28 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         if (!hasValidCards) {
             refuse(spec, QStringLiteral("target:missing"));
         }
-        if (hasDefined || hasValidTgts) {
+        if (hasDefined) {
             refuse(spec, QStringLiteral("target:unexpected"));
+        }
+        if (hasValidTgts) {
+            // ANIMATE-ALL-PLAYER: the matching permanents of one targeted player (Jolrael, Mass Diminish,
+            // Polymorphist's Jest). The handler scopes ValidCards$ to that player's battlefield and the shared target
+            // prompt draws its one arrow. A card target, a mixed one, or a target count beyond one stays manual.
+            const bool playerOnlyTarget =
+                spec.targets.isSupported() && spec.targets.players != TargetSpec::None && !spec.targets.hasCards;
+            const TargetCountBounds bounds = targetCountBounds(ability);
+            const bool fixedSingleTarget =
+                bounds.amounts.isEmpty() && bounds.min <= 1 && bounds.max == 1 && spec.targets.hasCards == false;
+            if (!playerOnlyTarget || !fixedSingleTarget) {
+                if (playerOnlyTarget || spec.targets.players != TargetSpec::None) {
+                    refuse(spec, QStringLiteral("target:player"));
+                }
+                refuse(spec, QStringLiteral("target:unexpected"));
+            } else {
+                for (const QString &reason : targetCountReasons(ability, svars)) {
+                    refuse(spec, reason);
+                }
+            }
         }
     } else {
         // The note goes from this chain's remembering onto the permanents of that same remembering.

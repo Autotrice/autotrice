@@ -3242,14 +3242,19 @@ public:
             // same resolve returns it (Siren's Ruse).
             const bool targetedExileOk = ctx.targeted && origin == QLatin1String(ZoneNames::TABLE) &&
                                          destination == QLatin1String(ZoneNames::EXILE);
-            if (((!sourceOk && !spellOk && !targetedExileOk) && !exilePickOk) || !ctx.remembered ||
+            // A hand pick by an ability whose source already left the battlefield as a cost (The Stone Brain,
+            // Unmoored Ego) keeps the picked cards in this resolve's imprint memory for `Imprinted$Amount`.
+            const bool sourceGoneHandPick = !sourceOk && !ctx.targeted && spec.defined.isEmpty() &&
+                                            origin == ZoneNames::HAND && !spec.changeType.isEmpty();
+            if (((!sourceOk && !spellOk && !targetedExileOk && !sourceGoneHandPick) && !exilePickOk) ||
+                !ctx.remembered ||
                 (!spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted") &&
                  spec.defined != QLatin1String("Self") && spec.defined != QLatin1String("Remembered") && !spellOk) ||
                 (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND) && !exilePickOk)) {
                 return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
             }
             imprintOn = sourceOk ? source : nullptr;
-            imprintOnSpell = spellOk || targetedExileOk;
+            imprintOnSpell = spellOk || targetedExileOk || sourceGoneHandPick;
         }
         const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
         if (!ctx.targeted && spec.defined == QLatin1String("Imprinted") && anyOrigin && ctx.remembered) {
@@ -3468,7 +3473,7 @@ public:
                 effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
                     return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
                 });
-            if (reason.isEmpty() && imprintOn) {
+            if (reason.isEmpty() && (imprintOn || imprintOnSpell)) {
                 imprint(ctx, imprintOn, moved, out, spec.imprintLast);
             }
             return reason;

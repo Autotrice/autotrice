@@ -105,6 +105,9 @@ const char *kScripts[][2] = {
                 "Toughness$ 3 | Types$ Creature | Duration$ Permanent\n"},
     {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | "
               "Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
+    {"targetedrally", "Name:Test Targeted Rally\nManaCost:1 G\nTypes:Sorcery\n"
+                      "A:SP$ AnimateAll | ValidTgts$ Player | ValidCards$ Land | Power$ 3 | Toughness$ 3 | "
+                      "Types$ Creature\n"},
     {"handrally",
      "Name:Test Hand Rally\nManaCost:1\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Creature.YouOwn | "
      "Zone$ Hand | staticAbilities$ ReduceCost | Duration$ Perpetual\n"
@@ -180,15 +183,15 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Awaken",       "Test Awaken",        "Test Bless",           "Test Forever",
-                             "Test Rally",        "Test Rally Forever", "Test Hostly",          "Test Stay",
-                             "Test Forest",       "Test Terra",         "Test Terra",           "Test Prism",
-                             "Test Prism",        "Test Mimic",         "Azorius Keyrune",      "Amoeboid Changeling",
-                             "Test Schemer",      "Test Shrine",        "Test Color Pair",      "Test Color Bleach",
-                             "Test Color Chosen", "Test Color CDA",     "Test Color All Zones", "Test Color Gated",
-                             "Test Color Anim",   "Test Licid",         "Test Mirror",          "Test Hand Rally",
-                             "Test Hatchery",     "Test Unknown Rally", "Test Mana Rally",      "Cyberdrive Awakener",
-                             "Dragonrage"}) {
+    for (const char *name : {"Test Awaken",         "Test Awaken",         "Test Bless",         "Test Forever",
+                             "Test Rally",          "Test Targeted Rally", "Test Rally Forever", "Test Hostly",
+                             "Test Stay",           "Test Forest",         "Test Terra",         "Test Terra",
+                             "Test Prism",          "Test Prism",          "Test Mimic",         "Azorius Keyrune",
+                             "Amoeboid Changeling", "Test Schemer",        "Test Shrine",        "Test Color Pair",
+                             "Test Color Bleach",   "Test Color Chosen",   "Test Color CDA",     "Test Color All Zones",
+                             "Test Color Gated",    "Test Color Anim",     "Test Licid",         "Test Mirror",
+                             "Test Hand Rally",     "Test Hatchery",       "Test Unknown Rally", "Test Mana Rally",
+                             "Cyberdrive Awakener", "Dragonrage"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -398,6 +401,11 @@ TEST_F(AnimateTest, SupportCheck)
         reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Perpetual").isEmpty());
     EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
+    EXPECT_TRUE(reasons("SP$ AnimateAll | ValidTgts$ Player | ValidCards$ Land | Power$ 3 | Toughness$ 3 | "
+                        "Types$ Creature")
+                    .isEmpty());
+    EXPECT_FALSE(
+        reasons("SP$ AnimateAll | ValidTgts$ Creature | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | RemoveAllAbilities$ True").isEmpty());
@@ -540,6 +548,28 @@ TEST_F(AnimateTest, AnimateAllAnimatesEveryMatchingPermanentAsOneUndoUnit)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_TRUE(mine->getPT().isEmpty());
     EXPECT_TRUE(mine2->getPT().isEmpty());
+}
+
+TEST_F(AnimateTest, AnimateAllOfATargetedPlayersLandsAnimatesOnlyTheirsAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Meadow", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Targeted Rally", ZoneNames::STACK);
+    ASSERT_TRUE(mine && theirs && spell);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(mine->getPT().isEmpty());
+    EXPECT_FALSE(serverrules::factsOf(server.library, mine, true).types.contains("Creature"));
+    EXPECT_EQ(theirs->getPT(), QString("3/3"));
+    EXPECT_TRUE(serverrules::factsOf(server.library, theirs, false).types.contains("Creature"));
+    EXPECT_TRUE(serverrules::factsOf(server.library, theirs, false).types.contains("Land"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(theirs->getPT().isEmpty());
 }
 
 TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn)

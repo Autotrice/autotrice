@@ -11777,7 +11777,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         int pass = 0;
         for (const Target &each : subjects) {
             Server_Player *const eachController = each.card ? each.controller : each.player;
-            passSubjectCards.append(mixedTargets ? each.card : nullptr);
+            passSubjectCards.append(each.card);
             passSubjectPlayers.append(mixedTargets && !each.card ? each.player : nullptr);
             QList<rules::ScriptAbility> passLinks = plan.instantiateCard(eachController->getPlayerId());
             if (mixedTargets && !each.card) {
@@ -11845,8 +11845,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             newPass.insert(marker + i, {group, passOf.at(i).second});
         }
         repeatPass = newPass;
+        // Frame each pass on its own target card: a body link of a targeted loop reads it as `Remembered` /
+        // `RememberedLKI` (Luminate Primordial's life gain equal to the exiled target's power).
+        repeatPassCards[group] = passSubjectCards;
         if (mixedTargets) {
-            repeatPassCards[group] = passSubjectCards;
             repeatPassPlayers[group] = passSubjectPlayers;
         }
         resolvesegment::spliceLateLinks(supportedLate, marker, int(spliced.size()) - 1);
@@ -13744,6 +13746,20 @@ QString runResolveSegment(SegmentContext &seg,
             if (!plan.deferred || !(plan.fromRemembered || plan.fromChosen || plan.fromImprinted)) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.unspliced"),
                                     QStringLiteral("this repeated effect can't be planned; resolve it by hand"));
+            }
+            if (plan.fromRemembered && !plan.fromChosen && !plan.fromImprinted &&
+                !remembered.pendingTokenGroups.isEmpty()) {
+                // A remembered loop after a `Token | RememberTokens$ True` link (Goldwardens' Gambit): the tokens
+                // exist only once that link's steps run. Pause before the loop where the plan can stop, then splice
+                // its passes in the resumed segment once the real tokens are remembered.
+                if (allowPause) {
+                    pausedAtLink = linkIndex;
+                    pauseApiName = QStringLiteral("RepeatEach");
+                    break;
+                }
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-tokens"),
+                                    QStringLiteral("the cards this effect repeats for can't be worked out before the "
+                                                   "earlier effects run; resolve it by hand"));
             }
             if (plan.fromImprinted && !steps.isEmpty()) {
                 // `RepeatCards$ Card.IsImprinted` after a dig: the found cards are only where they landed (and under
@@ -15992,6 +16008,18 @@ QString runResolveSegment(SegmentContext &seg,
             if (rememberSpliced) {
                 remembered.produced = true;
             }
+            // RememberTargets$ / RememberCountered$ / RememberForCounter$ / RememberCounteredSA$: the countered stack
+            // objects are the chain's remembered set. Mark it produced even when nothing on the stack is countered:
+            // the set is then a known empty one, so a later `Remembered$Amount` reads 0 instead of refusing (Swift
+            // Silence with no other spell on the stack).
+            const bool remembersCounter =
+                link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberCountered")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberForCounter")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberCounteredSA")).trimmed() == QLatin1String("True");
+            if (remembersCounter) {
+                remembered.produced = true;
+            }
             QList<Target> counterSet = allTargets;
             if (!targeted) {
                 // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
@@ -16295,11 +16323,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // reads its controller or the card itself as `Remembered`).
                 // RememberCountered$ / RememberForCounter$ / RememberCounteredSA$ True keep the same stack object
                 // for the later links (`Defined$ Remembered`, `Count$RememberedSize`).
-                bool remembersThis = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
-                for (const char *key : {"RememberCountered", "RememberForCounter", "RememberCounteredSA"}) {
-                    remembersThis = remembersThis || link.param(QLatin1String(key)).trimmed() == QLatin1String("True");
-                }
-                if (remembersThis && !remembered.cards.contains(ctr.card)) {
+                if (remembersCounter && !remembered.cards.contains(ctr.card)) {
                     remembered.cards.append(ctr.card);
                     remembered.produced = true;
                 }
