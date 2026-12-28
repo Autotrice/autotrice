@@ -557,6 +557,9 @@ public:
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
             Server_Card *token = caster->createTokenCard(table, {name, providerId, tokenScript}, x, row, annotation,
                                                          true, ges, false, color, pt);
+            if (!token) {
+                break;
+            }
             // POPULATE: a copy of a script token is that token again; a copy of a copied card copies the same card.
             if (tokenScript.isEmpty()) {
                 token->setCopyOf(copyOf);

@@ -17459,6 +17459,9 @@ QString runResolveSegment(SegmentContext &seg,
                             table, {tokenName, QString(), name, tokenTypes}, x, look.row, look.annotation, true, ges,
                             false, step.tokenChosenColor.isEmpty() ? look.color : step.tokenChosenColor,
                             step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
+                        if (!token) {
+                            break; // refused: the token would enter under a chosen opponent's control
+                        }
                         if (step.tapped) {
                             mutators::setCardTapped(owner, ges, token->getId(), true, false);
                         }

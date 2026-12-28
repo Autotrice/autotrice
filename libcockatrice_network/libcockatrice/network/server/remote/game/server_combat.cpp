@@ -3212,6 +3212,9 @@ void makeOwedTokens(Server_Game *game,
             const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
             Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, x, look.row,
                                                         look.annotation, true, ges, false, look.color, look.pt);
+            if (!token) {
+                continue;
+            }
             step.createdTokenIds.append(token->getId());
             game->noteEntered(token);
         }

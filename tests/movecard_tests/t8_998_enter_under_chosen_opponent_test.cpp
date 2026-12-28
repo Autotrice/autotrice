@@ -26,6 +26,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -205,6 +206,9 @@ std::string makeDeck()
     deck.addCard("Test Humility", "main");
     deck.addCard("Test Doom", "main");
     deck.addCard("Test Warp", "main");
+    deck.addCard("Test Conjure Abby", "main");
+    deck.addCard("Test Conjure Bear", "main");
+    deck.addCard("Test Draw Then Conjure Abby", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -250,6 +254,16 @@ protected:
         server.library.addScript("warp", "Name:Test Warp\nManaCost:B\nTypes:Instant\n"
                                            "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
                                            "Destination$ Library\n");
+        server.library.addScript("conjureabby",
+                                 "Name:Test Conjure Abby\nManaCost:G\nTypes:Sorcery\n"
+                                 "A:SP$ MakeCard | Conjure$ True | Name$ Test Abby | Zone$ Battlefield\n");
+        server.library.addScript("conjurebear",
+                                 "Name:Test Conjure Bear\nManaCost:G\nTypes:Sorcery\n"
+                                 "A:SP$ MakeCard | Conjure$ True | Name$ Test Bear | Zone$ Battlefield\n");
+        server.library.addScript("drawconjureabby",
+                                 "Name:Test Draw Then Conjure Abby\nManaCost:G\nTypes:Sorcery\n"
+                                 "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
+                                 "SVar:DBMake:DB$ MakeCard | Conjure$ True | Name$ Test Abby | Zone$ Battlefield\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -741,6 +755,65 @@ TEST_F(EnterUnderChosenTest, AReanimationSpellLeavesTheCardInTheGraveyard)
         EXPECT_EQ(onTable(p, "Test Abby"), nullptr) << "never entered under the wrong player";
     }
     EXPECT_EQ(dead->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(EnterUnderChosenTest, AManualTokenOfACardThatEntersUnderAChosenOpponentIsRefused)
+{
+    startGame();
+    uis[0]->notices.clear();
+    Command_CreateToken cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_name("Test Abby");
+    cmd.set_x(0);
+    cmd.set_y(0);
+    cmd.set_count(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr);
+    }
+    Command_CreateToken plain;
+    plain.set_zone(ZoneNames::TABLE);
+    plain.set_card_name("Test Bear");
+    plain.set_x(0);
+    plain.set_y(0);
+    plain.set_count(1);
+    GameEventStorage plainGes;
+    ASSERT_EQ(players[0]->cmdCreateToken(plain, rc, plainGes), Response::RespOk);
+    EXPECT_NE(onTable(players[0], "Test Bear"), nullptr) << "a token without the line is unaffected";
+}
+
+TEST_F(EnterUnderChosenTest, AConjuredCardThatEntersUnderAChosenOpponentIsRefusedBeforeItExists)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Draw Then Conjure Abby", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int handBefore = int(hand->getCards().size());
+    uis[0]->notices.clear();
+    ASSERT_EQ(resolve(players[0], spell), Response::RespContextError);
+    EXPECT_GT(uis[0]->notices.count(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(int(hand->getCards().size()), handBefore) << "the earlier Draw link did not happen either";
+    for (Server_Player *p : players) {
+        EXPECT_EQ(onTable(p, "Test Abby"), nullptr);
+    }
+}
+
+TEST_F(EnterUnderChosenTest, AConjuredCardWithoutTheLineEntersAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Conjure Bear", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(onTable(players[0], "Test Bear"), nullptr);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(onTable(players[0], "Test Bear"), nullptr);
 }
 
 TEST_F(EnterUnderChosenTest, ASearchedCardIsRefusedBeforeItEntersUnderTheSearcher)
