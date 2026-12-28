@@ -371,6 +371,14 @@ TEST_F(PlayPayCostTest, CardMovesToStackAndUndoes)
     Server_Card *chain = setUpChain("Test Bear");
     resolveAnswering(chain, {0, 0});
     EXPECT_TRUE(inZone(players[0], ZoneNames::STACK, "Test Bear"));
+    Server_Card *spell = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->getName() == QStringLiteral("Test Bear")) {
+            spell = card;
+        }
+    }
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(spell->getCastOption(), QStringLiteral("play:cast")) << "the Play effect stores its cast option";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(inZone(players[0], ZoneNames::STACK, "Test Bear"));
 }

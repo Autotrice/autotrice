@@ -13,11 +13,11 @@
 
 #include <QPointer>
 #include <QRegularExpression>
-#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -226,29 +226,6 @@ public:
 private:
     QList<Server_Card *> made; ///< the tokens of @ref tokenGroups
 };
-
-/// Whether the chain starting at SVar @p execute reads `TriggerCount$Amount`, the number TriggerAmount$ carries.
-bool readsEventAmount(const QString &execute, const QMap<QString, QString> &svars)
-{
-    QStringList open{execute};
-    QSet<QString> seen;
-    while (!open.isEmpty()) {
-        const QString name = open.takeLast();
-        const QString body = svars.value(name);
-        if (seen.contains(name) || body.isEmpty()) {
-            continue;
-        }
-        seen.insert(name);
-        if (body.contains(QLatin1String("TriggerCount$"))) {
-            return true;
-        }
-        static const QRegularExpression words(QStringLiteral("[A-Za-z0-9_]+"));
-        for (auto it = words.globalMatch(body); it.hasNext();) {
-            open.append(it.next().captured());
-        }
-    }
-    return false;
-}
 
 class ImmediateTriggerHandler : public EffectHandler
 {
@@ -610,11 +587,10 @@ public:
                                    QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
-        const auto readsRemembered = [&]() {
-            return std::any_of(ctx.svars->cbegin(), ctx.svars->cend(), [](const QString &text) {
-                return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("DelayTrigger"));
-            });
-        };
+        // The Execute$ chain's reads, through the same predicate the rules support check and enter gate use: an
+        // unrelated SVar on the face that mentions Remembered does not make this resolve read the carried objects.
+        const rules::ImmediateExecuteReads executeReads = rules::immediateExecuteReads(execute, *ctx.svars);
+        const auto readsRemembered = [&executeReads]() { return executeReads.carried; };
         // A form with nothing to carry: fine while the chain never reads it, refused when it does.
         bool missing = false;
         QList<int> carriedGroups;
@@ -821,11 +797,8 @@ public:
             }
         }
         if (carriesCards || carriesPlayers) {
-            // TriggerRemembered$CardManaCost: the cards' total mana value, only when a chain SVar reads it.
-            bool readsCmc = false;
-            for (auto it = ctx.svars->cbegin(); it != ctx.svars->cend() && !readsCmc; ++it) {
-                readsCmc = it.value().contains(QLatin1String("TriggerRemembered$CardManaCost"));
-            }
+            // TriggerRemembered$CardManaCost: the cards' total mana value, only when the Execute$ chain reads it.
+            const bool readsCmc = executeReads.cmc;
             int total = 0;
             for (const QPointer<Server_ArrowTarget> &target : carried) {
                 auto *card = qobject_cast<Server_Card *>(target.data());
@@ -901,9 +874,7 @@ public:
 
         // CR 603.12a: the reflexive trigger triggers once for each time its event happened, which TriggerAmount$
         // counts. A chain that reads that number (`TriggerCount$Amount`) gets the one trigger carrying it.
-        const int offers = triggerAmount.isEmpty()                 ? 1
-                           : readsEventAmount(execute, *ctx.svars) ? qMin(1, eventAmount)
-                                                                   : eventAmount;
+        const int offers = triggerAmount.isEmpty() ? 1 : executeReads.triggerCount ? qMin(1, eventAmount) : eventAmount;
         for (int i = 0; i < offers; ++i) {
             makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
         }

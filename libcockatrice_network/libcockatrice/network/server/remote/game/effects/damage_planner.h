@@ -163,6 +163,7 @@ public:
     QMap<Server_Card *, int> plannedPrevented; ///< REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; ///< the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       ///< F2-7: +1/+1 counters lost to prevented damage in this plan
+    QSet<Server_Card *> damageCounterCards;            ///< damage replaced by -1/-1 counters this plan (lethal check)
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.

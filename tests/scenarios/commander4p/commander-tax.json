@@ -1,6 +1,6 @@
 {
   "name": "commander-tax",
-  "origin": "design-4p-simulator Suite 1 (e): each cast from the command zone adds 2 to the tax counter; the tax stays when the commander dies and is cast again.",
+  "origin": "4-player Commander simulator Suite 1 (e): each cast from the command zone adds 2 to the tax counter; the tax stays when the commander dies and is cast again.",
   "players": 4,
   "commander": true,
   "cards": [

@@ -43,7 +43,8 @@ private:
     QList<int> lastDrawList;
     /// Offers the draw of each card in lastDrawList made, by card id: an undo draw withdraws exactly its card's.
     QMap<int, QList<QPair<int, int>>> drawOffers;
-    /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
+    /// Mana actions this player can undo, oldest first. Per player, not per game (docs/forge-rules.md, "Mana and
+    /// costs").
     QList<ManaRecord> manaHistory;
     /// The game when Undo mana was last refused. Only compared, so whatever changes the game makes it count no more.
     std::shared_ptr<const gamestate::GameStateSnapshot> refusedManaUndo;

@@ -4,7 +4,7 @@ Numbers in use on `develop`. `proto_numbers_test` (`tests/protocol/check_proto_n
 under `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
 inside one enum. It does not read this file, so update the file yourself when you add a number.
 
-Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-numbers.md`.
+Numbers reserved by unmerged branches are not listed here; check open PRs before picking one.
 
 ## In use
 
@@ -123,7 +123,7 @@ extendee, so the same number may appear under different extendees.
 
 ## Adding a number
 
-1. Pick a number nobody has reserved in `cockatrice-plans/proto-numbers.md`, and reserve it there.
+1. Pick a number nobody has reserved in an open PR.
 2. Add it to the table above in the same change that adds the `.proto` line.
 3. Run `ctest --test-dir build -R proto_numbers_test`.
 
@@ -138,6 +138,7 @@ extendee, so the same number may appear under different extendees.
 - MANA-OPTIONS (painland / multi-ability secondary effects): message-local only: Response_TapForMana field 7 `detailed_options` (`Option` message with `ability_index`, `mana`, `amount`, `self_damage`, `life_cost`, `sacrifices_self`, `trigger_damage`), and `Command_TapForMana.ability_index = -1` for auto-selecting across activatable mana abilities. No global numbers.
 - ABILITY-MARK (ability-mark): ServerInfo_Card fields 28 `ability_token`, 29 `ability_source_id`, 30 `ability_index`. Message-local: Event_CreateToken fields 12-14 (same names), Event_GameLogNotice field 7 `source_card_id`. No others.
 - ALT-COST (alt-cost): message-local only: Command_PayCost field 9 alt_cost; Response_PayCost field 18 alt_cost_paid. No global numbers.
+- CAST-OPTION (cast-option): message-local only: Command_PayCost field 14 `cast_option`, Response_PayCost field 21 `cast_option`, Response_CardSupport.AltCost fields 6-8 `option`, `kind`, `zone`. No global numbers.
 - PICK-AMOUNTS (per-option bounded amount prompt, e.g. MoveCounter CounterNum$ Any): message-local only: ServerInfo_Prompt.Kind PICK_AMOUNTS = 8, ServerInfo_Prompt.Option field 8 `max` (reuses `Command_PromptResponse.amount` and `ServerInfo_Prompt.Option.suggested`). No global numbers.
 - ALT-COST-PICK (alt-cost-pick): no new numbers. Reuses ServerInfo_Prompt.Kind PICK_CARDS = 2 / PICK_MODE = 3 and Command_PayCost.alt_cost = 9 (the pick is asked with a prompt, not a new field).
 - ALT-COST-ADVERTISE (alt-cost-advertise): NoticeType 64 `ALT_COST_PAID`. Message-local Response_CardSupport field 6 `alt_costs`, nested Response_CardSupport.AltCost fields 1-5 (index, text, cost, automated, reason).
@@ -187,6 +188,8 @@ extendee, so the same number may appear under different extendees.
 - TARGET-META (target-meta, 2026-12-21): message-local only: Response_ValidTargets.CardRef field 4 `ward_costs`; Response_ValidTargets fields 8 `prompt_text`, 9 `target_zones`, 10 `allow_duplicate_targets`. No global numbers.
 - HAND-SIZE-HOLD (feat/hand-size-hold, 2026-12-21): GameCommand ext 1372 `Command_KeepHandSize` (KEEP_HAND_SIZE); NoticeType 77 `HAND_SIZE_KEPT`; Event_GameLogNotice field 10 `limit`; Event_GameStateChanged field 42 `hand_size_hold` (new message `HandSizeHold`, message-local). No others.
 - MULTI-TARGET-SLOTS (multi-target-slots, 2026-12-21): message-local only: Response_ValidTargets.TargetSlot (fields 1-9) and Response_ValidTargets field 11 `target_slots`. No global numbers.
+- EXILED-BY (feat/exiled-by-link, 2026-12-24): CardAttribute AttrExiledBy = 14; ServerInfo_Card fields 53 `exiled_by_player_id`, 54 `exiled_by_card_id`, 55 `exiled_until_leaves`. No others.
+- CASTABLE-REASON (feat/castable-zone-reason, 2026-12-24): message-local only: ServerInfo_PlayPermission field 7 `reason` (enum Reason 1-15); Duration values 5 `UNTIL_YOUR_NEXT_END_STEP` and 6 `UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN` (already used by the server). No global numbers.
 - T8-616 (train-t8-616-other-static-restrictions, 2026-12-25): message-local only: Command_ActivateAbility field 11 `ignore_effect`. No global numbers.
 - OPPONENT-RESOLVES (opp-resolve, 2026-12-27): message-local only: Command_ResolveCard fields 5 `player_id`, 6 `expected_offer_count`; StackEntry field 3 `resolver_player_id`; Event_GameLogNotice field 11 `resolved_by_player_id`; ServerInfo_ResolveHistoryEntry field 13 `resolved_by_player_id`. No global numbers.
 - ATTACK-REQ (attack-requirements-4306, 2026-12-27): ServerInfo_Card fields 51 `goaded_by` (repeated string), 52 `must_attack`; Event_CardEffectsChanged.CardEffects fields 5 `goaded_by`, 6 `must_attack`; Command_NextTurn field 1 `force`; Command_SetActivePhase field 2 `force`. No global numbers.

@@ -1369,17 +1369,35 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    // What was paid to cast the spell an offered trigger belongs to: the permanent it became, or the cast spell still
+    // on the stack when this is the spell's own cast trigger (offered with no source permanent). Another trigger that
+    // waits for a cast (a delayed trigger) has no source permanent once its source left and came back; the event's
+    // spell is not its source, so it stays unknown. A manual cast records nothing.
+    const Server_Card *castRecord = nullptr;
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+        if (ctx.sourcePermanent) {
+            castRecord = ctx.sourcePermanent;
+        } else if (ctx.library) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*ctx.library, ctx.spell);
+            const rules::CardFace *face = choice ? &choice.script->faces[choice.face] : nullptr;
+            const int offered = ctx.spell->getOfferedTrigger();
+            if (face && offered >= 0 && offered < face->triggers.size() &&
+                rules::cachedTriggerSpec(*face, face->triggers[offered]).event ==
+                    rules::TriggerSpec::Event::SpellCast &&
+                face->triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+                castRecord = ctx.spell->getOfferedEventSpell();
+            }
+        }
+    }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getXPaid() >= 0) {
-        board.xPaid = ctx.sourcePermanent->getXPaid();
+    } else if (castRecord && castRecord->getXPaid() >= 0) {
+        board.xPaid = castRecord->getXPaid();
     }
     if (ctx.spell && ctx.spell->getConvoked() >= 0) {
         board.convoked = ctx.spell->getConvoked(); // recorded by CostPayer; a manual cast leaves it unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getConvoked() >= 0) {
-        board.convoked = ctx.sourcePermanent->getConvoked();
+    } else if (castRecord && castRecord->getConvoked() >= 0) {
+        board.convoked = castRecord->getConvoked();
     }
     if (ctx.spell && ctx.spell->getCostCountersRemoved() >= 0) {
         board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
@@ -1389,10 +1407,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               !ctx.sourcePermanent->getManaSpent().isEmpty()) {
-        board.manaSpent = ctx.sourcePermanent->getManaSpent(); // the trigger's permanent was the cast spell
-    } else if (ctx.spell && ctx.spell->getZone() &&
+    } else if (castRecord && !castRecord->getManaSpent().isEmpty()) {
+        board.manaSpent = castRecord->getManaSpent();
+    } else if (ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.spell->getZone() &&
                ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
                ctx.spell->getEnteredCastFrom().isEmpty()) {
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
@@ -1413,25 +1430,23 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
         board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getSpentFrom().known) {
-        board.spentFrom = ctx.sourcePermanent->getSpentFrom(); // the trigger's permanent was the cast spell
-    } else if (board.manaSpent && ctx.spell && ctx.spell->getManaSpent().isEmpty()) {
+    } else if (castRecord && castRecord->getSpentFrom().known) {
+        board.spentFrom = castRecord->getSpentFrom();
+    } else if (board.manaSpent && ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() &&
+               ctx.spell->getManaSpent().isEmpty()) {
         rules::SpentProvenance none; // a permanent that was not cast: nothing was spent from any source
         none.known = true;
         board.spentFrom = none;
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getTimesKicked() >= 0) {
-        board.timesKicked = ctx.sourcePermanent->getTimesKicked();
+    } else if (castRecord && castRecord->getTimesKicked() >= 0) {
+        board.timesKicked = castRecord->getTimesKicked();
     }
     if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
         board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getTimesCostRepeated() >= 0) {
-        board.timesCostRepeated = ctx.sourcePermanent->getTimesCostRepeated(); // Squad: kept on the permanent
+    } else if (castRecord && castRecord->getTimesCostRepeated() >= 0) {
+        board.timesCostRepeated = castRecord->getTimesCostRepeated(); // Squad: kept on the permanent
     }
     if (ctx.sourcePermanent) {
         // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
@@ -4812,12 +4827,11 @@ int usePreventShields(Server_Game *game,
                     // Lifelink, infect, wither, toxic and "whenever it deals damage" triggers of the source change what
                     // its damage does; the server only takes the life, so say so.
                     const rules::CardFacts facts = serverrules::factsOf(*library, damageSource, false, false);
-                    sourceKeywordsUnread = !facts.keywordsKnown;
+                    const KeywordDamage kind = keywordDamageOf(facts.keywords);
+                    sourceKeywordsUnread = !facts.keywordsKnown || kind.lifelink || kind.minusCounters;
                     for (const QString &keyword : facts.keywords) {
                         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        sourceKeywordsUnread = sourceKeywordsUnread || name == QLatin1String("Lifelink") ||
-                                               name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
-                                               name == QLatin1String("Toxic");
+                        sourceKeywordsUnread = sourceKeywordsUnread || name == QLatin1String("Toxic");
                     }
                 }
                 for (const EndOfTurnBuff &other : game->getEotBuffs()) {
@@ -5553,7 +5567,8 @@ int replacedDamageAmount(Server_Game *game,
         victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0) {
         shield = EndOfTurnBuff::kPreventAll;
     }
-    // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below.
+    // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below, with the counter lines and the
+    // prevention shield (CR 616.1).
     enum StepKind
     {
         PreventStep,
@@ -5568,11 +5583,9 @@ int replacedDamageAmount(Server_Game *game,
         PlusStep,
         RaiseStep, // the powers of the "less than its power becomes its power" lines
         SetStep,   // `VarValue$ <n>`: the damage becomes n
+        CountersStep,
     };
-    QList<std::pair<int, int>> chain; // (StepKind, number)
-    int preventN = 0;
-    QString by;
-    // The "put counters instead" lines that apply to this damage.
+    // One DamageDone line that turns this damage into counters.
     struct CounterLine
     {
         const Server_Card *holder = nullptr;
@@ -5581,6 +5594,15 @@ int replacedDamageAmount(Server_Game *game,
         bool keepsDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
     };
     QList<CounterLine> counterLines;
+    struct OrderStep
+    {
+        int kind = 0;
+        int n = 0; // the step's number, or the CounterLine index for CountersStep
+        QString name;
+    };
+    QList<OrderStep> chain; // every replacement that applies to this damage event
+    int preventN = 0;
+    QString preventBy;
     // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
     // the line out (the damage is dealt).
     const auto applyLine = [&](const rules::CardFace &lineFace, const Server_Card *holder, Server_Player *holderPlayer,
@@ -5610,47 +5632,54 @@ int replacedDamageAmount(Server_Game *game,
         switch (spec.damageAmount.mode) {
             case rules::ReplacementSpec::DamageAmount::PreventN:
                 preventN += lineAmount;
-                by = holder->getName();
+                preventBy = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::Double:
-                chain.append({DoubleStep, 0});
+                chain.append({DoubleStep, 0, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::Triple:
-                chain.append({TripleStep, 0});
+                chain.append({TripleStep, 0, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::Plus:
-                chain.append({PlusStep, lineAmount});
+                chain.append({PlusStep, lineAmount, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::Minus:
-                chain.append({MinusStep, spec.damageAmount.amount});
+                chain.append({MinusStep, spec.damageAmount.amount, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfUp:
-                chain.append({HalfStep, 0});
-                by = holder->getName();
+                chain.append({HalfStep, 0, holder->getName()});
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfDown:
                 if (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True")) {
-                    chain.append({HalfStepUp, 0});
-                    by = holder->getName();
+                    chain.append({HalfStepUp, 0, holder->getName()});
                 } else {
-                    chain.append({HalveStep, 0}); // Ghosts of the Innocent: "deals half that damage, rounded down"
+                    chain.append({HalveStep, 0, {}}); // Ghosts of the Innocent: "deals half that damage, rounded down"
                 }
                 break;
             case rules::ReplacementSpec::DamageAmount::SetTo:
-                chain.append({SetStep, lineAmount});
+                chain.append({SetStep, lineAmount, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::PreventAllButN:
-                chain.append({AllButStep, spec.damageAmount.amount});
-                by = holder->getName();
+                chain.append({AllButStep, spec.damageAmount.amount, holder->getName()});
                 break;
-            case rules::ReplacementSpec::DamageAmount::ToCounters:
-                counterLines.append({holder, spec.damageAmount.counterType, spec.damageAmount.counterAmount,
-                                     unpreventable && preventsIntoCounters(spec, line)});
+            case rules::ReplacementSpec::DamageAmount::ToCounters: {
+                const bool keepsDamage = unpreventable && preventsIntoCounters(spec, line);
+                // A card's duplicate line is the same replacement effect (Test Twin Venom), so it applies once.
+                const bool duplicate =
+                    std::any_of(counterLines.cbegin(), counterLines.cend(), [&](const CounterLine &line0) {
+                        return line0.holder == holder && line0.type == spec.damageAmount.counterType &&
+                               line0.fixed == spec.damageAmount.counterAmount && line0.keepsDamage == keepsDamage;
+                    });
+                if (!duplicate) {
+                    counterLines.append(
+                        {holder, spec.damageAmount.counterType, spec.damageAmount.counterAmount, keepsDamage});
+                }
                 break;
+            }
             case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
                 const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
                 if (facts.powerKnown) {
-                    chain.append({RaiseStep, facts.power});
+                    chain.append({RaiseStep, facts.power, {}});
                 }
                 break;
             }
@@ -5727,6 +5756,8 @@ int replacedDamageAmount(Server_Game *game,
                 (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
                  (!counters || !victimCard || (spec.damageAmount.countersOnHolder && entry.card != victimCard) ||
                   (spec.damageAmount.filter.anyTarget && entry.card != victimCard))) ||
+                (unpreventable &&
+                 (preventsIntoCounters(spec, entry.lines[i]) && !countersEvenIfUnpreventable(entry.lines[i]))) ||
                 (unpreventable && (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
@@ -5748,13 +5779,229 @@ int replacedDamageAmount(Server_Game *game,
             applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec, entry.chosenNumber);
         }
     }
-    // Two lines that turn this damage into the same counters: whichever applies first leaves nothing for the other, so
-    // the counters come once. Lines that would give different counters are the player's to order (CR 616.1). Damage
-    // that can't be prevented stays for the next line, so two cards would each put their counters: not worked out here.
-    const auto sameCounters = [&](const CounterLine &a, const CounterLine &b) {
-        return a.type == b.type && a.fixed == b.fixed && a.keepsDamage == b.keepsDamage &&
-               (!a.keepsDamage || a.holder == b.holder);
+    if (preventN > 0) {
+        chain.append({PreventStep, preventN, preventBy});
+    }
+    if (shield > 0) {
+        chain.append({ShieldStep, shield, {}});
+    }
+    for (int i = 0; i < counterLines.size(); ++i) {
+        chain.append({CountersStep, i, {}});
+    }
+    // CR 616.1: the affected player orders every replacement effect on this damage event, so the server tries every
+    // order and takes the outcome that player wants: more +1/+1 counters (and other helpful counters), fewer -1/-1
+    // counters (and other harmful ones), less damage; when those are equal, the one that uses the least shield.
+    // Past eight lines the fixed order is used instead of trying them all.
+    const auto stepLess = [&](const OrderStep &a, const OrderStep &b) {
+        if (a.kind != b.kind) {
+            return a.kind < b.kind;
+        }
+        if (a.kind == CountersStep) {
+            const CounterLine &ca = counterLines.at(a.n);
+            const CounterLine &cb = counterLines.at(b.n);
+            if (ca.type != cb.type) {
+                return ca.type < cb.type;
+            }
+            if (ca.fixed != cb.fixed) {
+                return ca.fixed < cb.fixed;
+            }
+            if (ca.keepsDamage != cb.keepsDamage) {
+                return ca.keepsDamage < cb.keepsDamage;
+            }
+            const QString na = ca.holder ? ca.holder->getName() : QString();
+            const QString nb = cb.holder ? cb.holder->getName() : QString();
+            return na < nb;
+        }
+        if (a.n != b.n) {
+            return a.n < b.n;
+        }
+        return a.name < b.name;
     };
+    struct Outcome
+    {
+        int dealt = 0;
+        int stopped = 0;
+        int shieldUsed = 0;
+        QString preventedBy;
+        QMap<QString, int> counters;
+    };
+    const auto apply = [&](const QList<OrderStep> &order) {
+        Outcome out;
+        out.dealt = amount;
+        for (const OrderStep &step : order) {
+            const int before = out.dealt;
+            switch (step.kind) {
+                case PreventStep:
+                    out.dealt -= qMin(out.dealt, step.n);
+                    out.stopped += before - out.dealt;
+                    if (out.dealt != before) {
+                        out.preventedBy = step.name;
+                    }
+                    break;
+                case ShieldStep:
+                    out.dealt -= qMin(out.dealt, step.n);
+                    out.shieldUsed += before - out.dealt;
+                    break;
+                case HalfStep:
+                    out.dealt /= 2;
+                    out.stopped += before - out.dealt;
+                    if (out.dealt != before) {
+                        out.preventedBy = step.name;
+                    }
+                    break;
+                case HalfStepUp:
+                    out.dealt -= out.dealt / 2;
+                    out.stopped += before - out.dealt;
+                    if (out.dealt != before) {
+                        out.preventedBy = step.name;
+                    }
+                    break;
+                case HalveStep:
+                    out.dealt /= 2;
+                    break;
+                case AllButStep:
+                    out.dealt = qMin(out.dealt, step.n);
+                    out.stopped += before - out.dealt;
+                    if (out.dealt != before) {
+                        out.preventedBy = step.name;
+                    }
+                    break;
+                case MinusStep:
+                    out.dealt = qMax(0, out.dealt - step.n);
+                    break;
+                case DoubleStep:
+                    out.dealt *= 2;
+                    break;
+                case TripleStep:
+                    out.dealt *= 3;
+                    break;
+                case PlusStep:
+                    out.dealt += out.dealt > 0 ? step.n : 0;
+                    break;
+                case RaiseStep:
+                    out.dealt = (out.dealt > 0 && out.dealt < step.n) ? step.n : out.dealt;
+                    break;
+                case SetStep:
+                    out.dealt = out.dealt > 0 ? step.n : 0;
+                    break;
+                case CountersStep: {
+                    if (out.dealt <= 0) {
+                        break; // the damage was already replaced (or prevented)
+                    }
+                    const CounterLine &line = counterLines.at(step.n);
+                    const int put = line.fixed > 0 ? line.fixed : out.dealt;
+                    if (put > 0) {
+                        out.counters[line.type] += put;
+                    }
+                    if (!line.keepsDamage) {
+                        out.stopped += out.dealt;
+                        out.dealt = 0;
+                        if (out.preventedBy.isEmpty() && line.holder) {
+                            out.preventedBy = line.holder->getName();
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        return out;
+    };
+    QStringList counterTypes;
+    for (const CounterLine &line : counterLines) {
+        if (!counterTypes.contains(line.type)) {
+            counterTypes.append(line.type);
+        }
+    }
+    QMap<QString, CounterWish> wishes;
+    for (const QString &type : counterTypes) {
+        wishes.insert(type, counterWish(type));
+    }
+    const auto sameWishMetrics = [&](const Outcome &a, const Outcome &b) {
+        if (a.dealt != b.dealt) {
+            return false;
+        }
+        for (const QString &type : counterTypes) {
+            if (a.counters.value(type, 0) != b.counters.value(type, 0)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // 1: @p a is better on every wish and strictly better on one; -1: @p b; 2: the wishes conflict.
+    const auto compareWishes = [&](const Outcome &a, const Outcome &b) {
+        bool better = false;
+        bool worse = false;
+        if (a.dealt != b.dealt) {
+            if (a.dealt < b.dealt) {
+                better = true;
+            } else {
+                worse = true;
+            }
+        }
+        for (const QString &type : counterTypes) {
+            const int ca = a.counters.value(type, 0);
+            const int cb = b.counters.value(type, 0);
+            if (ca == cb) {
+                continue;
+            }
+            const CounterWish wish = wishes.value(type);
+            if (wish == CounterWish::Most) {
+                if (ca > cb) {
+                    better = true;
+                } else {
+                    worse = true;
+                }
+            } else if (wish == CounterWish::Fewest) {
+                if (ca < cb) {
+                    better = true;
+                } else {
+                    worse = true;
+                }
+            } else {
+                return 2; // an unknown counter kind has no clear wish: leave it to the players
+            }
+        }
+        if (better && worse) {
+            return 2;
+        }
+        if (better) {
+            return 1;
+        }
+        if (worse) {
+            return -1;
+        }
+        return 0;
+    };
+    QList<Outcome> frontier;
+    const auto consider = [&](const Outcome &outcome) {
+        for (Outcome &known : frontier) {
+            if (sameWishMetrics(known, outcome)) {
+                if (outcome.shieldUsed < known.shieldUsed) {
+                    known = outcome;
+                }
+                return;
+            }
+        }
+        for (int i = int(frontier.size()) - 1; i >= 0; --i) {
+            if (compareWishes(outcome, frontier.at(i)) == 1) {
+                frontier.removeAt(i);
+            }
+        }
+        for (const Outcome &known : frontier) {
+            if (compareWishes(known, outcome) == 1) {
+                return; // a better order already found
+            }
+        }
+        frontier.append(outcome);
+    };
+    std::sort(chain.begin(), chain.end(), stepLess);
+    consider(apply(chain));
+    if (chain.size() > 1 && chain.size() <= 8) {
+        QList<OrderStep> order = chain;
+        while (std::next_permutation(order.begin(), order.end(), stepLess)) {
+            consider(apply(order));
+        }
+    }
     const auto refuseCounters = [&](const QString &reason) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:damage-counters"),
                                victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
@@ -5764,142 +6011,45 @@ int replacedDamageAmount(Server_Game *game,
         }
         return amount;
     };
-    for (const CounterLine &line : counterLines) {
-        if (!sameCounters(line, counterLines.first())) {
-            return refuseCounters(
-                QStringLiteral("%1 and %2 both turn this damage to %3 into counters and the result "
-                               "depends on which applies; deal it by hand")
-                    .arg(counterLines.first().holder->getName(), line.holder->getName(), victimCard->getName()));
-        }
-    }
-    // The affected player orders the replacements (CR 616.1), so the server takes the order that deals the least
-    // (then the one that uses the least shield). Minus, halving, multiplying and raising do not commute, so every
-    // order of the lines is tried; equal lines are tried once. Damage already stopped in full is never raised, added
-    // to or multiplied. Past eight lines the fixed order (prevention, shield, halving, minus, multiply, add, raise) is
-    // used instead of trying them all.
-    if (preventN > 0) {
-        chain.append({PreventStep, preventN});
-    }
-    if (shield > 0 && counterLines.isEmpty()) {
-        // Damage that turns into counters keeps today's behaviour: the shield is not used (turning the counters into
-        // fewer or none is a choice for the player, F2-5).
-        chain.append({ShieldStep, shield});
-    }
-    std::sort(chain.begin(), chain.end());
-    const auto apply = [&](const QList<std::pair<int, int>> &order, int *stoppedOut, int *shieldOut) {
-        int dealt = amount;
-        *stoppedOut = 0;
-        *shieldOut = 0;
-        for (const auto &[kind, n] : order) {
-            const int before = dealt;
-            switch (kind) {
-                case PreventStep:
-                    dealt -= qMin(dealt, n);
-                    *stoppedOut += before - dealt;
-                    break;
-                case ShieldStep:
-                    dealt -= qMin(dealt, n);
-                    *shieldOut += before - dealt;
-                    break;
-                case HalfStep:
-                    dealt /= 2;
-                    *stoppedOut += before - dealt;
-                    break;
-                case HalfStepUp:
-                    dealt -= dealt / 2;
-                    *stoppedOut += before - dealt;
-                    break;
-                case HalveStep:
-                    dealt /= 2;
-                    break;
-                case AllButStep:
-                    dealt = qMin(dealt, n);
-                    *stoppedOut += before - dealt;
-                    break;
-                case MinusStep:
-                    dealt = qMax(0, dealt - n);
-                    break;
-                case DoubleStep:
-                    dealt *= 2;
-                    break;
-                case TripleStep:
-                    dealt *= 3;
-                    break;
-                case PlusStep:
-                    dealt += dealt > 0 ? n : 0;
-                    break;
-                case RaiseStep:
-                    dealt = (dealt > 0 && dealt < n) ? n : dealt;
-                    break;
-                case SetStep:
-                    dealt = dealt > 0 ? n : 0;
-                    break;
+    if (frontier.size() > 1) {
+        QStringList holders;
+        for (const CounterLine &line : counterLines) {
+            const QString name = line.holder ? line.holder->getName() : QString();
+            if (!name.isEmpty() && !holders.contains(name)) {
+                holders.append(name);
             }
         }
-        return dealt;
-    };
-    int stopped = 0;
-    int shielded = 0;
-    int result = apply(chain, &stopped, &shielded);
-    if (chain.size() > 1 && chain.size() <= 8) {
-        QList<std::pair<int, int>> order = chain;
-        while (std::next_permutation(order.begin(), order.end())) {
-            int stoppedTry = 0;
-            int shieldedTry = 0;
-            const int tried = apply(order, &stoppedTry, &shieldedTry);
-            if (tried < result || (tried == result && shieldedTry < shielded)) {
-                result = tried;
-                stopped = stoppedTry;
-                shielded = shieldedTry;
-            }
-        }
+        const QString listed = holders.isEmpty() ? (victimCard ? victimCard->getName() : QString())
+                                                 : holders.join(QStringLiteral(" and "));
+        return refuseCounters(
+            QStringLiteral("%1: the replacement effects on this damage pull different ways and no order is clearly "
+                           "best; resolve it by hand")
+                .arg(listed));
     }
-    if (!counterLines.isEmpty()) {
-        const CounterLine &line = counterLines.first();
-        // The counters can also come before a line that changes the amount, and the controller of the damaged card
-        // picks. A fixed number only depends on that when the damage can be stopped first; "that many" depends on it
-        // as soon as one line alone changes the amount.
-        const bool ownLines = std::all_of(counterLines.cbegin(), counterLines.cend(),
-                                          [&](const CounterLine &each) { return each.holder == victimCard; });
-        const bool orderMatters =
-            line.fixed > 0 ? result <= 0 : std::any_of(chain.cbegin(), chain.cend(), [&](const auto &step) {
-                int stoppedAlone = 0;
-                int shieldedAlone = 0;
-                return apply({step}, &stoppedAlone, &shieldedAlone) != amount;
-            });
-        // A card's own "that many" line (Phytohydra) always takes what the other lines leave.
-        if (orderMatters && (line.fixed > 0 || !ownLines)) {
-            return refuseCounters(QStringLiteral("%1 turns this damage to %2 into counters and another effect changes "
-                                                 "how much it is; the order is a player's choice, so deal it by hand")
-                                      .arg(line.holder->getName(), victimCard->getName()));
-        }
-        if (result > 0) {
-            // UNPREVENTABLE-EFFECTS: a line that keeps the damage prevents nothing: the damage is dealt in full and the
-            // counters are put on as well. Otherwise the victim takes none of it: what would have been dealt (after the
-            // other lines) becomes counters. Once, however many lines apply.
-            *counters = line.fixed > 0 ? line.fixed : result;
-            if (counterType) {
-                *counterType = line.type;
-            }
-            if (!line.keepsDamage) {
-                stopped += result;
-                result = 0;
-                if (by.isEmpty()) {
-                    by = line.holder->getName();
-                }
-            }
+    const Outcome chosen = frontier.first();
+    if (chosen.counters.size() > 1) {
+        const QStringList kinds = chosen.counters.keys();
+        return refuseCounters(
+            QStringLiteral("%1 would get both %2 counters from this damage and the server puts one kind at a time; "
+                           "resolve it by hand")
+                .arg(victimCard ? victimCard->getName() : QString(), kinds.join(QStringLiteral(" and "))));
+    }
+    if (counters && !chosen.counters.isEmpty()) {
+        *counters = chosen.counters.constBegin().value();
+        if (counterType) {
+            *counterType = chosen.counters.constBegin().key();
         }
     }
     if (shieldUsed) {
-        *shieldUsed = shielded;
+        *shieldUsed = chosen.shieldUsed;
     }
     if (prevented) {
-        *prevented = stopped;
+        *prevented = chosen.stopped;
     }
-    if (preventedBy && stopped > 0) {
-        *preventedBy = by;
+    if (preventedBy && chosen.stopped > 0) {
+        *preventedBy = chosen.preventedBy;
     }
-    return result;
+    return chosen.dealt;
 }
 
 DamageRedirect damageRedirect(Server_Game *game,

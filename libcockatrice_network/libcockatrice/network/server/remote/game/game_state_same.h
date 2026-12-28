@@ -167,9 +167,9 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
         return false;
     }
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&
-           same(a.hasteReported, b.hasteReported) && same(a.damage, b.damage) && same(a.copyOf, b.copyOf) &&
-           same(a.departedCopyOf, b.departedCopyOf) && same(a.departedZoneChanges, b.departedZoneChanges) &&
-           same(a.departedAttachedTo, b.departedAttachedTo) &&
+           same(a.hasteReported, b.hasteReported) && same(a.exiledByReported, b.exiledByReported) &&
+           same(a.damage, b.damage) && same(a.copyOf, b.copyOf) && same(a.departedCopyOf, b.departedCopyOf) &&
+           same(a.departedZoneChanges, b.departedZoneChanges) && same(a.departedAttachedTo, b.departedAttachedTo) &&
            same(a.departedAttachedToZoneChanges, b.departedAttachedToZoneChanges) &&
            same(a.departedAttachedToHostZoneChanges, b.departedAttachedToHostZoneChanges) &&
            same(a.copyMods, b.copyMods) && same(a.tempCopy, b.tempCopy) &&
@@ -188,6 +188,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.rememberedMissed, b.rememberedMissed) && same(a.departedMemory, b.departedMemory) &&
            same(a.notedCards, b.notedCards) && same(a.castFromZone, b.castFromZone) &&
            same(a.castTaxOwed, b.castTaxOwed) && same(a.castInOwnMainPhase, b.castInOwnMainPhase) &&
+           same(a.castOption, b.castOption) && same(a.castOptionExilesOnLeave, b.castOptionExilesOnLeave) &&
+           same(a.castOptionLeaveReason, b.castOptionLeaveReason) &&
            same(a.madness, b.madness) && same(a.foretoldEpoch, b.foretoldEpoch) &&
            same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.plottedEpoch, b.plottedEpoch) &&
            same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&

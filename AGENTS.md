@@ -51,13 +51,24 @@ A coverage PR refreshes three things, and its body gives old → new figures for
    ```
    Without `FORGE_CARDSFOLDER` the test skips, passes and writes nothing: check the header's date and commit changed.
    Report full / partly / manual totals.
-2. **Keyword coverage.** The report's "Keyword lines" and "Keyword status" sections come from the parser and
-   `keywordAutomationTable()` (`keyword_automation.h`). A recognised keyword counts as automated even when part of it
-   is still played by hand, so also report the honest figure: fully automated faces minus faces blocked by a
-   keyword that isn't really automated.
-3. **Still manual.** Refresh the wiki `Still-Manual` page against the PRs merged since the last regen: close the rows
-   they resolved, keep the rest, and summarise both in the PR body's `## Still manual` section. That section lists
-   only rules still played by hand; put other unfinished work under `## Not done in this PR`.
+2. **Keyword coverage.** The same `forge_coverage_test` run as step 1 writes the honest keyword figure into the
+   Totals block of `docs/forge-coverage.md`, from `keywordAutomationTable()`, `stillManualNotes()` and
+   `knownProblems()` (`keyword_automation.h`): fully automated faces minus faces blocked by a keyword that isn't
+   really automated. The report's "Keyword lines" and "Keyword status" sections come from the parser and the table.
+   Print the generated line and report it next to the tier totals (no separate keyword run is needed):
+   ```
+   grep 'Honest keyword figure:' docs/forge-coverage.md
+   ```
+3. **Still manual.** List the open wiki `Still-Manual` rows PRs merged since the last regen may have resolved, using
+   the forge-coverage commit in the current header as the base:
+   ```
+   python tools/coverage/still-manual.py --range <last-regen-sha>..origin/develop
+   ```
+   It reads the wiki page through `gh api` and merged PRs through read-only `gh` commands (`--page Still-Manual.md`
+   for a local wiki checkout; `python tools/coverage/still-manual.py --self-test` runs the fixture check without
+   network). Close the rows its candidates confirm, keep the rest, and summarise both in the PR body's
+   `## Still manual` section. That section lists only rules still played by hand; put other unfinished work under
+   `## Not done in this PR`.
 
 ## Building reusable pieces
 - A block is one game event (sacrifice, damage, leaving the battlefield, tokens...) plus the guarantees it enforces:

@@ -269,15 +269,25 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 /// What a reflexive trigger's `Execute$` chain (and every SVar it names) reads beyond its own links: the objects
-/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...` and kin; a `Cleanup` link only forgets), and
-/// the trigger's own event amount (`TriggerCount$`). checkImmediateTrigger judges `RememberObjects$` against the first;
-/// the enter batch's follow-up gate (replacement_spec.cpp) refuses either when the trigger carries nothing.
+/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...`, `DelayTriggerRemembered...` and kin; a
+/// `Cleanup` link only forgets), and the trigger's own event amount (`TriggerCount$`). One predicate for the three
+/// readers: checkImmediateTrigger judges `RememberObjects$` against the detailed flags, the enter batch's follow-up
+/// gate (replacement_spec.cpp) refuses `carried` or `triggerCount` when the trigger carries nothing, and the resolve
+/// handler (immediate_trigger_handler.cpp) refuses a missing carried record only when `carried` is set.
 struct ImmediateExecuteReads
 {
     bool carried = false;      ///< reads the carried objects, in any form
     bool triggerCount = false; ///< reads `TriggerCount$` (the amount the trigger's own event carries)
+    bool cards = false;       ///< reads the carried cards (plain `Remembered` on a card API, `TriggerRemembered$Card*`)
+    bool players = false;     ///< reads the carried players (`Defined$ Remembered` on a player API)
+    bool cmc = false;         ///< reads `TriggerRemembered$CardManaCost`
+    bool unsupported = false; ///< reads a carried-object form the offer does not supply (CardCounters and kin)
+    bool delayTrigger = false; ///< reads `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`, the delayed name
 };
-ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars);
+/// @p carriedPlayers says whether `RememberObjects$` puts players into the reflexive trigger, so a
+/// `DelayTriggerRemembered` read is judged as a player read; the enter gate and resolve handler pass false.
+ImmediateExecuteReads
+immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars, bool carriedPlayers = false);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);

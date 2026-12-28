@@ -121,6 +121,11 @@ const char *kScripts[][2] = {
               "RemoveLandTypes$ True\n"},
     {"prism", "Name:Test Prism\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Creature.YouCtrl | "
               "AddAllCreatureTypes$ True\n"},
+    {"unknownrally", "Name:Test Unknown Rally\nManaCost:1 G\nTypes:Sorcery\nA:SP$ AnimateAll | "
+                     "ValidCards$ Creature.kicked | Power$ 1 | Toughness$ 1\n"},
+    {"manarally", "Name:Test Mana Rally\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 1 | "
+                  "SubAbility$ DBRally\nSVar:DBRally:DB$ AnimateAll | ValidCards$ Creature.YouCtrl+attacking | "
+                  "Power$ 1 | Toughness$ 1\n"},
     {"mimic", "Name:Test Mimic\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nA:AB$ ChooseType | Cost$ 0 | Defined$ You | "
               "Type$ Creature | ValidTypes$ Elf | SubAbility$ DBAnimate\nSVar:DBAnimate:DB$ Animate | Types$ "
               "ChosenType | RemoveCreatureTypes$ True\n"},
@@ -168,18 +173,22 @@ QString realScript(const QString &file)
 const char *kRealScripts[][2] = {
     {"a/azorius_keyrune.txt", "keyrune"},
     {"a/amoeboid_changeling.txt", "changeling"},
+    {"c/cyberdrive_awakener.txt", "cyberdrive"},
+    {"d/dragonrage.txt", "dragonrage"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Awaken",         "Test Awaken",       "Test Bless",       "Test Forever",      "Test Rally",
-          "Test Rally Forever",  "Test Hostly",       "Test Stay",        "Test Forest",       "Test Terra",
-          "Test Terra",          "Test Prism",        "Test Prism",       "Test Mimic",        "Azorius Keyrune",
-          "Amoeboid Changeling", "Test Schemer",      "Test Shrine",      "Test Color Pair",   "Test Color Bleach",
-          "Test Color Chosen",   "Test Color CDA",    "Test Color All Zones", "Test Color Gated", "Test Color Anim",
-          "Test Licid",          "Test Mirror",       "Test Hand Rally",  "Test Hatchery"}) {
+    for (const char *name : {"Test Awaken",       "Test Awaken",        "Test Bless",           "Test Forever",
+                             "Test Rally",        "Test Rally Forever", "Test Hostly",          "Test Stay",
+                             "Test Forest",       "Test Terra",         "Test Terra",           "Test Prism",
+                             "Test Prism",        "Test Mimic",         "Azorius Keyrune",      "Amoeboid Changeling",
+                             "Test Schemer",      "Test Shrine",        "Test Color Pair",      "Test Color Bleach",
+                             "Test Color Chosen", "Test Color CDA",     "Test Color All Zones", "Test Color Gated",
+                             "Test Color Anim",   "Test Licid",         "Test Mirror",          "Test Hand Rally",
+                             "Test Hatchery",     "Test Unknown Rally", "Test Mana Rally",      "Cyberdrive Awakener",
+                             "Dragonrage"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -316,6 +325,16 @@ protected:
             n += card->getName() == name ? 1 : 0;
         }
         return n;
+    }
+
+    static int pool(Server_Player *player, const QString &counterName)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == counterName) {
+                return counter->getCount();
+            }
+        }
+        return 0;
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -1194,5 +1213,95 @@ TEST_F(AnimateTest, AnimateAllInHandWithNoMatchingCardResolvesAsNoOp)
     GameEventStorage ges;
     const Response::ResponseCode code = resolve(players[0], spell, ges);
     EXPECT_EQ(code, Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, AnimateAllWithNoMatchingPermanentResolvesAsNoOp)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Prism", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, AnimateAllWithUnknownMatchStillRefuses)
+{
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                                            "SP$ AnimateAll | ValidCards$ Creature.kicked | Power$ 1 | Toughness$ 1"),
+                                        false, nullptr)
+                    .isEmpty());
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Unknown Rally", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("can't tell whether Test Bear matches")), -1)
+        << refusalOf(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, ManaLinkBeforeEmptyAnimateAllStillResolves)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Mana Rally", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, RealDragonrageWithNoAttackersResolvesAsNoOp)
+{
+    if (realScript("d/dragonrage.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = put(players[0], "Dragonrage", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
+    // X is 0 with no attackers, so the Mana link adds nothing and the AnimateAll has no permanent to change.
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTest, RealCyberdriveAwakenerEnteringWithNoMatchingArtifactResolvesAsNoOp)
+{
+    if (realScript("c/cyberdrive_awakener.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *awakener = put(players[0], "Cyberdrive Awakener", ZoneNames::HAND);
+    ASSERT_NE(awakener, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(awakener->getId());
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage enterGes;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, enterGes), Response::RespOk);
+    QList<Server_Card *> offers;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offers.append(card);
+        }
+    }
+    ASSERT_EQ(offers.size(), 1);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], offers.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).isEmpty());
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

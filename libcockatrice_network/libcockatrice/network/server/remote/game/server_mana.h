@@ -65,17 +65,10 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 std::optional<int> amount,
                                 MadeBy madeBy,
                                 int chosenColor = -1);
-
-/// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
-/// such a source). @p amount: how much it makes, nullopt when unknown.
-bool canReplaceProduced(Server_Game *game,
-                        const rules::CardScriptLibrary &library,
-                        const Server_Card *source,
-                        Server_Player *activator,
-                        std::optional<int> amount);
 } // namespace manareplace
 
-/// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
+/// One reversible mana action by a player, kept in that player's own history (docs/forge-rules.md, "Mana and
+/// costs").
 struct ManaRecord
 {
     enum Kind
@@ -192,6 +185,11 @@ struct ManaRecord
     bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
     bool exileRecorded =
         false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
+    /// CAST-OPTION: the payment stored the chosen cast option on the spell; undoing puts the previous one back.
+    bool castOptionRecorded = false;
+    QString castOptionBefore;
+    bool castExilesBefore = false;
+    QString castLeaveReasonBefore;
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -556,6 +554,14 @@ struct CostPayRequest
     int kicks = 0;
     bool buyback = false; ///< pay the Buyback cost too
     bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
+    /// An older client set alt_cost explicitly to false: that names the normal cost when it is possible.
+    bool hasAltCostFlag = false;
+    /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
+    /// normal cost is used when possible (in hand/command or through a plain permission); outside hand/command a free
+    /// or alternative-mana permission wins over it, and a sole permission or graveyard keyword is used otherwise.
+    /// Alternative costs are never guessed: an unresolved choice among several options is refused.
+    bool hasCastOption = false;
+    QString castOption;
     /// ALT-COST-PICK: what the payer picked for the alternative cost's card or opponent part: card ids (hand cards or
     /// permanents) or one player id. Not a protocol field: the server asks with a prompt and fills this from the
     /// answer.
@@ -661,12 +667,13 @@ struct CostPayResult
     } altPick;
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
+    QString castOption;        ///< CAST-OPTION: the option key priced (empty when none applied)
     ManaRecord record;
 };
 
 /**
- * Pays the cost of a spell on the player's own stack from their pool (plan-mana-costs.md decisions 3, 4, 7,
- * 9; MANA-S3b), using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
+ * Pays the cost of a spell on the player's own stack from their pool (docs/forge-rules.md, "Mana and costs"),
+ * using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
  * match the cost, and the mismatch becomes an issue; the one exception is F4-S4 (CostPayRequest::understandsRefusal):
  * restricted mana its restriction forbids is refused unless the request is forced. Recomputes everything from the
  * board on each call; the only remembered state is the undo record, kept in the player's mana history. Knows nothing

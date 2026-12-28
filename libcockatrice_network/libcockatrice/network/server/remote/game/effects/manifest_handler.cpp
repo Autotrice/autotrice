@@ -268,6 +268,9 @@ public:
         const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
         Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, x,
                                                      look.row, look.annotation, true, ges, false, look.color, look.pt);
+        if (!token) {
+            return;
+        }
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
         tokenStep.playerId = caster->getPlayerId();
@@ -374,8 +377,7 @@ public:
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
             manifesters = {ctx.parentTargetController};
-        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player") ||
-                   who == QLatin1String("Player.Opponent")) {
+        } else if (who == QLatin1String("Player") || rules::PlayerSpec::parse(who).isOpponentsOnly()) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }

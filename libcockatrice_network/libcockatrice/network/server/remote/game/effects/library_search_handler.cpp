@@ -1709,8 +1709,8 @@ QString effecthandlers::libraryUndoRefusal(const ResolveUndoStep &step)
 namespace
 {
 
-/// `DB$ Shuffle | Defined$ You`: the caster shuffles. The support side is effects/library_search.cpp in the rules
-/// library.
+/// `DB$ Shuffle | Defined$ <player>`: the named player shuffles their library (the caster by default). The support
+/// side is effects/library_search.cpp in the rules library.
 class ShuffleHandler : public EffectHandler
 {
 public:
@@ -1726,26 +1726,37 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         if (!ctx.caster) {
-            return QStringLiteral("this Shuffle is not resolved by the server yet");
+            return QStringLiteral("this Shuffle has no caster to shuffle for; resolve it by hand");
         }
-        Server_Player *shuffler = ctx.caster;
+        Server_Player *shuffler = nullptr;
         if (ctx.targeted) {
             // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles their library.
             if (!ctx.targetPlayer) {
                 return QStringLiteral("this Shuffle needs a player target; resolve it by hand");
             }
             shuffler = ctx.targetPlayer;
-        } else if (who != QLatin1String("You")) {
-            // DR2c: Defined$ Targeted / ParentTarget / TargetedController shuffles the earlier target's player.
-            if (!ctx.definedPlayers || (who != QLatin1String("Targeted") && who != QLatin1String("ParentTarget") &&
-                                        who != QLatin1String("TargetedController"))) {
-                return QStringLiteral("this Shuffle is not resolved by the server yet");
+        } else {
+            const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            QList<Server_Player *> named;
+            QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+            if (!reason.isEmpty() &&
+                (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")) &&
+                ctx.remembered && ctx.remembered->produced && ctx.remembered->cards.isEmpty() &&
+                ctx.chainTargets.size() == 1 && ctx.chainTargets.first().player && !ctx.chainTargets.first().card) {
+                // The earlier search remembered nothing (found no card, or the chooser took none), so there is no
+                // remembered card whose controller to read. The searched player is the first link's target.
+                named = {ctx.chainTargets.first().player};
+                reason.clear();
             }
-            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            if (named.isEmpty()) {
+                return QStringLiteral("this Shuffle names nobody (Defined$ %1); resolve it by hand").arg(who);
+            }
             if (named.size() != 1) {
-                return QStringLiteral("this Shuffle names no single player; resolve it by hand");
+                return QStringLiteral("this Shuffle names no single player (Defined$ %1); resolve it by hand").arg(who);
             }
             shuffler = named.first();
         }

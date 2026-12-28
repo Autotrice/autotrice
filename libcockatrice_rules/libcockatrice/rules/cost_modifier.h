@@ -20,8 +20,8 @@ namespace rules
 
 /**
  * What one `S:Mode$ ReduceCost` or `S:Mode$ RaiseCost` line does to what a spell or ability costs
- * (plan-wave3.md, CM-S1). Parsing and pure arithmetic only: deciding which modifiers apply to which
- * spell, and showing the result in PayCost, is CM-S2. A modifier with reasons is not safe to apply
+ * (docs/forge-rules.md, "Mana and costs"). Parsing and pure arithmetic only: deciding which modifiers apply to
+ * which spell, and showing the result in PayCost, is the server's job. A modifier with reasons is not safe to apply
  * blindly (conditions, amounts counted at cast time); the caller leaves its cards manual.
  */
 struct CostModifier

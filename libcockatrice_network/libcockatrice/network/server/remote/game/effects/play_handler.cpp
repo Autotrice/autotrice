@@ -162,6 +162,7 @@ public:
         const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
         Server_Card *copy = caster->createTokenCard(stack, {name, noted ? notedProviderId : card->getProviderId()},
                                                     stack->getCards().size(), 0, annotation, true, ges);
+        copy->setCastOption(QStringLiteral("play:copy"));
         copy->setCopyOf(name);
         if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
@@ -205,6 +206,7 @@ public:
                    bool _allowOpponentGraveyard = false,
                    bool _free = false,
                    bool _allowOpponentHand = false,
+                   bool _allowOpponentLibrary = false,
                    RememberedCards *_remembered = nullptr,
                    bool _imprintPlayed = false,
                    bool _forgetRemembered = false,
@@ -212,8 +214,9 @@ public:
                    QList<Server_Card *> _forgotten = {})
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
           replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard), free(_free),
-          allowOpponentHand(_allowOpponentHand), remembered(_remembered), imprintPlayed(_imprintPlayed),
-          forgetRemembered(_forgetRemembered), imprintOn(_imprintOn), forgottenSoFar(std::move(_forgotten))
+          allowOpponentHand(_allowOpponentHand), allowOpponentLibrary(_allowOpponentLibrary), remembered(_remembered),
+          imprintPlayed(_imprintPlayed), forgetRemembered(_forgetRemembered), imprintOn(_imprintOn),
+          forgottenSoFar(std::move(_forgotten))
     {
     }
 
@@ -228,11 +231,13 @@ public:
             return;
         }
         // CAST-OTHERS: another player's card can be cast out of their exile (or their graveyard when targeted by
-        // Play, or their hand when the Play pools it: Mindclaw Shaman).
+        // Play, their hand when the Play pools it: Mindclaw Shaman, or their library when an earlier link
+        // remembered it there in place: Knowledge Exploitation).
         auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
         const bool crossOwnerOk = from->getName() == QLatin1String(ZoneNames::EXILE) ||
                                   (allowOpponentGraveyard && from->getName() == QLatin1String(ZoneNames::GRAVE)) ||
-                                  (allowOpponentHand && from->getName() == QLatin1String(ZoneNames::HAND));
+                                  (allowOpponentHand && from->getName() == QLatin1String(ZoneNames::HAND)) ||
+                                  (allowOpponentLibrary && from->getName() == QLatin1String(ZoneNames::DECK));
         if (!holder || (holder != caster && !crossOwnerOk)) {
             return;
         }
@@ -287,6 +292,11 @@ public:
                     remembered->cards.append(dropped);
                 }
             }
+        }
+        if (casted && card && card->getZone() == stack && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
+            // CAST-OPTION: a Play effect stores its own cast option (free or paid by hand); its ReplaceGraveyard$ Exile
+            // mark below stays the separate stack-leave record.
+            card->setCastOption(free ? QStringLiteral("play:free") : QStringLiteral("play:cast"), false, QString());
         }
         if (casted && remembered && imprintPlayed) {
             if (!remembered->imprinted.contains(card)) {
@@ -347,6 +357,7 @@ private:
     bool allowOpponentGraveyard = false;
     bool free = false;
     bool allowOpponentHand = false;
+    bool allowOpponentLibrary = false;
     RememberedCards *remembered = nullptr; ///< this resolve's memory, for ForgetRemembered$ / ImprintPlayed$
     bool imprintPlayed = false;
     bool forgetRemembered = false;
@@ -1066,10 +1077,14 @@ public:
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
             }
             // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play,
-            // or their hand when the Play pools it); one still in their library is on its way there through an earlier
-            // link (execute() skips it otherwise).
+            // their hand when the Play pools it, or their library when an earlier link remembered it there in
+            // place: Knowledge Exploitation); one still in their library on its way elsewhere through an earlier
+            // link is no longer there when execute() runs, and skips it there.
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
             const bool allowOpponentHand = poolNamesAnother && at == QLatin1String(ZoneNames::HAND);
+            const bool allowOpponentLibrary =
+                at == QLatin1String(ZoneNames::DECK) && ctx.remembered &&
+                (ctx.remembered->cards.contains(cand.card) || forgottenSoFar.contains(cand.card));
             const bool crossOwnerOk = at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
                                       (targetedPlay && at == QLatin1String(ZoneNames::GRAVE)) || allowOpponentHand;
             if (!copyCard && cand.owner != player && !crossOwnerOk) {
@@ -1083,8 +1098,8 @@ public:
                 // is skipped leaves the memory alone (and is not imprinted).
                 out.effects.append(std::make_shared<PlayCardEffect>(
                     player, cand.card, allowedZones, suspendCast, cand.replaceGraveyard, targetedPlay, !payCost,
-                    allowOpponentHand, ctx.remembered, imprintPlayed, forgetRemembered, ctx.sourcePermanent,
-                    forgottenSoFar));
+                    allowOpponentHand, allowOpponentLibrary, ctx.remembered, imprintPlayed, forgetRemembered,
+                    ctx.sourcePermanent, forgottenSoFar));
             }
             // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.
             if (ctx.remembered && !copyCard &&

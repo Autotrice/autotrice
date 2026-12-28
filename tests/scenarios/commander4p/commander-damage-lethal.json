@@ -1,6 +1,6 @@
 {
   "name": "commander-damage-lethal",
-  "origin": "design-4p-simulator Suite 1 (b): a 10-power commander hits B three times. Commander-damage loss is advisory like life <= 0: the 21+ hit sends COMMANDER_DAMAGE_LETHAL and B stays in until they concede; 20 sends nothing.",
+  "origin": "4-player Commander simulator Suite 1 (b): a 10-power commander hits B three times. Commander-damage loss is advisory like life <= 0: the 21+ hit sends COMMANDER_DAMAGE_LETHAL and B stays in until they concede; 20 sends nothing.",
   "players": 4,
   "commander": true,
   "cards": [

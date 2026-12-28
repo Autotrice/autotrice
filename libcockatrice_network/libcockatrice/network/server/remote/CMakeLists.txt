@@ -36,6 +36,7 @@ set(HEADERS
     game/server_match_result_strategy.h
     game/server_abilities.h
     game/server_mana.h
+    game/server_cast_options.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_lost_abilities.h
@@ -194,6 +195,7 @@ add_library(
   game/server_commander_party.cpp
   game/server_combat.cpp
   game/server_phasing.cpp
+  game/server_exile_by.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_restrictions.cpp
   game/server_cant_actions.cpp

@@ -2,7 +2,7 @@
  *  @brief Hands-off 4-player Commander simulation. Every action goes through Server_Player::processGameCommand with the
  *  protobuf commands a client sends: setup is Command_DeckSelect + Command_ReadyStart, the bot discovers plays with
  *  Command_QueryCardSupport / Command_QueryValidTargets and pays only through Command_TapForMana + Command_PayCost.
- *  See docs/sim-runner.md and the design in cockatrice-plans/design-4p-simulator.md.
+ *  See docs/sim-runner.md for the simulator design and docs/sim-telemetry.md for telemetry and flags.
  *
  *  Usage (one game): sim_runner --decks a.cod b.cod c.cod d.cod [--cards <cardsfolder>] [--seed N] [--turns N]
  *                               [--transcripts <dir>]

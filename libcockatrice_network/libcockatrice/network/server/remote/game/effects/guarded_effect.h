@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/memory_spec.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -71,7 +72,7 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     return handler && handler->handles(link);
 }
 
-/// F1-5: true for the plain built-in forms a guard can wrap: Level 2 of design-f1-step-conditions.md (the subject is
+/// F1-5: true for the plain built-in forms a guard can wrap (docs/forge-rules.md, "Guarded effects": the subject is
 /// fixed or an existing target, nothing is asked, now or when the step runs, and no earlier answer is read). The
 /// parser's builtInGuardable (script_support.cpp) must say the same.
 /// @p remembering: a "sacrifice this" may remember what it sacrificed (`RememberSacrificed$ True`). Only the resolver's
@@ -207,7 +208,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
              pair.second.trimmed() != QLatin1String("False")) ||
             (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
-            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            (pair.first == QLatin1String("Mode") && rules::discardModeIs(pair.second, "TgtChoose"))) {
             return false;
         }
     }

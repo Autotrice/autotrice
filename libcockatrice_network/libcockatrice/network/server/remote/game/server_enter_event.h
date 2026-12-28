@@ -210,6 +210,20 @@ public:
     /// would be on the table before that choice could be made (CR 614.12), so it is never offered as a copy source.
     static bool entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+    /// True when @p face carries an "enters under the control of an opponent of your choice" replacement.
+    static bool faceEntersUnderChosenControl(const rules::CardFace &face);
+
+    /// True (after a refusal notice) when a token made from @p name / @p tokenScript would enter the battlefield under
+    /// that line: token creation has no planned enter to choose an opponent for, so it is refused before it exists.
+    /// @p source is the token card being made (for its id/name in the notice), or null when it does not exist yet.
+    /// False (nothing refused) when automation is off, because players then make tokens by hand.
+    static bool refuseUnhonourableTokenEntry(Server_Game *game,
+                                             Server_AbstractPlayer *creator,
+                                             const Server_Card *source,
+                                             const QString &name,
+                                             const QString &tokenScript,
+                                             GameEventStorage &ges);
+
     /// True (after a refusal notice) when @p card would enter by a plain move under an "enters under an opponent's
     /// control of your choice" line: such a move cannot put it on the chosen player's battlefield, so it must not move
     /// at all. The one decision every battlefield-entering move asks; it is false (nothing refused) when the game's
