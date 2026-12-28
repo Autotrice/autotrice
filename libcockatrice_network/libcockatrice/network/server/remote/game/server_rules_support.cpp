@@ -5244,10 +5244,13 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
                 return out;
             }
         }
-        // A spell or other card source that is no longer a permanent (a delayed trigger's spell in a graveyard, an
-        // emblem in the command zone, a reflexive trigger's sacrificed source) reads its card facts, as the spell
-        // path does. The event's own departed card (cardIsSource) is handled above and never falls back to print.
-        if (source && !event.cardIsSource) {
+        // A source that was not a permanent when the ability was made (a delayed trigger's spell in a graveyard, an
+        // emblem in the command zone, a channeled card in hand) reads its card facts, as the spell path does. A
+        // permanent that left with no facts recorded is unknown, never its printed keywords.
+        const bool departedPermanent = source && ability->isOfferedSourceOnBattlefield() &&
+                                       ability->getOfferedSourceZoneChanges() >= 0 &&
+                                       source->getZoneChanges() != ability->getOfferedSourceZoneChanges();
+        if (source && !event.cardIsSource && !departedPermanent) {
             const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
             if (facts.keywordsKnown) {
                 out.sourceKnown = true;
