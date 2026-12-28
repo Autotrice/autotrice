@@ -5189,6 +5189,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
     if (source) {
         out.name = source->getName();
     }
+
     // 1. The source is still the same object on the battlefield: read its keywords live.
     if (source) {
         const Server_CardZone *zone = source->getZone();
@@ -5234,6 +5235,21 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
                 }
                 return out;
             }
+        }
+        // A spell or other card source that is no longer a permanent (a delayed trigger's spell in a graveyard, an
+        // emblem in the command zone, a reflexive trigger's sacrificed source) reads its card facts, as the spell
+        // path does. The event's own departed card (cardIsSource) is handled above and never falls back to print.
+        if (source && !event.cardIsSource) {
+            const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
+            if (facts.keywordsKnown) {
+                out.sourceKnown = true;
+                out.keywordsKnown = true;
+                out.keywords = facts.keywords;
+                if (out.name.isEmpty() && facts.nameKnown) {
+                    out.name = facts.name;
+                }
+            }
+            return out;
         }
         // A card source that left with no facts recorded is unknown, never its printed keywords.
         if (source || event.cardIsSource) {

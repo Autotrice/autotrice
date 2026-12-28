@@ -95,11 +95,10 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // A printed Deathtouch+Lifelink card whose own dies trigger deals damage, for the unknown-keyword guard.
-    {"leech",
-     "Name:Test Dies Leech\nManaCost:R\nTypes:Creature Leech\nPT:1/1\nK:Deathtouch\nK:Lifelink\n"
-     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-     "Execute$ TrigDmg | TriggerDescription$ When CARDNAME dies, it deals 1 damage to any target.\n"
-     "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
+    {"leech", "Name:Test Dies Leech\nManaCost:R\nTypes:Creature Leech\nPT:1/1\nK:Deathtouch\nK:Lifelink\n"
+              "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+              "Execute$ TrigDmg | TriggerDescription$ When CARDNAME dies, it deals 1 damage to any target.\n"
+              "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
 };
 
 const char *kDevilTokenScript =
@@ -110,10 +109,8 @@ const char *kDevilTokenScript =
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
 const char *kRealCards[][2] = {
-    {"g/goblin_arsonist.txt", "Goblin Arsonist"},
-    {"b/basilisk_collar.txt", "Basilisk Collar"},
-    {"p/plague_spitter.txt", "Plague Spitter"},
-    {"g/goblin_sharpshooter.txt", "Goblin Sharpshooter"},
+    {"g/goblin_arsonist.txt", "Goblin Arsonist"}, {"b/basilisk_collar.txt", "Basilisk Collar"},
+    {"p/plague_spitter.txt", "Plague Spitter"},   {"g/goblin_sharpshooter.txt", "Goblin Sharpshooter"},
     {"e/ephemerate.txt", "Ephemerate"},
 };
 
@@ -344,8 +341,7 @@ protected:
     static Server_Card *offer(Server_Player *player, const QString &name = {})
     {
         for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
-            if (card->isOfferedTrigger() && !card->isOfferedAbility() &&
-                (name.isEmpty() || card->getName() == name)) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility() && (name.isEmpty() || card->getName() == name)) {
                 return card;
             }
         }
