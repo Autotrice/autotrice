@@ -86,8 +86,14 @@ TEST(T5DefcardTriggeredLkiB, ADyingCardsCardIsReadable)
                           "PutCounter | Defined$ TriggeredCard | CounterType$ P1P1 | CounterNum$ 1"),
                 "PutCounter on a dies trigger");
     expectClean(triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
-                          "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | KW$ Unearth:5 | Duration$ Perpetual"),
+                          "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | KW$ Haste | Duration$ Perpetual"),
                 "Pump on a dies trigger");
+    // PUMP-KW-MANUAL: a perpetual Unearth grant is outside the end-of-turn graveyard cast permission the server
+    // records, so the link reports the manual family instead of silently doing nothing (#4248).
+    const QStringList unearth =
+        triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
+                  "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | KW$ Unearth:5 | Duration$ Perpetual");
+    EXPECT_TRUE(unearth.contains(QStringLiteral("T:0:pump-kw-manual:Unearth"))) << unearth.join("; ").toStdString();
 }
 
 // The spell-cast trigger's card is the spell on the stack, and every Triggered* form it supplies is readable.
