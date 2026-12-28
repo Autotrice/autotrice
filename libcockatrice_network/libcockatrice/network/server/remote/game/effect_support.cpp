@@ -4826,12 +4826,11 @@ int usePreventShields(Server_Game *game,
                     // Lifelink, infect, wither, toxic and "whenever it deals damage" triggers of the source change what
                     // its damage does; the server only takes the life, so say so.
                     const rules::CardFacts facts = serverrules::factsOf(*library, damageSource, false, false);
-                    sourceKeywordsUnread = !facts.keywordsKnown;
+                    const KeywordDamage kind = keywordDamageOf(facts.keywords);
+                    sourceKeywordsUnread = !facts.keywordsKnown || kind.lifelink || kind.minusCounters;
                     for (const QString &keyword : facts.keywords) {
                         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                        sourceKeywordsUnread = sourceKeywordsUnread || name == QLatin1String("Lifelink") ||
-                                               name == QLatin1String("Infect") || name == QLatin1String("Wither") ||
-                                               name == QLatin1String("Toxic");
+                        sourceKeywordsUnread = sourceKeywordsUnread || name == QLatin1String("Toxic");
                     }
                 }
                 for (const EndOfTurnBuff &other : game->getEotBuffs()) {
