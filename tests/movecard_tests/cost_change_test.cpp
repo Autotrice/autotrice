@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -149,6 +150,14 @@ const char *kScripts[][2] = {
                   "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
     {"toll", "Name:Test Toll\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
              "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 1\n"},
+    // Humility and March of the Machines: March's type grant makes Humility's "Creature" unreadable, so both
+    // permanents' ability loss is unclear. Neither Continuous line changes a cost.
+    {"humility",
+     "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True\n"},
+    {"march", "Name:Test March\nManaCost:3 U\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Artifact.nonCreature | AddType$ Creature | SetPower$ AffectedX | "
+              "SetToughness$ AffectedX\nSVar:AffectedX:Count$CardManaCost\n"},
     {"warrior", "Name:Test Warrior\nManaCost:1\nTypes:Creature Orc Warrior\nPT:3/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/2\nK:Changeling\n"},
     {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
@@ -245,6 +254,8 @@ std::string makeDeck(bool withBanner)
                              "Test Lender",
                              "Test Dress Down",
                              "Test Toll",
+                             "Test Humility",
+                             "Test March",
                              "Test Taxer",
                              "Test Radix",
                              "Coveted Prize",
@@ -1588,4 +1599,47 @@ TEST_F(CostChangeTest, ACostStaticOnACreatureStopsWhenItLosesAbilities)
     ASSERT_EQ(after.code, Response::RespOk);
     EXPECT_EQ(after.response.cost(), "2 W");
     EXPECT_FALSE(after.hasIssueContaining("may be changed"));
+}
+
+/// A permanent whose ability loss is unclear does not put a cost in doubt when none of its statics could change that
+/// cost: Humility and March of the Machines only have plain Continuous lines, so a plain spell is still auto-paid.
+TEST_F(CostChangeTest, AnUnclearAbilityLossWithoutACostStaticLeavesTheCostAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *humility = put(p, "Test Humility");
+    Server_Card *march = put(p, "Test March");
+    ASSERT_TRUE(humility && march);
+    ASSERT_EQ(abilityLossOf(game, server.library, humility).kind, AbilityLossKind::Unknown);
+    ASSERT_EQ(abilityLossOf(game, server.library, march).kind, AbilityLossKind::Unknown);
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    GameEventStorage preview;
+    const Paid planned = pay(p, charm, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "2 W");
+    EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+
+    setPool(p, "w", 3);
+    GameEventStorage ges;
+    const Paid paid = pay(p, charm, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid()) << "the exact pool pays the spell automatically";
+    EXPECT_FALSE(paid.hasIssueContaining("may be changed"));
+}
+
+/// The same unclear loss still leaves a cost in doubt when the permanent's static could change it.
+TEST_F(CostChangeTest, AnUnclearAbilityLossWithACostStaticStillRaisesTheDoubt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Humility"), nullptr);
+    ASSERT_NE(put(p, "Test March"), nullptr);
+    ASSERT_NE(put(players[1], "Test Toll"), nullptr);
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    GameEventStorage preview;
+    const Paid planned = pay(p, charm, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_TRUE(planned.hasIssueContaining("Test Toll"));
 }

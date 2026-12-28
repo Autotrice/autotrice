@@ -5611,6 +5611,9 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
+    // The loops below read the board's statics repeatedly (ability loss, cost statics and the grants they carry), so
+    // share one evaluation scope across them.
+    serverrules::BoardEvalScope scope(game, library);
     for (Server_Player *other : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND, ZoneNames::STACK}) {
             Server_CardZone *zone = other->getZones().value(zoneName, nullptr);
@@ -5636,8 +5639,17 @@ CostChanges costChanges(Server_Game *game,
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
                     if (cardLoss.kind == AbilityLossKind::Unknown) {
-                        if (out.vetoer.isEmpty()) {
-                            out.vetoer = card->getName();
+                        // Only a line that could change this cost (a cost modifier, SetCost or OptionalCost that would
+                        // apply or be in doubt) raises the doubt; a plain Continuous line (Humility, March of the
+                        // Machines) changes no cost by itself.
+                        CostChanges probe;
+                        considerCostStatic(probe, game, pricedFor, library, s, *face, card, zoneName, other, subject,
+                                           caster, false, std::nullopt, castFacts);
+                        if (!probe.vetoer.isEmpty() || !probe.modifiers.isEmpty()) {
+                            if (out.vetoer.isEmpty()) {
+                                out.vetoer = card->getName();
+                            }
+                            break;
                         }
                         continue;
                     }
@@ -5651,7 +5663,6 @@ CostChanges costChanges(Server_Game *game,
     // receiver's own: "Self" and "You" in the line mean the receiver and its controller, the names and SVars the
     // grantor's.
     {
-        serverrules::BoardEvalScope scope(game, library);
         const StaticGrants grants(game, library, true);
         if (!grants.empty()) {
             for (Server_Player *other : serverrules::livePlayers(game)) {
