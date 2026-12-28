@@ -4333,6 +4333,7 @@ QString ManaTapper::undo(Server_Game *game,
                     if (record.cleaveLine) {
                         rejudgeArrows(game, player, spell);
                     }
+                    spell->setAltCostKind({});
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -5816,6 +5817,7 @@ struct CostPaidCards
     QList<rules::CardFacts> exiled;
     QList<rules::CardFacts> returned;
     QList<rules::CardFacts> tapped;
+    QList<rules::CardFacts> revealed;
     QList<RememberedObject> sacrificedObjects;
     QList<RememberedObject> discardedObjects;
     QList<RememberedObject> exiledObjects;
@@ -5899,6 +5901,10 @@ void applyAltPicks(Server_Game *game,
                 player->revealCards(hand, cards, ids, false, -1, false, ges);
                 for (const Server_Card *card : cards) {
                     issues << QStringLiteral("revealed %1").arg(card->getName());
+                    if (paid) {
+                        // PAID-REVEALED: `Revealed$CardPower` reads the card shown for the cost as it was then.
+                        paid->revealed.append(serverrules::factsOf(library, card, true, false));
+                    }
                 }
             }
         }
@@ -7216,6 +7222,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         result.altCharged = true;
         result.cleaveCharged = cleaveAlt;
+        result.altCostKind = chosen->prowl                 ? QStringLiteral("Prowl")
+                             : chosen->sneak               ? QStringLiteral("Sneak")
+                             : chosen->mayhem              ? QStringLiteral("Mayhem")
+                             : chosen->warp                ? QStringLiteral("Warp")
+                             : chosen->freerunning         ? QStringLiteral("Freerunning")
+                             : !chosen->castMode.isEmpty() ? chosen->castMode
+                                                           : QString();
         if (chosen->manaRestriction.present) {
             altSourceRule = chosen->manaRestriction;
         }
@@ -9515,6 +9528,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
         spell->setCleaveCast(result.cleaveCharged);
+        spell->setAltCostKind(result.altCostKind);
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
         record.cleaveLine = spellFace && rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
@@ -9798,6 +9812,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidCards.returned));
         }
         record.paidRecorded = true;
+    }
+    if (!paidCards.revealed.isEmpty()) {
+        // PAID-REVEALED: a reveal moves nothing, so there is nothing to undo, but what was shown is remembered for
+        // `Revealed$CardPower` (Titan's Presence).
+        spell->setPaidRevealed(std::optional<QList<rules::CardFacts>>(paidCards.revealed));
     }
     if (!request.hasCost) {
         game->noteCastKicks(player->getPlayerId(), spell, std::max(0, spell->getTimesKicked()));

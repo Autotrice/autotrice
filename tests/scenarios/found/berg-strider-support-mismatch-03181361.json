@@ -1,174 +1,35 @@
 {
-    "cards": [
-        "Island",
-        "Plains",
-        "Berg Strider",
-        "Swamp",
-        "Mountain",
-        "Forest"
-    ],
     "name": "berg-strider-support-mismatch-03181361",
-    "origin": "found by sim_runner --probe-card \"Berg Strider\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Berg Strider code 11: this effect's condition can't be counted; resolve it by hand)",
+    "origin": "#4240 Berg Strider: the ETB trigger taps the target and the snow-spent condition keeps it tapped through the next untap step",
+    "cards": ["Berg Strider", {"name": "Snow-Covered Island", "file": "s/snow_covered_island.txt"}, "Forest", "Grizzly Bears"],
     "setup": {
+        "active": "A",
+        "phase": "main1",
         "A": {
-            "battlefield": [
-                "Plains",
-                "Plains",
-                "Plains",
-                "Plains",
-                "Island",
-                "Island",
-                "Island",
-                "Island",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Forest"
-            ],
-            "graveyard": [
-            ],
-            "hand": [
-                "Berg Strider"
-            ],
-            "library_top": [
-                "Plains",
-                "Plains",
-                "Mountain",
-                "Mountain",
-                "Plains",
-                "Swamp",
-                "Mountain",
-                "Plains",
-                "Mountain",
-                "Swamp",
-                "Forest",
-                "Island"
-            ]
+            "battlefield": ["Snow-Covered Island", "Forest", "Forest", "Forest", "Forest"],
+            "hand": ["Berg Strider"],
+            "library_top": ["Forest", "Forest", "Forest"]
         },
         "B": {
-            "battlefield": [
-            ],
-            "graveyard": [
-            ],
-            "hand": [
-            ],
-            "library_top": [
-                "Plains",
-                "Island",
-                "Forest",
-                "Swamp",
-                "Island",
-                "Island",
-                "Swamp",
-                "Forest",
-                "Plains",
-                "Mountain",
-                "Mountain",
-                "Swamp"
-            ]
-        },
-        "active": "A",
-        "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 22
+            "battlefield": [{"name": "Grizzly Bears", "ready": true}],
+            "library_top": ["Forest", "Forest", "Forest"]
+        }
     },
     "steps": [
-        {
-            "card": "Berg Strider",
-            "do": "move",
-            "from": "stack",
-            "to": "graveyard"
-        },
-        {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Berg Strider",
-            "do": "pay_cost",
-            "from": "stack",
-            "payment": {
-                "u": 1,
-                "w": 4
-            }
-        }
-    ],
-    "xfail": "03181361 support_mismatch (Berg Strider): RESOLVE_REFUSED: Berg Strider code : this effect's condition can't be counted; resolve it by hand"
+        {"by": "A", "card": "Berg Strider", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Snow-Covered Island", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Berg Strider", "do": "pay_cost", "from": "stack", "payment": {"u": 1, "g": 4}},
+        {"by": "A", "card": "Berg Strider", "do": "resolve", "expect": {"accepted": true}},
+        {"by": "A", "do": "create_arrow", "card": "Berg Strider", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+        {"by": "A", "do": "resolve_offer", "source": "Berg Strider", "expect": {"accepted": true, "cards": [
+            {"name": "Grizzly Bears", "owner": "B", "zone": "battlefield", "tapped": true}
+        ]}},
+        {"by": "A", "do": "next_turn", "expect": {"active": "B", "cards": [
+            {"name": "Grizzly Bears", "owner": "B", "zone": "battlefield", "tapped": true}
+        ]}}
+    ]
 }

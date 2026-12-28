@@ -138,6 +138,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "1815d672 support_mismatch (Talara's Bane): RESOLVE_REFUSED: Talara's Bane code : this effect's condition can't be checked; resolve it by hand"
+    ]
 }

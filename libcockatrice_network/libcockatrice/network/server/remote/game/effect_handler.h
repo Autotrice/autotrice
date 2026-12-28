@@ -253,6 +253,9 @@ struct EffectPlanContext
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
     /// the link isn't targeted.
     QList<EffectTarget> targets;
+    /// True when the target choices are fully known (the resolver sets it after reading the arrows), so a card
+    /// outside the chosen set is known not to be targeted rather than unknown.
+    bool targetsKnown = false;
     /// Every target the chain chose before (and, for a targeted link, including) this one, in link order and
     /// without repeats. Forge `Defined$ Targeted` names all of a spell's target choices, not only the nearest
     /// link's ("Destroy target artifact, target creature, target enchantment, and target land"): a later link

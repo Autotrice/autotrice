@@ -2185,8 +2185,10 @@ public:
                 playerBatches.append({script, rules::tokenAppearance(face), count});
                 for (int n = 0; n < count; ++n) {
                     if (ctx.plannedTokenFacts) {
-                        ctx.plannedTokenFacts->append(effectsupport::plannedTokenFacts(
-                            *ctx.library, script, owner == ctx.caster, false, tokenPlan.pt));
+                        rules::CardFacts facts =
+                            effectsupport::plannedTokenFacts(*ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
+                        facts.controllerId = owner->getPlayerId();
+                        ctx.plannedTokenFacts->append(facts);
                     }
                 }
             }
@@ -2254,8 +2256,10 @@ public:
             batches.append({script, rules::tokenAppearance(face), count});
             for (int n = 0; n < count; ++n) {
                 if (ctx.plannedTokenFacts) {
-                    ctx.plannedTokenFacts->append(effectsupport::plannedTokenFacts(
-                        *ctx.library, script, owner == ctx.caster, false, tokenPlan.pt));
+                    rules::CardFacts facts =
+                        effectsupport::plannedTokenFacts(*ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
+                    facts.controllerId = owner->getPlayerId();
+                    ctx.plannedTokenFacts->append(facts);
                 }
             }
         }

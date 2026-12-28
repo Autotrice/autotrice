@@ -73,6 +73,11 @@ struct ExpansionState
     RememberedCards expansionRemembered = {};
     Server_Player *targetedController = nullptr;
     Server_Player *targetedOwner = nullptr;
+    /// The targets an earlier targeted link chose, for `TargetingPlayer$ ParentTargetedController` and kin read while
+    /// the resolver picks a link's targets.
+    QList<EffectTarget> parentTargets = {};
+    Server_Card *parentTargetCard = nullptr;
+    Server_Player *parentTargetController = nullptr;
     QString definedRefusal = {};
 
     // What the expansion produces.
