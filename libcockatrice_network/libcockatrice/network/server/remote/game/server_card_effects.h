@@ -549,6 +549,9 @@ struct ResolveRecord
     bool step = false;
     int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
+    /// The player whose stack zone held the token that resolved when it differs from the ability's controller
+    /// (`OptionalDecider$`): undo puts the token back on that stack. -1: the caster's stack.
+    int stackOwnerPlayerId = -1;
     int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
     int id = -1;           ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
     int turn = 0;          ///< turn number when it resolved
@@ -754,6 +757,10 @@ int opponentWhoMayResolve(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Player *controller,
                           Server_Card *offer);
+
+/// The controller of the triggered ability @p offer stands for: the recorded ability controller when
+/// `OptionalDecider$` let another player hold the offer token (CR 603.3a), otherwise @p fallback (the stack owner).
+Server_Player *offerAbilityController(Server_Game *game, const Server_Card *offer, Server_Player *fallback);
 } // namespace serverrules
 
 namespace creaturedamage

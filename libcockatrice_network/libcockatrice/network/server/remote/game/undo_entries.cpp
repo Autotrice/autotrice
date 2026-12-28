@@ -366,7 +366,11 @@ void closeStep(Server_Game *game, const QString &label)
 
 bool needsApprovalFrom(const ResolveRecord &entry, int playerId)
 {
-    return entry.casterPlayerId != SYSTEM_ACTOR && entry.casterPlayerId != playerId;
+    if (entry.casterPlayerId == SYSTEM_ACTOR || entry.casterPlayerId == playerId) {
+        return false;
+    }
+    // OptionalDecider$: the decider holds the offer on their stack; they may take their resolve back too.
+    return entry.stackOwnerPlayerId < 0 || entry.stackOwnerPlayerId != playerId;
 }
 
 int newGroupId(Server_Game *game)
