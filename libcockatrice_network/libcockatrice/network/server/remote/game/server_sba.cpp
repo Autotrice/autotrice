@@ -1099,6 +1099,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;
+    } else {
+        undoentries::discardRecordBefore(game, record.beforeCapture);
     }
 
     // Which cards the next pass may treat as a planeswalker that lost its loyalty.

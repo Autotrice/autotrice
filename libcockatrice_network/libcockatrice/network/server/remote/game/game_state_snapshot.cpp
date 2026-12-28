@@ -855,6 +855,9 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         const auto other = after.cards.constFind(it.key());
         if (other == after.cards.constEnd() || !sameCard(it.value(), other.value())) {
             delta.cards.insert(it.key(), it.value());
+            if (other != after.cards.constEnd()) {
+                delta.cardsAfter.insert(it.key(), other.value());
+            }
         }
     }
     for (auto it = after.cards.constBegin(); it != after.cards.constEnd(); ++it) {
@@ -940,8 +943,8 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         for (auto it = delta.cards.constBegin(); it != delta.cards.constEnd(); ++it) {
             noteAfter(it.key());
         }
-        for (const Server_Card *card : std::as_const(delta.added)) {
-            noteAfter(card);
+        for (const QPointer<Server_Card> &addedCard : std::as_const(delta.added)) {
+            noteAfter(addedCard.data());
         }
     }
     const auto notePlace = [&](const Server_Card *card) {
@@ -987,8 +990,10 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
 {
     QSet<const Server_Card *> out;
     // Held, so no other card can get the address of one that is gone.
-    for (const Server_Card *card : added) {
-        out.insert(card);
+    for (const QPointer<Server_Card> &addedCard : added) {
+        if (addedCard) {
+            out.insert(addedCard.data());
+        }
     }
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         out.insert(it.key());
@@ -1025,6 +1030,30 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
     return out;
 }
 
+QSet<const Server_Card *> GameStateDelta::recordReferencedCards() const
+{
+    QSet<const Server_Card *> out;
+    // Cards that changed during the record are kept for reconcile/undo. Cards only named by its zones or arrows (and
+    // cards the record added) are not: holding those would keep a token parked after it leaves the battlefield,
+    // changing its object identity and the effects that follow it.
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        out.insert(it.key());
+        if (it.value().stashedCard) {
+            out.insert(it.value().stashedCard);
+        }
+        for (Server_Card *merged : it.value().mergedCards) {
+            out.insert(merged);
+        }
+        if (it.value().parentCard) {
+            out.insert(it.value().parentCard);
+        }
+        for (Server_Card *attached : it.value().attachedCards) {
+            out.insert(attached);
+        }
+    }
+    return out;
+}
+
 bool GameStateDelta::apply(Server_Game *game) const
 {
     const QSet<Server_Card *> live = liveCards(game);
@@ -1032,7 +1061,11 @@ bool GameStateDelta::apply(Server_Game *game) const
     const QList<Server_Card *> none;
     const CardsMadeAgain madeAgain(game, live, none);
     QList<Server_Card *> toRetire;
-    for (Server_Card *card : added) {
+    for (const QPointer<Server_Card> &addedCard : added) {
+        Server_Card *card = addedCard.data();
+        if (!card) {
+            continue; // the token the record made already left
+        }
         const ZoneKey place = placesAfter.value(card, NO_PLACE);
         const Server_AbstractPlayer *player = game->getPlayers().value(place.first, nullptr);
         Server_Card *current = madeAgain.current(card, player ? player->getZones().value(place.second) : nullptr);
@@ -1057,13 +1090,20 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
 {
     GameStateDelta out;
     out.cards = cards;
+    out.cardsAfter = cardsAfter;
     for (auto it = later.cards.constBegin(); it != later.cards.constEnd(); ++it) {
         if (!out.cards.contains(it.key())) {
             out.cards.insert(it.key(), it.value());
         }
+        const auto after = later.cardsAfter.constFind(it.key());
+        if (after != later.cardsAfter.constEnd()) {
+            out.cardsAfter.insert(it.key(), after.value());
+        } else {
+            out.cardsAfter.remove(it.key());
+        }
     }
     out.added = added;
-    for (Server_Card *card : later.added) {
+    for (const QPointer<Server_Card> &card : later.added) {
         if (!out.added.contains(card)) {
             out.added.append(card);
         }
@@ -1194,6 +1234,24 @@ template <class T> T reconcileField(const T &before, const T &after, const T &ba
     return before;
 }
 
+/// The card-state fields use the same merge rule, with the snapshot comparison (`same`) for their types.
+template <class T> T reconcileCardField(const T &before, const T &after, const T &base, const T &now)
+{
+    if (same(now, before)) {
+        return now;
+    }
+    if (same(now, after) && same(base, after)) {
+        return before;
+    }
+    if (!same(base, now)) {
+        return now; // changed by a hand-written step
+    }
+    if (!same(base, after)) {
+        return now; // changed after the record
+    }
+    return before;
+}
+
 /// Transient command queues: a step touching them is internal work, not a state the undo should keep.
 template <class T> T reconcileQueueField(const T &before, const T &after, const T &base, const T &now)
 {
@@ -1231,8 +1289,8 @@ reconcileGame(const GameScalars &before, const GameScalars &after, const GameSca
                                            now.turnOrderReversed);
     out.pendingTriggerEvents = reconcileQueueField(before.pendingTriggerEvents, after.pendingTriggerEvents,
                                                    base.pendingTriggerEvents, now.pendingTriggerEvents);
-    out.staticOfferQueue =
-        reconcileQueueField(before.staticOfferQueue, after.staticOfferQueue, base.staticOfferQueue, now.staticOfferQueue);
+    out.staticOfferQueue = reconcileQueueField(before.staticOfferQueue, after.staticOfferQueue, base.staticOfferQueue,
+                                               now.staticOfferQueue);
     return out;
 }
 
@@ -1289,12 +1347,47 @@ bool GameStateDelta::reconcile(Server_Game *game,
     GameStateDelta remaining;
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         const auto cur = now.cards.constFind(it.key());
-        if (cur == now.cards.constEnd() || !sameCard(it.value(), cur.value())) {
+        if (cur == now.cards.constEnd()) {
             remaining.cards.insert(it.key(), it.value());
+            continue;
+        }
+        const auto after = cardsAfter.constFind(it.key());
+        const auto baseCard = base.cards.constFind(it.key());
+        if (after == cardsAfter.constEnd() || baseCard == base.cards.constEnd()) {
+            if (!sameCard(it.value(), cur.value())) {
+                remaining.cards.insert(it.key(), it.value());
+            }
+            continue;
+        }
+        // A later zone change made the card a new object (CR 400.7): the record's changes were to the old one.
+        if (!same(baseCard.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
+            continue;
+        }
+        // A step that moved the card back has already restored it as its move left it (the move resets transient
+        // per-zone fields such as attacking or hostLeftBattlefield); that restored card is authoritative.
+        if (!same(cur.value().zone, baseCard.value().zone)) {
+            continue;
+        }
+        Server_CardState target = cur.value();
+#define SERVER_CARD_STATE_RECONCILE(type, name)                                                                        \
+    target.name = reconcileCardField(it.value().name, after.value().name, baseCard.value().name, cur.value().name);
+        SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RECONCILE)
+#undef SERVER_CARD_STATE_RECONCILE
+        // An empty P/T in the before-state only means it was not worked out yet: a card still on the battlefield
+        // keeps its number here, and the command's statics pass puts back the printed one.
+        if (it.value().ptString.isEmpty() && !cur.value().ptString.isEmpty()) {
+            target.ptString = cur.value().ptString;
+        }
+        if (it.value().basePT.isEmpty() && !cur.value().basePT.isEmpty()) {
+            target.basePT = cur.value().basePT;
+        }
+        if (!sameCard(target, cur.value())) {
+            remaining.cards.insert(it.key(), target);
         }
     }
-    for (Server_Card *card : added) {
-        if (now.cards.contains(card)) {
+    for (const QPointer<Server_Card> &addedCard : added) {
+        Server_Card *card = addedCard.data();
+        if (card && now.cards.contains(card)) {
             remaining.added.append(card);
         }
     }
@@ -1328,7 +1421,14 @@ bool GameStateDelta::reconcile(Server_Game *game,
                            curState.value().destroyOnZoneChange &&
                            before->cardRef.name == curState.value().cardRef.name;
                 });
-            if (!replaced && !added.contains(card)) {
+            bool recordAdded = false;
+            for (const QPointer<Server_Card> &addedCard : added) {
+                if (addedCard.data() == card) {
+                    recordAdded = true;
+                    break;
+                }
+            }
+            if (!replaced && !recordAdded) {
                 cards.append(card); // a card that arrived after the record stays; one the record added does not
             }
         }
@@ -1361,7 +1461,31 @@ bool GameStateDelta::reconcile(Server_Game *game,
             pd.ap = before.ap;
         }
         if (before.arrows && !same(cur.arrows, *before.arrows)) {
-            pd.arrows = before.arrows;
+            const auto placeStillHere = [&](const Server_Card *card) {
+                if (!card) {
+                    return true;
+                }
+                if (now.cards.constFind(const_cast<Server_Card *>(card)) == now.cards.constEnd()) {
+                    return false; // the card it named is gone
+                }
+                const auto place = this->places.constFind(card);
+                if (place == this->places.constEnd()) {
+                    return true;
+                }
+                const Server_AbstractPlayer *owner = game->getPlayers().value(place.value().first, nullptr);
+                const Server_CardZone *zone = owner ? owner->getZones().value(place.value().second, nullptr) : nullptr;
+                return zone && card->getZone() == zone;
+            };
+            bool stale = false;
+            for (const ArrowValue &arrow : *before.arrows) {
+                if (!placeStillHere(arrow.startCard) || !placeStillHere(arrow.targetCard)) {
+                    stale = true;
+                    break;
+                }
+            }
+            if (!stale) {
+                pd.arrows = before.arrows;
+            }
         }
         if (before.ps && !(cur.ps == *before.ps)) {
             pd.ps = before.ps;
@@ -1418,6 +1542,11 @@ bool GameStateDelta::reconcile(Server_Game *game,
             }
         }
         if (before.counters) {
+            const auto nowCounter = [&cur](int id) -> std::optional<int> {
+                const auto value = std::find_if(cur.counters.cbegin(), cur.counters.cend(),
+                                                [id](const CounterValue &each) { return each.id == id; });
+                return value == cur.counters.cend() ? std::nullopt : std::optional<int>(value->count);
+            };
             if (!before.countersAfter && !before.countersAfterAll) {
                 if (!same(cur.counters, *before.counters)) {
                     pd.counters = before.counters;
@@ -1445,7 +1574,11 @@ bool GameStateDelta::reconcile(Server_Game *game,
                             continue;
                         }
                         CounterValue value = prior;
-                        value.count = counterTarget(livePlayer, prior, after.value(), baseValue.value().count);
+                        const int baseCount = baseValue.value().count;
+                        const std::optional<int> nowCount = nowCounter(prior.id);
+                        value.count = nowCount && *nowCount != baseCount
+                                          ? *nowCount
+                                          : counterTarget(livePlayer, prior, after.value(), baseCount);
                         desired.insert(prior.id, value);
                     }
                     for (auto after = before.countersAfter->constBegin(); after != before.countersAfter->constEnd();
@@ -1467,7 +1600,11 @@ bool GameStateDelta::reconcile(Server_Game *game,
                             continue;
                         }
                         CounterValue value = prior;
-                        value.count = counterTarget(livePlayer, prior, after.value(), baseValue.value().count);
+                        const int baseCount = baseValue.value().count;
+                        const std::optional<int> nowCount = nowCounter(prior.id);
+                        value.count = nowCount && *nowCount != baseCount
+                                          ? *nowCount
+                                          : counterTarget(livePlayer, prior, after.value(), baseCount);
                         desired.insert(prior.id, value);
                     }
                     for (auto after = before.countersAfterAll->constBegin();
@@ -1478,7 +1615,24 @@ bool GameStateDelta::reconcile(Server_Game *game,
                     }
                 }
                 for (int id : newIds) {
-                    desired.remove(id);
+                    const auto nowValue = std::find_if(cur.counters.cbegin(), cur.counters.cend(),
+                                                       [id](const CounterValue &value) { return value.id == id; });
+                    if (nowValue == cur.counters.cend()) {
+                        desired.remove(id);
+                        continue;
+                    }
+                    const auto baseIt = std::find_if(basePlayer->counters.cbegin(), basePlayer->counters.cend(),
+                                                     [id](const CounterValue &value) { return value.id == id; });
+                    const int afterCount = before.countersAfter ? before.countersAfter->value(id, 0)
+                                                                : before.countersAfterAll->value(id, 0);
+                    // A counter the record added goes only while it still stands as the record left it: a hand-written
+                    // step that already took it to 0 (or a later change) keeps what it left.
+                    if (baseIt != basePlayer->counters.cend() && baseIt->count == afterCount &&
+                        nowValue->count == afterCount) {
+                        desired.remove(id);
+                    } else {
+                        desired.insert(id, *nowValue);
+                    }
                 }
                 const QList<CounterValue> desiredList = desired.values();
                 if (!same(cur.counters, desiredList)) {
@@ -1519,8 +1673,9 @@ bool GameStateDelta::reconcile(Server_Game *game,
         }
     }
     QList<Server_Card *> toRetire;
-    for (Server_Card *card : std::as_const(remaining.added)) {
-        if (!toRetire.contains(card)) {
+    for (const QPointer<Server_Card> &addedCard : std::as_const(remaining.added)) {
+        Server_Card *card = addedCard.data();
+        if (card && !toRetire.contains(card)) {
             toRetire.append(card);
         }
     }

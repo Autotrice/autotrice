@@ -9948,7 +9948,9 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
     }
     undoentries::noteRecordPushed(this, entry);
     if (entry.delta) {
-        snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+        snapshotRegistry().hold(entry.delta.get(), entry.kind == ResolveRecord::Snapshot
+                                                       ? entry.delta->referencedCards()
+                                                       : entry.delta->recordReferencedCards());
     }
     rules->resolveHistory.append(entry);
     trimResolveHistory();
@@ -10012,9 +10014,14 @@ void Server_Game::trimResolveHistory()
 void Server_Game::replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta)
 {
     ResolveRecord &entry = rules->resolveHistory.last();
-    snapshotRegistry().release(entry.delta.get());
+    auto previous = entry.delta;
+    if (delta) {
+        snapshotRegistry().hold(delta.get(), delta->referencedCards());
+    }
     entry.delta = std::move(delta);
-    snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+    if (previous && previous.get() != entry.delta.get()) {
+        snapshotRegistry().release(previous.get());
+    }
 }
 
 void Server_Game::replaceResolveDelta(int id, std::shared_ptr<const gamestate::GameStateDelta> delta)
@@ -10023,12 +10030,15 @@ void Server_Game::replaceResolveDelta(int id, std::shared_ptr<const gamestate::G
         if (entry.id != id) {
             continue;
         }
-        if (entry.delta) {
-            snapshotRegistry().release(entry.delta.get());
+        auto previous = entry.delta;
+        if (delta) {
+            snapshotRegistry().hold(delta.get(), entry.kind == ResolveRecord::Snapshot
+                                                     ? delta->referencedCards()
+                                                     : delta->recordReferencedCards());
         }
         entry.delta = std::move(delta);
-        if (entry.delta) {
-            snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+        if (previous && previous.get() != entry.delta.get()) {
+            snapshotRegistry().release(previous.get());
         }
         return;
     }

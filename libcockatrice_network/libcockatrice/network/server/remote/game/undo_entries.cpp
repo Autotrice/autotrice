@@ -302,6 +302,7 @@ Scope::Scope(Server_Game *_game,
     state.recordBefore = before;
     state.lastRecordBefore.reset();
     state.lastRecordId = -1;
+    state.lastRecordCarriesPrefix = false;
 }
 
 Scope::~Scope()
@@ -534,11 +535,20 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record)
         // record, the server's step advance) is not taken back with it.
         auto previous = std::make_shared<const gamestate::GameStateDelta>(
             gamestate::GameStateDelta::diff(*state.lastRecordBefore, *baseline));
+        if (state.lastRecordCarriesPrefix) {
+            const int index = game->findResolveRecord(state.lastRecordId);
+            if (index >= 0 && game->resolveRecordAt(index).delta) {
+                previous = std::make_shared<const gamestate::GameStateDelta>(
+                    game->resolveRecordAt(index).delta->mergedWith(*previous));
+            }
+        }
         game->replaceResolveDelta(state.lastRecordId, std::move(previous));
         state.lastRecordId = -1;
         state.lastRecordBefore.reset();
+        state.lastRecordCarriesPrefix = false;
     }
     auto atPush = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    const bool hadDelta = bool(record.delta);
     if (!record.delta) {
         record.delta =
             std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*baseline, *atPush));
@@ -546,7 +556,9 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record)
     // Hold the delta's cards before releasing the baseline: without an open Scope, release() deletes every parked
     // card nothing else names, and the delta still points at the card an ability token or token the resolve used up.
     if (record.delta) {
-        game->snapshotRegistry().hold(record.delta.get(), record.delta->referencedCards());
+        game->snapshotRegistry().hold(record.delta.get(), record.kind == ResolveRecord::Snapshot
+                                                              ? record.delta->referencedCards()
+                                                              : record.delta->recordReferencedCards());
     }
     record.beforeCapture.reset();
     if (state.scopeDepth > 0) {
@@ -554,6 +566,7 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record)
             state.primaryRecordId = record.id;
         }
         state.lastRecordId = record.id;
+        state.lastRecordCarriesPrefix = hadDelta;
         state.lastRecordBefore = baseline;
         state.recordBefore = atPush;
         state.temporaryBaselines.insert(atPush.get());
@@ -582,6 +595,13 @@ void finishRecordCapture(Server_Game *game)
     if (state.lastRecordId >= 0 && state.lastRecordBefore) {
         auto delta = std::make_shared<const gamestate::GameStateDelta>(
             gamestate::GameStateDelta::diff(*state.lastRecordBefore, finalState()));
+        if (state.lastRecordCarriesPrefix) {
+            const int index = game->findResolveRecord(state.lastRecordId);
+            if (index >= 0 && game->resolveRecordAt(index).delta) {
+                delta = std::make_shared<const gamestate::GameStateDelta>(
+                    game->resolveRecordAt(index).delta->mergedWith(*delta));
+            }
+        }
         game->replaceResolveDelta(state.lastRecordId, std::move(delta));
     }
     if (state.tailBefore) {
@@ -596,6 +616,36 @@ void finishRecordCapture(Server_Game *game)
             auto merged = std::make_shared<const gamestate::GameStateDelta>(
                 target.delta ? target.delta->mergedWith(*later) : *later);
             game->replaceResolveDelta(state.joinedRecordId, std::move(merged));
+        }
+    }
+    // Another player's command while a resolve waits on its paused question is their own work, not part of the
+    // resolve's undo: rebase the resolve's capture past it, keeping the earlier segments in committedDelta.
+    if (const PendingResolve *open = game->getPendingResolve()) {
+        if (open->paused && open->paused->record.beforeCapture && state.commandBefore && state.outerActor >= 0 &&
+            state.outerActor != open->casterId && !state.promptAnswerCmd) {
+            const gamestate::GameStateSnapshot &now = finalState();
+            auto commandDelta = std::make_shared<const gamestate::GameStateDelta>(
+                gamestate::GameStateDelta::diff(*state.commandBefore, now));
+            if (!commandDelta->isEmpty()) {
+                auto prefix = std::make_shared<const gamestate::GameStateDelta>(
+                    gamestate::GameStateDelta::diff(*open->paused->record.beforeCapture, *state.commandBefore));
+                if (!prefix->isEmpty()) {
+                    open->paused->committedDelta = open->paused->committedDelta
+                                                       ? std::make_shared<const gamestate::GameStateDelta>(
+                                                             open->paused->committedDelta->mergedWith(*prefix))
+                                                       : prefix;
+                }
+                auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(now);
+                game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
+                PendingResolve *mutableOpen = const_cast<PendingResolve *>(game->getPendingResolve());
+                const auto oldBefore = mutableOpen->paused->record.beforeCapture;
+                mutableOpen->paused->record.beforeCapture = fresh;
+                mutableOpen->beforeCapture = fresh;
+                if (state.promptBefore && state.promptBefore.get() == oldBefore.get()) {
+                    game->snapshotRegistry().release(oldBefore.get());
+                    state.promptBefore = fresh;
+                }
+            }
         }
     }
     for (const gamestate::GameStateSnapshot *snapshot : std::as_const(state.temporaryBaselines)) {
@@ -627,6 +677,7 @@ void finishRecordCapture(Server_Game *game)
     }
     state.lastRecordId = -1;
     state.lastRecordBefore.reset();
+    state.lastRecordCarriesPrefix = false;
     state.primaryRecordId = -1;
     state.tailBefore.reset();
     state.recordBefore.reset();
@@ -646,9 +697,17 @@ void sealRecordCapture(Server_Game *game)
     const int lastId = state.lastRecordId;
     auto lastDelta = std::make_shared<const gamestate::GameStateDelta>(
         gamestate::GameStateDelta::diff(*state.lastRecordBefore, *now));
+    if (state.lastRecordCarriesPrefix) {
+        const int index = game->findResolveRecord(lastId);
+        if (index >= 0 && game->resolveRecordAt(index).delta) {
+            lastDelta = std::make_shared<const gamestate::GameStateDelta>(
+                game->resolveRecordAt(index).delta->mergedWith(*lastDelta));
+        }
+    }
     game->replaceResolveDelta(lastId, std::move(lastDelta));
     state.lastRecordId = -1;
     state.lastRecordBefore.reset();
+    state.lastRecordCarriesPrefix = false;
     // What follows the sealed record (the step advance) is the command's tail: it belongs to the primary record, not
     // to the record pushed last, so undo of that record leaves the step advance alone while undo of the primary record
     // takes the whole command back. The primary keeps its own segment; only the tail is merged into its delta.
@@ -806,7 +865,11 @@ QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId)
             onlySnapshots = false;
             continue;
         }
-        for (const Server_Card *card : entry.delta->added) {
+        for (const QPointer<Server_Card> &addedCard : entry.delta->added) {
+            const Server_Card *card = addedCard.data();
+            if (!card) {
+                continue;
+            }
             made.insert({entry.delta->placesAfter.value(card, ZoneKey(-1, QString())).first, card->getId()});
         }
         for (const auto &places : {entry.delta->places, entry.delta->placesAfter}) {

@@ -116,11 +116,25 @@ bool RulesAccess::sameBook(const serverrules::PlayPermissionBook &a, const serve
             return false;
         }
     }
+    // sent and lastEpoch only say what clients were last told / when the book was last pruned, not game state.
     return sameList(a.castSources, b.castSources, sameCast) && rsame(a.grants, b.grants) &&
-           a.lastEpoch == b.lastEpoch && a.lastLimitGroup == b.lastLimitGroup && rsame(a.spendOffers, b.spendOffers) &&
+           a.lastLimitGroup == b.lastLimitGroup && rsame(a.spendOffers, b.spendOffers) &&
            rsame(a.castSpends, b.castSpends) && rsame(a.exileOffers, b.exileOffers) &&
-           rsame(a.castKeywords, b.castKeywords) && a.lastCastKeyword == b.lastCastKeyword && a.sent == b.sent &&
+           rsame(a.castKeywords, b.castKeywords) && a.lastCastKeyword == b.lastCastKeyword &&
            a.liveGroups == b.liveGroups && a.limitBudget == b.limitBudget;
+}
+
+void RulesAccess::restoreBook(serverrules::PlayPermissionBook &book,
+                              const serverrules::PlayPermissionBook &state,
+                              const QHash<int, QByteArray> &sent)
+{
+    book = state;
+    book.sent = sent;
+}
+
+QHash<int, QByteArray> RulesAccess::sentOf(const serverrules::PlayPermissionBook &book)
+{
+    return book.sent;
 }
 
 // ---- the rules groups -----------------------------------------------------------------------------------------
@@ -273,10 +287,27 @@ G pickGroup(const G &before, const G &after, const G &base, const G &now, std::i
     return G(reconcileField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now))...);
 }
 
+template <class T> T reconcileTurnHistoryField(const T &before, const T &after, const T &base, const T &now)
+{
+    if (rsame(now, before)) {
+        return now;
+    }
+    if (!rsame(before, after)) {
+        return before; // the record changed the turn's history: undo puts that history back as takeResolveRecord did
+    }
+    if (rsame(base, after)) {
+        return before;
+    }
+    return now;
+}
+
 template <class G, size_t... I>
 G pickHistoryGroup(const G &before, const G &after, const G &base, const G &now, std::index_sequence<I...>)
 {
-    return G(reconcileHistoryField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now))...);
+    return G(
+        (I == 0
+             ? reconcileTurnHistoryField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now))
+             : reconcileHistoryField(std::get<I>(before), std::get<I>(after), std::get<I>(base), std::get<I>(now)))...);
 }
 
 int lastMomentId(const RulesCapture &rules)
@@ -492,12 +523,16 @@ void restoreRules(Server_Game *game, const RulesCapture &state)
         RuleFields::effects(r) = state.turnBack->effects;
         RuleFields::moments(r) = state.turnBack->moments;
     }
+    const QHash<int, QByteArray> liveSent = RulesAccess::sentOf(r.playBook);
 #define GAMESTATE_RESTORE_GROUP(g)                                                                                     \
     if (state.g) {                                                                                                     \
         RuleFields::g(r) = *state.g;                                                                                   \
     }
     GAMESTATE_RULE_GROUPS(GAMESTATE_RESTORE_GROUP)
 #undef GAMESTATE_RESTORE_GROUP
+    if (state.marks) {
+        RulesAccess::restoreBook(r.playBook, std::get<0>(*state.marks), liveSent);
+    }
     if (!turnBack && !(state.turnBack && state.effects)) {
         return;
     }

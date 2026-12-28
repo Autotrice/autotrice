@@ -22,6 +22,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/cost_payment.h>
@@ -273,8 +274,13 @@ struct GameStateSnapshot
 struct GameStateDelta
 {
     QHash<Server_Card *, Server_CardState> cards; ///< cards that changed, or that exist only in the before state
-    QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
-    QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
+    /// The after-state of each card in @ref cards that still existed after the change, for reconcile's field-by-field
+    /// merge (a card that only exists in the before state has no entry).
+    QHash<const Server_Card *, Server_CardState> cardsAfter;
+    /// Cards that exist only in the after state (apply retires them). Weak: a record's added token is not kept alive
+    /// by the undo history, so the game's own token lifetime is unchanged; a token that left is simply gone.
+    QList<QPointer<Server_Card>> added;
+    QMap<ZoneKey, CardZoneState> zones; ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
     QHash<const Server_Card *, ZoneKey> places;      ///< where the attached cards and arrow ends named above were
     QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
@@ -290,6 +296,9 @@ struct GameStateDelta
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
     [[nodiscard]] bool isEmpty() const;
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
+    /// For a resolve record's delta: the cards whose state changed in it (and their links), but not cards only named
+    /// by its zones or arrows or that it added, so a token the record merely touched keeps the game's own lifetime.
+    [[nodiscard]] QSet<const Server_Card *> recordReferencedCards() const;
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
     /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;

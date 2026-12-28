@@ -58,6 +58,11 @@ struct RulesAccess
     static bool sameBook(const serverrules::PlayPermissionBook &a, const serverrules::PlayPermissionBook &b);
     static bool sameCombat(const CombatState &a, const CombatState &b);
     static bool sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b);
+    /// Puts @p state back into @p book, keeping the live delivery-dedupe map @p sent (what clients were last told).
+    static void restoreBook(serverrules::PlayPermissionBook &book,
+                            const serverrules::PlayPermissionBook &state,
+                            const QHash<int, QByteArray> &sent);
+    static QHash<int, QByteArray> sentOf(const serverrules::PlayPermissionBook &book);
 };
 
 // ---- rsame: exact equality, overloads declared first so the templates find them -----------------------------------

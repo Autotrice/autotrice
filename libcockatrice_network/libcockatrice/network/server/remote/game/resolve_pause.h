@@ -159,6 +159,10 @@ struct PausedResolve
     /// The delta from record.beforeCapture to the state as the question opened (no prompt in it yet), held while the
     /// question waits: undo while waiting reconciles against this instead of the state after its undo steps.
     std::shared_ptr<PausedDeltaHold> pausedDelta;
+    /// The reverse delta of the resolve's segments before the current record.beforeCapture: another player's command
+    /// while the question waits is its own work, so the resolve's capture is rebased past it and this keeps the
+    /// earlier segments for the final push.
+    std::shared_ptr<const gamestate::GameStateDelta> committedDelta;
     bool discard = true; ///< a Discard; otherwise a Sacrifice (or check pauseApi when set)
     int pickerId = -1;   ///< who answers the current question
     int amount = 1;

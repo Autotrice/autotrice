@@ -109,9 +109,10 @@ void askPausedPick(Server_Game *game, PendingResolve pending, GameEventStorage &
             // The state the executed segments left, before the question is in it: undo while waiting reconciles
             // against this delta so a step's own work is not applied twice and a later mana action stays.
             if (paused.record.beforeCapture) {
+                auto segment = gamestate::GameStateDelta::diff(*paused.record.beforeCapture,
+                                                               gamestate::GameStateSnapshot::capture(game));
                 auto delta = std::make_shared<const gamestate::GameStateDelta>(
-                    gamestate::GameStateDelta::diff(*paused.record.beforeCapture,
-                                                    gamestate::GameStateSnapshot::capture(game)));
+                    paused.committedDelta ? paused.committedDelta->mergedWith(segment) : segment);
                 auto hold = std::make_shared<PausedDeltaHold>();
                 hold->game = game;
                 hold->delta = delta;
@@ -249,6 +250,9 @@ void finishPausedResolve(Server_Game *game,
         finishSpellOffStack(game, pending, ges);
     } else {
         paused.record.noSpell = true; // undo takes back what ran and leaves the spell where it is
+    }
+    if (paused.committedDelta) {
+        paused.record.delta = paused.committedDelta;
     }
     game->pushResolveRecord(paused.record);
 

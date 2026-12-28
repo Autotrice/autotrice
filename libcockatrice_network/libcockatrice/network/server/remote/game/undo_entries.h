@@ -95,6 +95,8 @@ struct State
     std::shared_ptr<const gamestate::GameStateSnapshot> promptBefore;
     std::shared_ptr<const gamestate::GameStateSnapshot> lastRecordBefore;
     int lastRecordId = -1;
+    /// The last record already carried a delta prefix when pushed (a paused resolve's earlier segments).
+    bool lastRecordCarriesPrefix = false;
     int primaryRecordId = -1;
     std::shared_ptr<const gamestate::GameStateSnapshot> tailBefore;
     QSet<const gamestate::GameStateSnapshot *> temporaryBaselines;
