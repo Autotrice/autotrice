@@ -187,9 +187,7 @@ private:
                     undo.append(step);
                 }
             } else {
-                ResolveUndoStep step;
-                mutators::changeLife(roller, ges, -1, &step);
-                undo.append(step);
+                mutators::changeLife(roller, ges, -1, &undo);
             }
             if (holder && parts.at(3) == QLatin1String("1")) {
                 const int epoch = game->getTurnEpoch();

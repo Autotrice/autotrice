@@ -4,7 +4,7 @@ Numbers in use on `develop`. `proto_numbers_test` (`tests/protocol/check_proto_n
 under `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
 inside one enum. It does not read this file, so update the file yourself when you add a number.
 
-Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-numbers.md`.
+Numbers reserved by unmerged branches are not listed here; check open PRs before picking one.
 
 ## In use
 
@@ -123,7 +123,7 @@ extendee, so the same number may appear under different extendees.
 
 ## Adding a number
 
-1. Pick a number nobody has reserved in `cockatrice-plans/proto-numbers.md`, and reserve it there.
+1. Pick a number nobody has reserved in an open PR.
 2. Add it to the table above in the same change that adds the `.proto` line.
 3. Run `ctest --test-dir build -R proto_numbers_test`.
 
@@ -188,6 +188,8 @@ extendee, so the same number may appear under different extendees.
 - TARGET-META (target-meta, 2026-12-21): message-local only: Response_ValidTargets.CardRef field 4 `ward_costs`; Response_ValidTargets fields 8 `prompt_text`, 9 `target_zones`, 10 `allow_duplicate_targets`. No global numbers.
 - HAND-SIZE-HOLD (feat/hand-size-hold, 2026-12-21): GameCommand ext 1372 `Command_KeepHandSize` (KEEP_HAND_SIZE); NoticeType 77 `HAND_SIZE_KEPT`; Event_GameLogNotice field 10 `limit`; Event_GameStateChanged field 42 `hand_size_hold` (new message `HandSizeHold`, message-local). No others.
 - MULTI-TARGET-SLOTS (multi-target-slots, 2026-12-21): message-local only: Response_ValidTargets.TargetSlot (fields 1-9) and Response_ValidTargets field 11 `target_slots`. No global numbers.
+- EXILED-BY (feat/exiled-by-link, 2026-12-24): CardAttribute AttrExiledBy = 14; ServerInfo_Card fields 53 `exiled_by_player_id`, 54 `exiled_by_card_id`, 55 `exiled_until_leaves`. No others.
+- CASTABLE-REASON (feat/castable-zone-reason, 2026-12-24): message-local only: ServerInfo_PlayPermission field 7 `reason` (enum Reason 1-15); Duration values 5 `UNTIL_YOUR_NEXT_END_STEP` and 6 `UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN` (already used by the server). No global numbers.
 - T8-616 (train-t8-616-other-static-restrictions, 2026-12-25): message-local only: Command_ActivateAbility field 11 `ignore_effect`. No global numbers.
 - OPPONENT-RESOLVES (opp-resolve, 2026-12-27): message-local only: Command_ResolveCard fields 5 `player_id`, 6 `expected_offer_count`; StackEntry field 3 `resolver_player_id`; Event_GameLogNotice field 11 `resolved_by_player_id`; ServerInfo_ResolveHistoryEntry field 13 `resolved_by_player_id`. No global numbers.
 - ATTACK-REQ (attack-requirements-4306, 2026-12-27): ServerInfo_Card fields 51 `goaded_by` (repeated string), 52 `must_attack`; Event_CardEffectsChanged.CardEffects fields 5 `goaded_by`, 6 `must_attack`; Command_NextTurn field 1 `force`; Command_SetActivePhase field 2 `force`. No global numbers.

@@ -83,7 +83,7 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
-    bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
+    bool forgetting = false; ///< forgetHistory ran in the open command: the command makes no entry
     bool keepsEntry = false; ///< see keepEntry, as the two below
     int payerId = -1;
     int payerSerial = -1;
@@ -134,6 +134,10 @@ void closeStep(Server_Game *game, const QString &label);
 
 /// A step entry's actor: the server, not a player.
 constexpr int SYSTEM_ACTOR = -1;
+
+/// True while a capture Scope is open (a command or a pacing action is running): work that pushes no record of its
+/// own is taken back by that scope's Snapshot delta.
+[[nodiscard]] bool scopeActive(Server_Game *game);
 
 /// True when undoing @p entry needs @p playerId's approval: another player's action. The server's own step entries
 /// (system actor) never do, nor do the player's own.

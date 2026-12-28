@@ -65,17 +65,10 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 std::optional<int> amount,
                                 MadeBy madeBy,
                                 int chosenColor = -1);
-
-/// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
-/// such a source). @p amount: how much it makes, nullopt when unknown.
-bool canReplaceProduced(Server_Game *game,
-                        const rules::CardScriptLibrary &library,
-                        const Server_Card *source,
-                        Server_Player *activator,
-                        std::optional<int> amount);
 } // namespace manareplace
 
-/// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
+/// One reversible mana action by a player, kept in that player's own history (docs/forge-rules.md, "Mana and
+/// costs").
 struct ManaRecord
 {
     enum Kind
@@ -90,7 +83,18 @@ struct ManaRecord
     int cardId = -1;          ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     int cardZoneChanges = -1; ///< PayCost: spell->getZoneChanges() when paid, so recasting from GY doesn't false-match
     QString cardName;         ///< empty for a face-down spell, so notices don't name it
-    QMap<int, int> counterDeltas; ///< pool counter id -> net mana added (negative: spent)
+    /// One player who paid mana in this action, with that player's pool counter changes and persistent mana spent.
+    /// A TapForMana or PoolEmptied record has one (the acting player); a PayCost record has one for the caster and
+    /// one for an Assist helper when they paid part of the cost.
+    struct Payer
+    {
+        int playerId = -1;
+        QMap<int, int> counterDeltas;    ///< pool counter id -> net mana added (negative: spent)
+        rules::ManaPool persistentSpent; ///< PersistentMana$ True mana spent, restored by undo in the same turn
+        rules::ManaPool combatSpent;     ///< CombatMana$ True part of persistentSpent, restored by undo too
+        int persistentEpoch = -1;        ///< the turn epoch the mana was spent in
+    };
+    QList<Payer> payers;
     /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
     /// spent. Undo puts `lotsSpent` back, then removes `lotsAdded`, with the counters, as one unit.
     QList<rules::ManaLot> lotsAdded;
@@ -341,12 +345,6 @@ struct ManaRecord
     /// Trigger offer tokens (player id, stack card id) created by tapping for mana (e.g. City of Brass Taps trigger);
     /// withdrawn atomically if the mana action is undone.
     QList<QPair<int, int>> offeredTokens;
-    /// PersistentMana$ True mana spent by this action and the turn epoch it belonged to, so undo in the same turn
-    /// restores persistent retention as well.
-    rules::ManaPool persistentSpent;
-    /// The CombatMana$ True part of persistentSpent, so undo restores its end-of-combat bound too.
-    rules::ManaPool combatSpent;
-    int persistentEpoch = -1;
     /// Unearth: the turn epoch and zone-change count of the unearthed permanent when it was put onto the battlefield,
     /// and the exact Haste buff added. Its undo is refused once the permanent left the battlefield (a new object) or
     /// the turn changed, and removes the buff, the exile duty and the unearthed flag as it moves it back.
@@ -679,8 +677,8 @@ struct CostPayResult
 };
 
 /**
- * Pays the cost of a spell on the player's own stack from their pool (plan-mana-costs.md decisions 3, 4, 7,
- * 9; MANA-S3b), using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
+ * Pays the cost of a spell on the player's own stack from their pool (docs/forge-rules.md, "Mana and costs"),
+ * using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
  * match the cost, and the mismatch becomes an issue; the one exception is F4-S4 (CostPayRequest::understandsRefusal):
  * restricted mana its restriction forbids is refused unless the request is forced. Recomputes everything from the
  * board on each call; the only remembered state is the undo record, kept in the player's mana history. Knows nothing

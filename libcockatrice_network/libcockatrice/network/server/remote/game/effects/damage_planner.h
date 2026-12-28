@@ -117,6 +117,86 @@ struct CombatApplied
     int lifeGained = 0;
 };
 
+/// One hit of a simultaneous damage event (CR 510.2, 120.3): combat damage, redirected damage or an Effect's
+/// damage. The real source's keywords are read by the planner; @p poison, @p deathtouch, @p lifelink and
+/// @p asCounters are explicit inputs (a plan or a replacement may already have fixed them, e.g. for a manual
+/// combat assignment).
+struct DamageEventHit
+{
+    const Server_Card *source = nullptr;
+    Server_Player *sourceController = nullptr;
+    int sourceControllerId = -1;
+    Server_Player *victim = nullptr;
+    Server_Card *victimCard = nullptr;
+    int amount = 0;
+    bool combat = false;
+    bool sourceAttacking = false;
+    bool unpreventable = false;
+    bool poison = false;
+    bool deathtouch = false;
+    bool lifelink = false;
+    bool asCounters = false;
+    bool explicitAssignment = false; ///< a hand-sent combat assignment keeps its own poison/lifelink/deathtouch flags
+    bool commander = false;
+    bool redirected = false; ///< the hit was sent to a different victim by a redirect
+    int retireEffectId = -1; ///< RX3: once-only Effect used up by the redirect that produced this hit
+};
+
+/// What applying one hit of a damage event did.
+struct DamageEventResult
+{
+    int dealt = 0;
+    int marked = 0;
+    bool lethal = false;
+    bool deathtouchDamage = false;
+    bool cardDamage = false;
+    bool asCounters = false;
+    int poisonCounters = 0;
+    int lifeLost = 0;
+    bool commanderDamage = false;
+    int lifeGained = 0;
+    bool prevented = false;
+};
+
+/// State the caller lends to an immediate damage event. @p record is the combat record the undo steps go into;
+/// without it @p undoSteps receives them. @p damageEvents, when given, collects the DamageDone events for the
+/// caller to offer once all the damage is dealt; otherwise each event is noted now. The callbacks connect the
+/// combat plan's pre-made choices (F2-7 counter removal, PREVENT-TOKEN) and its lethal-damage pass.
+struct DamageEventOptions
+{
+    GameEventStorage *ges = nullptr;
+    ResolveRecord *record = nullptr;
+    QList<ResolveUndoStep> *undoSteps = nullptr;
+    QList<TriggerEvent> *damageEvents = nullptr;
+    QString *summary = nullptr;
+    bool combat = false;
+    int noticePlayerId = -1;
+    bool addDamageUndo = true;
+    bool retireSpentShields = true;
+    int *preventedTotal = nullptr;
+    QSet<int> *effectsToRetire = nullptr;
+    std::function<void(int playerId, int cardId, bool &applies, bool &useShield)> removal;
+    std::function<void(Server_Player *controller, const QString &script, int amount)> addTokensOwed;
+    QList<creaturedamage::Damaged> *damaged = nullptr;
+    QMap<QPair<int, int>, QString> *damagedNames = nullptr;
+    QList<QPair<Server_Player *, Server_Card *>> *noCountersLeft = nullptr;
+};
+
+/// Why a damage event can't be applied to @p hits, or empty. Reads the board only: nothing changes. The apply
+/// function calls this too, so a refusal leaves the board untouched.
+QString checkDamageEvent(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const QList<DamageEventHit> &hits,
+                         const DamageEventOptions &options);
+/// Applies @p hits as one simultaneous damage event: prevention, replacements and amount lines in order, then
+/// damage/counters/loyalty/defense/poison, one shield counter per event and one lifelink gain per source for the
+/// total it dealt (CR 702.15b). Returns the refusal, or empty.
+QString applyDamageEvent(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const QList<DamageEventHit> &hits,
+                         const DamageEventOptions &options,
+                         QList<DamageEventResult> *results = nullptr);
+
 /// The redirects of a combat damage step, found before anything changes. All the damage of the step is one event, so a
 /// once-only Effect line that two hits would both redirect is refused. @p hasRemoval says whether a counter-removal
 /// line applies to a victim card (a redirect with one is refused). @p onRedirect may refuse a redirect that applies
@@ -163,6 +243,7 @@ public:
     QMap<Server_Card *, int> plannedPrevented; ///< REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; ///< the same for shields on players (card id -1)
     QMap<Server_Card *, int> plannedCounterLoss;       ///< F2-7: +1/+1 counters lost to prevented damage in this plan
+    QSet<Server_Card *> damageCounterCards;            ///< damage replaced by -1/-1 counters this plan (lethal check)
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.

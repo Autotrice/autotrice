@@ -29,7 +29,7 @@ struct PromptOption
     QString group = QString();
 };
 
-/// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).
+/// A question the resolver needs answered before it can continue (docs/forge-rules.md, "Prompt protocol").
 struct PromptSpec
 {
     enum Kind
@@ -46,6 +46,11 @@ struct PromptSpec
         PickAmounts = 8, ///< answer is one amount per option, in order: each in [0, option.max], sum in [min, max]
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
+    /// CR 722.2: the player whose library is being searched under another player's control (Opposition Agent).
+    /// While this question is open both that player and the responder (its controller, or whoever acts for the
+    /// responder) see the full prompt and the searcher's view; the searcher still cannot answer. -1 on an ordinary
+    /// question.
+    int searchSearcherId = -1;
     bool valid = false;   ///< set by PromptCursor when the resolver stopped to ask this
     QString text;
     int min = 1;

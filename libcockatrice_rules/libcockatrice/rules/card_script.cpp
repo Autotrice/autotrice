@@ -2152,9 +2152,9 @@ CardScript CardScript::parse(const QString &text)
     // `K:Fading:N` is the same with fade counters, except that the upkeep checks first and sacrifices when there is
     // none left to remove. The counters are the `etbCounter` keyword the server already applies as the permanent
     // enters; a bare `K:Vanishing` (Tidewalker) has its own and only needs the triggers. The sacrifice is a
-    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and the second of two gated
-    // upkeep triggers for Fading (checked when offered, before a removal runs: a Branch arm's gate is measured again
-    // after the other arm, which would sacrifice at the last counter instead of the next upkeep).
+    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and, for Fading, one upkeep
+    // trigger whose Branch is decided once when it resolves: a fade counter is removed if there is one, else the
+    // permanent is sacrificed.
     for (CardFace &face : script.faces) {
         QStringList etbKeywords;
         bool vanishing = false;
@@ -2190,10 +2190,11 @@ CardScript CardScript::parse(const QString &text)
                 }
                 face.triggers.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
-                face.triggers.append(ScriptAbility::parse(
-                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
+                                   "Execute$ FadingUpkeep")));
+                face.svars.insert(QStringLiteral("FadingUpkeep"),
+                                  QStringLiteral("DB$ Branch | BranchConditionSVar$ FadingLeft | "
+                                                 "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ FadingRemove | "
+                                                 "FalseSubAbility$ FadingSac"));
                 face.svars.insert(QStringLiteral("FadingLeft"), QStringLiteral("Count$CardCounters.FADE"));
                 face.svars.insert(
                     QStringLiteral("FadingRemove"),
@@ -3058,7 +3059,8 @@ CardScript CardScript::parse(const QString &text)
     // creature). While the card sits in exile, whenever the encoded creature deals combat damage to a player, its
     // controller may cast a copy of the card without paying its mana cost. The encode is untargeted and optional (no
     // ValidTgts$: the controller picks a creature at resolution, or declines); the cast offer goes to the encoded
-    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen.
+    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen;
+    // the Play's Controller$ makes that same controller cast the copy on their own stack.
     for (CardFace &face : script.faces) {
         const bool spell =
             face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
@@ -3071,10 +3073,10 @@ CardScript CardScript::parse(const QString &text)
                                          "Destination$ Exile | Haunting$ True | Optional$ True"));
         face.svars.insert(QStringLiteral("CipherCast"),
                           QStringLiteral("DB$ Play | Defined$ Self | CopyCard$ True | WithoutManaCost$ True | "
-                                         "Optional$ True"));
+                                         "Optional$ True | Controller$ TriggeredSourceController"));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(
-            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ "
-            "Graveyard | "
+            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | SpellResolved$ True | "
+            "TriggerZones$ Graveyard | "
             "Execute$ CipherExile | TriggerDescription$ Cipher (Then you may exile this spell card encoded on a "
             "creature you control.)")));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(

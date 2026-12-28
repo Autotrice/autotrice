@@ -222,8 +222,10 @@ public:
         }
     }
 
-    /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
-    /// for a face-down token.
+    /// Creates a token in @p zone and sends the events for it. Returns the token, or null when a battlefield token
+    /// that would enter under an "enters under an opponent's control" line is refused (CR 614.12: the token has no
+    /// planned enter to choose an opponent for). Color and P/T are ignored for a face-down token. @p manualToken is
+    /// true for a hand-made token with explicit types, which has no card face to judge.
     Server_Card *createTokenCard(Server_CardZone *zone,
                                  const TokenCardRef &cardRef,
                                  int xCoord,
@@ -234,7 +236,8 @@ public:
                                  bool faceDown = false,
                                  const QString &color = QString(),
                                  const QString &pt = QString(),
-                                 const AbilityTokenMark &mark = AbilityTokenMark());
+                                 const AbilityTokenMark &mark = AbilityTokenMark(),
+                                 bool manualToken = false);
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);

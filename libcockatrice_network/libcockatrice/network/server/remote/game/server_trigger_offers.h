@@ -124,6 +124,7 @@ struct TriggerEvent
     QList<ZoneBatchCard> batch;  ///< ChangesZoneAll events: every card moved together
     QString originZone;          ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
     QString destinationZone;     ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name arrived in
+    bool spellResolved = false;  ///< ChangesZone (ZoneChanged): the spell resolved off the stack (SpellResolved$)
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
     bool playerSubject = false;  ///< BecomesTarget events: the target is a player (controllerId), not a permanent
     QPointer<QObject>

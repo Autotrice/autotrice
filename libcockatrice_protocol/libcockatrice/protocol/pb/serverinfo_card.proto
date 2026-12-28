@@ -133,4 +133,12 @@ message ServerInfo_Card {
     // MustAttack static, a MustAttackPlayer$ buff or a goad). Omitted when none. Only for a face-up permanent.
     repeated string goaded_by = 51;
     optional bool must_attack = 52;
+
+    // EXILED-BY: for a card in exile held by a permanent (exiled "until <source> leaves the battlefield" like Banisher
+    // Priest or O-Ring, or "exiled with <source>" like Hideaway or Imprint): the player and card id of that permanent,
+    // which is on the battlefield. Omitted for any other card and once the permanent has left the battlefield. Public
+    // even for a face-down card. exiled_until_leaves is true when the card returns when the permanent leaves.
+    optional sint32 exiled_by_player_id = 53 [default = -1];
+    optional sint32 exiled_by_card_id = 54 [default = -1];
+    optional bool exiled_until_leaves = 55;
 }

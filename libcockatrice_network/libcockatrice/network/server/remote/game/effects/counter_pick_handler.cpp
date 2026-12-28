@@ -1099,6 +1099,22 @@ public:
         }
 
         QMap<QString, int> available = namedCounters(from.card);
+        // Counters earlier links of this resolve plan to put on the source are there when this step runs.
+        if (from.card && from.card == ctx.sourcePermanent && ctx.plannedSourceCounters) {
+            const QMap<QString, int> planned = ctx.plannedSourceCounters();
+            for (auto it = planned.cbegin(); it != planned.cend(); ++it) {
+                const QString kind = Server_Card::normalizeCounterType(it.key());
+                if (kind.isEmpty()) {
+                    continue;
+                }
+                const int total = available.value(kind) + it.value();
+                if (total > 0) {
+                    available.insert(kind, total);
+                } else {
+                    available.remove(kind);
+                }
+            }
+        }
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
         if (!move && allNum && !upTo && !rememberPut && link.api == QLatin1String("RemoveCounter") &&

@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * What a card says about attaching (ATT-S1; plan-wave3.md section 7). Parsing only: nothing here
+ * What a card says about attaching (docs/forge-rules.md, "Attachment"). Parsing only: nothing here
  * attaches, pays or checks a target. It reads `K:Enchant:<valid>[:<description>]`,
  * `K:Equip:<cost>[:<valid>:<description>[:<extras>]]` and the `Attach` ability API (`A:AB$ / SP$ Attach`,
  * and `DB$ Attach` SVars through parseAbility).

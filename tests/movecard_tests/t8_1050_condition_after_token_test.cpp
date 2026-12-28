@@ -106,10 +106,11 @@ QStringList reasonsOf(ScriptedServer &server, const QString &name)
 
 TEST_F(T81050ConditionAfterTokenTest, ASelfCounterTestIsNotBlamedOnAToken)
 {
-    // The Token before the counter test does not disturb it; the PutCounter that follows the Token does (t8-679).
+    // The Token before the counter test does not disturb it; the guarded PutCounter/RemoveCounter/SetState chain is
+    // supported (#3622), so neither it nor the Token leaves a condition:after- refusal.
     const QStringList reasons = reasonsOf(server, "Test Coffin");
     EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-token"))) << reasons.join(' ').toStdString();
-    EXPECT_TRUE(reasons.contains(QStringLiteral("condition:after-putcounter"))) << reasons.join(' ').toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("condition:after-putcounter"))) << reasons.join(' ').toStdString();
 }
 
 TEST_F(T81050ConditionAfterTokenTest, ASecondCountATokenCanChangeStaysRefused)

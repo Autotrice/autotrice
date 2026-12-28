@@ -30,7 +30,8 @@ constexpr int kTypeCyclingOfferLimit = 90032; ///< at most this many TypeCycling
 }
 
 /**
- * What one `K:` line for an alternative or additional cast says (plan-wave3.md track 14): Cycling,
+ * What one `K:` line for an alternative or additional cast says (docs/forge-rules.md, "Alternative casts"):
+ * Cycling,
  * TypeCycling (Landcycling and friends), Flashback, Unearth, Escape, Kicker, Multikicker, Buyback, and the
  * additional cost of a Splice (CR 702.46).
  * Parser only: nothing here casts, cycles or pays.

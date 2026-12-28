@@ -188,7 +188,11 @@ setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, 
     return response;
 }
 
-void changeLife(Server_Player *player, GameEventStorage &ges, int delta, ResolveUndoStep *undo, bool isDamage)
+void changeLife(Server_Player *player,
+                GameEventStorage &ges,
+                int delta,
+                QList<ResolveUndoStep> *undoSteps,
+                bool isDamage)
 {
     // CANT-CHANGE-LIFE: forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
     if ((delta > 0 && !serverrules::canGainLife(player)) || (delta < 0 && !serverrules::canLoseLife(player))) {
@@ -214,7 +218,7 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
                                                         game->lifeLossCauseController, &drawInstead);
                 if (drawInstead > 0) {
                     // Nefarious Lich: no life is gained; the player draws that many cards instead.
-                    player->drawCards(ges, drawInstead);
+                    player->drawCardsWithUndo(ges, drawInstead, undoSteps);
                 }
                 if (delta < 0) {
                     // A GainLife line replaced the gain with a loss (Plague Drone, Tainted Remedy): the loss's own
@@ -245,11 +249,6 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             }
         }
     }
-    if (undo) {
-        undo->kind = ResolveUndoStep::Life;
-        undo->playerId = player->getPlayerId();
-        undo->lifeDelta = delta;
-    }
     // A forward gain (after replacements; damage is never one) offers LifeGained triggers once, however large (CR
     // 603.2, 119.9). Noted before the change so FirstTime$ sees the turn's earlier gains; the event also records the
     // history. Undo calls Server_Player::changeLife directly and offers nothing.
@@ -263,7 +262,16 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
     if (offersGain) {
         game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), actualGain);
     }
+    const int lifeBefore = player->getLifeTotal();
     player->changeLife(delta, ges, !offersGain);
+    const int landed = player->getLifeTotal() - lifeBefore;
+    if (undoSteps && landed != 0) {
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Life;
+        step.playerId = player->getPlayerId();
+        step.lifeDelta = landed;
+        undoSteps->append(step);
+    }
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);
     }

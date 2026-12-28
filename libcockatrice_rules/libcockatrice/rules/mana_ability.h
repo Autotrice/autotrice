@@ -19,7 +19,8 @@
 #include <optional>
 
 /**
- * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
+ * Mana abilities read from a Forge face (docs/forge-rules.md, "Mana and costs"): `AB$ Mana` lines whose `Cost$`
+ * is `T`
  * with optional `PayLife<N>`, `Sac<1/CARDNAME>`, `tapXType<1/Valid>` and a plain mana part (MANA-S9: `1 T`, `T
  * Sac<1/CARDNAME>`, `Sac<1/CARDNAME>` alone), plus the intrinsic ability of each basic land subtype in `Types:`.
  * Parsing only; the server decides whether the board allows it (Blood Moon and friends) and does the tapping and

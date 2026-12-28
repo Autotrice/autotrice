@@ -171,6 +171,25 @@ const char *kScripts[][2] = {
                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Dbl | "
                  "Description$ x\n"
                  "SVar:Dbl:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ ReplaceCount$DamageAmount/Twice\n"},
+    {"antivenom", "Name:Test Anti-Venom\nManaCost:W W W\nTypes:Creature Spirit\nPT:5/5\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                  "PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
+                  "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+                  "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"shrinkhydra", "Name:Test Shrink Hydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:3/3\n"
+                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                    "Description$ x\n"
+                    "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ M1M1 | CounterNum$ X\n"
+                    "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"phantom", "Name:Test Phantom\nManaCost:2 G\nTypes:Creature Insect Spirit\nPT:0/0\nK:Trample\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Lose | "
+                "PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
+                "SVar:Lose:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"barrier", "Name:Test Barrier\nManaCost:2\nTypes:Artifact\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent,Player | ReplaceWith$ Minus | "
+                "Description$ x\n"
+                "SVar:Minus:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ ReplaceCount$DamageAmount/Minus.1\n"},
+    {"bigbolt", "Name:Test Big Bolt\nManaCost:1 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
 };
 
 std::string makeDeck()
@@ -191,6 +210,11 @@ std::string makeDeck()
         deck.addCard("Test Doubling", "main");
         deck.addCard("Test Phytohydra", "main");
         deck.addCard("Test Furnace", "main");
+        deck.addCard("Test Anti-Venom", "main");
+        deck.addCard("Test Shrink Hydra", "main");
+        deck.addCard("Test Phantom", "main");
+        deck.addCard("Test Barrier", "main");
+        deck.addCard("Test Big Bolt", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -374,6 +398,16 @@ protected:
     {
         const int id = card->counterIdForType(type);
         return id < 0 ? 0 : card->getCounter(id);
+    }
+
+    static Server_Card *onTable(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
     }
 
     /// Puts @p spell on the stack, aims it at @p target and resolves it.
@@ -641,20 +675,21 @@ TEST_F(DamageBecomesCountersTest, TwoVigorsPutTheCountersOnceForCombatDamage)
     EXPECT_EQ(counters(blocker, "+1/+1"), 2);
 }
 
-// Vigor first gives one counter, the doubling first gives two: the creature's controller picks, so nothing is dealt.
-TEST_F(DamageBecomesCountersTest, VigorWithADoublerIsRefusedWithANotice)
+// Vigor first gives one counter, the doubling first gives two: the creature's controller wants more +1/+1 counters.
+TEST_F(DamageBecomesCountersTest, VigorWithADoublerTakesTheDoubledCounters)
 {
     startGame();
     put(players[2], "Test Furnace");
     put(players[0], "Test Vigor");
     Server_Card *bear = put(players[0], "Test Bear");
-    const QString reason = castAtRefused(players[1], "Test Any Bolt", bear);
-    EXPECT_TRUE(reason.contains("Test Vigor") && reason.contains("by hand")) << reason.toStdString();
+    bolt(players[1], bear);
     EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_EQ(counters(bear, "+1/+1"), 0);
 }
 
-TEST_F(DamageBecomesCountersTest, VigorWithADoublerRefusesCombatDamageWithANotice)
+TEST_F(DamageBecomesCountersTest, VigorWithADoublerTakesTheDoubledCountersForCombatDamage)
 {
     startGame();
     put(players[2], "Test Furnace");
@@ -662,25 +697,25 @@ TEST_F(DamageBecomesCountersTest, VigorWithADoublerRefusesCombatDamageWithANotic
     Server_Card *attacker = put(players[0], "Test Bear");
     Server_Card *blocker = put(players[1], "Test Bear");
     GameEventStorage ges;
-    EXPECT_NE(fight(attacker, blocker, ges), Response::RespOk);
-    const QString reason = combatRefusalOf(ges);
-    EXPECT_TRUE(reason.contains("Test Vigor") && reason.contains("by hand")) << reason.toStdString();
-    EXPECT_EQ(attacker->getDamage(), 0);
+    ASSERT_EQ(fight(attacker, blocker, ges), Response::RespOk) << combatRefusalOf(ges).toStdString();
     EXPECT_EQ(blocker->getDamage(), 0);
+    EXPECT_EQ(counters(blocker, "+1/+1"), 4); // the 2 damage doubles to 4 before Vigor prevents it
+    EXPECT_EQ(attacker->getZone()->getName(), QString(ZoneNames::GRAVE));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(counters(blocker, "+1/+1"), 0);
+    EXPECT_NE(onTable(players[0], "Test Bear"), nullptr);
 }
 
-// Vigor's +1/+1 counters or Soul-Scar Mage's -1/-1 counters: the creature's controller picks.
-TEST_F(DamageBecomesCountersTest, TwoLinesWithDifferentCountersAreRefusedWithANotice)
+// Vigor's +1/+1 counters or Soul-Scar Mage's -1/-1 counters: the creature's controller prefers the helpful ones.
+TEST_F(DamageBecomesCountersTest, TwoLinesWithDifferentCountersPickTheHelpfulOrder)
 {
     startGame();
     put(players[0], "Test Soul-Scar");
     put(players[1], "Test Vigor");
     Server_Card *bear = put(players[1], "Test Bear");
-    const QString reason = castAtRefused(players[0], "Test Any Bolt", bear);
-    EXPECT_TRUE(reason.contains("Test Vigor") && reason.contains("Test Soul-Scar")) << reason.toStdString();
+    bolt(players[0], bear);
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(counters(bear, "+1/+1"), 0);
+    EXPECT_EQ(counters(bear, "+1/+1"), 1);
     EXPECT_EQ(counters(bear, "-1/-1"), 0);
 }
 
@@ -695,6 +730,80 @@ TEST_F(DamageBecomesCountersTest, IronscaleHydraWithADoublerStillGetsOneCounter)
     ASSERT_EQ(fight(attacker, hydra, ges), Response::RespOk) << combatRefusalOf(ges).toStdString();
     EXPECT_EQ(hydra->getDamage(), 0);
     EXPECT_EQ(counters(hydra, "+1/+1"), 1);
+}
+
+// Anti-Venom with a damage doubler: doubling before the counter line gives the controller more +1/+1 counters.
+TEST_F(DamageBecomesCountersTest, AntiVenomWithADoublerGetsTheLargerNumberOfCounters)
+{
+    startGame();
+    put(players[2], "Test Furnace");
+    Server_Card *venom = put(players[0], "Test Anti-Venom");
+    bolt(players[1], venom);
+    EXPECT_EQ(venom->getDamage(), 0);
+    EXPECT_EQ(counters(venom, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(counters(venom, "+1/+1"), 0);
+}
+
+// A -1/-1 counter line with a doubler: its controller applies its own line first and takes fewer counters.
+TEST_F(DamageBecomesCountersTest, MinusCounterLineWithADoublerTakesTheFewerCounters)
+{
+    startGame();
+    put(players[2], "Test Furnace");
+    Server_Card *hydra = put(players[0], "Test Shrink Hydra");
+    bolt(players[1], hydra);
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(counters(hydra, "-1/-1"), 1);
+}
+
+// The lethal check counts the -1/-1 counters the replacement put and removes the 0-toughness creature in the same
+// resolve, so undo brings it back.
+TEST_F(DamageBecomesCountersTest, MinusCountersThatReachZeroToughnessKillInsideTheResolve)
+{
+    startGame();
+    Server_Card *hydra = put(players[0], "Test Shrink Hydra"); // 3/3
+    castAt(players[1], "Test Big Bolt", hydra);                // 3 damage becomes three -1/-1 counters
+    EXPECT_EQ(onTable(players[0], "Test Shrink Hydra"), nullptr);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    Server_Card *restored = onTable(players[0], "Test Shrink Hydra");
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(counters(restored, "-1/-1"), 0);
+    EXPECT_EQ(restored->getDamage(), 0);
+}
+
+// Two wishes that point different ways: more +1/+1 counters needs the doubler first, less damage the minus first.
+TEST_F(DamageBecomesCountersTest, ConflictingWishesRefuseWithANotice)
+{
+    startGame();
+    Server_Card *venom = put(players[0], "Test Anti-Venom");
+    put(players[0], "Test Barrier");
+    put(players[2], "Test Furnace");
+    Server_Card *source = put(players[2], "Test Any Bolt", ZoneNames::STACK);
+    int countersOut = -1;
+    QString counterType;
+    QString refusal;
+    const int left =
+        effectsupport::replacedDamageAmount(game, server.library, source, 2, players[0], venom, 1, false, nullptr,
+                                            nullptr, &countersOut, &counterType, 0, nullptr, true, &refusal);
+    EXPECT_EQ(left, 1);
+    EXPECT_EQ(countersOut, 0);
+    EXPECT_TRUE(refusal.contains("resolve it by hand")) << refusal.toStdString();
+}
+
+// Phantom Nantuko (prevent the damage and remove a +1/+1 counter) and Vigor (prevent it and put that many +1/+1
+// counters): the server asks the players to resolve the order by hand instead of applying both fixed orders.
+TEST_F(DamageBecomesCountersTest, PhantomNantukoWithVigorRefusesWithANotice)
+{
+    startGame();
+    put(players[1], "Test Vigor");
+    Server_Card *phantom = put(players[1], "Test Phantom");
+    ASSERT_TRUE(phantom->setCounterByType("+1/+1", 2));
+    const QString reason = castAtRefused(players[0], "Test Any Bolt", phantom);
+    EXPECT_TRUE(reason.contains("Test Phantom") && reason.contains("Test Vigor") &&
+                reason.contains("resolve it by hand"))
+        << reason.toStdString();
+    EXPECT_EQ(counters(phantom, "+1/+1"), 2);
+    EXPECT_EQ(phantom->getDamage(), 0);
 }
 
 } // namespace

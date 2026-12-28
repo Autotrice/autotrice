@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
 #include "../effect_registry.h"
+#include "../paused_pick.h"
 #include "../script_support.h"
 #include "../valid_selector.h"
 
@@ -19,7 +20,7 @@ QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, 
         return p.first == QLatin1String("UnlessType") || p.first == QLatin1String("AnyNumber");
     });
     QStringList reasons = checkAbilityLink(plain, playerChosen, svars);
-    const bool tgtChoose = ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("TgtChoose");
+    const bool tgtChoose = discardModeIs(ability, "TgtChoose");
     if (ability.has(QStringLiteral("UnlessType")) && !tgtChoose) {
         reasons.append(QStringLiteral("param:Discard.UnlessType"));
     }

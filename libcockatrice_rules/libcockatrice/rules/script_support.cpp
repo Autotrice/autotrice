@@ -1581,7 +1581,7 @@ static QString conditionTextOf(const ScriptAbility &ability)
     return parts.join(QLatin1Char('|'));
 }
 
-/// F1-5: the plain built-in forms the resolver wraps in a guard (Level 2 of design-f1-step-conditions.md: a fixed or
+/// F1-5: the plain built-in forms the resolver wraps in a guard (docs/forge-rules.md, "Guarded effects": a fixed or
 /// existing subject, nothing asked now or when the step runs, no earlier answer read). Mirrors
 /// guardedeffect::canGuardBuiltIn on the server; keep them in step.
 static bool builtInGuardable(const ScriptAbility &ability,
@@ -1663,7 +1663,7 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
              pair.second.trimmed() != QLatin1String("False")) ||
             (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
-            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            (pair.first == QLatin1String("Mode") && discardModeIs(pair.second, "TgtChoose"))) {
             return false;
         }
     }
@@ -1798,6 +1798,36 @@ static bool branchGuardable(const CardFace &face,
     return next.isEmpty();
 }
 
+/// True when @p ability is gated on the size of the resolve's remembered set (`ConditionCheckSVar$ X` with
+/// `X:Count$RememberedSize`, compared by `ConditionSVarCompare$`) and reads that memory in no other way. Mirrors
+/// guardedeffect::rememberedSizeGate on the server.
+static bool rememberedSizeGate(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (!ability.has(QStringLiteral("ConditionCheckSVar"))) {
+        return false;
+    }
+    const QString body = svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed();
+    if (body != QLatin1String("Count$RememberedSize") && body != QLatin1String("Remembered$Amount")) {
+        return false;
+    }
+    for (const auto &pair : ability.params) {
+        if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare") ||
+            pair.first == QLatin1String("OrOtherConditionSVarCompare") || pair.first == QLatin1String("SubAbility") ||
+            pair.first.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars.value(pair.second.trimmed());
+        if (pair.first.startsWith(QLatin1String("Condition")) ||
+            pair.first.startsWith(QLatin1String("OrOtherCondition")) ||
+            pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint")) ||
+            pair.first.startsWith(QLatin1String("Forget")) || value.contains(QLatin1String("Remembered")) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// F1-3: true when the resolver wraps @p ability in a guard that reads its condition when the step runs: a registered
 /// family, whose later links (along SubAbility$) change nothing a condition can read or are guarded by the very same
 /// condition. Mirrors guardedeffect::laterLinksAgree on the server. The caller still refuses what the guard can't
@@ -1828,6 +1858,7 @@ static bool guardedWhenReached(const CardFace &face,
     const QString condition = conditionTextOf(ability);
     ScriptAbility current = ability;
     bool rememberedElsewhere = rememberedBefore; // another link remembers cards too
+    bool sizeGateSeen = false;
     const bool remembersStep = [&ability] {
         for (const auto &pair : ability.params) {
             if (pair.first.startsWith(QLatin1String("Remember")) && pair.first != QLatin1String("RememberObjects") &&
@@ -1852,6 +1883,9 @@ static bool guardedWhenReached(const CardFace &face,
             return false;
         }
         const bool tailRemembers = linkfacts::Writes::remembersCards(current);
+        if (sizeGateSeen && tailRemembers) {
+            return false; // a second writer: a skipped step would not leave the memory empty
+        }
         if (linkfacts::Writes::tailNeutral(current) || linkfacts::Writes::independentTail(ability, current) ||
             (!damageCount && linkfacts::Writes::rememberedTail(ability, current, rememberedElsewhere))) {
             rememberedElsewhere = rememberedElsewhere || tailRemembers;
@@ -1867,10 +1901,17 @@ static bool guardedWhenReached(const CardFace &face,
         const bool boundKind =
             current.api == QLatin1String("ImmediateTrigger") || (current.api == QLatin1String("Play") && boundCopy) ||
             (current.api == QLatin1String("NameCard") && !nameList.isEmpty() && !nameList.contains(QLatin1Char(',')));
+        const bool sizeGate = remembersStep && !rememberedElsewhere &&
+                              EffectRegistry::instance().find(current.api) != nullptr &&
+                              !plainFormOutsideHandler(current.api) && rememberedSizeGate(current, face.svars);
         if (remembersStep && !ability.has(QStringLiteral("ConditionCheckSVar")) &&
             !(boundKind && current.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-              current.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card"))) {
+              current.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) &&
+            !sizeGate) {
             return false;
+        }
+        if (sizeGate) {
+            sizeGateSeen = true;
         }
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
         bool standsAlone = !conditionTextOf(current).isEmpty();
@@ -3481,8 +3522,7 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && allowed.contains(key) && !playerSupported(value.trimmed())) {
             // DISCARD-DEFINED: with Mode$ Defined, Defined$ may name a card set instead of a player (the set is
             // resolved anywhere; ValidHand uses the player form).
-            const bool cardSet = ability.api == QLatin1String("Discard") &&
-                                 ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+            const bool cardSet = ability.api == QLatin1String("Discard") && discardModeIs(ability, "Defined") &&
                                  DefinedSpec::parse(discardDefinedSet(value)).isSupported();
             // CLOAK-TOP: Cloak names the top of the library, a card, not a player (its handler takes it there).
             const bool cloakTop =
@@ -3504,17 +3544,12 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
-            // Hand: each affected player discards their whole hand, nothing to choose (wheels).
-            // RevealDiscardAll: the hand is revealed and every DiscardValid$ card goes.
-            // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
-            // RevealTgtChoose: the hand is revealed and the link's target picks (Rakdos Augermage).
-            // Defined: exactly the cards Defined / DefinedCards names go, nobody picks (discard_sacrifice_arm).
-            static const QSet<QString> modes = {"TgtChoose",        "Hand",          "Random",
-                                                "RevealYouChoose",  "LookYouChoose", "YouChoose",
-                                                "RevealDiscardAll", "Defined",       "RevealTgtChoose"};
-            if (!modes.contains(value.trimmed())) {
+            // The shared Mode$ table (paused_pick.h) lists every mode the server's discard arm reads, with who picks
+            // and whether the hand is shown. Defined is the exact card set Defined / DefinedCards names.
+            const DiscardModeRule *rule = discardModeRule(value);
+            if (!rule) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
-            } else if (value.trimmed() == QLatin1String("Defined") && !ability.has(QStringLiteral("DefinedCards")) &&
+            } else if (rule->defined && !ability.has(QStringLiteral("DefinedCards")) &&
                        !ability.has(QStringLiteral("Defined"))) {
                 reasons.append(QStringLiteral("param:Discard.DefinedCards")); // nothing names what to discard
             }
@@ -3522,7 +3557,7 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("DefinedCards") && ability.api == QLatin1String("Discard")) {
             // DISCARD-DEFINED: only Mode$ Defined reads a card set; anything else would silently ignore it.
-            if (ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined")) {
+            if (discardModeIs(ability, "Defined")) {
                 reasons.append(discardDefinedReasons(ability));
             } else {
                 reasons.append(QStringLiteral("param:Discard.DefinedCards"));
@@ -4453,13 +4488,13 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         !optionalHandDiscardEach(ability)) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+            !discardModeIs(ability, "TgtChoose")) {
             reasons.append(QStringLiteral("param:Discard.Optional"));
         }
     }
     // RevealNumber$ is only read by RevealYouChoose.
     if (api == QLatin1String("Discard") && ability.has(QStringLiteral("RevealNumber")) &&
-        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("RevealYouChoose")) {
+        !discardModeIs(ability, "RevealYouChoose")) {
         reasons.append(QStringLiteral("param:Discard.RevealNumber"));
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
@@ -4467,8 +4502,7 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
     // Forge's Mill reads no Mode: Mode$ TgtChoose (Vicious Rumors) is a no-op, the top cards are milled. Any other
     // mode would claim a choice the server does not make.
-    if (api == QLatin1String("Mill") && ability.has(QStringLiteral("Mode")) &&
-        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+    if (api == QLatin1String("Mill") && ability.has(QStringLiteral("Mode")) && !discardModeIs(ability, "TgtChoose")) {
         reasons.append(QStringLiteral("param:Mill.Mode"));
     }
     if (api == QLatin1String("Counter")) {
@@ -5012,14 +5046,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         // when nothing was targeted, `Defined$ Targeted` when the draw itself targeted the player who draws.
         // Every other Discard mode or discarder stays manual.
         const bool discardsDrawn =
-            link.api == QLatin1String("Discard") &&
-            link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+            link.api == QLatin1String("Discard") && discardModeIs(link, "Defined") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
             link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Remembered") &&
             !link.has(QStringLiteral("NumCards"));
         const QString discarder = link.param(QStringLiteral("Defined")).trimmed();
         if (link.api == QLatin1String("Discard") && !discardsDrawn &&
-            (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+            (!discardModeIs(link, "TgtChoose") ||
              (discarder != QLatin1String("You") && !(drawsToTarget && discarder == QLatin1String("Targeted"))))) {
             return false;
         }
@@ -6680,8 +6713,7 @@ void checkChain(const CardFace &face,
         // A Discard in Mode$ Defined throws the remembered CARDS away (`DefinedCards$`, default Remembered), so its
         // `Defined$ Remembered` is not a player to name (Hint of Insanity: reveal, then discard the revealed set).
         const bool discardsRememberedCards =
-            ability.api == QLatin1String("Discard") &&
-            ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined");
+            ability.api == QLatin1String("Discard") && discardModeIs(ability, "Defined");
         // `Remembered` names players only for the player APIs (and DealDamage's is the damaged cards: its own check
         // below).
         const bool rememberedPlayers =

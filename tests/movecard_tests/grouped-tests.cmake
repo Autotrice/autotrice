@@ -57,6 +57,7 @@ set(MOVECARD_GROUPED_TESTS
     cast_modes_test
     cast_phase_restrict_test
     cast_restrict_test
+    castable_reason_test
     cda_condition_test
     change_targets_test
     change_zone_forget_targets_test

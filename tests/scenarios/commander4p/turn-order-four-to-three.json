@@ -1,6 +1,6 @@
 {
   "name": "turn-order-four-to-three",
-  "origin": "design-4p-simulator Suite 1 (b): after B concedes, turn order goes A, C, D, A.",
+  "origin": "4-player Commander simulator Suite 1 (b): after B concedes, turn order goes A, C, D, A.",
   "players": 4,
   "commander": true,
   "cards": [],

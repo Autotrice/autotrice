@@ -1,5 +1,7 @@
 // Static lines below are `S:` values as they appear in Forge scripts; the cards are not copied.
 
+#include <QDirIterator>
+#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cost.h>
@@ -47,6 +49,92 @@ TEST(CostModifierParse, SelfReductionIsParsedAndConditionIsFlagged)
                                     "Wizard.YouCtrl | IsPresent2$ Elf");
     EXPECT_FALSE(second.isSupported());
     EXPECT_TRUE(second.reasons.contains("cond:IsPresent2"));
+}
+
+// #4455: a parameter nobody reads may be a condition, so its line is not one the server applies.
+TEST(CostModifierParse, AnUnreadParameterIsAReason)
+{
+    const QString line = QStringLiteral("Mode$ %1 | ValidCard$ Card | Type$ Spell | Amount$ 1 | %2");
+    const auto reasons = [&](const char *mode, const char *rest) {
+        const ScriptAbility s = ScriptAbility::parse(line.arg(QString::fromLatin1(mode), QString::fromLatin1(rest)));
+        return (s.api == QLatin1String("SetCost") ? CostModifier::parseSetCost(s) : CostModifier::parse(s)).reasons;
+    };
+    EXPECT_EQ(reasons("ReduceCost", "OnlyIfRaining$ True"), QStringList{"cond:OnlyIfRaining"});
+    EXPECT_EQ(reasons("RaiseCost", "OnlyIfRaining$ True"), QStringList{"cond:OnlyIfRaining"});
+    EXPECT_EQ(reasons("SetCost", "RaiseTo$ True | OnlyIfRaining$ True"), QStringList{"set-cost:cond:OnlyIfRaining"});
+    EXPECT_EQ(reasons("ReduceCost", "Cost$ PayLife<1>"), QStringList{"cond:Cost"}); // read on a raise only
+    EXPECT_EQ(reasons("ReduceCost", "FirstForetell$ True"), QStringList{"cond:FirstForetell"});
+    EXPECT_EQ(reasons("RaiseCost", "UnlessValidTarget$ True"),
+              QStringList{"cond:UnlessValidTarget"}); // no target named
+    EXPECT_EQ(reasons("RaiseCost", "ForEachShard$ Black"), QStringList{"cond:ForEachShard"});
+    EXPECT_FALSE(reasons("ReduceCost", "PlayerTurn$ Opponent").isEmpty());
+    EXPECT_FALSE(reasons("ReduceCost", "Phases$ Teatime").isEmpty());
+    EXPECT_TRUE(reasons("ReduceCost", "Description$ x | Secondary$ True").isEmpty());
+}
+
+TEST(CostModifierParse, TurnPhaseAndUnlessTargetAreConditions)
+{
+    const CostModifier end = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | Phases$ End of "
+                                 "Turn | PlayerTurn$ You | EffectZone$ All");
+    ASSERT_TRUE(end.isSupported()) << end.reasons.join(',').toStdString();
+    BoardView board;
+    EXPECT_EQ(end.condition.evaluate(end.condition.measure(board, {})), Match::Unknown);
+    for (const bool yours : {false, true}) {
+        for (const int phase : {3, 10}) {
+            board.yourTurn = yours;
+            board.currentPhase = phase;
+            EXPECT_EQ(end.condition.evaluate(end.condition.measure(board, {})),
+                      yours && phase == 10 ? Match::Yes : Match::No);
+        }
+    }
+    const CostModifier unless = mod("Mode$ RaiseCost | ValidCard$ Card | ValidTarget$ Creature.YouCtrl | "
+                                    "UnlessValidTarget$ True | Type$ Spell | Amount$ 8");
+    EXPECT_TRUE(unless.isSupported());
+    EXPECT_TRUE(unless.unlessValidTarget);
+}
+
+// Lists every cost parameter in the card scripts nobody reads. A new one here needs a reader or has to stay by hand.
+TEST(CostModifierParse, RealCostLinesHaveNoOtherUnreadParameter)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    QStringList unread;
+    int lines = 0;
+    QDirIterator it(folder, {QStringLiteral("*.txt")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile file(it.next());
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        const CardScript script = CardScript::parse(QString::fromUtf8(file.readAll()));
+        for (const CardFace &face : script.faces) {
+            QList<ScriptAbility> all = face.statics;
+            for (const QString &svar : face.svars) {
+                if (svar.startsWith(QLatin1String("Mode$"))) {
+                    all.append(ScriptAbility::parse(svar));
+                }
+            }
+            for (const ScriptAbility &line : all) {
+                const bool setCost = line.api == QLatin1String("SetCost");
+                if (!setCost && !CostModifier::isCostModifier(line)) {
+                    continue;
+                }
+                ++lines;
+                const CostModifier read =
+                    setCost ? CostModifier::parseSetCost(line, face.svars) : CostModifier::parse(line, face.svars);
+                for (const QString &reason : read.reasons) {
+                    const QString key = reason.section(QLatin1String("cond:"), 1);
+                    // Relative$ is read; what stays by hand there is a count of something paid while casting.
+                    if (reason.contains(QLatin1String("cond:")) && line.has(key) && key != QLatin1String("Relative")) {
+                        unread << face.name + QLatin1Char(' ') + key;
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_GT(lines, 600);
+    unread.removeAll(QStringLiteral("Drought ForEachShard"));
+    EXPECT_TRUE(unread.isEmpty()) << unread.join(QLatin1Char('\n')).toStdString();
 }
 
 TEST(CostModifierParse, CheckSVarAndValidTargetAreReadable)

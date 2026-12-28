@@ -224,7 +224,8 @@ inline bool rsame(const serverrules::PlayGate &a, const serverrules::PlayGate &b
 inline bool rsame(const rules::SpentProvenance &a, const rules::SpentProvenance &b)
 {
     const auto sameSource = [](const rules::SpentProvenance::Source &x, const rules::SpentProvenance::Source &y) {
-        return x.id == y.id && x.zoneChanges == y.zoneChanges && x.low == y.low && x.high == y.high;
+        return x.id == y.id && x.zoneChanges == y.zoneChanges && x.low == y.low && x.high == y.high &&
+               x.spentSvar == y.spentSvar;
     };
     if (a.sources.size() != b.sources.size()) {
         return false;
@@ -294,6 +295,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            rsame(a.priorTargets, b.priorTargets) && a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) &&
            a.counterType == b.counterType && a.activationKinds == b.activationKinds && a.phase == b.phase &&
            rsame(a.batch, b.batch) && a.originZone == b.originZone && a.destinationZone == b.destinationZone &&
+           a.spellResolved == b.spellResolved &&
            a.sourceControllerId == b.sourceControllerId && a.playerSubject == b.playerSubject &&
            a.sourceCard == b.sourceCard && a.turnPlayerId == b.turnPlayerId &&
            a.defenderPlayerId == b.defenderPlayerId && a.defenderCardId == b.defenderCardId &&
@@ -324,7 +326,8 @@ inline bool rsame(const PromptOption &a, const PromptOption &b)
 
 inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 {
-    return a.kind == b.kind && a.responderId == b.responderId && a.valid == b.valid && a.text == b.text &&
+    return a.kind == b.kind && a.responderId == b.responderId && a.searchSearcherId == b.searchSearcherId &&
+           a.valid == b.valid && a.text == b.text &&
            a.min == b.min && a.max == b.max && a.total == b.total && a.step == b.step && a.charmMode == b.charmMode &&
            a.repeatable == b.repeatable && a.budget == b.budget && a.budgeted == b.budgeted &&
            a.nameFilter == b.nameFilter && a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf &&
@@ -432,7 +435,7 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
            rsame(a.keptFromStack, b.keptFromStack) && rsame(a.timestamp, b.timestamp);
 }
 
-/// ControlEffect: every field (13).
+/// ControlEffect: every field (14).
 inline bool rsame(const ControlEffect &a, const ControlEffect &b)
 {
     return rsame(a.effectId, b.effectId) && rsame(a.subject, b.subject) &&
@@ -440,7 +443,8 @@ inline bool rsame(const ControlEffect &a, const ControlEffect &b)
            rsame(a.controllerId, b.controllerId) && rsame(a.kind, b.kind) && rsame(a.duration, b.duration) &&
            rsame(a.staticSourceKey, b.staticSourceKey) && rsame(a.staticSourceZc, b.staticSourceZc) &&
            rsame(a.whileSource, b.whileSource) && rsame(a.sourceName, b.sourceName) &&
-           rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId);
+           rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId) &&
+           rsame(a.leftControlAsIs, b.leftControlAsIs);
 }
 
 /// EndStepDuty: every field (13).
@@ -485,13 +489,14 @@ inline bool rsame(const serverrules::SpendAllowance &a, const serverrules::Spend
            rsame(a.flash, b.flash) && rsame(a.altManaCost, b.altManaCost) && rsame(a.castMode, b.castMode);
 }
 
-/// CombatAttack: every field (7).
+/// CombatAttack: every field (10).
 inline bool rsame(const CombatAttack &a, const CombatAttack &b)
 {
     return rsame(a.attackerPlayerId, b.attackerPlayerId) && rsame(a.attackerCardId, b.attackerCardId) &&
            rsame(a.defenderPlayerId, b.defenderPlayerId) && rsame(a.defenderCardId, b.defenderCardId) &&
            rsame(a.blockers, b.blockers) && rsame(a.blocked, b.blocked) &&
-           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId);
+           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId) &&
+           rsame(a.declineBanding, b.declineBanding) && rsame(a.declaredBlockers, b.declaredBlockers);
 }
 
 /// CombatIssue: every field (3).
