@@ -236,11 +236,9 @@ protected:
         rng = nullptr;
     }
 
-    void requireRealCards() const
+    bool hasRealCards() const
     {
-        if (!loadedRealCards) {
-            GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
-        }
+        return loadedRealCards;
     }
 
     void startGame()
@@ -381,7 +379,9 @@ protected:
 
 TEST_F(PaymentManaPlanningTest, ContaminationAndForestPlanTheBlackManaTheTapMakes)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Contamination"), nullptr);
@@ -433,7 +433,9 @@ TEST_F(PaymentManaPlanningTest, ContaminationAndForestPlanTheBlackManaTheTapMake
 
 TEST_F(PaymentManaPlanningTest, ManaReflectionLetsOneForestPayTwo)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Mana Reflection"), nullptr);
@@ -473,7 +475,9 @@ TEST_F(PaymentManaPlanningTest, ManaReflectionLetsOneForestPayTwo)
 
 TEST_F(PaymentManaPlanningTest, DampingSpherePlanMatchesHandTapAndLeavesAncientTombToPlayer)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Damping Sphere"), nullptr);
@@ -503,7 +507,9 @@ TEST_F(PaymentManaPlanningTest, DampingSpherePlanMatchesHandTapAndLeavesAncientT
 
 TEST_F(PaymentManaPlanningTest, MirariWakeBonusCountsForThePlan)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Mirari's Wake"), nullptr);
@@ -529,7 +535,9 @@ TEST_F(PaymentManaPlanningTest, MirariWakeBonusCountsForThePlan)
 
 TEST_F(PaymentManaPlanningTest, WildGrowthBonusCountsForThePlan)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     Server_Card *forest = put(p, "Forest");
@@ -549,7 +557,9 @@ TEST_F(PaymentManaPlanningTest, WildGrowthBonusCountsForThePlan)
 
 TEST_F(PaymentManaPlanningTest, ReplacementOrBonusThatNeedsAChoiceLeavesTheSourceToThePlayer)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     Server_Card *forest = put(p, "Forest");
@@ -600,7 +610,9 @@ TEST_F(PaymentManaPlanningTest, ReplacementOrBonusThatNeedsAChoiceLeavesTheSourc
 
 TEST_F(PaymentManaPlanningTest, MirariWakeWithBreedingPoolOffersItAndPaysAGreenSpell)
 {
-    requireRealCards();
+    if (!hasRealCards()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set or a real card script could not be read";
+    }
     startGame();
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Mirari's Wake"), nullptr);
