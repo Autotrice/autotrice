@@ -4577,8 +4577,26 @@ struct CostChanges
     QList<rules::CostModifier> modifiers; ///< applicable and fully understood: planPayment applies them
     QList<CostAdjustment> adjustments;    ///< the cards they came from, in the same order
     QString vetoer;                       ///< first card whose change the server can't compute (auto-pay stays off)
+    /// #4101: first uncomputable change from a static that names the face-down cast (`ValidSpell$
+    /// Spell.isCastFaceDown`). Only that can put a face-down cast in doubt; other statics would read its hidden face.
+    QString faceDownVetoer;
+    /// True when @ref faceDownVetoer is the face-down spell's own static, so its name must stay hidden.
+    bool faceDownVetoFromSpell = false;
     int assistIndex = -1;    ///< index in modifiers of the answered Assist share (it pays after every other change)
     bool assistOpen = false; ///< the cost stays open only because an Assist helper might still pay part of it
+
+    /// Records a change the server can't compute. @p fromSpell marks the spell's own cost static, whose name must not
+    /// leak while the spell is face down; @p namesFaceDownCast marks a static that names the face-down cast.
+    void veto(const QString &name, bool fromSpell = false, bool namesFaceDownCast = false)
+    {
+        if (vetoer.isEmpty()) {
+            vetoer = name;
+        }
+        if (namesFaceDownCast && faceDownVetoer.isEmpty()) {
+            faceDownVetoer = name;
+            faceDownVetoFromSpell = fromSpell;
+        }
+    }
 };
 
 /// Forge's zone word for one of our zone names.
@@ -4991,11 +5009,8 @@ void considerCostStatic(CostChanges &out,
     if (forSpecialAction && !rules::CostModifier::isCostModifier(s)) {
         return; // SetCost and OptionalCost price spells and abilities, never a special action
     }
-    auto veto = [&] {
-        if (out.vetoer.isEmpty()) {
-            out.vetoer = source->getName();
-        }
-    };
+    bool namesFaceDownCast = false;
+    auto veto = [&] { out.veto(source->getName(), source == spell, namesFaceDownCast); };
     if (s.api == QLatin1String("SetCost")) {
         if (forAbility && s.param(QStringLiteral("Type")).trimmed() == QLatin1String("Spell")) {
             return; // a minimum for spells (Trinisphere) never touches an activated ability
@@ -5082,6 +5097,8 @@ void considerCostStatic(CostChanges &out,
         return;
     }
     rules::CostModifier mod = rules::CostModifier::parse(s, sourceFace.svars);
+    namesFaceDownCast = castFacts.modes.contains(QStringLiteral("isCastFaceDown")) &&
+                        mod.validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown"));
     // A special action (turning a morph face up) is neither a spell nor an ability: only a static that names it prices
     // it, and that static never touches a spell's or an ability's cost.
     if (forSpecialAction != (mod.applies == rules::CostModifier::Applies::SpecialAction)) {
@@ -5463,7 +5480,7 @@ CostChanges costChanges(Server_Game *game,
     if (forSpell && !spell->getFaceDown()) {
         const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
         if (granted.unknown || granted.repeated) {
-            out.vetoer = spell->getName();
+            out.veto(spell->getName(), true);
         }
         for (const QString &keyword : granted.keywords) {
             if (keyword.startsWith(QLatin1String("Affinity")) || keyword.trimmed() == QLatin1String("Undaunted")) {
@@ -5482,7 +5499,7 @@ CostChanges costChanges(Server_Game *game,
         if (isMayFlash) {
             if (!mayFlashCost.isSupported()) {
                 if (mayFlash) { // a cast that doesn't use the flash permission owes nothing for it
-                    out.vetoer = spell->getName();
+                    out.veto(spell->getName(), true);
                 }
             } else if (mayFlashCost.amount > 0) {
                 out.modifiers.append(mayFlashCost);
@@ -5571,7 +5588,7 @@ CostChanges costChanges(Server_Game *game,
                 (costKeyword == QLatin1String("Flashback") || costKeyword == QLatin1String("Escape"));
             if (keyword.startsWith(costKeyword) && !(optional && optionalCostsChosen) && !readableExtraCost &&
                 !costFromCastOption) {
-                out.vetoer = spell->getName();
+                out.veto(spell->getName(), true);
             }
         }
     }
@@ -5647,11 +5664,12 @@ CostChanges costChanges(Server_Game *game,
                         considerCostStatic(out, game, pricedFor, library, entry.ability, *entry.face, card,
                                            ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
                         // A special action is only put in doubt by a grant that prices special actions.
+                        const rules::CostModifier parsed = rules::CostModifier::parse(entry.ability, entry.face->svars);
                         const bool relevant = pricedFor != PricedFor::SpecialAction ||
-                                              rules::CostModifier::parse(entry.ability, entry.face->svars).applies ==
-                                                  rules::CostModifier::Applies::SpecialAction;
-                        if (entry.uncertain && relevant && out.vetoer.isEmpty()) {
-                            out.vetoer = card->getName();
+                                              parsed.applies == rules::CostModifier::Applies::SpecialAction;
+                        if (entry.uncertain && relevant) {
+                            out.veto(card->getName(), false,
+                                     parsed.validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown")));
                         }
                     }
                 }
@@ -7215,7 +7233,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
             }
-            changes.vetoer = all.vetoer;
+            // #4101: only a doubt from a static that names the face-down cast is taken over; a static that does not
+            // name it (Boreal Elemental's target raise) would read the hidden face, so it is left out. Never put the
+            // spell's own name in the note while it is face down.
+            if (!all.faceDownVetoer.isEmpty()) {
+                changes.vetoer = all.faceDownVetoFromSpell ? QStringLiteral("a face-down spell") : all.faceDownVetoer;
+            }
             result.issues << (changes.modifiers.isEmpty()
                                   ? QStringLiteral("priced as a face-down spell ({3}); cost changes are not applied")
                                   : QStringLiteral("priced as a face-down spell ({3}); only cost changes naming a "
