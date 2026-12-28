@@ -230,8 +230,8 @@ private:
     {
         const QString card =
             ctx.spell ? nameOf(ctx.spell) : (ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString());
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), card, {}, api, reason,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), card, {}, api, reason,
+                               QStringLiteral("resolve"));
         return reason;
     }
 

@@ -370,6 +370,25 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool needKeywords = true,
                          int sourceZoneChanges = -1);
 
+/// DAMAGE-SOURCE-LKI: the keywords the source of an offered ability or trigger has for its own damage (CR 113.7a /
+/// 608.2h / 702.2e / 702.15c). @p ability is the ability/trigger token, @p sourcePermanent the resolver's source
+/// permanent when it has one (normally getOfferedTriggerSource()). While the source is still the same object on the
+/// battlefield its keywords are read live; once it has left or come back as a new object they are its last-known
+/// facts, from the token's carried facts or the event's departed card / LKI. @p sourceYouControl fills the source's
+/// control relation for live keyword grants. sourceKnown false means the ability has no card source at all (a spell,
+/// or an Effect's trigger); sourceKnown true with keywordsKnown false must be refused, never read as printed.
+struct OwnSourceKeywords
+{
+    bool sourceKnown = false;
+    bool keywordsKnown = false;
+    QStringList keywords;
+    QString name; ///< source card name (the ability's name when the source card has left)
+};
+OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
+                                    const Server_Card *ability,
+                                    const Server_Card *sourcePermanent,
+                                    bool sourceYouControl);
+
 /// The names of the non-token permanents in the game other than @p excluded (the `NonToken` name set of a
 /// `sharesNameWith NonToken` check, minus the card being judged). Names come from the same readers as factsOf, so a
 /// copy (CR 707.2) leaves the set unknown and a split card's halves count only off the stack (CR 712.8e / 709.5d).

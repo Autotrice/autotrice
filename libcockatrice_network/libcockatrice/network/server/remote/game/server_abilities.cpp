@@ -403,13 +403,13 @@ void recordActivationGap(Server_Player *player,
                 }
             }
             if (!reasons.isEmpty()) {
-                gaplog::recordGaps(game, reasons, source->getName(), ability, api, QStringLiteral("activate"));
+                gaplog::noteResolveGaps(game, reasons, source->getName(), ability, api, QStringLiteral("activate"));
                 return;
             }
         }
     }
-    gaplog::recordGap(game, QStringLiteral("refused:activate"), source->getName(), ability, {}, result.reason,
-                      QStringLiteral("activate"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:activate"), source->getName(), ability, {}, result.reason,
+                           QStringLiteral("activate"));
 }
 } // namespace
 

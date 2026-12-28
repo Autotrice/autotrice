@@ -68,8 +68,8 @@ void recordUntappedGap(Server_Game *game, const Server_Card *card, EnterPlan &pl
         return;
     }
     plan.untappedGapRecorded = true;
-    gaplog::recordGap(game, QStringLiteral("refused:enters-untapped"), card->getName(), {}, QStringLiteral("Moved"),
-                      QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:enters-untapped"), card->getName(), {},
+                           QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
 }
 
 void emitPreMoveRefusal(Server_Game *game,
@@ -78,8 +78,8 @@ void emitPreMoveRefusal(Server_Game *game,
                         const EnterPlan::DeferredNotice &notice,
                         GameEventStorage &ges)
 {
-    gaplog::recordGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
-                      QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
+    gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
+                           QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
     Event_GameLogNotice eventNotice;
     eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     eventNotice.set_card_id(card->getId());
@@ -4995,9 +4995,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     }
                     if (!item.honoursEnterControl) {
                         // Refused before anything moves: this route would put the card on the wrong battlefield.
-                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
-                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
-                                          QStringLiteral("enter"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
                         if (errorOut) {
                             *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice; "
                                                        "resolve it as a spell, or enter it by hand")
@@ -5007,9 +5007,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     }
                     if (lookahead.abilityLossUncertain()) {
                         // The server can't tell whether the line still applies: never enter under the wrong player.
-                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
-                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
-                                          QStringLiteral("enter"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
                         if (errorOut) {
                             *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
                                                        "and the server can't tell whether that still applies (%2)")
@@ -5024,9 +5024,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         }
                     }
                     if (options.isEmpty()) {
-                        gaplog::recordGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel, {},
-                                          QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
-                                          QStringLiteral("enter"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
                         if (errorOut) {
                             *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
                                                        "and there is no opponent to choose")

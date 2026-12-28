@@ -3517,8 +3517,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
-        facts.castFromKnown = !card->getCastFromZone().isEmpty();
-        facts.castFromZone = card->getCastFromZone();
+        // ALT-COST-KIND: set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
+        facts.altCostKindKnown = card->getAltCostPaid() >= 0;
+        facts.altCostKind = card->getAltCostKind();
+        // KW-ETBCOUNTER: on the battlefield the cast-from record is what it entered with (castFromZone is cleared
+        // on the way there). A permanent that was not cast has neither, so the cast-form selectors stay unknown.
+        const QString castFrom = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
+                                     ? card->getEnteredCastFrom()
+                                     : card->getCastFromZone();
+        facts.castFromKnown = !castFrom.isEmpty();
+        facts.castFromZone = castFrom;
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
         // that way; the gift is -2 until a cast records the promise (a manual cast never does); Unearth is a card
         // designation.
@@ -5173,6 +5181,101 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.holderId = zone->getPlayer()->getPlayerId(); // controller on the battlefield, owner elsewhere
     }
     return facts;
+}
+
+OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
+                                    const Server_Card *ability,
+                                    const Server_Card *sourcePermanent,
+                                    bool sourceYouControl)
+{
+    OwnSourceKeywords out;
+    if (!ability) {
+        return out;
+    }
+    const Server_Card *recordedSource = ability->isOfferedTrigger() ? ability->getOfferedTriggerSource() : nullptr;
+    const Server_Card *source = recordedSource ? recordedSource : sourcePermanent;
+    if (source) {
+        out.name = source->getName();
+    }
+
+    // 1. The source is still the same object on the battlefield: read its keywords live.
+    if (source) {
+        const Server_CardZone *zone = source->getZone();
+        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && exists(source);
+        const bool sameObject = !recordedSource || ability->getOfferedSourceZoneChanges() < 0 ||
+                                source->getZoneChanges() == ability->getOfferedSourceZoneChanges();
+        if (onTable && sameObject) {
+            out.sourceKnown = true;
+            const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
+            out.keywordsKnown = facts.keywordsKnown;
+            out.keywords = facts.keywords;
+            return out;
+        }
+    }
+    if (ability->isOfferedTrigger()) {
+        // 2. The source left, or is a different object now: its carried last-known facts (recorded when it left
+        // while the ability was already on the stack, or when the ability was put there).
+        if (ability->getOfferedSourceFacts()) {
+            out.sourceKnown = true;
+            const rules::CardFacts &facts = *ability->getOfferedSourceFacts();
+            out.keywordsKnown = facts.keywordsKnown;
+            out.keywords = facts.keywords;
+            if (out.name.isEmpty() && facts.nameKnown) {
+                out.name = facts.name;
+            }
+            return out;
+        }
+        // The event's last-known facts when the source itself is the card that left (a leaver's own trigger).
+        const TriggerEventRecord &event = ability->getOfferedEvent();
+        if (event.cardIsSource) {
+            out.sourceKnown = true;
+            const rules::CardFacts *facts = nullptr;
+            if (event.departedCard) {
+                facts = &event.departedCard->facts;
+            } else if (event.cardLki) {
+                facts = &*event.cardLki;
+            }
+            if (facts) {
+                out.keywordsKnown = facts->keywordsKnown;
+                out.keywords = facts->keywords;
+                if (out.name.isEmpty() && facts->nameKnown) {
+                    out.name = facts->name;
+                }
+                return out;
+            }
+        }
+        // A spell or other card source that is no longer a permanent (a delayed trigger's spell in a graveyard, an
+        // emblem in the command zone, a reflexive trigger's sacrificed source) reads its card facts, as the spell
+        // path does. The event's own departed card (cardIsSource) is handled above and never falls back to print.
+        if (source && !event.cardIsSource) {
+            const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
+            if (facts.keywordsKnown) {
+                out.sourceKnown = true;
+                out.keywordsKnown = true;
+                out.keywords = facts.keywords;
+                if (out.name.isEmpty() && facts.nameKnown) {
+                    out.name = facts.name;
+                }
+            }
+            return out;
+        }
+        // A card source that left with no facts recorded is unknown, never its printed keywords.
+        if (source || event.cardIsSource) {
+            out.sourceKnown = true;
+            out.keywordsKnown = false;
+            if (out.name.isEmpty()) {
+                out.name = ability->getName();
+            }
+            return out;
+        }
+    } else if (source) {
+        out.sourceKnown = true;
+        out.keywordsKnown = false;
+        if (out.name.isEmpty()) {
+            out.name = ability->getName();
+        }
+    }
+    return out;
 }
 
 void fillDamagedByFacts(rules::CardFacts &facts,

@@ -561,6 +561,7 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
                                                           card == ctx.sourcePermanent, false, ctx.sourcePermanent);
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer == player;
+            effectsupport::applyEffectTargetFacts(facts, ctx, card);
             const rules::Match match = selector.matches(facts);
             if (match == rules::Match::Unknown) {
                 return unknown;
@@ -848,8 +849,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (!spec.sameNameAsEach.isEmpty()) {
         references = QStringList();
         if (const QString reason = referencedNames(spec.sameNameAsEach, ctx, *references); !reason.isEmpty()) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         wanted = int(references->size());
@@ -955,6 +956,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            effectsupport::applyEffectTargetFacts(facts, ctx, card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             if (ctx.sourcePermanent && !ctx.sourcePermanent->getChosenNames().isEmpty()) {
                 // Double agenda (Summoner's Bond): `NamedCard` reads every name the source permanent chose.
@@ -1497,15 +1499,15 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
             (spec.exileFaceDown && spec.destination != Zone::Exile) ||
             (fromBottom && (!plain || spec.hasLibraryPosition || spec.exileFaceDown))) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
             return manual;
         }
     } else if ((!randomBottom && spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
                 spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) ||
                !spec.changeType.isEmpty() || (!randomBottom && spec.hasLibraryPosition)) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                          QStringLiteral("zone:ChangeZone.Library.Defined"), QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                               QStringLiteral("zone:ChangeZone.Library.Defined"), QStringLiteral("resolve"));
         return manual;
     }
     const rules::LinkCondition condition = rules::LinkCondition::parse(link);
@@ -1547,8 +1549,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         int value = 0;
         if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
             const QString reason = QStringLiteral("can't work out where the card goes; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);

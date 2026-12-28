@@ -144,6 +144,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "0e1fee49 support_mismatch (Dragonrage): RESOLVE_REFUSED: Dragonrage code : no permanent matches; nothing to animate"
+    ]
 }

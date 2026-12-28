@@ -302,16 +302,16 @@ public:
             const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                                        .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
             if (link.api == QLatin1String("NameCard")) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
             }
             return reason;
         }
         if (spec.chooserRemembered && spec.chooserId < 0) {
             // CHOOSE-DEFINED: the script asks a remembered player, but no RepeatEach pass wrote one into the link.
             const QString reason = QStringLiteral("can't tell which player makes this choice; choose by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (spec.chooserId < 0 && ctx.promptResponderId >= 0) {
@@ -335,8 +335,8 @@ public:
                              : spec.kind == rules::ChooseSpec::Color ? QStringLiteral("color")
                                                                      : QStringLiteral("type"));
                 if (isName) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                 }
                 return reason;
             }
@@ -436,8 +436,8 @@ public:
             if (deckTypes.isEmpty()) {
                 const QString reason =
                     QStringLiteral("the targeted deck has no creature type to choose; choose by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             spec.options = deckTypes;
@@ -449,8 +449,8 @@ public:
             // (a mana value test reads its SVar now). The draw is kept on the spell, so planning this link again
             // after a prompt answer elsewhere gives the same name.
             const auto refuse = [&](const QString &reason) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             };
             if (!ctx.spell || !rng) {
@@ -489,8 +489,8 @@ public:
             // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
             if (!ctx.spell || !rng) {
                 const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(source), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(source), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
@@ -650,8 +650,8 @@ public:
         // J3: a bound that is an SVar, a count or X is read now, when the choice is made.
         const auto refuseBounds = [&](const QString &why) {
             const QString reason = QStringLiteral("choose a number by hand (%1)").arg(why);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (spec.chooserRemembered && spec.chooserId < 0) {
@@ -1216,8 +1216,8 @@ public:
                 return {}; // nothing was targeted and none was required: choose nothing
             }
             const QString reason = QStringLiteral("no cards were targeted to choose from; choose by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (spec.targetedChooser && ctx.targets.size() > 1) {
@@ -1225,16 +1225,16 @@ public:
         }
         if (spec.random && (!ctx.spell || !rng)) {
             const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (!spec.amountExpr.isEmpty()) {
             int amount = 0;
             if (!effectsupport::evalAmount(spec.amountExpr, ctx, &amount)) {
                 const QString reason = QStringLiteral("can't work out how many cards to choose; choose by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  {});
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, {});
                 return reason;
             }
             spec.amount = qMax(amount, 0);
@@ -1290,8 +1290,8 @@ public:
             if (choosers.isEmpty() && chooserKind != rules::PlayerSpec::Kind::Each &&
                 chooserKind != rules::PlayerSpec::Kind::Opponents) {
                 const QString reason = QStringLiteral("no player was found to choose a card; choose by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             for (int i = 0; i < choosers.size(); ++i) {
@@ -1319,8 +1319,8 @@ public:
             // "target opponent chooses": the player the caster's arrow names answers.
             if (!ctx.targeted || !ctx.targetPlayer) {
                 const QString reason = QStringLiteral("no player was targeted to choose a card; choose by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             choosers.append(ctx.targetPlayer);
@@ -1339,16 +1339,16 @@ public:
                 const QString reason =
                     QStringLiteral("can't read the seat order to find the chooser's neighbour; choose by hand");
                 if (!from || !ctx.game || !ctx.game->hasSeatOrder()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 const int step = spec.controlledByRelative == QLatin1String("Right") ? Server_Game::SEAT_STEP_RIGHT
                                                                                      : Server_Game::SEAT_STEP_LEFT;
                 const QList<int> seats = ctx.game->seatsFrom(from->getPlayerId(), step);
                 if (seats.isEmpty()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 const int neighbourId = seats.first() == from->getPlayerId()
@@ -1361,8 +1361,8 @@ public:
                     }
                 }
                 if (!relative) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
             }
@@ -1479,8 +1479,8 @@ public:
                             if (!deck) {
                                 const QString reason =
                                     QStringLiteral("the chooser's library can't be found; choose by hand");
-                                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                                  link.api, reason, QStringLiteral("resolve"));
+                                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell),
+                                                       {}, link.api, reason, QStringLiteral("resolve"));
                                 return reason;
                             }
                             if (spec.fromRemembered) {
@@ -1825,8 +1825,8 @@ public:
                     if (!facts.powerKnown) {
                         const QString reason =
                             QStringLiteral("can't tell the power of %1; choose by hand").arg(nameOf(card));
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                          reason, QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                               link.api, reason, QStringLiteral("resolve"));
                         return reason;
                     }
                     byPower[facts.power].append(card);

@@ -147,6 +147,12 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | TargetValidTargeting$ You | "
                "ValidTgts$ Card.Instant,Card.Sorcery\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
+    {"badfilter", "Name:Test Bad Filter\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ DestroyAll | ValidCards$ Creature.IsRemembered\n"},
+    {"badtrigger", "Name:Test Bad Trigger\nManaCost:1\nTypes:Enchantment\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                   "ValidCard$ Creature.IsRemembered | Execute$ TrigDraw | TriggerZones$ Battlefield\n"
+                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"bargain", "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ GainLife | LifeAmount$ 3 | SubAbility$ DBDrain\n"
                 "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\n"},
@@ -724,7 +730,9 @@ std::string makeDeck()
                              "Test Courage",
                              "Test Inspiration",
                              "Test Maybe Two",
-                             "Test Counter Mode"}) {
+                             "Test Counter Mode",
+                             "Test Bad Filter",
+                             "Test Bad Trigger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -2192,6 +2200,26 @@ TEST_F(CardEffectsTest, OnlyRefusalsTheServerCausesAreGaps)
     GameEventStorage noScript;
     EXPECT_EQ(resolve(players[0], mystery, noScript), Response::RespContextError);
     EXPECT_GT(game->gapRecorder().total(), before);
+}
+
+TEST_F(CardEffectsTest, UnknownValidSelectorRecordsCardAndSelectorText)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Bad Filter", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    bool found = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code != QLatin1String("valid:unknown")) {
+            continue;
+        }
+        found = true;
+        EXPECT_EQ(gap.card, QStringLiteral("Test Bad Filter"));
+        EXPECT_FALSE(gap.ability.isEmpty());
+        EXPECT_TRUE(gap.detail.contains(QStringLiteral("Creature.IsRemembered"))) << gap.detail.toStdString();
+    }
+    EXPECT_TRUE(found) << "an unknown Valid selector should be recorded with its card and selector text";
 }
 
 // Every target is optional, so drawing none was legal: the refusal is the server's and stays in the gap log.
@@ -5907,6 +5935,24 @@ protected:
         return card->getPT();
     }
 };
+
+TEST_F(PtStaticsTest, UnknownValidTriggerFilterNamesTheTriggerCard)
+{
+    startGame();
+    EXPECT_NE(enter(players[0], "Test Bad Trigger"), nullptr);
+    EXPECT_NE(enter(players[0], "Test Bear"), nullptr);
+    bool found = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code != QLatin1String("valid:unknown")) {
+            continue;
+        }
+        found = true;
+        EXPECT_EQ(gap.card, QStringLiteral("Test Bad Trigger"));
+        EXPECT_FALSE(gap.ability.isEmpty());
+        EXPECT_TRUE(gap.detail.contains(QStringLiteral("Creature.IsRemembered"))) << gap.detail.toStdString();
+    }
+    EXPECT_TRUE(found) << "the trigger's unknown ValidCard filter should name the card and filter text";
+}
 
 TEST_F(PtStaticsTest, CreatureEntersUnderAnAnthemWithOneEvent)
 {

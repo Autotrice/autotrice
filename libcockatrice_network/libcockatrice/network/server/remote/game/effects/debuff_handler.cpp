@@ -181,8 +181,8 @@ private:
     refuseExchangePower(const EffectPlanContext &ctx, const rules::ScriptAbility &link, const Server_Card *card)
     {
         const QString why = QStringLiteral("the power of %1 is not known; do it by hand").arg(nameOf(card));
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                               QStringLiteral("resolve"));
         return why;
     }
 };

@@ -198,6 +198,7 @@ public:
             copy->setAnnouncedCounts(original->getAnnouncedCounts());
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setCleaveCast(original->isCleaveCast());
+            copy->setAltCostKind(original->getAltCostKind());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());
             copy->setImpended(original->isImpended());
@@ -676,8 +677,8 @@ public:
                 if (unknown || (extra > 0 && forEach)) {
                     const QString reason = QStringLiteral("%1 adds or changes copies; copy by hand")
                                                .arg(unknown ? nameOf(unknown) : QStringLiteral("a permanent"));
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 extraCopies.insert(owner, extra);
@@ -725,9 +726,9 @@ public:
             // The copies exist only once the plan runs: they join one token group, which the resolver turns into
             // remembered cards when it resumes before the first link that reads them (TOKEN-MEMORY).
             if (!ctx.remembered || !ctx.nextTokenGroup) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
             }
             const int group = (*ctx.nextTokenGroup)++;

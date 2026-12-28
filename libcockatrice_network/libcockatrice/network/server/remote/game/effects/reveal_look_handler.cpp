@@ -94,8 +94,8 @@ QString namedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &
         }
         reason = QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
     }
-    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                      QStringLiteral("resolve"));
+    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                           QStringLiteral("resolve"));
     return reason;
 }
 

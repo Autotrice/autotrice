@@ -229,10 +229,11 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             if (unreadable) {
                 // A line the server can't apply may change this change (combat lifelink never checked): say so.
                 const QString what = gain ? QStringLiteral("gained") : QStringLiteral("lost");
-                gaplog::recordGap(game, QStringLiteral("partial:life-replacement"), unreadable->getName(), {},
-                                  gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
-                                  QStringLiteral("a life replacement the server can't apply may change this change"),
-                                  QStringLiteral("changeLife"));
+                gaplog::noteResolveGap(
+                    game, QStringLiteral("partial:life-replacement"), unreadable->getName(), {},
+                    gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
+                    QStringLiteral("a life replacement the server can't apply may change this change"),
+                    QStringLiteral("changeLife"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_id(unreadable->getId());

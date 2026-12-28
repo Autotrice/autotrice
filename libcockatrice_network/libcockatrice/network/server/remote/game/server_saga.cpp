@@ -200,8 +200,8 @@ void offerRaised(Server_Game *game,
         if (!zone || !zone->getCards().contains(card)) {
             // A token that ceased to exist while its chapters were held: an offer from it could never be resolved. The
             // object itself may linger until the command is over.
-            gaplog::recordGap(game, QStringLiteral("trigger:chapter-source-gone"), saga.name, {}, {}, {},
-                              QStringLiteral("trigger"));
+            gaplog::noteResolveGap(game, QStringLiteral("trigger:chapter-source-gone"), saga.name, {}, {}, {},
+                                   QStringLiteral("trigger"));
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             notice.set_card_name(saga.name.toStdString());

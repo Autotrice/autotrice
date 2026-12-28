@@ -237,8 +237,8 @@ private:
 
         QString refuse(const QString &reason) const
         {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
 
@@ -491,8 +491,8 @@ private:
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                 ctx.game, *ctx.library, p, amount, check, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
-                                  drawPlan.refusalReason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                       drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("resolve"));
                 return drawPlan.refusalReason;
             }
             st.beginDrawer();

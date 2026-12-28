@@ -569,7 +569,7 @@ QString stunRemovalRefusal(Server_Game *game,
                            const QString &gapSource = {});
 
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
-/// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
+/// when blocked, produces a clear refusal reason and records the gap via gaplog::noteResolveGap() when @p game
 /// is non-null (unless gaplog::QuietProbe::active()).
 EventGateResult eventGate(Server_Game *game,
                           const rules::CardScriptLibrary &library,
@@ -1193,6 +1193,14 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
 /// `Server_Game::seatsFrom`, skipping players who have left; -1 for a table of one or an unreadable seat order.
 /// @p players is kept for the existing callers; the game's seat order is authoritative.
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
+
+/// The `targetedBy` / `NotDefinedTargeted` facts of @p card from the effect's targets: a card in the chain's target
+/// set is targeted; when @p ctx has `targetsKnown` every other card is known not to be.
+void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Card *card);
+
+/// `RememberTargets$ True`: keeps the link's own target cards and players in the resolve's remembered set (before the
+/// link plans, so its own amounts can read them). `ForgetOtherTargets$ True` clears the earlier memory first.
+void applyRememberTargets(const rules::ScriptAbility &link, const EffectPlanContext &ctx);
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
 /// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
