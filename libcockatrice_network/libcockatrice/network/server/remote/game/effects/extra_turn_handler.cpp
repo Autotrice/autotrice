@@ -287,20 +287,10 @@ public:
             const rules::CardFace *spellFace =
                 ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-            Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-            if (!source && ctx.spell) {
-                auto *left = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data());
-                source = left && left->getName() == ctx.spell->getName() ? left : nullptr;
-            }
-            if (!svars || !source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster ||
-                !ctx.library) {
-                return QStringLiteral("the source of this extra turn's delayed trigger has left; do it by hand");
-            }
             const QString triggerSvar = link.param(QStringLiteral("ExtraTurnDelayedTrigger")).trimmed();
             const QString explicitExec = link.param(QStringLiteral("ExtraTurnDelayedTriggerExecute")).trimmed();
-            const rules::CardFace *sourceFace = serverrules::printedFaceOf(*ctx.library, source);
-            if (triggerSvar.isEmpty() || !svars->contains(triggerSvar) || !sourceFace ||
-                sourceFace->svars.value(triggerSvar) != svars->value(triggerSvar)) {
+            EffectStatic entry;
+            if (!svars || !effectsupport::bindDelayedTriggerSource(ctx, *svars, triggerSvar, entry)) {
                 return QStringLiteral("the face this extra turn's delayed trigger comes from is not known; do it by "
                                       "hand");
             }
@@ -310,23 +300,11 @@ public:
             if (!triggerLine.isValid() || execSvar.isEmpty() || !svars->contains(execSvar)) {
                 return QStringLiteral("this extra turn's delayed trigger is done by hand");
             }
-            EffectStatic entry;
             entry.controllerId = ctx.caster->getPlayerId();
-            entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
-            entry.sourceCardId = source->getId();
-            entry.sourceCard = source;
-            entry.sourceObject = source;
-            entry.sourceRecorded = true;
             entry.triggers = {triggerSvar};
             entry.delayed = true;
             entry.extraTurnDelayed = true;
             entry.delayedExecute = explicitExec;
-            entry.detachedSource = true;
-            entry.sourceName = !source->getCopyOf().isEmpty() ? source->getCopyOf() : source->getName();
-            entry.sourceProviderId = source->getProviderId();
-            entry.sourceActiveFace = source->getActiveFace();
-            entry.sourceCopyOf = source->getCopyOf();
-            entry.sourceTokenScript = source->getTokenScript();
             entry.duration = serverrules::Duration(); // EndOfTurn of the extra turn itself
             entry.armed = true;
             delayedTrigger = std::move(entry);

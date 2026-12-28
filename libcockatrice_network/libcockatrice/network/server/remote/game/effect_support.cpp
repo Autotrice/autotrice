@@ -89,8 +89,8 @@ effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *
         return ObjectState::Unknown;
     }
     const Server_Card *source = spell->getOfferedTriggerSource();
-    if (!source) {
-        return ObjectState::Gone; // it was recorded and has ceased to exist (a token)
+    if (!source || !source->getZone()) {
+        return ObjectState::Gone; // it was recorded and has ceased to exist (a token, deleted or about to be)
     }
     return objectState(source, recorded);
 }
@@ -107,6 +107,81 @@ Server_Card *effectsupport::departedOfferedSource(const Server_Card *spell)
         return nullptr; // the token ceased to exist, or it is a new object (CR 400.7)
     }
     return source;
+}
+
+Server_Card *effectsupport::scriptSourceOf(const EffectPlanContext &ctx)
+{
+    if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
+        return ctx.spell ? ctx.spell : ctx.sourcePermanent;
+    }
+    if (ctx.sourcePermanent) {
+        return ctx.sourcePermanent;
+    }
+    if (Server_Card *departed = departedOfferedSource(ctx.spell)) {
+        return departed;
+    }
+    // DELAYED-REFS: a "when this dies" offer names no source permanent: its source is the event's own card.
+    const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+    if (!event.cardIsSource && offeredSourceState(ctx.spell) == ObjectState::Gone) {
+        return nullptr; // the event is about another card, which may only share the source's name
+    }
+    Server_Card *left = event.newCardPtr();
+    return left && left->getName() == ctx.spell->getName() ? left : nullptr;
+}
+
+bool effectsupport::bindDelayedTriggerSource(const EffectPlanContext &ctx,
+                                             const QMap<QString, QString> &svars,
+                                             const QString &svar,
+                                             EffectStatic &entry)
+{
+    if (!ctx.caster || !ctx.library || !ctx.spell || svar.isEmpty() || !svars.contains(svar)) {
+        return false;
+    }
+    const auto holdsLine = [&](const rules::CardFace *face) {
+        return face && face->svars.value(svar) == svars.value(svar);
+    };
+    const auto describe = [&entry](const Server_Card *card) {
+        entry.detachedSource = true; // the entry outlives the card
+        entry.sourceName = !card->getCopyOf().isEmpty() ? card->getCopyOf() : card->getName();
+        entry.sourceProviderId = card->getProviderId();
+        entry.sourceActiveFace = card->getActiveFace();
+        entry.sourceCopyOf = card->getCopyOf();
+        entry.sourceTokenScript = card->getTokenScript();
+    };
+    Server_Card *source = scriptSourceOf(ctx);
+    const Server_CardZone *zone = source ? source->getZone() : nullptr;
+    const bool present = zone && zone->getPlayer();
+    if (present) {
+        entry.sourcePlayerId = zone->getPlayer()->getPlayerId();
+        entry.sourceCardId = source->getId();
+        entry.sourceCard = source;
+        entry.sourceObject = source;
+        entry.sourceRecorded = true;
+        if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+            entry.sourceZoneChanges = source->getZoneChanges(); // tells a source that left and came back
+        }
+        if (holdsLine(serverrules::printedFaceOf(*ctx.library, source))) {
+            describe(source);
+            return true;
+        }
+        if (source == ctx.spell || source == ctx.sourcePermanent) {
+            return false;
+        }
+    } else {
+        entry.sourcePlayerId = ctx.caster->getPlayerId();
+        entry.sourceCardId = -1;
+    }
+    // The ability on the stack names its source and the face that was up, which a card that left no longer shows.
+    describe(ctx.spell);
+    const rules::CardFace *face = serverrules::detachedFaceOf(*ctx.library, entry);
+    if (!holdsLine(face)) {
+        return false;
+    }
+    if (present) {
+        entry.faceScript = entry.sourceName;
+        entry.faceName = face->name;
+    }
+    return true;
 }
 
 Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
@@ -6685,9 +6760,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
         }
     }
     Server_Room *room = game->getRoom();
-    const rules::CardScriptLibrary *library = room && room->getServer() ? room->getServer()->getCardScriptLibrary()
-                                                                        : nullptr;
-    QHash<const QObject *, int> placed; // per damaged creature: damage placed so far, beyond what it had before
+    const rules::CardScriptLibrary *library =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    QHash<const QObject *, int> placed;       // per damaged creature: damage placed so far, beyond what it had before
     QHash<const QObject *, bool> lethalTaken; // whether an earlier event of this deal already dealt lethal damage
     for (const TriggerEvent &event : events) {
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
@@ -6719,9 +6794,8 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             continue;
         }
         const int before = qMax(0, marked.value(victim) - batchDamage.value(victim)) + placed.value(victim);
-        const creaturedamage::LethalLeft lethal =
-            creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, lethalTaken.value(victim),
-                                       &event.damagedFacts);
+        const creaturedamage::LethalLeft lethal = creaturedamage::lethalLeft(
+            *library, victim, deathtouchSource, before, 0, lethalTaken.value(victim), &event.damagedFacts);
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             if (hasWatcher() && event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"),
@@ -6731,9 +6805,8 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             continue;
         }
         placed[victim] += event.eventAmount;
-        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known
-                               ? qMax(0, event.eventAmount - lethal.left)
-                               : 0;
+        const int excess =
+            lethal.status == creaturedamage::LethalLeftStatus::Known ? qMax(0, event.eventAmount - lethal.left) : 0;
         if (lethal.status == creaturedamage::LethalLeftStatus::Known &&
             (lethal.left == 0 || event.eventAmount >= lethal.left)) {
             lethalTaken[victim] = true;

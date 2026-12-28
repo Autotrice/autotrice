@@ -747,10 +747,12 @@ public:
         }
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
-        const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        const Server_Card *source = effectsupport::scriptSourceOf(ctx);
+        // CR 113.7a: the ability resolves without its source; the event's card is another card, not where it came from.
+        const bool sourceGone = effectsupport::offeredSourceState(ctx) == effectsupport::ObjectState::Gone;
         // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the
         // spell on the stack that set it off is the card whose script holds the lines.
-        if (!source && ctx.spell && ctx.spell->isOfferedTrigger() &&
+        if (!source && !sourceGone && ctx.spell && ctx.spell->isOfferedTrigger() &&
             !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
                                                                         : ctx.spell->getOfferedEventCard();
@@ -778,8 +780,9 @@ public:
                 }
             }
         }
-        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
-        // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
+        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect, and so does any ability whose
+        // source has ceased to exist or is a new object. Only one that carries triggers alone (a boon): nothing in it
+        // reads the departed card again, so it is held like a detached source's.
         EffectStatic departed;
         // `ImprintOnHost$` (a play-until-you-exile-another permission): the host's own ability still makes its Effect
         // when the host is a token copy that ceased to exist before the ability resolved. The ability on the stack
@@ -795,8 +798,9 @@ public:
             source = nullptr;
         }
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
-            ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
-            spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
+            (sourceGone || ctx.spell->getOfferedEvent().cardIsSource) && !spec.triggers.isEmpty() &&
+            spec.statics.isEmpty() && spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() &&
+            !spec.tiedToSource() && spec.atEot == 0) {
             departed.detachedSource = true;
             departed.sourceName = ctx.spell->getName();
             departed.sourceProviderId = ctx.spell->getProviderId();
