@@ -63,6 +63,25 @@ TEST(PlayerWordPredicate, OpponentsOnlyIsThePlainOpponentWords)
     }
 }
 
+TEST(PlayerWordPredicate, PlayerYouReadsAsYou)
+{
+    // Forge's `Player.You` spelling is the bare `You` word (the property forms already use that base).
+    for (const char *form : {"You", "Player.You", " Player.You "}) {
+        EXPECT_EQ(PlayerSpec::parse(form).kind, PlayerSpec::Kind::You) << form;
+        EXPECT_FALSE(PlayerSpec::parse(form).isOpponentsOnly()) << form;
+    }
+    // The CantTarget player-word reader reads `Player.You` as You, not None (which would report it unsupported).
+    for (const char *who : {"You", "Player.You"}) {
+        const CantTargetStatic cant = CantTargetStatic::parse(ScriptAbility::parse(
+            QStringLiteral("Mode$ CantTarget | ValidTarget$ %1 | Activator$ %1").arg(QLatin1String(who))));
+        ASSERT_TRUE(cant.present) << who;
+        EXPECT_TRUE(cant.isSupported()) << who << ": " << cant.reasons.join(',').toStdString();
+        EXPECT_TRUE(cant.hasPlayer) << who;
+        EXPECT_EQ(cant.players, ValidSelector::PlayerWord::You) << who;
+        EXPECT_EQ(cant.activator, ValidSelector::PlayerWord::You) << who;
+    }
+}
+
 TEST(PlayerWordPredicate, JoinedPartsSplitsForgesJoiner)
 {
     EXPECT_EQ(PlayerSpec::joinedParts(QStringLiteral("CardController & ReplacedTarget")),
