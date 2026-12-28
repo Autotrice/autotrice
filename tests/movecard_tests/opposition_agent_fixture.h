@@ -83,6 +83,25 @@ inline const char *kScripts[][2] = {
     {"t/test_exile_seek.txt", "Name:Test Exile Seek\nManaCost:1\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | "
                               "ChangeNum$ 1 | Shuffle$ True\n"},
+    // A search that exiles the found card face down (Hoarding Broodlord, Beseech the Mirror).
+    {"t/test_face_down_seek.txt", "Name:Test Face Down Seek\nManaCost:1\nTypes:Sorcery\n"
+                                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | "
+                                  "ChangeNum$ 1 | Shuffle$ True | ExileFaceDown$ True\n"},
+    // A face-down search with a later link that remembers the exiled card and may play it (Hoarding Broodlord).
+    {"t/test_remember_seek.txt",
+     "Name:Test Remember Seek\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Shuffle$ True | "
+     "ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | Duration$ Permanent | StaticAbilities$ MayPlay | RememberObjects$ Remembered | "
+     "ForgetOnMoved$ Exile\n"
+     "SVar:MayPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"},
+    // A face-down search with a later link that moves the remembered exiled card to the searcher's hand (Beseech
+    // the Mirror's last link).
+    {"t/test_return_seek.txt",
+     "Name:Test Return Seek\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Shuffle$ True | "
+     "ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Origin$ Exile | Destination$ Hand | Defined$ Remembered | Hidden$ True\n"},
     // A search that gives the found card to another player (Yavimaya Dryad).
     {"t/test_gift_seek.txt", "Name:Test Gift Seek\nManaCost:1 G\nTypes:Sorcery\n"
                              "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBChange\n"
@@ -155,9 +174,9 @@ public:
 inline std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Opposition Agent", "Opposition Agent", "Test Seek", "Test Seek", "Test Mill", "Test Top Tutor",
-          "Test Exile Seek", "Test Gift Seek", "Test Counter Seek", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Opposition Agent", "Opposition Agent", "Test Seek", "Test Seek", "Test Mill",
+                             "Test Top Tutor", "Test Exile Seek", "Test Face Down Seek", "Test Remember Seek",
+                             "Test Return Seek", "Test Gift Seek", "Test Counter Seek", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
