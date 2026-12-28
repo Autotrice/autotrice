@@ -255,7 +255,7 @@ public:
     void popCompletedDungeon(const QString &name);
     QString getPlayerName() const;
 
-    /// Draws @p number cards, fewer when the library is short; that shortfall is announced (EMPTY_LIBRARY_DRAW) unless
+    /// Draws @p number cards, fewer when the library is short; that shortfall goes through the loss point unless
     /// @p announceEmptyLibrary is false (the mulligan) or a replacement may change the draw.
     Response::ResponseCode drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary = true);
     /// The one game draw path: draws @p number cards through drawCards(), notes their Drawn trigger events, and makes
@@ -303,7 +303,11 @@ public:
     /// `recordGainHistory` false: the caller notes the gain itself (a LifeGained event records the turn history).
     /// `undo` true: this reverts an earlier change, so it notes no LifeLost/LifeGained event and no history (the
     /// resolve record restores the turn history).
-    void changeLife(int delta, GameEventStorage &ges, bool recordGainHistory = true, bool undo = false);
+    void changeLife(int delta,
+                    GameEventStorage &ges,
+                    bool recordGainHistory = true,
+                    bool undo = false,
+                    int *applied = nullptr);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
     /// counters mirror onto life unless @p mirrorLife is false: infect damage from a commander changes the counter
     /// but not the life total). Returns false when the counter doesn't exist.

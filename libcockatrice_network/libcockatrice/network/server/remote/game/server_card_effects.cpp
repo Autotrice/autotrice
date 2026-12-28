@@ -17287,6 +17287,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
     } activeResolveRecordScope(game, &record);
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
     if (!seg.isResume) {
         record.casterPlayerId = caster->getPlayerId();
         record.spellCardId = card->getId();

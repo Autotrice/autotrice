@@ -262,15 +262,17 @@ void changeLife(Server_Player *player,
     if (offersGain) {
         game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), actualGain);
     }
-    const int lifeBefore = player->getLifeTotal();
-    player->changeLife(delta, ges, !offersGain);
-    const int landed = player->getLifeTotal() - lifeBefore;
+    const int stepsBefore = undoSteps ? int(undoSteps->size()) : 0;
+    int landed = 0;
+    player->changeLife(delta, ges, !offersGain, false, &landed);
     if (undoSteps && landed != 0) {
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Life;
         step.playerId = player->getPlayerId();
         step.lifeDelta = landed;
-        undoSteps->append(step);
+        // A loss body this change set off appended its own steps while the life change was in progress: this step
+        // happened first chronologically, so undo applies it last (after the body's changes are taken back).
+        undoSteps->insert(std::min(stepsBefore, int(undoSteps->size())), step);
     }
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);

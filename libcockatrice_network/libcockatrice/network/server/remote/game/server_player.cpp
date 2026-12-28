@@ -894,27 +894,21 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     }
 
     if (oldValue < COMMANDER_DAMAGE_LETHAL && newValue >= COMMANDER_DAMAGE_LETHAL) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL);
-        ges.enqueueGameEvent(event, playerId);
+        game->playerWouldLose(this, Server_Game::GameLossReason::CommanderDamage, ges);
     }
 }
 
-// Rule 704.5a/c: a player at 0 or less life, or with 10 or more poison counters, loses. We only announce it,
-// once, as the value crosses the line; conceding stays the player's call (rules-assisted, not enforced).
+// Rule 704.5a/c: a player at 0 or less life, or with 10 or more poison counters, would lose. Every such route goes
+// through the one loss point, which applies can't-lose shields and held "would lose" bodies before the notice;
+// conceding stays the player's call (rules-assisted, not enforced).
 void Server_Player::checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges)
 {
-    Event_GameLogNotice event;
     if (counterId == LIFE_COUNTER_ID && oldValue > 0 && newValue <= 0) {
-        event.set_notice_type(Event_GameLogNotice::LIFE_LETHAL);
+        game->playerWouldLose(this, Server_Game::GameLossReason::LifeReachedZero, ges);
     } else if (counterId == poisonCounterId && counterId != -1 && oldValue < POISON_LETHAL &&
                newValue >= POISON_LETHAL) {
-        event.set_notice_type(Event_GameLogNotice::POISON_LETHAL);
-    } else {
-        return;
+        game->playerWouldLose(this, Server_Game::GameLossReason::Poisoned, ges);
     }
-    event.set_value(newValue);
-    ges.enqueueGameEvent(event, playerId);
 }
 
 void Server_Player::notifyCommanderZoneChange(const Server_Card *card,
@@ -1032,8 +1026,9 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     Server_CardZone *deckZone = zones.value(ZoneNames::DECK);
     Server_CardZone *handZone = zones.value(ZoneNames::HAND);
     if (deckZone->getCards().size() < number) {
-        // CR 704.5b, 121.4: asking for more than the library holds loses the game. Announced only (the player
-        // concedes), once per draw call, and left out when a replacement may change the draw.
+        // CR 704.5b, 121.4: asking for more than the library holds loses the game, once per draw call. The loss goes
+        // through the one loss point (which applies shields and held "would lose" bodies); a draw replacement that
+        // may change this draw still leaves the loss to the players.
         if (announceEmptyLibrary && game->getGameStarted()) {
             const rules::CardScriptLibrary *library =
                 game->getAutomateCardEffects() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
@@ -1043,9 +1038,7 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
                                        QStringLiteral("Draw"), QStringLiteral("a replacement may change this draw"),
                                        QStringLiteral("drawCards"));
             } else {
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::EMPTY_LIBRARY_DRAW);
-                ges.enqueueGameEvent(notice, playerId);
+                game->playerWouldLose(this, Server_Game::GameLossReason::Milled, ges);
             }
         }
         number = deckZone->getCards().size();
@@ -2809,14 +2802,21 @@ int Server_Player::getLifeTotal() const
     return 0;
 }
 
-void Server_Player::changeLife(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo)
+void Server_Player::changeLife(int delta, GameEventStorage &ges, bool recordGainHistory, bool undo, int *applied)
 {
+    if (applied) {
+        *applied = 0;
+    }
     for (Server_Counter *c : counters) {
         if (c->getName() != QLatin1String("life")) {
             continue;
         }
         const int oldValue = c->getCount();
         if (c->incrementCount(delta)) {
+            const int appliedDelta = c->getCount() - oldValue;
+            if (applied) {
+                *applied = appliedDelta;
+            }
             if (undo) {
                 // a revert is neither a loss nor a gain: no event, no history
             } else if (c->getCount() < oldValue) {

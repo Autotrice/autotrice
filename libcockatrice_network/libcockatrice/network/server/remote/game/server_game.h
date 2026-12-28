@@ -66,6 +66,9 @@ class Server_Room;
 class Command_AddTestPlayer;
 class Server_AbstractPlayer;
 class Server_Card;
+class Server_Player;
+class PlannedEffect;
+struct EffectPlanContext;
 class Server_ArrowTarget;
 class ServerInfo_Prompt;
 class Server_AbstractParticipant;
@@ -233,6 +236,54 @@ public:
         Night,
     };
 
+    /// CR 104.3 / 704.5: why a player would lose the game. @ref SpellEffect is a LosesGame effect.
+    enum class GameLossReason
+    {
+        LifeReachedZero,
+        Poisoned,
+        CommanderDamage,
+        Milled,
+        SpellEffect,
+    };
+
+    /// What one trip through the loss point did. Lost: the ordinary notice (or the effect handler's concede offer)
+    /// applies. Shielded: a GameLoss CantHappen line stops the loss, with no notice. Replaced: a held "would lose"
+    /// body ran or was planned. Unknown: an effect may replace the loss but the server can't tell or run it, so the
+    /// players are told and left to decide.
+    enum class LossOutcome
+    {
+        Lost,
+        Shielded,
+        Replaced,
+        Unknown,
+    };
+
+    /// The result of planning a player's loss: the held body's effects (without its retire step), the Effect to use
+    /// up, or the card that may replace the loss when the server can't tell.
+    struct LossPlan
+    {
+        LossOutcome outcome = LossOutcome::Lost;
+        const Server_Card *unknownCard = nullptr;
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        std::shared_ptr<PlannedEffect> unknownNotice;
+        int retireEffectId = -1;
+    };
+
+    /// Records the undo steps of a resolve/combat record being built into that record for the lifetime of this
+    /// scope; outside it the command's snapshot entry takes them back.
+    class UndoStepsScope
+    {
+    public:
+        UndoStepsScope(Server_Game *game, QList<ResolveUndoStep> *steps);
+        ~UndoStepsScope();
+        UndoStepsScope(const UndoStepsScope &) = delete;
+        UndoStepsScope &operator=(const UndoStepsScope &) = delete;
+
+    private:
+        Server_Game *game;
+        QList<ResolveUndoStep> *previous;
+    };
+
 public:
     /// The registry that keeps destroyed cards alive while a snapshot or delta still names them (created on first use).
     SnapshotRegistry &snapshotRegistry();
@@ -304,6 +355,10 @@ private:
     int destroyCauser = -1;                       ///< the innermost DestroyScope's causer player (-1 unknown)
     int resolveUndoDepth = 0;                     ///< ResolveUndoScope nesting (#3010)
     ResolveRecord *activeResolveRecord = nullptr; ///< the resolve being built, so sweepDurations can record undo steps
+    /// Undo steps target while a resolve/combat record is being built (UndoStepsScope); null outside one.
+    QList<ResolveUndoStep> *activeUndoSteps = nullptr;
+    /// Players whose held "would lose" body is running right now: a loss it causes is the same loss, not a notice.
+    QSet<const Server_Player *> resolvingLossReplacement;
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -603,6 +658,23 @@ public:
     {
         return automateCardEffects;
     }
+    /// The Forge `ValidLoseReason$` / `ValidWinReason$` word for @p reason.
+    static QString gameLossReasonName(GameLossReason reason);
+    /// The one loss point (CR 104.3 / 704.5): every way a player loses goes through here. Drops the loss when a
+    /// `GameLoss | Layer$ CantHappen` shield for @p reason applies (no notice); runs a held "the next time you would
+    /// lose the game" body if one applies, uses up its Effect and records one undo unit; reports an effect that may
+    /// replace the loss when the server can't tell instead of the plain notice; otherwise sends the usual notice.
+    /// The server never concedes the player for them.
+    LossOutcome playerWouldLose(Server_Player *player, GameLossReason reason, GameEventStorage &ges);
+    /// Convenience overload taking the Forge reason word (`LifeReachedZero`, `Poisoned`, `CommanderDamage`,
+    /// `Milled`, `SpellEffect`).
+    LossOutcome playerWouldLose(Server_Player *player, const QString &reason, GameEventStorage &ges);
+    /// The planner half of playerWouldLose: changes nothing and sends nothing. When @p ctx is null a fresh context
+    /// without answers is built, so a body that needs a question counts as one the server can't run.
+    LossPlan planPlayerWouldLose(Server_Player *player, GameLossReason reason, const EffectPlanContext *ctx = nullptr);
+    /// True when a `GameLoss | Layer$ CantHappen` line shields @p player for @p reason, or with @p win a `GameWin`
+    /// line stops them from winning. An empty reason only matches a shield for every reason.
+    bool gameEndShielded(const Server_Player *player, const QString &reason, bool win);
     /// Commander Party state; inactive in a game without a ruleset.
     Server_CommanderParty &getCommanderParty()
     {

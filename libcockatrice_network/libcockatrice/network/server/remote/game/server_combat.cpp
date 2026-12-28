@@ -4198,6 +4198,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.tableSlots = undoslots::capture(game);
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
 
     // #3563: an effect that ends with a creature this damage kills or moves comes back with it.
     const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
