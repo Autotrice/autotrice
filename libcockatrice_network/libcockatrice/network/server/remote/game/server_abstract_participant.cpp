@@ -1171,12 +1171,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     // KW-OPENING-HAND: until every player has kept, opening-hand draws and mulligan bottom moves run without recording
     // a keep. A player's first other game action records their keep (for clients without an explicit keep command) and
-    // is carried out; further game actions wait until everyone has kept.
+    // is carried out. A player who has kept may keep acting; only the opening-hand questions wait for the last keep.
     if (game->getGameStarted() && !game->isPregameComplete() && !isSpectator() &&
-        !isAllowedBeforePregameEnds(game, playerId, type, command)) {
-        if (game->hasKeptOpeningHand(playerId)) {
-            return Response::RespFunctionNotAllowed;
-        }
+        !isAllowedBeforePregameEnds(game, playerId, type, command) && !game->hasKeptOpeningHand(playerId)) {
         game->keepOpeningHand(playerId, ges);
         if (game->isPregameComplete()) {
             game->offerOpeningHandEffects(ges); // opening hands are fixed before the action changes them

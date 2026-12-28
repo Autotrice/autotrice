@@ -140,7 +140,7 @@ protected:
     ServerInfo_User users[4];
     QuietUserInterface *uis[4] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[4] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
@@ -165,13 +165,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(int seats = 2)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = seats,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -185,11 +185,14 @@ protected:
                           .commanderRules = false,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
-        game->addPlayer(uis[0], rc, GameRoleInfo{}, false);
-        game->addPlayer(uis[1], rc, GameRoleInfo{}, false);
-        game->addPlayer(uis[2], rc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
+        for (int i = 0; i < seats; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
+        }
+        if (seats == 2) {
+            game->addPlayer(uis[2], rc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
+        }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < seats; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -479,11 +482,13 @@ TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
     EXPECT_EQ(game->getActivePhase(), 1);
     EXPECT_EQ(game->getStartingPlayer(), -1);
 
-    // Further game actions wait until everyone has kept.
+    // A kept player can keep acting before the others act; only the opening-hand questions wait for the last keep.
     GameCommand phaseTwo;
     phaseTwo.MutableExtension(Command_SetActivePhase::ext)->set_phase(2);
-    EXPECT_EQ(send(players[first], phaseTwo), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(game->getActivePhase(), 1);
+    ASSERT_EQ(send(players[first], phaseTwo), Response::RespOk);
+    EXPECT_GE(game->getActivePhase(), 2);
+    EXPECT_FALSE(game->isPregameComplete());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 
     // The other player's first other action also keeps and runs; the last keep fixes the starting player.
     ASSERT_EQ(draw(players[second], 1), Response::RespOk);
@@ -492,9 +497,6 @@ TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
     EXPECT_EQ(zone(players[second], ZoneNames::HAND)->getCards().size(), 1);
     EXPECT_EQ(game->getStartingPlayer(), firstId);
     EXPECT_EQ(game->getActivePlayer(), firstId);
-
-    ASSERT_EQ(send(players[first], phaseTwo), Response::RespOk);
-    EXPECT_GE(game->getActivePhase(), 2);
 }
 
 TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlayer)
@@ -520,6 +522,91 @@ TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlay
     const PendingResolve *open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);
     EXPECT_EQ(open->responderId, firstId) << "offers start with the fixed starting player, not activePlayer";
+}
+
+TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptPlayer)
+{
+    startGame(4);
+    const int first = game->getActivePlayer();
+    const int firstId = players[first]->getPlayerId();
+    ASSERT_EQ(first, 0);
+
+    // All four legacy clients draw their opening hand through Command_DrawCards 7.
+    for (int seat = 0; seat < 4; ++seat) {
+        ASSERT_EQ(draw(players[seat], 7), Response::RespOk);
+        EXPECT_EQ(zone(players[seat], ZoneNames::HAND)->getCards().size(), 7);
+        EXPECT_FALSE(game->hasKeptOpeningHand(players[seat]->getPlayerId()));
+    }
+    EXPECT_FALSE(game->isPregameComplete());
+
+    // Only the second seat keeps a Leyline in hand, so opening-hand effects are asked after the last keep.
+    for (int seat = 0; seat < 4; ++seat) {
+        Server_CardZone *hand = zone(players[seat], ZoneNames::HAND);
+        for (Server_Card *card : hand->getCards()) {
+            if (seat != 1 && card->getName() == QStringLiteral("Test Leyline")) {
+                CardToMove move;
+                move.set_card_id(card->getId());
+                GameEventStorage ges;
+                ASSERT_EQ(players[seat]->moveCard(ges, hand, {&move}, zone(players[seat], ZoneNames::DECK), 0, 0),
+                          Response::RespOk);
+                break;
+            }
+        }
+    }
+    ASSERT_NE(toHand(players[1], "Test Leyline"), nullptr);
+
+    // A's first action keeps and runs; A's second action (playing a land) runs too before B/C/D act.
+    GameCommand phase;
+    phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
+    ASSERT_EQ(send(players[0], phase), Response::RespOk);
+    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_FALSE(game->isPregameComplete());
+
+    Server_Card *land = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QStringLiteral("Forest")) {
+            land = card;
+            break;
+        }
+    }
+    if (!land) {
+        land = toHand(players[0], "Forest");
+    }
+    ASSERT_NE(land, nullptr);
+    GameCommand play;
+    auto *move = play.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(firstId);
+    move->set_start_zone(ZoneNames::HAND);
+    move->set_target_player_id(firstId);
+    move->set_target_zone(ZoneNames::TABLE);
+    move->set_x(0);
+    move->set_y(0);
+    move->mutable_cards_to_move()->add_card()->set_card_id(land->getId());
+    ASSERT_EQ(send(players[0], play), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Forest"));
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "B/C/D have not kept yet";
+
+    // B, C and D each keep by their first other action (drawing one more card).
+    for (int seat = 1; seat < 4; ++seat) {
+        ASSERT_EQ(draw(players[seat], 1), Response::RespOk);
+        EXPECT_TRUE(game->hasKeptOpeningHand(players[seat]->getPlayerId()));
+        if (seat < 3) {
+            EXPECT_FALSE(game->isPregameComplete());
+            EXPECT_EQ(game->getPendingResolve(), nullptr) << "opening-hand questions wait for the last keep";
+        }
+    }
+    EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(game->getStartingPlayer(), firstId);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, players[1]->getPlayerId());
+    bool offeredLeyline = false;
+    for (const PromptOption &option : open->spec.options) {
+        offeredLeyline = offeredLeyline || option.label == QStringLiteral("Test Leyline");
+    }
+    EXPECT_TRUE(offeredLeyline);
 }
 
 TEST_F(PregameKeepStateTest, KeepStatusIsVisibleInPlayerPropertiesAndEvents)
