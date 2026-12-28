@@ -1258,9 +1258,11 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
     const QMap<int, Server_AbstractPlayer *> livePlayers = game->getPlayers();
     const QSet<Server_Card *> live = liveCards(game);
     QMap<int, QSet<QString>> liveZoneNames;
+    QHash<const Server_CardZone *, ZoneKey> liveZoneKeys;
     for (auto it = livePlayers.cbegin(); it != livePlayers.cend(); ++it) {
         for (const Server_CardZone *zone : it.value()->getZones()) {
             liveZoneNames[it.key()].insert(zone->getName());
+            liveZoneKeys.insert(zone, {it.key(), zone->getName()});
         }
     }
     const auto playerGone = [&](int playerId) {
@@ -1309,6 +1311,25 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
             }
         }
         ++it;
+    }
+    // A card that was in a leaving player's zone but is still in play (a stolen creature returned to its owner)
+    // belongs to the live zone's start list too, so a hand-written step that restores the zone keeps it.
+    for (auto it = out.cards.begin(); it != out.cards.end(); ++it) {
+        const Server_CardState &state = it.value();
+        if (!state.zone || liveZoneKeys.contains(state.zone)) {
+            continue;
+        }
+        Server_Card *card = it.key();
+        const Server_CardState current = card->captureAll();
+        const ZoneKey key = liveZoneKeys.value(current.zone, NO_PLACE);
+        auto zone = out.zones.find(key);
+        if (key == NO_PLACE || zone == out.zones.end()) {
+            continue;
+        }
+        if (!zone.value().cards.contains(card)) {
+            zone.value().cards.append(card);
+        }
+        zone.value().coordinateMap[current.coord_y].insert(current.coord_x, card);
     }
     const auto goneCard = [&live](const Server_Card *card) {
         return card && !live.contains(const_cast<Server_Card *>(card));
@@ -1796,6 +1817,52 @@ bool GameStateDelta::reconcile(Server_Game *game,
             remaining.zones.insert(it.key(), target);
         }
     }
+    const auto maxCardIdOf = [&now](int playerId) {
+        QSet<const Server_Card *> cards;
+        for (auto zone = now.zones.constBegin(); zone != now.zones.constEnd(); ++zone) {
+            if (zone.key().first != playerId) {
+                continue;
+            }
+            for (const Server_Card *card : zone.value().cards) {
+                if (card) {
+                    cards.insert(card);
+                }
+            }
+        }
+        for (auto card = now.cards.constBegin(); card != now.cards.constEnd(); ++card) {
+            if (card.value().ownerPlayerId == playerId) {
+                cards.insert(card.key());
+            }
+        }
+        QList<const Server_Card *> pending(cards.cbegin(), cards.cend());
+        while (!pending.isEmpty()) {
+            const Server_Card *card = pending.takeLast();
+            const auto state = now.cards.constFind(const_cast<Server_Card *>(card));
+            if (state == now.cards.constEnd()) {
+                continue;
+            }
+            for (const Server_Card *linked : {state.value().stashedCard}) {
+                if (linked && !cards.contains(linked)) {
+                    cards.insert(linked);
+                    pending.append(linked);
+                }
+            }
+            for (const Server_Card *linked : state.value().mergedCards) {
+                if (linked && !cards.contains(linked)) {
+                    cards.insert(linked);
+                    pending.append(linked);
+                }
+            }
+        }
+        int maxId = -1;
+        for (const Server_Card *card : std::as_const(cards)) {
+            const auto state = now.cards.constFind(const_cast<Server_Card *>(card));
+            if (state != now.cards.constEnd()) {
+                maxId = qMax(maxId, state.value().id);
+            }
+        }
+        return maxId;
+    };
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         const auto curIt = now.players.constFind(it.key());
         if (curIt == now.players.constEnd()) {
@@ -1807,8 +1874,12 @@ bool GameStateDelta::reconcile(Server_Game *game,
         const PlayerState &cur = curIt.value();
         const PlayerDelta &before = it.value();
         PlayerDelta pd;
-        if (before.ap && !(cur.ap == *before.ap)) {
-            pd.ap = before.ap;
+        if (before.ap) {
+            AbstractPlayerScalars ap = *before.ap;
+            ap.nextCardId = qMax(ap.nextCardId, maxCardIdOf(it.key()) + 1);
+            if (!(cur.ap == ap)) {
+                pd.ap = ap;
+            }
         }
         if (before.arrows && !same(cur.arrows, *before.arrows)) {
             const auto placeStillHere = [&](const Server_Card *card) {
