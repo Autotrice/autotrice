@@ -268,6 +268,9 @@ public:
         const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
         Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, x,
                                                      look.row, look.annotation, true, ges, false, look.color, look.pt);
+        if (!token) {
+            return;
+        }
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
         tokenStep.playerId = caster->getPlayerId();

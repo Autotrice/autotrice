@@ -418,14 +418,75 @@ bool readsRealRememberedSet(const QString &value)
            std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
 }
 
-/// Inner keys whose value is a player the iteration supplies: the iteration's player over players, or the iteration
-/// card's controller over cards. Each handler reads them through PlayerSpec (or the shared player resolver).
-bool namesIterationPlayer(const QString &key)
+/// How a RepeatEach pass treats a key that reads the pass's player (the iteration's player over players, the
+/// iteration card's controller over cards).
+enum class PassPlayerPolicy
 {
-    static const QSet<QString> keys = {"UnlessPayer",  "TokenOwner",   "Chooser", "EffectOwner",
-                                       "Controller",   "Tapper",       "Placer",  "AlternativeDecider",
-                                       "ValidPlayers", "DefinedPlayer"};
-    return keys.contains(key);
+    None,
+    /// Rewrite a remembered-player form to the pass-player marker (`kRememberedPlayer` / `kRememberedController`);
+    /// instantiate() / instantiateCard() then substitute the iteration's player.
+    Rewrite,
+    /// In a pass that remembers its player together with the caster (`passRemembersPlayers`), `Remembered` names
+    /// both players and is kept as written: the resolver reads the whole remembered set for this link.
+    KeepRemembered,
+};
+
+/// One row of the shared pass-player key table. Every place that decides whether a parameter of a RepeatEach body
+/// reads the pass's player (the support check, the parse rewrite, instantiate() and instantiateCard()) goes through
+/// this table, so they agree by construction.
+struct PassPlayerKey
+{
+    const char *key;
+    /// Empty: a pass-player key for every link. Otherwise only this link API's `Remembered` is kept as the pass's
+    /// remembered set (KeepRemembered) instead of naming the pass's player alone.
+    const char *api;
+    PassPlayerPolicy policy;
+};
+
+const PassPlayerKey kPassPlayerKeys[] = {
+    {"Defined", "", PassPlayerPolicy::Rewrite},
+    {"Defined", "Draw", PassPlayerPolicy::KeepRemembered},
+    {"UnlessPayer", "", PassPlayerPolicy::Rewrite},
+    {"TokenOwner", "", PassPlayerPolicy::Rewrite},
+    {"TokenOwner", "Token", PassPlayerPolicy::KeepRemembered},
+    {"Chooser", "", PassPlayerPolicy::Rewrite},
+    {"EffectOwner", "", PassPlayerPolicy::Rewrite},
+    {"Controller", "", PassPlayerPolicy::Rewrite},
+    {"Tapper", "", PassPlayerPolicy::Rewrite},
+    {"Placer", "", PassPlayerPolicy::Rewrite},
+    {"AlternativeDecider", "", PassPlayerPolicy::Rewrite},
+    {"ValidPlayers", "", PassPlayerPolicy::Rewrite},
+    {"DefinedPlayer", "", PassPlayerPolicy::Rewrite},
+    {"ChoiceController", "", PassPlayerPolicy::Rewrite},
+    {"ChoiceOwner", "", PassPlayerPolicy::Rewrite},
+    {"Separator", "", PassPlayerPolicy::Rewrite},
+};
+
+/// The table's policy for @p key of @p sub. @p passRemembersPlayers selects the KeepRemembered allowance of a pass
+/// whose remembered set holds the pass's player and the caster.
+PassPlayerPolicy passPlayerPolicy(const ScriptAbility &sub, const QString &key, bool passRemembersPlayers)
+{
+    bool rewrite = false;
+    for (const PassPlayerKey &row : kPassPlayerKeys) {
+        if (key != QLatin1String(row.key) || (row.api[0] && sub.api != QLatin1String(row.api))) {
+            continue;
+        }
+        if (row.policy == PassPlayerPolicy::KeepRemembered) {
+            if (passRemembersPlayers) {
+                return PassPlayerPolicy::KeepRemembered;
+            }
+            continue;
+        }
+        rewrite = true;
+    }
+    return rewrite ? PassPlayerPolicy::Rewrite : PassPlayerPolicy::None;
+}
+
+/// Whether @p key of @p sub reads the pass's player. This is the single predicate the support check, the parse
+/// rewrite and instantiate()/instantiateCard() share; `passPlayerKeys()` lists its keys.
+bool passPlayerKey(const ScriptAbility &sub, const QString &key)
+{
+    return passPlayerPolicy(sub, key, false) != PassPlayerPolicy::None;
 }
 
 /// A key whose value names another ability of the same link: a FlipCoin's heads/win branch, an ImmediateTrigger's
@@ -935,8 +996,7 @@ bool iterationScopedCount(const RepeatEachPlan::Amount &amount)
 bool actsOnIterationPlayer(const ScriptAbility &sub)
 {
     for (const auto &[key, value] : sub.params) {
-        if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") || namesIterationPlayer(key)) &&
-            value.trimmed() == QLatin1String(kRememberedPlayer)) {
+        if (passPlayerKey(sub, key) && value.trimmed() == QLatin1String(kRememberedPlayer)) {
             return true;
         }
         if (readsIterationPlayerSelector(key) && value.contains(QLatin1String("RememberedPlayerCtrl")) &&
@@ -1847,13 +1907,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 params.append({key, value});
                 continue;
             }
-            const bool supportedPassRemembersRead =
-                passRemembersPlayers &&
-                (((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
-                  (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
-                     value.trimmed() == QLatin1String("Remembered") ||
-                 (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("RememberObjects") &&
-                  value.trimmed() == QLatin1String("You")));
+            const PassPlayerPolicy passPolicy = passPlayerPolicy(sub, key, passRemembersPlayers);
+            const bool keepsRemembered =
+                passPolicy == PassPlayerPolicy::KeepRemembered && value.trimmed() == QLatin1String("Remembered");
+            const bool remembersCaster = passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
+                                         key == QLatin1String("RememberObjects") &&
+                                         value.trimmed() == QLatin1String("You");
+            const bool supportedPassRemembersRead = passRemembersPlayers && (keepsRemembered || remembersCaster);
             if (passRemembersPlayers && !supportedPassRemembersRead &&
                 (value.contains(QLatin1String("Remembered")) || svarChainMentionsRemembered(svars, value))) {
                 // t8-978: one chokepoint. Remembered names {pass player, caster} here; only the supported shapes
@@ -1879,16 +1939,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // subject and the parameter stays as written. A trigger's Execute runs later with its own memory:
                 // the trigger family check reads the objects it carries. Any other remembered word keeps the old
                 // refusal below.
-            } else if (passRemembersPlayers &&
-                       ((sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
-                        (sub.api == QLatin1String("Draw") && key == QLatin1String("Defined"))) &&
-                       value.trimmed() == QLatin1String("Remembered")) {
+            } else if (keepsRemembered) {
                 // t8-978: this and the passRemembersPlayers rules below sit ahead of every branch after them that
                 // accepts a `Remembered` read (the card and chooser branches), so none of them can plan a read of the
                 // pass player-plus-caster set. t8-978: left as written: the resolver reads every player the pass
                 // remembered (see above).
-            } else if (passRemembersPlayers && sub.api == QLatin1String("Bookkeeping") &&
-                       key == QLatin1String("RememberObjects") && value.trimmed() == QLatin1String("You")) {
+            } else if (remembersCaster) {
                 // t8-978: the caster joins the pass's remembered players; the pass forgets them at its end.
             } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
@@ -1901,16 +1957,15 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     // Ezuri's Predation: the pass's creature fights the one token this pass's Token link made. The
                     // token does not exist while the chain is planned, so the Fight handler plans the card's side
                     // and binds the token when the step runs. The link stays as written for it.
-                } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
-                            (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner") &&
-                             plan.useImprinted)) &&
-                           controllerForm) {
+                } else if (passPlayerKey(sub, key) && controllerForm) {
                     value = QString::fromLatin1(kRememberedController);
-                } else if (namesIterationPlayer(key) &&
+                } else if (passPlayerKey(sub, key) && key != QLatin1String("Defined") &&
                            (isRememberedPlayerForm(trimmed) ||
                             (plan.useImprinted && trimmed == QLatin1String("ImprintedController")))) {
                     // The iteration card's controller stands in for the remembered player (as Defined above); with
                     // UseImprinted$ the iteration card is the imprinted one, so its controller is that player.
+                    // `Defined$ Remembered` over cards is the iteration card itself (handled by readsIterationCard
+                    // below), not its controller.
                     value = QString::fromLatin1(kRememberedController);
                 } else if (key == QLatin1String("AlternativeDecider") &&
                            (trimmed == QLatin1String("RememberedOwner") ||
@@ -1984,7 +2039,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         // of a later pass misses nothing.
                         cardPassWritesSet = true; // a planned write a later pass's framed read would miss
                     }
-                } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
+                } else if (passPlayerKey(sub, key) &&
                            PlayerSpec::parse(value).kind == PlayerSpec::Kind::RememberedOwner) {
                     // The owner of the iteration card: the pass frames the card as the remembered one, so the
                     // resolver's RememberedOwner read names its owner. Left as written: the controller is not it.
@@ -2091,20 +2146,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        (isRememberedCardForm(value) || readsRealRememberedSet(value))) {
                 // CONDITION-GATE: a player pass frames a player, not a card set, so `ConditionDefined$ Remembered`
                 // counts the chain's own remembered cards (Rootweaver Druid gates its pick on the search's cards).
-            } else if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") ||
-                        (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner")) ||
-                        (sub.api == QLatin1String("ChangeZone") &&
-                         (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser"))) ||
-                        key == QLatin1String("Separator") || namesIterationPlayer(key)) &&
-                       isRememberedPlayerForm(value)) {
+            } else if (passPlayerKey(sub, key) && isRememberedPlayerForm(value)) {
                 // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
                 // player too: that player's zone, picked by them
                 // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
                 // Q8a: and a body's `UnlessPayer$ Remembered` is the iteration's player: they pay or decline.
                 // T6u: `ChooseCard | Defined$ RememberedPlayer` is the iteration's player choosing (Noble Heritage).
                 value = QString::fromLatin1(kRememberedPlayer);
-            } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
-                       PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
+            } else if (passPlayerKey(sub, key) && PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
             } else if ((sub.api == QLatin1String("Token") || sub.api == QLatin1String("CopyPermanent")) &&
@@ -2456,9 +2505,7 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
     QList<ScriptAbility> out = chain;
     for (ScriptAbility &sub : out) {
         for (auto &pair : sub.params) {
-            if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnlessPayer") ||
-                 pair.first == QLatin1String("TokenOwner") || namesIterationPlayer(pair.first)) &&
-                pair.second == QLatin1String(kRememberedController)) {
+            if (passPlayerKey(sub, pair.first) && pair.second == QLatin1String(kRememberedController)) {
                 pair.second = controllerId >= 0
                                   ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(controllerId)
                                   : QString::fromLatin1(kRememberedPlayer);
@@ -2490,12 +2537,7 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
     if (playerId >= 0) {
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {
-                if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
-                     pair.first == QLatin1String("ChoiceOwner") || pair.first == QLatin1String("TokenOwner") ||
-                     pair.first == QLatin1String("DefinedPlayer") || pair.first == QLatin1String("Chooser") ||
-                     pair.first == QLatin1String("UnlessPayer") || pair.first == QLatin1String("Separator") ||
-                     namesIterationPlayer(pair.first)) &&
-                    pair.second == QLatin1String(kRememberedPlayer)) {
+                if (passPlayerKey(sub, pair.first) && pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if ((pair.first == QLatin1String("TokenAttacking") ||
                             pair.first == QLatin1String("MustAttackPlayer")) &&
@@ -2661,6 +2703,18 @@ checkRepeatEach(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
 }
 
 } // namespace
+
+QStringList passPlayerKeys()
+{
+    QStringList keys;
+    for (const PassPlayerKey &row : kPassPlayerKeys) {
+        const QString key = QLatin1String(row.key);
+        if (!keys.contains(key)) {
+            keys << key;
+        }
+    }
+    return keys;
+}
 
 void registerRepeatEachChecks(EffectRegistry &registry)
 {

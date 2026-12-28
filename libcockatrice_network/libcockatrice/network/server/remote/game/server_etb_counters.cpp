@@ -539,6 +539,9 @@ QList<Server_Card *> createTokens(GameEventStorage &ges,
         Server_Card *token =
             owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
                                    true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+        if (!token) {
+            break;
+        }
         made.append(token);
         step.createdTokenIds.append(token->getId());
     }

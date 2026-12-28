@@ -4803,18 +4803,20 @@ static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChoose
     return !spec.branchSvars.isEmpty();
 }
 
-bool EnterBatch::entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card)
+bool EnterBatch::faceEntersUnderChosenControl(const rules::CardFace &face)
 {
-    const rules::CardFace *face = card ? serverrules::printedFaceOf(library, card) : nullptr;
-    if (!face) {
-        return false;
-    }
-    for (const rules::ScriptAbility &line : face->replacements) {
-        if (rules::cachedReplacementSpec(*face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
+    for (const rules::ScriptAbility &line : face.replacements) {
+        if (rules::cachedReplacementSpec(face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
             return true;
         }
     }
     return false;
+}
+
+bool EnterBatch::entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card ? serverrules::printedFaceOf(library, card) : nullptr;
+    return face && faceEntersUnderChosenControl(*face);
 }
 
 bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
@@ -4836,23 +4838,66 @@ bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
     }
     const rules::CardScriptLibrary &library = *libraryPtr;
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
-    if (!face) {
-        return false;
-    }
-    for (const rules::ScriptAbility &line : face->replacements) {
-        if (rules::cachedReplacementSpec(*face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
-            // No mover is never a way past the check: the card's owner is told, and if there is none it just stays.
-            if (Server_AbstractPlayer *actor = mover ? mover : game->getPlayer(card->getOwnerPlayerId())) {
-                emitPreMoveRefusal(game, actor, card,
-                                   {QStringLiteral("it stays where it is: this move can't put it under the chosen "
-                                                   "opponent's control, so resolve it as a spell"),
-                                    QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
-                                   ges);
-            }
-            return true;
+    if (face && faceEntersUnderChosenControl(*face)) {
+        // No mover is never a way past the check: the card's owner is told, and if there is none it just stays.
+        if (Server_AbstractPlayer *actor = mover ? mover : game->getPlayer(card->getOwnerPlayerId())) {
+            emitPreMoveRefusal(game, actor, card,
+                               {QStringLiteral("it stays where it is: this move can't put it under the chosen "
+                                               "opponent's control, so resolve it as a spell"),
+                                QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
+                               ges);
         }
+        return true;
     }
     return false;
+}
+
+bool EnterBatch::refuseUnhonourableTokenEntry(Server_Game *game,
+                                              Server_AbstractPlayer *creator,
+                                              const Server_Card *source,
+                                              const QString &name,
+                                              const QString &tokenScript,
+                                              GameEventStorage &ges)
+{
+    // With automation off the players make tokens by hand and nothing here applies.
+    if (!game || !creator || !game->getAutomateCardEffects() || !game->getRoom() || !game->getRoom()->getServer()) {
+        return false;
+    }
+    const rules::CardScriptLibrary *libraryPtr = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!libraryPtr) {
+        return false;
+    }
+    const rules::CardScriptLibrary &library = *libraryPtr;
+    const rules::CardFace *face = nullptr;
+    if (!tokenScript.isEmpty()) {
+        if (const auto token = library.findToken(tokenScript)) {
+            face = token->faces.isEmpty() ? nullptr : &token->faces[0];
+        }
+    } else if (const auto found = library.find(name)) {
+        if (found.face >= 0 && found.face < found.script->faces.size()) {
+            face = &found.script->faces[found.face];
+        }
+    }
+    if (!face || !faceEntersUnderChosenControl(*face)) {
+        return false;
+    }
+    gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), name, {}, {},
+                           QStringLiteral("enters under an opponent's control: a token can't be put under the "
+                                          "chosen opponent's control"),
+                           QStringLiteral("enter"));
+    Event_GameLogNotice eventNotice;
+    eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    if (source) {
+        eventNotice.set_card_id(source->getId());
+    }
+    eventNotice.set_card_name(name.toStdString());
+    eventNotice.set_zone_name(ZoneNames::TABLE);
+    eventNotice.set_reason(
+        QStringLiteral("create it by hand with the token's types filled in: this token can't enter under the chosen "
+                       "opponent's control")
+            .toStdString());
+    game->enqueueRefusal(eventNotice, creator->getPlayerId(), source, ges);
+    return true;
 }
 
 std::optional<QString> EnterBatch::plannedManaCost(Server_Game *game,

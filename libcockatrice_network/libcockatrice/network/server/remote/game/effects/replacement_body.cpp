@@ -90,6 +90,9 @@ public:
                 Server_Card *token =
                     owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
                                            look.annotation, true, ges, false, look.color, look.pt);
+                if (!token) {
+                    break;
+                }
                 undoStep.createdTokenIds.append(token->getId());
             }
         }

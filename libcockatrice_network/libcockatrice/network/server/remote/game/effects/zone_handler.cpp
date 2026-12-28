@@ -4710,7 +4710,13 @@ private:
                                        int counterAmount = 0,
                                        bool faceDown = false)
     {
-        if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !controller) {
+        Server_CardZone *cardZone = card->getZone();
+        const bool onTable = cardZone && cardZone->getName() == QLatin1String(ZoneNames::TABLE);
+        // A remembered card an earlier link of this resolve plans to put onto the battlefield is still in its old
+        // zone while the chain is planned: its leave is planned by object, and the effect skips it if it is not on
+        // the battlefield when the link runs.
+        const bool plannedEntry = !onTable && ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
+        if ((!onTable && !plannedEntry) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
         }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
@@ -4735,7 +4741,13 @@ private:
             return QStringLiteral("%1 can't be exiled by a triggered ability; resolve it by hand").arg(nameOf(card));
         }
         Server_Player *owner = nullptr;
-        if (const QString reason = findOwner(ctx.game, card, controller, owner); !reason.isEmpty()) {
+        Server_Player *ownerHolder = controller;
+        if (plannedEntry && cardZone) {
+            if (auto *holder = qobject_cast<Server_Player *>(cardZone->getPlayer())) {
+                ownerHolder = holder;
+            }
+        }
+        if (const QString reason = findOwner(ctx.game, card, ownerHolder, owner); !reason.isEmpty()) {
             return reason;
         }
         if (ctx.markLeaving) {
@@ -6047,9 +6059,11 @@ private:
         return false;
     }
 
-    /// The remembered permanents a `Origin$ Battlefield` link moves. In a delayed trigger's offer a card that has left
-    /// the battlefield since it was remembered is skipped, even if it came back: that is a new object (CR 400.7).
-    /// Elsewhere every remembered card has to be on the battlefield already.
+    /// The remembered permanents a `Origin$ Battlefield` link moves. A remembered card that is not on the battlefield
+    /// is skipped, as Forge's ChangeZone only moves cards in its origin zone; in a delayed trigger's offer one that
+    /// has left the battlefield since it was remembered is skipped even if it came back (CR 400.7). A card an earlier
+    /// link of this resolve plans to put onto the battlefield is still in its old zone while the chain is planned and
+    /// is read from the planned battlefield.
     static QString rememberedOnBattlefield(const EffectPlanContext &ctx, QList<EffectTarget> &named)
     {
         QList<Server_Card *> remembered;
@@ -6080,7 +6094,20 @@ private:
                     continue;
                 }
             } else if (!onTable) {
-                return QStringLiteral("a remembered card is not on the battlefield; resolve it by hand");
+                // A card an earlier link of this resolve plans to put onto the battlefield is still in its old zone
+                // while the chain is planned; read the planned zone (as SacrificeAll's Defined$ Remembered does).
+                // Any other remembered card is in another zone and is not moved by an `Origin$ Battlefield` link.
+                Server_Player *enterer =
+                    ctx.remembered ? ctx.remembered->enteringBattlefield.value(card, nullptr) : nullptr;
+                if (!enterer) {
+                    continue;
+                }
+                if (ctx.isLeaving && ctx.isLeaving(card)) {
+                    return QStringLiteral("%1 would leave the battlefield before this effect; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                named.append({nullptr, card, enterer});
+                continue;
             }
             named.append({nullptr, card, holder});
         }

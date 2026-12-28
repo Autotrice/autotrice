@@ -2672,11 +2672,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
-    auto creatureDamageOk = [&](int sourcePid, const Server_Card *source, const QStringList &sourceKeywords,
-                                int targetPid, const Server_Card *target) {
+    auto creatureDamageOk = [&](int sourcePid, const Server_Card *source,
+                                const effectsupport::KeywordDamage &sourceKind, int targetPid,
+                                const Server_Card *target) {
         // t8-542: Infect and Wither damage to a creature lands as -1/-1 counters; a counter replacement the
         // server can't apply is refused before anything changes, as a fight does.
-        if (sourceKeywords.contains(QStringLiteral("Infect")) || sourceKeywords.contains(QStringLiteral("Wither"))) {
+        if (sourceKind.minusCounters) {
             const QString blocked = combatCounterRefusal(
                 library, serverrules::livePlayers(game),
                 effectsupport::CounterPlacement::onCard(target, findLivePlayer(game, targetPid), QStringLiteral("M1M1"),
@@ -2739,9 +2740,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                     continue;
                 }
                 const QStringList sourceKeywords = combatKeywordsOf(library, card);
-                const bool deathtouch = given.deathtouch() || sourceKeywords.contains(QStringLiteral("Deathtouch"));
-                const bool asCounters = sourceKeywords.contains(QStringLiteral("Infect")) ||
-                                        sourceKeywords.contains(QStringLiteral("Wither"));
+                const effectsupport::KeywordDamage sourceKind = effectsupport::keywordDamageOf(sourceKeywords);
+                const bool deathtouch = given.deathtouch() || sourceKind.deathtouch;
+                const bool asCounters = sourceKind.minusCounters;
                 CombatAssignment *a = describeCreatureDamage(pid, card, tpid, target, given.amount(), deathtouch,
                                                              given.lifelink(), asCounters);
                 a->set_trample_over(false);
@@ -2811,14 +2812,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                        blocker.first, blocker.second);
                 continue;
             }
-            if (blockerPower <= 0 || !creatureDamageOk(blocker.first, blockerCard, blockerKeywords, pid, card)) {
+            const effectsupport::KeywordDamage blockerKind = effectsupport::keywordDamageOf(blockerKeywords);
+            if (blockerPower <= 0 || !creatureDamageOk(blocker.first, blockerCard, blockerKind, pid, card)) {
                 continue;
             }
-            describeCreatureDamage(blocker.first, blockerCard, pid, card, blockerPower,
-                                   blockerKeywords.contains(QStringLiteral("Deathtouch")),
-                                   blockerKeywords.contains(QStringLiteral("Lifelink")),
-                                   blockerKeywords.contains(QStringLiteral("Infect")) ||
-                                       blockerKeywords.contains(QStringLiteral("Wither")));
+            describeCreatureDamage(blocker.first, blockerCard, pid, card, blockerPower, blockerKind.deathtouch,
+                                   blockerKind.lifelink, blockerKind.minusCounters);
         }
 
         if (!dealsInStep(keywords, info.step, damageStepBefore, state.getDealtFirstStrike(), {pid, cid})) {
@@ -2832,10 +2831,10 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             continue;
         }
         const bool trample = keywords.contains(QStringLiteral("Trample"));
-        const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
-        const bool lifelink = keywords.contains(QStringLiteral("Lifelink"));
-        const bool asCounters =
-            keywords.contains(QStringLiteral("Infect")) || keywords.contains(QStringLiteral("Wither"));
+        const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(keywords);
+        const bool deathtouch = keywordDamage.deathtouch;
+        const bool lifelink = keywordDamage.lifelink;
+        const bool asCounters = keywordDamage.minusCounters;
 
         // A blocked attacker divides its damage among its blockers (rule 510.1c): by default lethal damage to
         // each in the order they blocked and the rest to the last one, or with trample to the player.
@@ -2872,7 +2871,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             bool damageOk = true;
             for (int i = 0; i < kwTargets.size(); ++i) {
                 if (kwAmounts[i + 1] > 0) {
-                    damageOk &= creatureDamageOk(pid, card, keywords, kwTargets[i].first,
+                    damageOk &= creatureDamageOk(pid, card, keywordDamage, kwTargets[i].first,
                                                  tableCard(game, kwTargets[i].first, kwTargets[i].second));
                 }
             }
@@ -2905,7 +2904,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             } else if (power > 0) {
                 bool ok = true;
                 for (const auto &blocker : blockers) {
-                    ok &= creatureDamageOk(pid, card, keywords, blocker.first, blocker.second);
+                    ok &= creatureDamageOk(pid, card, keywordDamage, blocker.first, blocker.second);
                 }
                 if (!ok) {
                     continue;
@@ -3028,7 +3027,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                    pid, cid);
             continue;
         }
-        const bool infect = keywords.contains(QStringLiteral("Infect"));
+        const bool infect = keywordDamage.poison;
         if (toxic > 0 && victim->getPoisonCounterId() == -1) {
             refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
             continue;
@@ -3094,9 +3093,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             if (power <= 0) {
                 continue;
             }
-            const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
-            const bool asCounters =
-                keywords.contains(QStringLiteral("Infect")) || keywords.contains(QStringLiteral("Wither"));
+            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(keywords);
+            const bool deathtouch = keywordDamage.deathtouch;
+            const bool asCounters = keywordDamage.minusCounters;
             QList<QPair<int, const Server_Card *>> blocked; // (player id, attacker) still on the battlefield
             bool ok = true;
             for (const CombatAttack &attack : state.getAttacks()) {
@@ -3104,7 +3103,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                                                   ? tableCard(game, attack.attackerPlayerId, attack.attackerCardId)
                                                   : nullptr;
                 if (attacker) {
-                    ok &= creatureDamageOk(key.first, blocker, keywords, attack.attackerPlayerId, attacker);
+                    ok &= creatureDamageOk(key.first, blocker, keywordDamage, attack.attackerPlayerId, attacker);
                     blocked.append({attack.attackerPlayerId, attacker});
                 }
             }
@@ -3160,7 +3159,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             for (int i = 0; i < blocked.size(); ++i) {
                 if (amounts.at(i) > 0) {
                     describeCreatureDamage(key.first, blocker, blocked.at(i).first, blocked.at(i).second, amounts.at(i),
-                                           deathtouch, keywords.contains(QStringLiteral("Lifelink")), asCounters);
+                                           deathtouch, keywordDamage.lifelink, asCounters);
                 }
             }
         }
@@ -3212,6 +3211,9 @@ void makeOwedTokens(Server_Game *game,
             const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
             Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, x, look.row,
                                                         look.annotation, true, ges, false, look.color, look.pt);
+            if (!token) {
+                continue;
+            }
             step.createdTokenIds.append(token->getId());
             game->noteEntered(token);
         }
@@ -3624,7 +3626,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         }
         const QStringList keywords = combatKeywordsOf(library, card);
         const bool trample = keywords.contains(QStringLiteral("Trample"));
-        const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
+        const bool deathtouch = effectsupport::keywordDamageOf(keywords).deathtouch;
         QList<Server_Card *> blockerCards;
         bool known = true;
         for (const auto &entry : attack.blockers) {
@@ -3947,14 +3949,14 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 const CombatAssignment &a = plan.assignment(hit.index);
                 const QStringList keywords = combatKeywordsOf(library, hit.source);
+                const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(keywords);
                 bool putsCounters = false;
                 if (redirect.holder) {
                     bool kindKnown = false;
                     const bool loses = !damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
-                    putsCounters = !loses && (keywords.contains(QStringLiteral("Infect")) ||
-                                              keywords.contains(QStringLiteral("Wither")));
+                    putsCounters = !loses && keywordDamage.minusCounters;
                 } else {
-                    const bool infect = a.poison() || keywords.contains(QStringLiteral("Infect"));
+                    const bool infect = a.poison() || keywordDamage.poison;
                     if (infect && redirect.player->getPoisonCounterId() == -1) {
                         return QStringLiteral("%1 has no poison counter").arg(redirect.player->getPlayerName());
                     }
@@ -4607,8 +4609,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 // t8-542: Infect and Wither damage to a creature is dealt as -1/-1 counters (CR 120.3d), put
                 // through the counter replacements as a fight's damage is; deathtouch still makes it lethal.
                 const QStringList sourceKeywords = combatKeywordsOf(library, source);
-                const bool asCounters = sourceKeywords.contains(QStringLiteral("Infect")) ||
-                                        sourceKeywords.contains(QStringLiteral("Wither"));
+                const bool asCounters = effectsupport::keywordDamageOf(sourceKeywords).minusCounters;
                 if (asCounters) {
                     QList<Server_Player *> livePlayers;
                     for (Server_AbstractPlayer *each : game->getPlayers()) {
@@ -4663,7 +4664,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             // creature or planeswalker to a player, read Infect from the source. Hand-sent damage keeps its choice.
             const bool redirectedToPlayer = redirect != redirects.cend() && !toCard;
             const bool poison = (redirectedToPlayer && cmd.assignments_size() == 0)
-                                    ? combatKeywordsOf(library, source).contains(QStringLiteral("Infect"))
+                                    ? effectsupport::keywordDamageOf(combatKeywordsOf(library, source)).poison
                                     : a.poison();
             if (poison) {
                 if (const int landed = givePoison(dealtAmount);
