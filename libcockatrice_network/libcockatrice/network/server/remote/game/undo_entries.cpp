@@ -226,6 +226,8 @@ void closeChainSegment(Server_Game *game,
     }
     std::shared_ptr<gamestate::GameStateSnapshot> old = state.cursor;
     game->pushSnapshotEntry(actorId, label, std::move(delta), false, labelHidden, card.name, card.providerId);
+    // The Snapshot now owns whatever enter work happened since the cursor; don't also prepend it to a later record.
+    game->clearPendingEnterWork();
     if (state.lastBefore && state.lastBefore != old) {
         game->snapshotRegistry().release(state.lastBefore.get());
     }
@@ -314,6 +316,7 @@ void Scope::finish(bool keep)
         closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden,
                           card);
     }
+    game->clearPendingEnterWork();
     releaseChain(game, state);
     before.reset();
     // forgetHistory already cleared what named the gone zones. A record made afterwards names what is still here
@@ -359,6 +362,8 @@ void closeStep(Server_Game *game, const QString &label)
         state.lastBefore = old;
         state.lastId = game->nextUndoEntryId() - 1;
     }
+    // The step entry (or the one it joins) now owns whatever enter work happened since the cursor.
+    game->clearPendingEnterWork();
     game->snapshotRegistry().hold(now.get(), now->referencedCards());
     state.cursor = std::move(now);
     state.stepEntry = false;
@@ -393,6 +398,11 @@ void keepEntry(Server_Game *game, int payerId, int serial)
 bool keepsEntry(Server_Game *game)
 {
     return game->undoState().keepsEntry;
+}
+
+bool scopeActive(Server_Game *game)
+{
+    return game->undoState().scopeDepth > 0;
 }
 
 bool commandMadeResolve(Server_Game *game)

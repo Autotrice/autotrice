@@ -10015,11 +10015,84 @@ gaplog::GapRecorder &Server_Game::gapRecorder() const
     return *rules->gapRecorderPtr;
 }
 
+namespace
+{
+bool enterWorkEmpty(const ResolveRecord &work)
+{
+    return work.steps.isEmpty() && work.endedEffects.empty() && work.droppedObjects.isEmpty() &&
+           work.offeredTokens.isEmpty() && work.resolvedLimitUses.isEmpty() && work.citysBlessingGrantedTo.isEmpty();
+}
+
+void appendEnterWork(ResolveRecord &into, const ResolveRecord &work)
+{
+    into.steps.append(work.steps);
+    into.endedEffects.insert(into.endedEffects.end(), work.endedEffects.begin(), work.endedEffects.end());
+    into.droppedObjects.append(work.droppedObjects);
+    into.offeredTokens.append(work.offeredTokens);
+    into.resolvedLimitUses.append(work.resolvedLimitUses);
+    into.citysBlessingGrantedTo.append(work.citysBlessingGrantedTo);
+}
+
+void prependEnterWork(ResolveRecord &into, const ResolveRecord &work)
+{
+    if (into.steps.isEmpty()) {
+        into.steps = work.steps;
+    } else if (!work.steps.isEmpty()) {
+        QList<ResolveUndoStep> steps = work.steps;
+        steps.append(into.steps);
+        into.steps = std::move(steps);
+    }
+    into.endedEffects.insert(into.endedEffects.begin(), work.endedEffects.begin(), work.endedEffects.end());
+    into.droppedObjects.append(work.droppedObjects);
+    into.offeredTokens.append(work.offeredTokens);
+    into.resolvedLimitUses.append(work.resolvedLimitUses);
+    into.citysBlessingGrantedTo.append(work.citysBlessingGrantedTo);
+}
+} // namespace
+
+void Server_Game::clearPendingEnterWork()
+{
+    pendingEnterWork.reset();
+}
+
+void Server_Game::recordEnterWork(const ResolveRecord &work)
+{
+    if (enterWorkEmpty(work)) {
+        return;
+    }
+    if (enterWorkCollectorPtr) {
+        appendEnterWork(*enterWorkCollectorPtr, work);
+        return;
+    }
+    if (activeResolveRecord) {
+        appendEnterWork(*activeResolveRecord, work);
+        return;
+    }
+    if (undoentries::scopeActive(this)) {
+        if (undoentries::commandMadeResolve(this) && hasResolveHistory()) {
+            joinToLastResolve(work);
+            return;
+        }
+        if (!pendingEnterWork) {
+            pendingEnterWork = std::make_unique<ResolveRecord>(work);
+        } else {
+            appendEnterWork(*pendingEnterWork, work);
+        }
+        return;
+    }
+    pushResolveRecord(work);
+}
+
 void Server_Game::pushResolveRecord(const ResolveRecord &record)
 {
+    ResolveRecord merged = record;
+    if (pendingEnterWork) {
+        prependEnterWork(merged, *pendingEnterWork);
+        pendingEnterWork.reset();
+    }
     ++rules->resolvesRecorded;
     ++rules->resolveDepth;
-    rules->resolveHistory.append(record);
+    rules->resolveHistory.append(std::move(merged));
     rules->resolveHistory.last().id = rules->nextResolveRecordId++;
     rules->resolveHistory.last().activePlayerId = activePlayer;
     rules->resolveHistory.last().turn = turnNumber;
@@ -10359,6 +10432,7 @@ void Server_Game::clearResolveHistory()
         releaseEntry(entry);
     }
     rules->resolveHistory.clear();
+    pendingEnterWork.reset();
     undoentries::clearKeyframes(this); // they name entries that are gone
 }
 
