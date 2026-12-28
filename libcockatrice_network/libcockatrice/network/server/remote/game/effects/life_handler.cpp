@@ -64,8 +64,8 @@ QString planLifeArm(PlanArmContext &arm,
         if (!remembered.produced) {
             const QString why = QStringLiteral("this gains life by what was remembered, which the server "
                                                "doesn't have; resolve it by hand");
-            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         }
         for (const Server_Card *rc : remembered.cards) {
@@ -545,8 +545,8 @@ private:
     static QString planRedistribute(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         };
         if (ctx.targeted || link.has(QStringLiteral("Defined")) || !ctx.ask) {
@@ -687,8 +687,8 @@ private:
     static QString planExchangeVariant(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         };
         const QString mode = link.param(QStringLiteral("Mode")).trimmed();

@@ -95,8 +95,8 @@ public:
         if (!followUp.isEmpty() && (!ctx.svars || !ctx.svars->contains(followUp))) {
             const QString reason =
                 QStringLiteral("the regeneration follow-up (%1) is missing from the card").arg(followUp);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         // RememberObjects$ that feeds the follow-up needs the shield to carry remembered objects; the support check
@@ -104,8 +104,8 @@ public:
         if (link.has(QStringLiteral("RememberObjects"))) {
             const QString reason =
                 QStringLiteral("Regenerate RememberObjects is not resolved by the server yet; do it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         QList<EffectTarget> subjects;

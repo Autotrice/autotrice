@@ -41,10 +41,10 @@ TEST(T8850SacXSelfGateTest, XThatIsNotThePaidCountStaysManual)
                     .contains(QStringLiteral("defined:ChangeZone.SacrificedCards-without-producer")));
 }
 
-TEST(T8850SacXSelfGateTest, AnyNumberWithoutTheSelfPartStaysManual)
+TEST(T8850SacXSelfGateTest, AnyNumberWithoutTheSelfPartIsRecordedToo)
 {
-    EXPECT_TRUE(reasonsOf(QStringLiteral("T Sac<X/Creature.Other/creature>"), QStringLiteral("Count$xPaid"))
-                    .contains(QStringLiteral("defined:ChangeZone.SacrificedCards-without-producer")));
+    EXPECT_FALSE(reasonsOf(QStringLiteral("T Sac<X/Creature.Other/creature>"), QStringLiteral("Count$xPaid"))
+                     .contains(QStringLiteral("defined:ChangeZone.SacrificedCards-without-producer")));
 }
 
 TEST(T8850SacXSelfGateTest, ExtraPickPartStaysManual)

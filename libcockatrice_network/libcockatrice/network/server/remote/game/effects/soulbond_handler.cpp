@@ -83,8 +83,8 @@ public:
         const QString mode = link.param(QStringLiteral("Pair")).trimmed();
         Server_Card *source = ctx.sourcePermanent;
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (!ctx.game || !ctx.library || !ctx.caster ||

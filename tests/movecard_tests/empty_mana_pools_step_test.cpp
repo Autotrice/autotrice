@@ -712,7 +712,10 @@ TEST_F(EmptyManaPoolsStepTest, SeveralLoseManaReplacementsRecordAGapWithoutThePl
     for (const gaplog::GapRecord &gap : gaps) {
         if (gap.code == QLatin1String("manual:lose-mana")) {
             ++found;
-            EXPECT_TRUE(gap.card.isEmpty()) << gap.card.toStdString();
+            // A record always names a card: the conflicting replacement, never the player.
+            EXPECT_TRUE(gap.card == QLatin1String("Test Lose Colorless") ||
+                        gap.card == QLatin1String("Test Lose Black"))
+                << gap.card.toStdString();
         }
     }
     EXPECT_EQ(found, 1);

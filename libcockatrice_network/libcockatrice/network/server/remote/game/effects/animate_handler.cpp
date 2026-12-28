@@ -313,8 +313,7 @@ public:
             // the buff too (aimAtCard keeps it by object identity when the spell becomes a permanent).
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
             if (!holder && zone && zone->getPlayer() &&
-                (zone->getName() == ZoneNames::STACK ||
-                 (keptInExile && zone->getName() == ZoneNames::EXILE))) {
+                (zone->getName() == ZoneNames::STACK || (keptInExile && zone->getName() == ZoneNames::EXILE))) {
                 holder = qobject_cast<Server_Player *>(zone->getPlayer());
             }
             if (!holder) {
@@ -692,8 +691,8 @@ public:
             // Like Pump: kept past the turn's end while the source stays (tapped / under this controller). CR 611.2b:
             // already over when the source isn't holding as the effect resolves, so nothing is animated.
             if (!ctx.sourcePermanent || !ctx.caster) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("source-tied-duration:no-source"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("source-tied-duration:no-source"), QStringLiteral("resolve"));
                 return QStringLiteral("this animation lasts only while its source does; apply it by hand");
             }
             buff.duration = serverrules::Duration::permanent();
@@ -712,8 +711,8 @@ public:
             // activated ability has an index to hide; a trigger has none.
             const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
             if (!ctx.sourcePermanent || !ctx.spell || index < 0) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("remove-this-ability:no-index"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("remove-this-ability:no-index"), QStringLiteral("resolve"));
                 return QStringLiteral("the ability that made this animation can't be named; apply it by hand");
             }
             buff.removedAbilityIndex = index;

@@ -825,9 +825,9 @@ static void noteUnknownCastRider(Server_Game *game,
         return;
     }
     const QString lower = keyword.toLower();
-    gaplog::recordGap(game, QStringLiteral("trigger:%1-unknown").arg(lower), spell->getName(), {}, {},
-                      QStringLiteral("the server didn't see whether the %1 cost was paid").arg(lower),
-                      QStringLiteral("trigger"));
+    gaplog::noteResolveGap(game, QStringLiteral("trigger:%1-unknown").arg(lower), spell->getName(), {}, {},
+                           QStringLiteral("the server didn't see whether the %1 cost was paid").arg(lower),
+                           QStringLiteral("trigger"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_name(spell->getName().toStdString());

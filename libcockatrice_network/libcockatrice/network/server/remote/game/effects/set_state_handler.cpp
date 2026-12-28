@@ -1358,8 +1358,8 @@ private:
                                  : ctx.spell         ? nameOf(ctx.spell)
                                                      : spec.meldName;
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), cardName, {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), cardName, {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         };
         if (!spec.isSupported()) {

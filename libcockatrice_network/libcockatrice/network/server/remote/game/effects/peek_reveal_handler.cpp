@@ -130,8 +130,8 @@ public:
         if (players.isEmpty()) {
             const QString reason =
                 QStringLiteral("PeekAndReveal names no player the server can find; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         const bool peek = !link.flag(QStringLiteral("NoPeek"));

@@ -91,8 +91,9 @@ bool expand(const rules::ScriptAbility &link,
     const auto refuse = [&](const QString &why) {
         halted = true;
         refusal = why;
-        gaplog::recordGap(choosers.isEmpty() ? nullptr : choosers.first()->getGame(), QStringLiteral("refused:resolve"),
-                          face.name, {}, link.api, why, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(choosers.isEmpty() ? nullptr : choosers.first()->getGame(),
+                               QStringLiteral("refused:resolve"), face.name, {}, link.api, why,
+                               QStringLiteral("resolve"));
         return true;
     };
     if (choosers.isEmpty() || !spec.reasons.isEmpty()) {

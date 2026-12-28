@@ -475,6 +475,19 @@ struct CardRulesState
         bool known = false;
     };
     QList<DepartedMemory> departedMemory;
+    /// CR 608.2h: the last known power, toughness and counters a permanent had when it last left the battlefield,
+    /// one record per leaving (the zoneChanges the leaving event ran at), newest last. Z: appended by the reset,
+    /// never cleared by it; R: no; U: yes (whole struct).
+    struct DepartedStats
+    {
+        int zoneChanges = -1;
+        bool powerKnown = false;
+        int power = 0;
+        int toughness = 0;
+        bool countersKnown = false;
+        QMap<QString, int> counters;
+    };
+    QList<DepartedStats> departedStats;
     /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
     /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
     /// Z: any reset; R: no; U: yes.
@@ -2418,6 +2431,9 @@ public:
         bool known = false; ///< false: the memory was unknown when it left (an automated write was missed)
     };
     std::optional<DepartedView> departedMemoryAt(int zoneChangesThen) const;
+    /// CR 608.2h: the last known power, toughness and counters this permanent had when it left the battlefield at
+    /// @p zoneChangesThen (the count its leaving event recorded), or null when nothing was recorded for that leaving.
+    [[nodiscard]] const CardRulesState::DepartedStats *departedStatsAt(int zoneChangesThen) const;
     /// F3-4: true once a chain that remembers was refused since this permanent entered.
     bool isRememberedMissed() const
     {

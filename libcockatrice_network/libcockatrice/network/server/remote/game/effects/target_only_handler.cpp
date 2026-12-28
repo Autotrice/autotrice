@@ -105,8 +105,8 @@ public:
                 reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, named);
             }
             if (!reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, reason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, reason, QStringLiteral("resolve"));
                 return reason;
             }
         }
@@ -158,8 +158,8 @@ public:
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
                 const QString reason =
                     QStringLiteral("this grants statics from a card the server can't name; apply it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, reason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, reason, QStringLiteral("resolve"));
                 return reason;
             }
             QStringList names;

@@ -191,8 +191,8 @@ public:
             }
         };
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:DelayedTrigger.RememberObjects"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:DelayedTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
         for (const rules::DelayedTriggerSpec::RememberPart &part : spec.rememberParts) {
@@ -351,8 +351,8 @@ public:
                 const QString reason =
                     QStringLiteral("this delayed trigger's condition reads cards remembered by another effect, which "
                                    "the server doesn't keep; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             judged = ctx.remembered->cards;
@@ -406,8 +406,8 @@ public:
             if (!anyMatch && anyUnknown) {
                 const QString reason =
                     QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             if (!anyMatch) {
@@ -440,8 +440,8 @@ public:
             if (!defined) {
                 const QString reason = QStringLiteral(
                     "this delayed trigger waits for a targeted player, and there is none; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             rememberedPlayerIds.append(defined->getPlayerId());
@@ -455,8 +455,8 @@ public:
             const QString reason =
                 QStringLiteral("this delayed trigger waits for a remembered player, and the link carried none; do it "
                                "by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
 

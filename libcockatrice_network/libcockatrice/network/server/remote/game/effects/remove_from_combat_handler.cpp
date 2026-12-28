@@ -253,8 +253,8 @@ public:
         PlannedEffect *made = ctx.remembered ? ctx.remembered->pendingConjure : nullptr;
         if (!made || !ctx.caster || !ctx.game) {
             const QString reason = QStringLiteral("the card to put into combat is not known here; do it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("defined:ChangeCombatants.Remembered"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("defined:ChangeCombatants.Remembered"), QStringLiteral("resolve"));
             return reason;
         }
         ctx.remembered->pendingConjure = nullptr;

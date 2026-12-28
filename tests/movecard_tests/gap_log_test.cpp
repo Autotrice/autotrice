@@ -346,6 +346,22 @@ TEST_F(GapLogTest, AutomationOffRecordsNothing)
     EXPECT_TRUE(game->gapRecorder().empty());
 }
 
+TEST_F(GapLogTest, RecordWithoutACardIsNotWrittenAndTheScopeNamesIt)
+{
+    startGame(true);
+    gaplog::recordGap(game, QStringLiteral("valid:unknown"), QString());
+    EXPECT_TRUE(game->gapRecorder().empty()) << "a record without a card cannot be acted on";
+    {
+        gaplog::GapScope scope(game, QStringLiteral("Some Card"), QStringLiteral("A:0"));
+        gaplog::recordGap(game, QStringLiteral("valid:unknown"), QString(), {}, {}, QStringLiteral("Card.NoSuchWord"));
+    }
+    const gaplog::GapReport report = game->gapRecorder().snapshot();
+    ASSERT_EQ(report.gaps.size(), 1);
+    EXPECT_EQ(report.gaps[0].card, QStringLiteral("Some Card"));
+    EXPECT_EQ(report.gaps[0].ability, QStringLiteral("A:0"));
+    EXPECT_EQ(report.gaps[0].detail, QStringLiteral("Card.NoSuchWord"));
+}
+
 TEST(GapRecorderTest, DedupesByCodeCardAndAbilityWithACount)
 {
     gaplog::GapRecorder recorder;
