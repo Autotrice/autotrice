@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_CHOOSE_SPEC_H
 
 #include "card_script.h"
+#include "player_spec.h"
 
 #include <QHash>
 #include <QStringList>
@@ -328,7 +329,7 @@ struct EtbChooseSpec
     /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
     {
-        return !branchSvars.isEmpty() && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Opponent");
+        return !branchSvars.isEmpty() && PlayerSpec::parse(link.param(QStringLiteral("Defined"))).isOpponentsOnly();
     }
     /// `DB$ ChoosePlayer | Defined$ You | Choices$ Player[.Opponent]`: the controller picks a player and the permanent
     /// keeps it (Cursed Rack); @ref link is that ability, @ref opponentsOnly narrows the offer to the opponents.

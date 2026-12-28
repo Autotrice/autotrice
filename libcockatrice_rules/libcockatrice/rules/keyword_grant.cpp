@@ -10,6 +10,7 @@
 #include "count_expr.h"
 #include "lose_abilities.h"
 #include "mana_ability.h"
+#include "player_spec.h"
 #include "protection_spec.h"
 #include "script_support.h"
 
@@ -325,7 +326,7 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
         // PROTECTION-FORMS: `Player.Opponent` is read from who controls the source. A chosen name, number or parity
         // (and a remembered object) is not known where the protected permanent is judged: the answer would always be
         // Unknown, so nothing would be blocked or prevented. A chosen player is isChosenPlayerProtection's.
-        if ((quality.contains(QLatin1String("Player")) && quality != QLatin1String("Player.Opponent")) ||
+        if ((quality.contains(QLatin1String("Player")) && !PlayerSpec::parse(quality).isOpponentsOnly()) ||
             quality.contains(QLatin1String("Emblem")) || quality.contains(QLatin1String("Chosen")) ||
             quality.contains(QLatin1String("Remembered"))) {
             return false;

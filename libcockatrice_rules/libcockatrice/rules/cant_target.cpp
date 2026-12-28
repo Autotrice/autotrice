@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cant_target.h"
 
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -13,14 +14,19 @@ namespace
 {
 ValidSelector::PlayerWord playerWord(const QString &text)
 {
-    const QString t = text.trimmed();
-    if (t == QLatin1String("Player.Opponent")) {
-        return ValidSelector::PlayerWord::Opponent;
-    }
-    if (t == QLatin1String("Player.You")) {
+    // review-G1 (#4426): the player-word reader shares PlayerSpec, so every every-opponent spelling (including
+    // Player.Other) reads alike and a property on the base stays None.
+    const PlayerSpec spec = PlayerSpec::parse(text);
+    if (spec.kind == PlayerSpec::Kind::You) {
         return ValidSelector::PlayerWord::You;
     }
-    return ValidSelector::parsePlayerWord(t);
+    if (spec.kind == PlayerSpec::Kind::Each) {
+        return ValidSelector::PlayerWord::Player;
+    }
+    if (spec.isOpponentsOnly()) {
+        return ValidSelector::PlayerWord::Opponent;
+    }
+    return ValidSelector::PlayerWord::None;
 }
 } // namespace
 
@@ -314,7 +320,7 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
-            if (quality == QLatin1String("Player.Opponent")) {
+            if (PlayerSpec::parse(quality).isOpponentsOnly()) {
                 // The protected player's opponent controls the source: facts are relative to that player.
                 quality = QStringLiteral("Card.OppCtrl");
             } else if (quality == QLatin1String("Player.You")) {

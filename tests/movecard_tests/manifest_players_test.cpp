@@ -88,6 +88,8 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"oppmanifest", "Name:Test Opp Manifest\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | DefinedPlayer$ Opponent\n"},
+    {"othermanifest",
+     "Name:Test Other Manifest\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | DefinedPlayer$ Player.Other\n"},
     {"allmanifest", "Name:Test All Manifest\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | DefinedPlayer$ Player\n"},
     {"oppcounter", "Name:Test Opp Counter\nManaCost:2 U\nTypes:Sorcery\n"
                    "A:SP$ Manifest | DefinedPlayer$ Opponent | RememberManifested$ True | SubAbility$ DBPut\n"
@@ -101,6 +103,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Opp Manifest", "main");
+    deck.addCard("Test Other Manifest", "main");
     deck.addCard("Test All Manifest", "main");
     deck.addCard("Test Opp Counter", "main");
     return deck.writeToString_Native().toStdString();
@@ -254,6 +257,27 @@ TEST_F(ManifestPlayersTest, OpponentManifestsForEachOpponentAndUndoes)
     EXPECT_EQ(deckSize(players[1]), d1 - 1);
     EXPECT_EQ(deckSize(players[2]), d2 - 1);
 
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[1]).isEmpty());
+    EXPECT_TRUE(faceDownOf(players[2]).isEmpty());
+    EXPECT_EQ(deckSize(players[1]), d1);
+    EXPECT_EQ(deckSize(players[2]), d2);
+}
+
+TEST_F(ManifestPlayersTest, PlayerOtherManifestsForEachOpponentAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Other Manifest", ZoneNames::STACK);
+    const int d1 = deckSize(players[1]);
+    const int d2 = deckSize(players[2]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(faceDownOf(players[1]).size(), 1);
+    EXPECT_EQ(faceDownOf(players[2]).size(), 1);
+    EXPECT_EQ(deckSize(players[1]), d1 - 1);
+    EXPECT_EQ(deckSize(players[2]), d2 - 1);
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[1]).isEmpty());
