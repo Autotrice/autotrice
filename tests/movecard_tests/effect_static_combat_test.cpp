@@ -114,6 +114,9 @@ const char *kScripts[][2] = {
               "Targeted | StaticAbilities$ Lure,Stand | Duration$ UntilEndOfCombat\n"
               "SVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered\n"
               "SVar:Stand:Mode$ CanAttackDefender | ValidCard$ Creature.IsRemembered\n"},
+    {"mark", "Name:Test Mark\nManaCost:G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | TargetMin$ 0 | "
+             "TargetMax$ 1 | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ DodgeTarget\n"
+             "SVar:DodgeTarget:Mode$ CantBlockBy | ValidAttacker$ Card.IsRemembered\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"fogger", "Name:Test Fogger\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
@@ -147,7 +150,8 @@ std::string makeDeck()
          {"Test Taunt",  "Test Brace", "Test Rally",    "Test Sled",     "Test Wall",    "Test Wall",
           "Test Bear",   "Test Bear",  "Test Bear",     "Test Bear",     "Test Bear",    "Test Bear",
           "Test Fogger", "Forest",     "Test Cascader", "Test Affinity", "Test Stormer", "Test Tapper",
-          "Test Gizmo",  "Test Gizmo", "Test Cantrip",  "Test Cantrip",  "Test Cantrip"}) {
+          "Test Gizmo",  "Test Gizmo", "Test Cantrip",  "Test Cantrip",  "Test Cantrip", "Test Mark",
+          "Test Mark"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -413,6 +417,30 @@ TEST_F(EffectStaticCombatTest, EffectSourceIsTheCardThatMadeTheEffect)
     EXPECT_FALSE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
     attack.attackerCardId = bear->getId();
     EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
+}
+
+TEST_F(EffectStaticCombatTest, RememberedAttackerCantBeBlockedByAnEffectHostedStatic)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Mark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    CombatAttack attack;
+    attack.attackerPlayerId = 0;
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = 1;
+    attack.blockers.append({1, blocker->getId()});
+    const QList<CombatIssue> blocked = combatRestrictionIssues(game, server.library, {attack}, true);
+    ASSERT_FALSE(blocked.isEmpty());
+    EXPECT_TRUE(blocked.first().reason.contains(QStringLiteral("can't block Test Bear")));
+    attack.attackerCardId = other->getId();
+    EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty())
+        << "a creature the effect does not remember can still be blocked";
 }
 
 TEST_F(EffectStaticCombatTest, ConditionAndUnlessClauseAreReadForAnEffectHostedRestriction)

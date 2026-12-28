@@ -115,6 +115,10 @@ struct CostModifier
     bool scaleAddMana = false;
     /// Raise: the non-mana parts of `Cost$` (`PayLife<3>`) added as written.
     QList<CostPart> extraParts;
+    /// The X in `colors`, `addMana` or `extraParts` is the payer's announced X (`SVar:X` is absent or
+    /// `Count$xPaid`, as on Foggy Swamp Visions). False when the card works X out itself (Liesa's
+    /// `PayLife<X>` with `Count$CommanderCastFromCommandZone`): that X is not announced and stays for the player.
+    bool xPartsAreAnnounced = true;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
     /// SetCost RaiseTo$ True | Amount$ N: every spell costs at least N, applied after all other cost changes.
