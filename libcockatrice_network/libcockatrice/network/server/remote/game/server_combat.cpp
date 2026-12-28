@@ -351,6 +351,7 @@ void CombatState::setAttack(const CombatAttack &attack)
         if (existing.attackerPlayerId == attack.attackerPlayerId && existing.attackerCardId == attack.attackerCardId) {
             existing.defenderPlayerId = attack.defenderPlayerId;
             existing.defenderCardId = attack.defenderCardId;
+            existing.declineBanding = attack.declineBanding;
             return;
         }
     }
@@ -393,6 +394,26 @@ const CombatAttack *CombatState::findBlockedAttack(int blockerPlayerId, int bloc
 int CombatState::blockedAttackCount(int blockerPlayerId, int blockerCardId) const
 {
     int count = 0;
+    QSet<int> bands;
+    for (const CombatAttack &attack : attacks) {
+        if (!attack.blockers.contains({blockerPlayerId, blockerCardId})) {
+            continue;
+        }
+        if (attack.bandId != 0) {
+            if (!bands.contains(attack.bandId)) {
+                bands.insert(attack.bandId);
+                ++count;
+            }
+        } else {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int CombatState::blockedCreatureCount(int blockerPlayerId, int blockerCardId) const
+{
+    int count = 0;
     for (const CombatAttack &attack : attacks) {
         count += attack.blockers.contains({blockerPlayerId, blockerCardId}) ? 1 : 0;
     }
@@ -404,6 +425,7 @@ bool CombatState::removeBlock(int attackerPlayerId, int attackerCardId, int bloc
     for (CombatAttack &attack : attacks) {
         if (attack.attackerPlayerId == attackerPlayerId && attack.attackerCardId == attackerCardId &&
             attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
+            attack.declaredBlockers.removeAll({blockerPlayerId, blockerCardId});
             attack.blocked = !attack.blockers.isEmpty();
             forgetEffectOffers({attackerPlayerId, attackerCardId}, {blockerPlayerId, blockerCardId}, !attack.blocked);
             // BANDING (CR 702.22h): the blocker blocks the whole band, so taking the block back leaves every member.
@@ -411,6 +433,7 @@ bool CombatState::removeBlock(int attackerPlayerId, int attackerCardId, int bloc
                 const int band = attack.bandId;
                 for (CombatAttack &mate : attacks) {
                     if (mate.bandId == band && mate.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
+                        mate.declaredBlockers.removeAll({blockerPlayerId, blockerCardId});
                         mate.blocked = !mate.blockers.isEmpty();
                         forgetEffectOffers({mate.attackerPlayerId, mate.attackerCardId},
                                            {blockerPlayerId, blockerCardId}, !mate.blocked);
@@ -427,28 +450,36 @@ bool CombatState::setBlocker(int attackerPlayerId,
                              int attackerCardId,
                              int blockerPlayerId,
                              int blockerCardId,
-                             bool keepOthers)
+                             bool keepOthers,
+                             QList<BlockChange> *changes)
 {
-    if (!findAttack(attackerPlayerId, attackerCardId)) {
+    const CombatAttack *target = findAttack(attackerPlayerId, attackerCardId);
+    if (!target) {
         return false;
     }
     if (!keepOthers) {
         removeBlocker(blockerPlayerId, blockerCardId);
     }
+    const QPair<int, int> blocker{blockerPlayerId, blockerCardId};
+    const int bandId = target->bandId;
     for (CombatAttack &attack : attacks) {
-        if (attack.attackerPlayerId == attackerPlayerId && attack.attackerCardId == attackerCardId &&
-            !attack.blockers.contains({blockerPlayerId, blockerCardId})) {
-            attack.blockers.append({blockerPlayerId, blockerCardId});
-            attack.blocked = true;
-            // BANDING (CR 702.22h): a creature blocking a band member blocks every creature in the band.
-            if (attack.bandId != 0) {
-                for (CombatAttack &mate : attacks) {
-                    if (mate.bandId == attack.bandId && !mate.blockers.contains({blockerPlayerId, blockerCardId})) {
-                        mate.blockers.append({blockerPlayerId, blockerCardId});
-                        mate.blocked = true;
-                    }
-                }
-            }
+        const bool named = attack.attackerPlayerId == attackerPlayerId && attack.attackerCardId == attackerCardId;
+        // BANDING (CR 702.22h): a creature blocking a band member blocks every creature in the band.
+        if (!named && (bandId == 0 || attack.bandId != bandId)) {
+            continue;
+        }
+        if (attack.blockers.contains(blocker)) {
+            continue;
+        }
+        const bool becomesBlocked = !attack.blocked;
+        attack.blockers.append(blocker);
+        if (named) {
+            attack.declaredBlockers.append(blocker);
+        }
+        attack.blocked = true;
+        if (changes) {
+            changes->append(
+                {attack.attackerPlayerId, attack.attackerCardId, blockerPlayerId, blockerCardId, becomesBlocked});
         }
     }
     return true;
@@ -460,6 +491,7 @@ bool CombatState::removeBlocker(int blockerPlayerId, int blockerCardId)
     for (CombatAttack &attack : attacks) {
         if (attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
             changed = true;
+            attack.declaredBlockers.removeAll({blockerPlayerId, blockerCardId});
             // A block taken back by its declaration leaves the attacker unblocked; one that left combat doesn't.
             attack.blocked = !attack.blockers.isEmpty();
             forgetEffectOffers({attack.attackerPlayerId, attack.attackerCardId}, {blockerPlayerId, blockerCardId},
@@ -493,6 +525,9 @@ bool CombatState::removeCard(int playerId, int cardId)
         if (attack.blockers.removeAll({playerId, cardId}) > 0) {
             changed = true;
         }
+        if (attack.declaredBlockers.removeAll({playerId, cardId}) > 0) {
+            changed = true;
+        }
     }
     if (tappedByDeclare_.remove({playerId, cardId})) {
         changed = true;
@@ -520,6 +555,12 @@ bool CombatState::removePlayer(int playerId)
         for (int j = attack.blockers.size() - 1; j >= 0; --j) {
             if (attack.blockers[j].first == playerId) {
                 attack.blockers.removeAt(j);
+                changed = true;
+            }
+        }
+        for (int j = attack.declaredBlockers.size() - 1; j >= 0; --j) {
+            if (attack.declaredBlockers[j].first == playerId) {
+                attack.declaredBlockers.removeAt(j);
                 changed = true;
             }
         }
@@ -677,6 +718,49 @@ bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library,
 void setAttr(GameEventStorage &ges, Server_Player *player, int cardId, CardAttribute attribute, const char *value)
 {
     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, cardId, attribute, value);
+}
+
+/// Restores the bands @p before had: attacks whose old band still has at least two members in @p merged, after
+/// @p mapKey maps their old keys to their current keys, get one fresh band id again. An undo that brings back one
+/// member of a band therefore puts the whole band back together instead of restoring half of it.
+void restoreBands(QList<CombatAttack> &merged,
+                  const CombatState &before,
+                  const std::function<QPair<int, int>(QPair<int, int>)> &mapKey)
+{
+    int maxBand = 0;
+    for (const CombatAttack &attack : merged) {
+        maxBand = qMax(maxBand, attack.bandId);
+    }
+    QMap<int, QList<int>> oldBands;
+    for (const CombatAttack &old : before.getAttacks()) {
+        if (old.bandId == 0) {
+            continue;
+        }
+        const QPair<int, int> key = mapKey({old.attackerPlayerId, old.attackerCardId});
+        for (int i = 0; i < merged.size(); ++i) {
+            if (merged[i].attackerPlayerId == key.first && merged[i].attackerCardId == key.second) {
+                QList<int> &indices = oldBands[old.bandId];
+                if (!indices.contains(i)) {
+                    indices.append(i);
+                }
+                break;
+            }
+        }
+    }
+    for (auto it = oldBands.cbegin(); it != oldBands.cend(); ++it) {
+        if (it.value().size() >= 2) {
+            const int id = ++maxBand;
+            for (const int index : it.value()) {
+                merged[index].bandId = id;
+            }
+        } else {
+            for (const int index : it.value()) {
+                if (merged[index].bandId == it.key()) {
+                    merged[index].bandId = 0;
+                }
+            }
+        }
+    }
 }
 
 } // namespace
@@ -875,6 +959,7 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
             changed = true;
             const bool sole = attack.blockers.size() == 1;
             attack.blockers.removeAll(key);
+            attack.declaredBlockers.removeAll(key);
             if (sole && unblockSoleBlocked) {
                 attack.blocked = false;
             }
@@ -894,6 +979,7 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
         return false;
     }
     state.setAttacks(after);
+    state.dropLoneBands();
     state.setIssues(issues);
     clearDroppedAttackers(game, ges, before, -1, -1);
     // A static that reads "attacking" no longer applies to the dropped attacker.
@@ -941,10 +1027,11 @@ void discard(Server_Game *game)
 static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &library);
 
 /// BANDING (CR 702.22): forms the bands among the declared attackers. Attackers of one player on one defender that
-/// have Banding band together; a creature with `Bands with other:<Quality>` bands with the first other attacker of that
-/// quality (joining its band when it has one). Creatures put onto the battlefield attacking never join a band
-/// (CR 508.4). Which non-banding creature joins a band is not a choice the declaration carries, so only the quality
-/// a "bands with other" names brings one in.
+/// have Banding band together unless their controller declined to band them; a creature with
+/// `Bands with other:<Quality>` that has that quality itself bands with the first other attacker of that quality,
+/// without merging with a Banding band. Creatures put onto the battlefield attacking never join a band (CR 508.4).
+/// Which non-banding creature joins a band is not a choice the declaration carries, so only the quality a "bands
+/// with other" names brings one in.
 static void formBands(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     // Only reads until setBands, the last statement.
@@ -956,8 +1043,9 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
     QList<bool> eligible;
     for (const CombatAttack &attack : attacks) {
         const Server_Card *card = tableCard(game, attack.attackerPlayerId, attack.attackerCardId);
-        keywords.append(card && !attack.enteredAttacking ? combatKeywordsOf(library, card) : QStringList());
-        eligible.append(card && !attack.enteredAttacking);
+        const bool canBand = card && !attack.enteredAttacking && !attack.declineBanding;
+        keywords.append(canBand ? combatKeywordsOf(library, card) : QStringList());
+        eligible.append(canBand);
     }
     const auto sameGroup = [&](int a, int b) {
         return attacks[a].attackerPlayerId == attacks[b].attackerPlayerId &&
@@ -984,10 +1072,11 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
             ++nextBand;
         }
     }
-    // `Bands with other:<Selector>:<text>`: the creature bands with every other attacker the selector matches (a Forge
-    // selector such as `Creature.Legendary`, or a bare type such as `Knight`).
+    // `Bands with other:<Selector>:<text>`: the creature must have the quality itself, and bands with the other
+    // attackers of that quality (a Forge selector such as `Creature.Legendary`, or a bare type such as `Knight`).
+    // A band formed this way never merges with a Banding band: already-banded attackers stay out of it.
     for (int i = 0; i < n; ++i) {
-        if (!eligible[i]) {
+        if (!eligible[i] || bandOf[i] != 0) {
             continue;
         }
         QString quality;
@@ -1003,9 +1092,13 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
         if (!selector.isSupported()) {
             continue;
         }
+        const Server_Card *self = tableCard(game, attacks[i].attackerPlayerId, attacks[i].attackerCardId);
+        if (!self || selector.matches(serverrules::factsOf(library, self, false)) != rules::Match::Yes) {
+            continue;
+        }
         QList<int> partners;
         for (int j = 0; j < n; ++j) {
-            if (j == i || !eligible[j] || !sameGroup(i, j)) {
+            if (j == i || !eligible[j] || bandOf[j] != 0 || !sameGroup(i, j)) {
                 continue;
             }
             const Server_Card *other = tableCard(game, attacks[j].attackerPlayerId, attacks[j].attackerCardId);
@@ -1016,25 +1109,7 @@ static void formBands(Server_Game *game, const rules::CardScriptLibrary &library
         if (partners.isEmpty()) {
             continue;
         }
-        int target = bandOf[i];
-        for (const int j : partners) {
-            if (target == 0) {
-                target = bandOf[j];
-            }
-        }
-        if (target == 0) {
-            target = nextBand++;
-        }
-        QSet<int> merged{bandOf[i]};
-        for (const int j : partners) {
-            merged.insert(bandOf[j]);
-        }
-        merged.remove(0);
-        for (int k = 0; k < n; ++k) {
-            if (merged.contains(bandOf[k])) {
-                bandOf[k] = target;
-            }
-        }
+        const int target = nextBand++;
         bandOf[i] = target;
         for (const int j : partners) {
             bandOf[j] = target;
@@ -1166,6 +1241,7 @@ QString declareAttacker(Server_Game *game,
     attack.attackerCardId = card->getId();
     attack.defenderPlayerId = defender->getPlayerId();
     attack.defenderCardId = cmd.defender_card_id();
+    attack.declineBanding = cmd.no_band();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
     game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
@@ -1394,7 +1470,28 @@ static QString confirmBlockers(Server_Game *game,
             Server_Player *owner = findLivePlayer(game, attack.attackerPlayerId);
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             const Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-            if (card && attack.blockers.size() == 1 && hasKeyword(library, card, QStringLiteral("Menace"))) {
+            if (!card || attack.blockers.size() != 1 || !hasKeyword(library, card, QStringLiteral("Menace"))) {
+                continue;
+            }
+            // CR 702.22h: the blocker is judged against the member of the band it was declared on. Blocking a
+            // non-menace member with one creature is legal, even though the block is copied to a menace bandmate.
+            const QPair<int, int> blocker = attack.blockers.first();
+            bool blockedLegalMember = false;
+            if (attack.bandId != 0) {
+                for (const CombatAttack &mate : state.getAttacks()) {
+                    if (mate.bandId != attack.bandId || !mate.declaredBlockers.contains(blocker)) {
+                        continue;
+                    }
+                    Server_Player *mateOwner = findLivePlayer(game, mate.attackerPlayerId);
+                    Server_CardZone *mateTable = mateOwner ? mateOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+                    const Server_Card *mateCard = mateTable ? mateTable->getCard(mate.attackerCardId) : nullptr;
+                    if (mateCard && !hasKeyword(library, mateCard, QStringLiteral("Menace"))) {
+                        blockedLegalMember = true;
+                        break;
+                    }
+                }
+            }
+            if (!blockedLegalMember) {
                 return QStringLiteral("%1 has menace and needs at least two blockers").arg(nameOf(card));
             }
         }
@@ -1672,9 +1769,11 @@ void putBack(Server_Game *game,
         const bool inCombat = current != attacks.end();
         bool blockerMoved = false;
         QList<QPair<int, int>> others; // blockers it has now that it did not have then
+        QList<QPair<int, int>> currentDeclared;
         if (current != attacks.end()) {
             attack = *current;
             others = current->blockers;
+            currentDeclared = current->declaredBlockers;
             attacks.erase(current);
         }
         attack.blocked |= old.blocked;
@@ -1706,6 +1805,19 @@ void putBack(Server_Game *game,
             }
         }
         attack.blockers.append(others);
+        QList<QPair<int, int>> declared;
+        for (const auto &oldDeclared : old.declaredBlockers) {
+            const QPair<int, int> blocker = now(oldDeclared);
+            if (attack.blockers.contains(blocker) && !declared.contains(blocker)) {
+                declared.append(blocker);
+            }
+        }
+        for (const auto &each : currentDeclared) {
+            if (attack.blockers.contains(each) && !declared.contains(each)) {
+                declared.append(each);
+            }
+        }
+        attack.declaredBlockers = declared;
         if (!inCombat && blockerMoved && attack.blockers.isEmpty()) {
             attack.blocked = false; // its block was changed, not lost
         }
@@ -1714,7 +1826,9 @@ void putBack(Server_Game *game,
         }
         merged.append(attack);
     }
-    state.setAttacks(merged + attacks);
+    QList<CombatAttack> combined = merged + attacks;
+    restoreBands(combined, before, [&](QPair<int, int> old) { return now(old); });
+    state.setAttacks(combined);
     if (card->getAttacking() && before.findAttack(oldKey.first, oldKey.second) &&
         !state.findAttack(newKey.first, newKey.second)) {
         setAttr(ges, holder, card->getId(), AttrAttacking, "0"); // the player it attacked has left
@@ -2393,7 +2507,8 @@ bool groupHandsOverDamage(const rules::CardScriptLibrary &library, const QList<c
             }
             const rules::ValidSelector selector =
                 rules::keywordQualitySelector(kw.section(QLatin1Char(':'), 1, 1).trimmed());
-            if (!selector.isSupported()) {
+            if (!selector.isSupported() ||
+                selector.matches(serverrules::factsOf(library, group.at(i), false)) != rules::Match::Yes) {
                 continue;
             }
             for (int j = 0; j < group.size(); ++j) {
@@ -2798,7 +2913,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             blockers.append({blocker.first, blockerCard});
-            if (state.blockedAttackCount(blocker.first, blocker.second) > 1) {
+            if (state.blockedCreatureCount(blocker.first, blocker.second) > 1) {
                 continue; // its damage is divided once, after the attackers
             }
             const QStringList blockerKeywords = combatKeywordsOf(library, blockerCard);
@@ -3071,7 +3186,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     QSet<QPair<int, int>> divided;
     for (const CombatAttack &first : state.getAttacks()) {
         for (const auto &key : first.blockers) {
-            if (divided.contains(key) || state.blockedAttackCount(key.first, key.second) < 2) {
+            if (divided.contains(key) || state.blockedCreatureCount(key.first, key.second) < 2) {
                 continue;
             }
             divided.insert(key);
@@ -3746,7 +3861,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
     QSet<QPair<int, int>> seen;
     for (const CombatAttack &first : state.getAttacks()) {
         for (const auto &key : first.blockers) {
-            if (seen.contains(key) || state.blockedAttackCount(key.first, key.second) < 2) {
+            if (seen.contains(key) || state.blockedCreatureCount(key.first, key.second) < 2) {
                 continue;
             }
             seen.insert(key);
@@ -4212,6 +4327,11 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.tableSlots = undoslots::capture(game);
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
+    // All damage of the step is dealt at once (CR 510.2): note loss reasons as life/counters cross and run the loss
+    // point once per player after every assignment has been applied (CR 704.3, 704.5a). The scope ends the batch on
+    // every exit, including a refused damage event.
+    Server_Game::LossBatchScope lossBatch(game, &ges);
 
     // #3563: an effect that ends with a creature this damage kills or moves comes back with it.
     const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
@@ -4673,6 +4793,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    lossBatch.finish();
     const bool someLeft = std::any_of(record.steps.cbegin(), record.steps.cend(), [](const ResolveUndoStep &step) {
         return step.kind == ResolveUndoStep::LeaveBattlefield;
     });
@@ -4809,6 +4930,19 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
             }
         }
         attack.blockers = blockers;
+        QList<QPair<int, int>> declared;
+        for (const auto &oldDeclared : old.declaredBlockers) {
+            const QPair<int, int> blocker = remap(oldDeclared);
+            if (blockers.contains(blocker) && !declared.contains(blocker)) {
+                declared.append(blocker);
+            }
+        }
+        for (const auto &each : current ? current->declaredBlockers : QList<QPair<int, int>>()) {
+            if (blockers.contains(each) && !declared.contains(each)) {
+                declared.append(each);
+            }
+        }
+        attack.declaredBlockers = declared;
         seen.insert(attacker);
         merged.append(attack);
     }
@@ -4817,6 +4951,7 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
             merged.append(attack);
         }
     }
+    restoreBands(merged, before, [&](QPair<int, int> key) { return remap(key); });
     return merged;
 }
 

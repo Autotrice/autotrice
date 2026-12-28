@@ -28,6 +28,8 @@
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
 #include "game/effects/library_ledger.h"
+#include "game/effects/life_replace.h"
+#include "game/effects/replacement_body.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
@@ -40,6 +42,7 @@
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
 #include "game/server_restart.h"
@@ -116,6 +119,7 @@ bool changeController(Server_Game *game,
 #include <QReadWriteLock>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
+#include <QScopeGuard>
 #include <QSharedPointer>
 #include <QStringList>
 #include <QTimer>
@@ -375,6 +379,7 @@ void Server_Game::pingClockTimeout()
             allPlayersInactive = false;
         }
     }
+    flushRewindResync(ges); // a timed-out search question ends its CR 722.2 view with the commandless tick
     ges.sendToGame(this);
 
     const int maxTime = room->getServer()->getMaxGameInactivityTime();
@@ -491,6 +496,9 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
         rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
     }
     rules->pendingResolve = pending;
+    if (pending.spec.searchSearcherId >= 0) {
+        markRewindResync(); // CR 722.2: the controller's view of the searcher's hidden cards changed
+    }
     // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
     if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {
         if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND)) {
@@ -502,7 +510,12 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
     fillPrompt(full.mutable_prompt(), pending, true);
     Event_PromptRequest stripped;
     fillPrompt(stripped.mutable_prompt(), pending, false);
-    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, pending.responderId);
+    // CR 722.2: on a controlled search the full question goes to everyone who may see private events of the searcher
+    // OR the responder (the responder, its turn/test controller included). Keying it to the searcher reaches both
+    // through canSeePrivateEventsFor/controlsSearchOf; everyone else gets the stripped prompt.
+    const int promptPrivateId =
+        pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, promptPrivateId);
     ges.enqueueGameEvent(stripped, pending.casterId, GameEventStorageItem::SendToOthers);
 }
 
@@ -720,6 +733,9 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     }
     const PendingResolve pending = *rules->pendingResolve;
     rules->pendingResolve.reset();
+    if (pending.spec.searchSearcherId >= 0) {
+        markRewindResync(); // CR 722.2: an ended search control no longer shows the searcher's hidden cards
+    }
     const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
@@ -890,7 +906,11 @@ void Server_Game::syncSpliceOffers(GameEventStorage &ges)
         if (covered) {
             Event_PromptRequest request;
             fillPrompt(request.mutable_prompt(), pending, true);
-            ges.enqueuePrivateAside(request, pending.casterId, pending.responderId);
+            // CR 722.2: as openPrompt, the searcher's private audience includes the responder and whoever acts for
+            // the responder on a controlled search.
+            const int promptPrivateId =
+                pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+            ges.enqueuePrivateAside(request, pending.casterId, promptPrivateId);
         }
     } else if (rules->spliceOfferHidden) {
         QMap<int, int> newest; // responder -> index
@@ -1160,10 +1180,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     }
     fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history(), viewerId, viewerSeesEverything);
     if (rules->pendingResolve) {
-        fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
-                   omniscient || (recipient && (recipient->getPlayerId() == rules->pendingResolve->responderId ||
-                                                controlsTestPlayer(recipient, rules->pendingResolve->responderId) ||
-                                                controlsTurnOf(recipient, rules->pendingResolve->responderId))));
+        const PendingResolve &pending = *rules->pendingResolve;
+        const int promptPrivateId =
+            pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+        const bool fullPrompt =
+            recipient && (canSeePrivateEventsFor(recipient, promptPrivateId) ||
+                          (pending.spec.searchSearcherId >= 0 &&
+                           canSeePrivateEventsFor(recipient, pending.responderId)));
+        fillPrompt(event.mutable_pending_prompt(), pending, omniscient || fullPrompt);
     } else {
         // A splice offer is in the state of those who may know of it, and in nobody else's (not even stripped).
         for (auto it = rules->spliceOffers.crbegin(); it != rules->spliceOffers.crend(); ++it) {
@@ -2196,6 +2220,31 @@ bool Server_Game::controlsTurnOf(const Server_AbstractParticipant *viewer, int p
 int Server_Game::turnControlledBy(const Server_AbstractParticipant *viewer) const
 {
     return viewer && controlsTurnOf(viewer, rules->turnControlledId) ? rules->turnControlledId : -1;
+}
+
+bool Server_Game::controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const
+{
+    if (!gameStarted || !viewer || viewer->isSpectator() || viewer->getPlayerId() == playerId ||
+        !rules->pendingResolve || rules->pendingResolve->spec.searchSearcherId != playerId) {
+        return false;
+    }
+    const int responderId = rules->pendingResolve->responderId;
+    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+           controlsTestPlayer(viewer, responderId);
+}
+
+int Server_Game::searchControlledBy(const Server_AbstractParticipant *viewer) const
+{
+    if (!gameStarted || !viewer || viewer->isSpectator() || !rules->pendingResolve ||
+        rules->pendingResolve->spec.searchSearcherId < 0) {
+        return -1;
+    }
+    const PendingResolve &pending = *rules->pendingResolve;
+    const int responderId = pending.responderId;
+    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+                   controlsTestPlayer(viewer, responderId)
+               ? pending.spec.searchSearcherId
+               : -1;
 }
 
 Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_AbstractParticipant *controller,
@@ -7994,6 +8043,596 @@ void Server_Game::clearNotedPlayers(const QString &name)
     rules->notedPlayers.remove(name);
 }
 
+namespace
+{
+
+/// Sends the notice for an effect that may replace a loss but whose condition or body the server can't read or run.
+class LossUnknownNoticeEffect : public PlannedEffect
+{
+public:
+    LossUnknownNoticeEffect(Server_Game *_game, int _playerId, QString _playerName, const Server_Card *_card)
+        : game(_game), playerId(_playerId), playerName(std::move(_playerName)), card(_card)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override;
+
+private:
+    Server_Game *game;
+    int playerId;
+    QString playerName;
+    const Server_Card *card;
+};
+
+QString lossCardName(const Server_Card *card)
+{
+    if (!card) {
+        return QStringLiteral("An effect");
+    }
+    if (card->getFaceDown()) {
+        return QStringLiteral("a face-down card");
+    }
+    return card->getName();
+}
+
+Event_GameLogNotice lossUnknownNotice(Server_Game *game, const QString &playerName, const Server_Card *card)
+{
+    const QString name = lossCardName(card);
+    const QString why = QStringLiteral("%1 may replace the loss of %2; resolve it by hand")
+                            .arg(name, playerName.isEmpty() ? QStringLiteral("a player") : playerName);
+    gaplog::noteResolveGap(game, QStringLiteral("partial:loss-replacement"), name, {}, QStringLiteral("GameLoss"), why,
+                           QStringLiteral("playerWouldLose"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    if (card) {
+        notice.set_card_id(card->getId());
+    }
+    notice.set_card_name(name.toStdString());
+    notice.set_reason(why.toStdString());
+    return notice;
+}
+
+void LossUnknownNoticeEffect::execute(GameEventStorage &ges, QList<ResolveUndoStep> &)
+{
+    ges.enqueueGameEvent(lossUnknownNotice(game, playerName, card), playerId);
+}
+
+/// An unparsed or unsupported GameLoss line that could still shield/replace a loss for @p player: the caller tells
+/// the players which card may replace it instead of sending the plain loss notice.
+bool lossLineMayApply(const rules::ScriptAbility &line,
+                      const Server_Player *holder,
+                      const Server_Player *player,
+                      const QString &reasonText,
+                      bool heldEffect)
+{
+    if (line.api != QLatin1String("GameLoss")) {
+        return false;
+    }
+    if (!line.has(QStringLiteral("ReplaceWith")) &&
+        line.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        return false;
+    }
+    const QString zones = line.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty()) {
+        bool active = false;
+        for (const QString &zone : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString trimmed = zone.trimmed();
+            if ((heldEffect && trimmed == QLatin1String("Command")) ||
+                (!heldEffect && trimmed == QLatin1String("Battlefield"))) {
+                active = true;
+                break;
+            }
+        }
+        if (!active) {
+            return false;
+        }
+    } else if (heldEffect) {
+        return false;
+    }
+    const QString who = line.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who == QLatin1String("You") && holder != player) {
+        return false;
+    }
+    if (who == QLatin1String("Opponent") && holder == player) {
+        return false;
+    }
+    const QString why = line.param(QStringLiteral("ValidLoseReason")).trimmed();
+    return why.isEmpty() || why == reasonText;
+}
+
+/// Whether a reason noted while an event was being applied still means the player would lose at the event's end
+/// (CR 704.5a/c: a lifelink gain can take life back above 0 before state-based actions are checked).
+bool lossReasonStillApplies(const Server_Player *player, Server_Game::GameLossReason reason)
+{
+    if (!player) {
+        return false;
+    }
+    switch (reason) {
+        case Server_Game::GameLossReason::LifeReachedZero:
+            return player->getLifeTotal() <= 0;
+        case Server_Game::GameLossReason::Poisoned: {
+            const Server_Counter *poison = player->getCounters().value(player->getPoisonCounterId(), nullptr);
+            return poison && poison->getCount() >= Server_Player::POISON_LETHAL;
+        }
+        default:
+            return true;
+    }
+}
+
+} // namespace
+
+QString Server_Game::gameLossReasonName(GameLossReason reason)
+{
+    switch (reason) {
+        case GameLossReason::LifeReachedZero:
+            return QStringLiteral("LifeReachedZero");
+        case GameLossReason::Poisoned:
+            return QStringLiteral("Poisoned");
+        case GameLossReason::CommanderDamage:
+            return QStringLiteral("CommanderDamage");
+        case GameLossReason::Milled:
+            return QStringLiteral("Milled");
+        case GameLossReason::SpellEffect:
+            return QStringLiteral("SpellEffect");
+    }
+    return {};
+}
+
+Server_Game::UndoStepsScope::UndoStepsScope(Server_Game *_game, QList<ResolveUndoStep> *_steps)
+    : game(_game), previous(_game ? _game->activeUndoSteps : nullptr)
+{
+    if (game) {
+        game->activeUndoSteps = _steps;
+    }
+}
+
+Server_Game::UndoStepsScope::~UndoStepsScope()
+{
+    if (game) {
+        game->activeUndoSteps = previous;
+    }
+}
+
+Server_Game::LossBatchScope::LossBatchScope(Server_Game *_game, GameEventStorage *_ges) : game(_game), ges(_ges)
+{
+    if (game) {
+        game->beginLossBatch();
+    }
+}
+
+Server_Game::LossBatchScope::~LossBatchScope()
+{
+    finish();
+}
+
+void Server_Game::LossBatchScope::finish()
+{
+    if (!game || !ges) {
+        return;
+    }
+    Server_Game *const ending = game;
+    GameEventStorage *const endingGes = ges;
+    game = nullptr;
+    ges = nullptr;
+    ending->endLossBatch(*endingGes);
+}
+
+Server_Game::GameEndShieldResult
+Server_Game::checkGameEndShield(const Server_Player *player, const QString &reason, bool win)
+{
+    GameEndShieldResult result;
+    if (!player) {
+        return result;
+    }
+    const rules::CardScriptLibrary *library =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return result;
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(this);
+    const auto shieldMatches = [&](const rules::ReplacementSpec::GameEndShield &shield, const rules::CardFace &face,
+                                   const Server_Player *holder, const Server_Card *source) {
+        if (!shield.present || !shield.shields(player->getPlayerId(), holder ? holder->getPlayerId() : -1, reason)) {
+            return false;
+        }
+        if (!shield.condition.conditional) {
+            result.shielded = true;
+            return true;
+        }
+        const rules::Match match =
+            effectsupport::lifeReplacementCondition(shield.condition, face, live, holder, source, *library);
+        if (match == rules::Match::Yes) {
+            result.shielded = true;
+            return true;
+        }
+        if (match == rules::Match::Unknown && !result.unknown) {
+            result.unknown = source;
+        }
+        return false;
+    };
+    const rules::ReplacementSpec::Kind shieldKind =
+        win ? rules::ReplacementSpec::GameWinShieldLine : rules::ReplacementSpec::GameLossShieldLine;
+    for (Server_Player *holder : live) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->replacements) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind == shieldKind) {
+                    if (shieldMatches(win ? spec.gameWin : spec.gameLoss, *face, holder, permanent)) {
+                        return result;
+                    }
+                } else if (!win && spec.kind != rules::ReplacementSpec::GameLossShieldLine &&
+                           lossLineMayApply(line, holder, player, reason, false) && !result.unknown) {
+                    result.unknown = permanent;
+                }
+            }
+        }
+    }
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
+        if (!buff.cantLoseShield || buff.targetCardId < 0 || buff.targetPlayerId < 0 || buff.keptOnZoneChanges >= 0 ||
+            (buff.targetPlayerId == player->getPlayerId()) == win) {
+            continue;
+        }
+        const Server_Card *holder = nullptr;
+        for (const Server_Player *candidate : live) {
+            if (candidate->getPlayerId() != buff.targetPlayerId) {
+                continue;
+            }
+            const Server_CardZone *table = candidate->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card->getId() == buff.targetCardId) {
+                    holder = card;
+                    break;
+                }
+            }
+        }
+        if (!holder || !serverrules::exists(holder) || holder->getFaceDown()) {
+            continue;
+        }
+        const AbilityLoss loss = abilityLossOf(this, *library, holder);
+        if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
+            result.shielded = true;
+            return result;
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(this, *library)) {
+        if (!source.face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, line);
+            if (spec.kind == shieldKind) {
+                if (source.controller &&
+                    shieldMatches(win ? spec.gameWin : spec.gameLoss, *source.face, source.controller, source.card)) {
+                    return result;
+                }
+            } else if (!win && spec.kind != rules::ReplacementSpec::GameLossShieldLine && source.controller &&
+                       lossLineMayApply(line, source.controller, player, reason, true) && !result.unknown) {
+                result.unknown = source.card;
+            }
+        }
+    }
+    return result;
+}
+
+bool Server_Game::gameEndShielded(const Server_Player *player, const QString &reason, bool win)
+{
+    return checkGameEndShield(player, reason, win).shielded;
+}
+
+Server_Game::LossPlan
+Server_Game::planPlayerWouldLose(Server_Player *player, GameLossReason reason, const EffectPlanContext *ctx)
+{
+    return planPlayerWouldLose(player, QList<GameLossReason>{reason}, ctx);
+}
+
+Server_Game::LossPlan Server_Game::planPlayerWouldLose(Server_Player *player,
+                                                       const QList<GameLossReason> &reasons,
+                                                       const EffectPlanContext *ctx)
+{
+    LossPlan plan;
+    if (!player) {
+        return plan;
+    }
+    QList<GameLossReason> uniqueReasons;
+    for (GameLossReason reason : reasons) {
+        if (!uniqueReasons.contains(reason)) {
+            uniqueReasons.append(reason);
+        }
+    }
+    plan.lostReasons = uniqueReasons;
+    const rules::CardScriptLibrary *library =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || !getAutomateCardEffects()) {
+        return plan;
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(this);
+    const Server_Card *unknown = nullptr;
+    QList<GameLossReason> unshielded;
+
+    // 1. Can't-lose shields: battlefield permanents, Animate-granted shields and Effect-held lines.
+    for (GameLossReason reason : uniqueReasons) {
+        const GameEndShieldResult shield = checkGameEndShield(player, gameLossReasonName(reason), false);
+        if (shield.shielded) {
+            continue;
+        }
+        if (shield.unknown && !unknown) {
+            unknown = shield.unknown;
+        }
+        unshielded.append(reason);
+    }
+    if (unshielded.isEmpty()) {
+        if (unknown) {
+            plan.outcome = LossOutcome::Unknown;
+            plan.unknownCard = unknown;
+            plan.unknownNotice = std::make_shared<LossUnknownNoticeEffect>(this, player->getPlayerId(),
+                                                                           player->getPlayerName(), unknown);
+            return plan;
+        }
+        plan.outcome = LossOutcome::Shielded;
+        plan.lostReasons.clear();
+        return plan;
+    }
+
+    // 2. Held "the next time you would lose the game, instead ..." bodies.
+    for (const serverrules::EffectReplacementSource &held : serverrules::effectReplacementSources(this, *library)) {
+        if (!held.face || !held.controller) {
+            continue;
+        }
+        for (qsizetype i = 0; i < held.lines.size(); ++i) {
+            const rules::ScriptAbility &line = held.lines.at(i);
+            if (line.api != QLatin1String("GameLoss")) {
+                continue;
+            }
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*held.face, line);
+            if (spec.kind == rules::ReplacementSpec::GameLossShieldLine) {
+                continue;
+            }
+            const bool heldShape = line.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Command") &&
+                                   line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You") &&
+                                   line.has(QStringLiteral("ReplaceWith")) && !line.has(QStringLiteral("Layer"));
+            if (!heldShape || held.controller != player) {
+                continue;
+            }
+            const bool runnable = spec.runChain.has_value() && (spec.events & rules::ReplacementSpec::GameLossEvent) &&
+                                  held.retiresEffect.value(i) && spec.bodySupported(*held.face);
+            if (!runnable) {
+                if (!unknown) {
+                    unknown = held.card;
+                }
+                continue;
+            }
+            EffectPlanContext ownCtx;
+            const EffectPlanContext *outer = ctx;
+            PromptCursor cursor;
+            if (!outer) {
+                ownCtx =
+                    effectsupport::makePlanContext(this, *library, held.controller, nullptr, nullptr, nullptr, live);
+                ownCtx.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
+                outer = &ownCtx;
+            }
+            effecthandlers::ReplacementBodyRequest request{
+                *outer, const_cast<Server_Card *>(held.card), held.controller, player, *held.face, spec};
+            request.enforceAllowList = false; // bodySupported was checked just above
+            request.retireEffectId = held.effectId;
+            request.effectRetiredByCaller = true;
+            request.heldEffectId = held.effectId;
+            request.hasRemembered = true;
+            request.rememberedPlayers = held.rememberedPlayers;
+            for (const Server_Card *card : held.remembered) {
+                request.rememberedCards.append(const_cast<Server_Card *>(card));
+            }
+            request.seededChosenNumber = held.chosenNumber;
+            QList<std::shared_ptr<PlannedEffect>> body;
+            const QString why = effecthandlers::planReplacementBody(request, body);
+            const bool unanswered = !ctx && (cursor.needed.valid || !cursor.refusal.isEmpty());
+            if (!why.isEmpty() || unanswered) {
+                if (!unknown) {
+                    unknown = held.card;
+                }
+                continue;
+            }
+            plan.outcome = LossOutcome::Replaced;
+            plan.retireEffectId = held.effectId;
+            plan.effects = body;
+            plan.lostReasons.clear();
+            return plan;
+        }
+    }
+
+    if (unknown) {
+        plan.outcome = LossOutcome::Unknown;
+        plan.unknownCard = unknown;
+        plan.unknownNotice =
+            std::make_shared<LossUnknownNoticeEffect>(this, player->getPlayerId(), player->getPlayerName(), unknown);
+        return plan;
+    }
+    plan.lostReasons = unshielded;
+    return plan;
+}
+
+void Server_Game::beginLossBatch()
+{
+    ++lossBatchDepth;
+}
+
+void Server_Game::endLossBatch(GameEventStorage &ges)
+{
+    if (lossBatchDepth <= 0) {
+        return;
+    }
+    --lossBatchDepth;
+    if (lossBatchDepth == 0) {
+        flushPendingLossReasons(ges);
+    }
+}
+
+void Server_Game::flushPendingLossReasons(GameEventStorage &ges)
+{
+    if (pendingLossReasons.isEmpty()) {
+        return;
+    }
+    const QList<QPair<const Server_Player *, GameLossReason>> pending = std::exchange(pendingLossReasons, {});
+    QList<const Server_Player *> order;
+    QHash<const Server_Player *, QList<GameLossReason>> byPlayer;
+    for (const auto &[player, reason] : pending) {
+        if (!byPlayer.contains(player)) {
+            order.append(player);
+        }
+        QList<GameLossReason> &list = byPlayer[player];
+        if (!list.contains(reason)) {
+            list.append(reason);
+        }
+    }
+    for (const Server_Player *constPlayer : order) {
+        auto *player = const_cast<Server_Player *>(constPlayer);
+        if (!getPlayer(player->getPlayerId())) {
+            continue;
+        }
+        QList<GameLossReason> stillLosing;
+        for (GameLossReason reason : byPlayer.value(player)) {
+            if (lossReasonStillApplies(player, reason)) {
+                stillLosing.append(reason);
+            }
+        }
+        if (!stillLosing.isEmpty()) {
+            playerWouldLose(player, stillLosing, ges);
+        }
+    }
+}
+
+Server_Game::LossOutcome
+Server_Game::playerWouldLose(Server_Player *player, GameLossReason reason, GameEventStorage &ges)
+{
+    return playerWouldLose(player, QList<GameLossReason>{reason}, ges);
+}
+
+Server_Game::LossOutcome
+Server_Game::playerWouldLose(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges)
+{
+    if (!player || reasons.isEmpty()) {
+        return LossOutcome::Lost;
+    }
+    QList<GameLossReason> uniqueReasons;
+    for (GameLossReason reason : reasons) {
+        if (!uniqueReasons.contains(reason)) {
+            uniqueReasons.append(reason);
+        }
+    }
+    // A body that replaces a loss may itself make the player draw from an empty library or lose life: remember
+    // those new reasons and run them through the loss point once the body has finished.
+    const auto active = resolvingLossReplacement.find(player);
+    if (active != resolvingLossReplacement.end()) {
+        for (GameLossReason reason : uniqueReasons) {
+            if (!active.value().contains(reason)) {
+                active.value().append(reason);
+            }
+        }
+        return LossOutcome::Lost;
+    }
+    // All combat damage is applied as one event (CR 510.2) and the loss is checked afterwards (CR 704.3/704.5a).
+    if (lossBatchDepth > 0) {
+        for (GameLossReason reason : uniqueReasons) {
+            const QPair<const Server_Player *, GameLossReason> entry{player, reason};
+            if (!pendingLossReasons.contains(entry)) {
+                pendingLossReasons.append(entry);
+            }
+        }
+        return LossOutcome::Lost;
+    }
+    return resolveLossNow(player, uniqueReasons, ges);
+}
+
+Server_Game::LossOutcome
+Server_Game::resolveLossNow(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges)
+{
+    LossPlan plan = planPlayerWouldLose(player, reasons, nullptr);
+    if (plan.outcome == LossOutcome::Shielded) {
+        return LossOutcome::Shielded;
+    }
+    if (plan.outcome == LossOutcome::Unknown) {
+        ges.enqueueGameEvent(lossUnknownNotice(this, player->getPlayerName(), plan.unknownCard), player->getPlayerId());
+        return LossOutcome::Unknown;
+    }
+    if (plan.outcome == LossOutcome::Replaced) {
+        resolvingLossReplacement.insert(player, {});
+        QList<ResolveUndoStep> scratch;
+        QList<ResolveUndoStep> *steps = activeUndoSteps ? activeUndoSteps : &scratch;
+        if (plan.retireEffectId >= 0) {
+            ResolveUndoStep step;
+            if (effectsupport::retireEffectStatic(this, plan.retireEffectId, step)) {
+                steps->append(step);
+            }
+        }
+        for (const auto &effect : plan.effects) {
+            effect->execute(ges, *steps);
+        }
+        for (const auto &effect : plan.effects) {
+            effect->finish();
+        }
+        if (!activeUndoSteps && undoState().scopeDepth == 0 && !scratch.isEmpty()) {
+            ResolveRecord record;
+            record.noSpell = true;
+            record.casterPlayerId = player->getPlayerId();
+            record.spellName = QStringLiteral("Loss replacement");
+            record.steps = scratch;
+            pushResolveRecord(record);
+        }
+        const QList<GameLossReason> nested = resolvingLossReplacement.take(player);
+        if (!nested.isEmpty()) {
+            playerWouldLose(player, nested, ges);
+        }
+        return LossOutcome::Replaced;
+    }
+
+    for (GameLossReason reason : plan.lostReasons) {
+        Event_GameLogNotice notice;
+        switch (reason) {
+            case GameLossReason::LifeReachedZero:
+                notice.set_notice_type(Event_GameLogNotice::LIFE_LETHAL);
+                notice.set_value(player->getLifeTotal());
+                break;
+            case GameLossReason::Poisoned: {
+                notice.set_notice_type(Event_GameLogNotice::POISON_LETHAL);
+                const Server_Counter *poison = player->getCounters().value(player->getPoisonCounterId(), nullptr);
+                notice.set_value(poison ? poison->getCount() : 0);
+                break;
+            }
+            case GameLossReason::CommanderDamage:
+                notice.set_notice_type(Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL);
+                break;
+            case GameLossReason::Milled:
+                notice.set_notice_type(Event_GameLogNotice::EMPTY_LIBRARY_DRAW);
+                break;
+            case GameLossReason::SpellEffect:
+                notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
+                notice.set_reason("loses");
+                break;
+        }
+        ges.enqueueGameEvent(notice, player->getPlayerId());
+    }
+    return LossOutcome::Lost;
+}
+
+Server_Game::LossOutcome
+Server_Game::playerWouldLose(Server_Player *player, const QString &reason, GameEventStorage &ges)
+{
+    static const QHash<QString, GameLossReason> reasons = {
+        {QStringLiteral("LifeReachedZero"), GameLossReason::LifeReachedZero},
+        {QStringLiteral("Poisoned"), GameLossReason::Poisoned},
+        {QStringLiteral("CommanderDamage"), GameLossReason::CommanderDamage},
+        {QStringLiteral("Milled"), GameLossReason::Milled},
+        {QStringLiteral("SpellEffect"), GameLossReason::SpellEffect},
+    };
+    const auto it = reasons.constFind(reason.trimmed());
+    return it == reasons.cend() ? LossOutcome::Lost : playerWouldLose(player, it.value(), ges);
+}
+
 void Server_Game::runEndStepHooks()
 {
     rules->endStepHandled = true;
@@ -8037,11 +8676,9 @@ void Server_Game::runEndStepHooks()
         }
     }
     if (deck->getCards().isEmpty()) {
-        // Rule 704.5b / 724.2: attempting the monarch's end-step draw from an empty library loses the game.
-        // Announced rather than enforced, matching life/poison/commander-damage loss checks.
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::EMPTY_LIBRARY_DRAW);
-        ges.enqueueGameEvent(notice, rules->monarchId);
+        // Rule 704.5b / 724.2: attempting the monarch's end-step draw from an empty library loses the game. Every
+        // loss route goes through the one loss point (see Server_Game::playerWouldLose).
+        playerWouldLose(monarch, GameLossReason::Milled, ges);
         if (loseLife > 0) {
             mutators::changeLife(monarch, ges, -loseLife);
         }
@@ -9496,6 +10133,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
            || participant->isJudge()                                  // judges see everything
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
            || controlsTurnOf(participant, privatePlayerId)            // CR 722
+           || controlsSearchOf(participant, privatePlayerId)          // CR 722.2: controller of a search
            || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }
 

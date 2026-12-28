@@ -78,11 +78,14 @@ inline bool hasHandler(const rules::ScriptAbility &link)
 /// @p remembering: a "sacrifice this" may remember what it sacrificed (`RememberSacrificed$ True`). Only the resolver's
 /// guarded-gate path passes it, and laterLinksAgree then holds every later reader of that memory to the guard (a bound
 /// reflexive trigger, see reflexiveRememberedGate).
+/// @p branchArm: a Branch arm carries its own `ConditionCheckSVar$` gate (moved under hidden keys by BranchPlan); only
+/// that caller may ignore the gate keys here, since an ordinary gated Sacrifice is planned with its gate read once.
 inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false,
                             bool remembering = false,
-                            bool memoryReadable = false)
+                            bool memoryReadable = false,
+                            bool branchArm = false)
 {
     static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
                                        "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
@@ -133,8 +136,9 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
         // gate when the step is reached.
         for (const auto &pair : rules::LinkGate::without(link).params) {
             const QString value = pair.second.trimmed();
-            if (pair.first == QLatin1String("SubAbility") || pair.first.endsWith(QLatin1String("Description")) ||
-                pair.first == QLatin1String("AILogic")) {
+            if (pair.first == QLatin1String("SubAbility") ||
+                (branchArm && pair.first.startsWith(QLatin1String("Condition"))) ||
+                pair.first.endsWith(QLatin1String("Description")) || pair.first == QLatin1String("AILogic")) {
                 continue;
             }
             if ((pair.first == QLatin1String("SacValid") &&
@@ -260,7 +264,7 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
     const bool plainFormOutsideHandler = link.api == QLatin1String("PutCounter") ||
                                          link.api == QLatin1String("RemoveCounter") ||
                                          link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
-    return canGuardBuiltIn(link, svars, false, false, memoryReadable) || canGuardArmForm(link) ||
+    return canGuardBuiltIn(link, svars, false, false, memoryReadable, true) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
             !rules::branchArmAsks(link, svars) && canGuardHandlerArm(link, svars, memoryReadable));
@@ -599,6 +603,7 @@ struct BranchGate
     QString check;               ///< BranchConditionSVar$
     QString compare;             ///< BranchConditionSVarCompare$ as written (the true arm's)
     bool memoryReadable = false; ///< the plan hands the guard the cards an earlier link remembered
+    bool precomputed = false;    ///< no earlier link disturbs the count: read the verdict once at planning
     Reader reader;               ///< set when the first linked step is planned
     std::optional<Verdict> cached;
     bool partialReported = false;

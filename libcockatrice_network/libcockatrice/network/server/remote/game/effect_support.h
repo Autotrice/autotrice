@@ -878,7 +878,8 @@ bool askMoveChoice(MoveVerdict &verdict,
                    const Server_Card *card,
                    int chooserId,
                    bool hidden,
-                   const std::function<bool(const PromptSpec &, QStringList &)> &ask);
+                   const std::function<bool(const PromptSpec &, QStringList &)> &ask,
+                   int searchSearcherId = -1);
 
 /// True when @p card on @p controller's battlefield was granted "if this would leave the battlefield, exile it
 /// instead" (EndOfTurnBuff::exileIfLeaves).

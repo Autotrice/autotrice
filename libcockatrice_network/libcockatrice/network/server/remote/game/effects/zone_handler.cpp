@@ -1140,10 +1140,10 @@ public:
         if (!attack) {
             return; // it left combat since the plan: nothing to block
         }
-        // "Becomes blocked" fires only for an attacker that wasn't blocked yet; a second blocker is still a block.
-        const bool becomesBlocked = !attack->blocked;
         const auto snapshot = std::make_shared<CombatState>(state);
-        if (!state.setBlocker(attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(), true)) {
+        // "Becomes blocked" is reported for every member of a band the blocker is added to.
+        QList<combat::BlockChange> changes;
+        if (!state.setBlocker(attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(), true, &changes)) {
             return;
         }
         combat::sendChanged(game, ges);
@@ -1154,10 +1154,8 @@ public:
         undoSteps.append(undoStep);
         const rules::CardScriptLibrary *library =
             game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-        if (library) {
-            combat::offerBlockTriggers(
-                game, *library, ges,
-                {{attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(), becomesBlocked}});
+        if (library && !changes.isEmpty()) {
+            combat::offerBlockTriggers(game, *library, ges, changes);
         }
     }
 

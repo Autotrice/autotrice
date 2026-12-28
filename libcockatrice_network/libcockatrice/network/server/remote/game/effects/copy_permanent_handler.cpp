@@ -606,14 +606,14 @@ public:
             }
             if (willBlock) {
                 CombatState &state = game->getCombat();
-                const CombatAttack *attack = state.findAttack(blockAttackerPlayerId, blockAttackerCardId);
-                const bool becomesBlocked = attack && !attack->blocked;
+                QList<combat::BlockChange> added;
                 if (state.setBlocker(blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(), token->getId(),
-                                     true)) {
-                    state.notePutBlocking({blockAttackerPlayerId, blockAttackerCardId},
-                                          {caster->getPlayerId(), token->getId()});
-                    blockChanges.append({blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(),
-                                         token->getId(), becomesBlocked});
+                                     true, &added)) {
+                    for (const combat::BlockChange &change : added) {
+                        state.notePutBlocking({change.attackerPlayerId, change.attackerCardId},
+                                              {caster->getPlayerId(), token->getId()});
+                    }
+                    blockChanges.append(added);
                 }
             }
             if (game && endStep != rules::TokenEffect::EndStep::None) {

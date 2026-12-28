@@ -168,16 +168,32 @@ T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ TrigGainLife | TriggerDescripti
 SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 3
 Oracle:
 )SCRIPT"},
+    {"bandedwatcher1", R"SCRIPT(Name:Test Banded Watcher One
+ManaCost:1 W
+Types:Creature Soldier
+PT:2/2
+K:Banding
+T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigGainLife
+SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 1
+)SCRIPT"},
+    {"bandedwatcher2", R"SCRIPT(Name:Test Banded Watcher Two
+ManaCost:1 W
+Types:Creature Soldier
+PT:2/2
+K:Banding
+T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigGainLife
+SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 1
+)SCRIPT"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Ogre", "Test Wall", "Test Mark", "Test Aim Mark", "Test Lurer", "Test Swapper",
-          "Test Assigner", "Test Sentinel", "Test Forcer", "Test Ox", "Test Walker", "Test Creature Alpha",
-          "Test Instant Bravo", "Test Creature Charlie", "Test Creature Delta"}) {
+    for (const char *name : {"Test Bear", "Test Ogre", "Test Wall", "Test Mark", "Test Aim Mark", "Test Lurer",
+                             "Test Swapper", "Test Assigner", "Test Sentinel", "Test Forcer", "Test Ox", "Test Walker",
+                             "Test Creature Alpha", "Test Instant Bravo", "Test Creature Charlie",
+                             "Test Creature Delta", "Test Banded Watcher One", "Test Banded Watcher Two"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -617,6 +633,26 @@ TEST_F(T5ApiCombatSmallTest, BlockOffersBecomesBlockedAndBlocksTriggers)
     ASSERT_EQ(undo(players[1]), Response::RespOk);
     EXPECT_FALSE(attackOf(sentinel)->blocked);
     EXPECT_TRUE(attackOf(sentinel)->blockers.isEmpty());
+}
+
+TEST_F(T5ApiCombatSmallTest, BlockEffectReportsEveryBandMemberAsBlocked)
+{
+    startGame();
+    Server_Card *one = place(players[0], "Test Banded Watcher One", ZoneNames::TABLE);
+    Server_Card *two = place(players[0], "Test Banded Watcher Two", ZoneNames::TABLE);
+    ASSERT_NE(one, nullptr);
+    ASSERT_NE(two, nullptr);
+    attackAndAdvance({one, two});
+    ASSERT_NE(attackOf(one)->bandId, 0);
+    ASSERT_EQ(attackOf(one)->bandId, attackOf(two)->bandId);
+    Server_Card *forcer = place(players[1], "Test Forcer", ZoneNames::TABLE);
+    ASSERT_NE(forcer, nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[1], forcer, {}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(attackOf(one)->blocked);
+    EXPECT_TRUE(attackOf(two)->blocked);
+    EXPECT_EQ(offers(players[0]), 2) << "both band members become blocked";
 }
 
 TEST_F(T5ApiCombatSmallTest, BlockDoesNotBlockAnAttackerAttackingSomeoneElse)

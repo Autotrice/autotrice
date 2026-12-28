@@ -108,6 +108,9 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"banded", "Name:Test Banded\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\n"},
+    {"banded2", "Name:Test Banded Two\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\n"},
+    {"banded_menace", "Name:Test Banded Menace\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\nK:Menace\n"},
     {"squirrel", "Name:Test Squirrel\nManaCost:G\nTypes:Creature Squirrel\nPT:1/1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
@@ -274,13 +277,15 @@ protected:
         return send(players[0], command);
     }
 
-    Response::ResponseCode block(const Server_Card *blocker, const Server_Card *attacker, int defender = 1)
+    Response::ResponseCode
+    block(const Server_Card *blocker, const Server_Card *attacker, int defender = 1, bool remove = false)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_DeclareBlocker::ext);
         cmd->set_card_id(blocker->getId());
         cmd->set_attacker_player_id(players[0]->getPlayerId());
         cmd->set_attacker_card_id(attacker->getId());
+        cmd->set_remove(remove);
         return send(players[defender], command);
     }
 
@@ -513,6 +518,89 @@ TEST_F(UndoRemovedAttackerTest, DestroyedAttackerIsBlockedByTheSameCreaturesAgai
         EXPECT_TRUE(attackOf(giant)->blockers ==
                     (QList<QPair<int, int>>{key(players[1], ogre), key(players[1], bear)}));
     }
+}
+
+TEST_F(UndoRemovedAttackerTest, DestroyedBandMemberComesBackIntoTheWholeBand)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Banded");
+    Server_Card *b = put(players[0], "Test Banded Two");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(a), Response::RespOk);
+    ASSERT_EQ(attack(b), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(ogre, a), Response::RespOk);
+    ASSERT_NE(attackOf(a), nullptr);
+    ASSERT_NE(attackOf(b), nullptr);
+    ASSERT_NE(attackOf(a)->bandId, 0);
+    ASSERT_EQ(attackOf(a)->bandId, attackOf(b)->bandId);
+    const QPair<int, int> blocker = key(players[1], ogre);
+    ASSERT_TRUE(attackOf(a)->blockers.contains(blocker));
+    ASSERT_TRUE(attackOf(b)->blockers.contains(blocker));
+
+    const Server_Card *doom = cast(players[1], "Test Doom", a, players[0]);
+    ASSERT_EQ(resolve(players[1], doom), Response::RespOk);
+    ASSERT_EQ(attackOf(a), nullptr);
+    ASSERT_NE(attackOf(b), nullptr);
+    EXPECT_EQ(attackOf(b)->bandId, 0) << "a survivor left alone in its band is no longer banded";
+
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    ASSERT_NE(attackOf(a), nullptr);
+    EXPECT_NE(attackOf(a)->bandId, 0);
+    EXPECT_EQ(attackOf(a)->bandId, attackOf(b)->bandId) << "the undo restores the whole band, not half of it";
+    EXPECT_TRUE(attackOf(a)->blocked);
+    EXPECT_TRUE(attackOf(b)->blocked);
+    EXPECT_TRUE(attackOf(a)->blockers.contains(blocker));
+    EXPECT_TRUE(attackOf(b)->blockers.contains(blocker));
+    EXPECT_TRUE(attackOf(a)->declaredBlockers.contains(blocker))
+        << "the blocker was still declared against the restored member";
+}
+
+TEST_F(UndoRemovedAttackerTest, MovingABlockBetweenBandMembersIsUndoed)
+{
+    startGame();
+    Server_Card *plain = put(players[0], "Test Banded");
+    Server_Card *menace = put(players[0], "Test Banded Menace");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(plain), Response::RespOk);
+    ASSERT_EQ(attack(menace), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    const QPair<int, int> blocker = key(players[1], ogre);
+
+    ASSERT_EQ(block(ogre, plain), Response::RespOk);
+    ASSERT_EQ(attackOf(plain)->bandId, attackOf(menace)->bandId);
+    ASSERT_NE(attackOf(plain)->bandId, 0);
+    ASSERT_TRUE(attackOf(plain)->blockers.contains(blocker));
+    ASSERT_TRUE(attackOf(menace)->blockers.contains(blocker));
+    ASSERT_TRUE(attackOf(plain)->declaredBlockers.contains(blocker));
+    ASSERT_FALSE(attackOf(menace)->declaredBlockers.contains(blocker));
+
+    ASSERT_EQ(block(ogre, plain, 1, true), Response::RespOk);
+    ASSERT_FALSE(attackOf(plain)->blocked);
+    ASSERT_FALSE(attackOf(menace)->blocked);
+
+    // Moving the block from the plain member to the menace member leaves the blockers and band ids the same; only
+    // the member the blocker was declared on changes.
+    ASSERT_EQ(block(ogre, menace), Response::RespOk);
+    ASSERT_TRUE(attackOf(plain)->blockers.contains(blocker));
+    ASSERT_TRUE(attackOf(menace)->blockers.contains(blocker));
+    ASSERT_EQ(attackOf(plain)->bandId, attackOf(menace)->bandId);
+    ASSERT_FALSE(attackOf(plain)->declaredBlockers.contains(blocker));
+    ASSERT_TRUE(attackOf(menace)->declaredBlockers.contains(blocker));
+
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    ASSERT_NE(attackOf(plain), nullptr);
+    ASSERT_NE(attackOf(menace), nullptr);
+    EXPECT_FALSE(attackOf(plain)->blocked);
+    EXPECT_FALSE(attackOf(menace)->blocked);
+    EXPECT_TRUE(attackOf(plain)->blockers.isEmpty());
+    EXPECT_TRUE(attackOf(menace)->blockers.isEmpty());
+    EXPECT_TRUE(attackOf(plain)->declaredBlockers.isEmpty());
+    EXPECT_TRUE(attackOf(menace)->declaredBlockers.isEmpty());
 }
 
 TEST_F(UndoRemovedAttackerTest, DestroyedBlockerBlocksAgain)

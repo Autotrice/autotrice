@@ -81,8 +81,17 @@ public:
         switch (kind) {
             case Kind::MarkBlocked: {
                 QList<CombatAttack> attacks = state.getAttacks();
+                // CR 702.22i: if one member of a band becomes blocked due to an effect, the whole band becomes blocked.
+                QSet<int> touchedBands;
+                for (const CombatAttack &attack : attacks) {
+                    if (first.contains({attack.attackerPlayerId, attack.attackerCardId}) && attack.bandId != 0) {
+                        touchedBands.insert(attack.bandId);
+                    }
+                }
                 for (CombatAttack &attack : attacks) {
-                    if (first.contains({attack.attackerPlayerId, attack.attackerCardId}) && !attack.blocked) {
+                    const bool named = first.contains({attack.attackerPlayerId, attack.attackerCardId});
+                    const bool bandmate = attack.bandId != 0 && touchedBands.contains(attack.bandId);
+                    if ((named || bandmate) && !attack.blocked) {
                         attack.blocked = true;
                         changed = true;
                         blockChanges.append({attack.attackerPlayerId, attack.attackerCardId, -1, -1, true});
@@ -97,12 +106,14 @@ public:
                     const CombatAttack *attack = state.findAttack(attacker.first, attacker.second);
                     if (attack && !attack->blockers.contains(blocker)) {
                         // "Becomes blocked" fires only for an attacker that wasn't blocked yet; a second blocker
-                        // is still a block.
-                        const bool becomesBlocked = !attack->blocked;
-                        if (state.setBlocker(attacker.first, attacker.second, blocker.first, blocker.second, true)) {
-                            changed = true;
-                            blockChanges.append(
-                                {attacker.first, attacker.second, blocker.first, blocker.second, becomesBlocked});
+                        // is still a block. The whole band is reported: setBlocker adds the blocker to every member.
+                        QList<combat::BlockChange> added;
+                        if (state.setBlocker(attacker.first, attacker.second, blocker.first, blocker.second, true,
+                                             &added)) {
+                            if (!added.isEmpty()) {
+                                changed = true;
+                                blockChanges.append(added);
+                            }
                         }
                     }
                 }
