@@ -83,7 +83,7 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
-    bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
+    bool forgetting = false; ///< forgetHistory ran in the open command: the command makes no entry
     bool keepsEntry = false; ///< see keepEntry, as the two below
     int payerId = -1;
     int payerSerial = -1;

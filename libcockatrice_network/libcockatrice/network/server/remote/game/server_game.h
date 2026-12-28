@@ -1393,6 +1393,23 @@ public:
     void nameTokensAgain(const ResolveUndoStep &step);
     /// The effects an undo of deaths may have to put back, as they are now.
     std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
+    /// Where the newest record's ended-effect notes stood before a state-based-action pass.
+    struct EndedEffectNotes
+    {
+        int recordId = -1;
+        int endedEffects = 0;
+        int droppedObjects = 0;
+    };
+    EndedEffectNotes endedEffectNotes() const;
+    /// Moves the ended-effect notes added to the marked record since the mark onto @p record, the state-based actions
+    /// that ended them.
+    void moveEndedEffectNotes(const EndedEffectNotes &mark, ResolveRecord &record);
+    /// Whether @p effect is noted as ended on @p record or on a newer record (an SBA record its note was moved to).
+    bool endedEffectNoted(const ResolveRecord &record, int effectId) const;
+    /// How many objects of @p effect are noted as dropped on @p record or on a newer record.
+    int droppedObjectCount(const ResolveRecord &record, int effectId) const;
+    /// The record server_sba.cpp is building for the state-based actions now running, else null.
+    ResolveRecord *sbaRecord = nullptr;
     /// Notes on @p record each effect of @p before, what ran before it, that has ended with it and can run again.
     void keepEndedEffects(ResolveRecord &record, const EffectsBeforeDeaths &before);
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based

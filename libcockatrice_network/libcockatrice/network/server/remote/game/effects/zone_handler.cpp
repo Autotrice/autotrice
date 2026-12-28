@@ -7056,7 +7056,8 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
             offerReturnTrigger(game, *library, entry, card, ges, record);
         }
         if (casterId < 0) {
-            casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo
+            // The host's last controller owns the effect, so theirs is the undo; once they are out, the card owner's.
+            casterId = findLivePlayer(game, entry.controllerId) ? entry.controllerId : owner->getPlayerId();
         }
     }
     if (!record.steps.isEmpty()) {

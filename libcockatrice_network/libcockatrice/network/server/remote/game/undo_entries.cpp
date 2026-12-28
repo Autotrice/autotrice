@@ -316,10 +316,9 @@ void Scope::finish(bool keep)
     }
     releaseChain(game, state);
     before.reset();
-    if (state.forgetting) {
-        state.forgetting = false;
-        game->clearResolveHistory(); // what was recorded since, before the command was done
-    }
+    // forgetHistory already cleared what named the gone zones. A record made afterwards names what is still here
+    // (the state-based actions a concession or unconcede leaves), so it stays undoable.
+    state.forgetting = false;
 }
 
 void closeSegment(Server_Game *game)
