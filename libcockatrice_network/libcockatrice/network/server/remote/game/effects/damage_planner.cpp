@@ -390,6 +390,15 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         put.controller = victim;
         put.counterType = counterType == QLatin1String("+1/+1") ? QStringLiteral("P1P1") : QStringLiteral("M1M1");
         steps.append(put);
+        if (put.counterType == QLatin1String("M1M1")) {
+            // The counters, not marked damage, decide lethality (the toughness already counts them), so the
+            // creature joins the lethal pass without planned damage.
+            damageCounterCards.insert(victimCard);
+            if (!damageOrder.contains(victimCard)) {
+                damageOrder.append(victimCard);
+                damageController.insert(victimCard, victim);
+            }
+        }
     }
     return result;
 }

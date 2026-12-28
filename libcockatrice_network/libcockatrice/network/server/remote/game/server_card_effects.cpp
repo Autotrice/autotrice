@@ -12128,6 +12128,7 @@ QString runResolveSegment(SegmentContext &seg,
     auto &plannedPrevented = damage.plannedPrevented;
     auto &plannedPlayerPrevented = damage.plannedPlayerPrevented;
     auto &plannedCounterLoss = damage.plannedCounterLoss;
+    auto &damageCounterCards = damage.damageCounterCards;
     auto &damageOrder = damage.damageOrder;
     auto &damageController = damage.damageController;
     auto &damageKeywords = damage.damageKeywords;
@@ -16645,8 +16646,10 @@ QString runResolveSegment(SegmentContext &seg,
             }
             const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
             const bool deathtouch = damage.deathtouchDamaged.contains(creature);
+            // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
+            // still bring its toughness to 0; plannedPtDelta has already counted those counters.
             const creaturedamage::LethalVerdict verdict =
-                toughnessKnown && (total > 0 || deathtouch)
+                toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
                     ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
                                                     plannedMaxSingle.value(creature), deathtouch)
                     : creaturedamage::LethalVerdict::Survives;
