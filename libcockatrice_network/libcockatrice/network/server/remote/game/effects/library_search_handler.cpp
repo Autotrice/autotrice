@@ -1739,8 +1739,17 @@ public:
         } else {
             const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
             QList<Server_Player *> named;
-            if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
-                !reason.isEmpty()) {
+            QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+            if (!reason.isEmpty() &&
+                (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")) &&
+                ctx.remembered && ctx.remembered->produced && ctx.remembered->cards.isEmpty() &&
+                ctx.chainTargets.size() == 1 && ctx.chainTargets.first().player && !ctx.chainTargets.first().card) {
+                // The earlier search remembered nothing (found no card, or the chooser took none), so there is no
+                // remembered card whose controller to read. The searched player is the first link's target.
+                named = {ctx.chainTargets.first().player};
+                reason.clear();
+            }
+            if (!reason.isEmpty()) {
                 return reason;
             }
             if (named.isEmpty()) {

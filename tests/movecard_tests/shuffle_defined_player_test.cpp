@@ -21,6 +21,7 @@
 #include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -281,6 +282,29 @@ protected:
         ADD_FAILURE() << "no " << name.toStdString();
     }
 
+    /// Moves every card with a name in @p names out of @p player's library into @p to.
+    static void clearLibrary(Server_Player *player, const QStringList &names, const char *to)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (;;) {
+            int index = -1;
+            const QList<Server_Card *> cards = deck->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (names.contains(cards[i]->getName())) {
+                    index = i;
+                    break;
+                }
+            }
+            if (index < 0) {
+                return;
+            }
+            CardToMove move;
+            move.set_card_id(index);
+            GameEventStorage ges;
+            ASSERT_EQ(player->moveCard(ges, deck, {&move}, zone(player, to), 0, 0), Response::RespOk);
+        }
+    }
+
     static void aim(Server_Player *caster,
                     Server_Card *spell,
                     Server_Player *targetPlayer,
@@ -364,6 +388,53 @@ protected:
             if (event.HasExtension(Event_Shuffle::ext)) {
                 whoShuffled.append(event.player_id());
             }
+        }
+    }
+
+    /// Resolves Knowledge Exploitation, answering yes to the optional free cast and picking Test Insight when
+    /// @p pickCard is true (or taking no card otherwise). Collects the shuffles and refusals of every step.
+    void runKnowledgeExploitation(Server_Card *spell,
+                                  bool pickCard,
+                                  QList<int> &shuffled,
+                                  QStringList &refusals,
+                                  bool &sawPickPrompt)
+    {
+        sawPickPrompt = false;
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        collectShuffles(ges, shuffled);
+        if (!refusalOf(ges).isEmpty()) {
+            refusals.append(refusalOf(ges));
+        }
+        Event_PromptRequest request = requestOf(ges);
+        while (request.has_prompt()) {
+            EXPECT_EQ(request.prompt().responder_player_id(), players[0]->getPlayerId());
+            GameEventStorage step;
+            if (request.prompt().kind() == ServerInfo_Prompt::PICK_CARDS) {
+                sawPickPrompt = true;
+                if (!pickCard) {
+                    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, step), Response::RespOk);
+                } else {
+                    int pickIndex = -1;
+                    for (int i = 0; i < request.prompt().options_size(); ++i) {
+                        if (request.prompt().options(i).card().name() == "Test Insight") {
+                            pickIndex = i;
+                            break;
+                        }
+                    }
+                    ASSERT_GE(pickIndex, 0) << request.prompt().text();
+                    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {unsigned(pickIndex)}, step),
+                              Response::RespOk);
+                }
+            } else {
+                ASSERT_EQ(request.prompt().kind(), ServerInfo_Prompt::CONFIRM) << request.prompt().text();
+                ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, step), Response::RespOk);
+            }
+            collectShuffles(step, shuffled);
+            if (!refusalOf(step).isEmpty()) {
+                refusals.append(refusalOf(step));
+            }
+            request = requestOf(step);
         }
     }
 };
@@ -736,4 +807,93 @@ TEST_F(ShuffleDefinedPlayerTest, KnowledgeExploitationResolvesThroughTheShuffle)
     EXPECT_TRUE(refusals.isEmpty()) << refusals.join(QStringLiteral("; ")).toStdString();
     EXPECT_TRUE(shuffled.contains(players[1]->getPlayerId())) << "target opponent shuffles their library";
     EXPECT_FALSE(shuffled.contains(players[0]->getPlayerId())) << "not the caster";
+}
+
+TEST_F(ShuffleDefinedPlayerTest, KnowledgeExploitationCastsTheRememberedCardFromTheOpponentsLibrary)
+{
+    if (realScript("k/knowledge_exploitation.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(3, true);
+    ensureInLibrary(players[1], "Test Insight");
+    const int insightsInLibraryBefore = std::count_if(
+        zone(players[1], ZoneNames::DECK)->getCards().cbegin(), zone(players[1], ZoneNames::DECK)->getCards().cend(),
+        [](const Server_Card *card) { return card->getName() == "Test Insight"; });
+    ASSERT_GT(insightsInLibraryBefore, 0);
+    Server_Card *spell = put(players[0], "Knowledge Exploitation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+
+    QList<int> shuffled;
+    QStringList refusals;
+    bool sawPickPrompt = false;
+    runKnowledgeExploitation(spell, true, shuffled, refusals, sawPickPrompt);
+    EXPECT_TRUE(sawPickPrompt);
+
+    EXPECT_TRUE(refusals.isEmpty()) << refusals.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(shuffled.contains(players[1]->getPlayerId())) << "target opponent shuffles their library";
+    EXPECT_FALSE(shuffled.contains(players[0]->getPlayerId())) << "not the caster";
+    bool castOnStack = false;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card != spell && card->getName() == "Test Insight") {
+            castOnStack = true;
+        }
+    }
+    EXPECT_TRUE(castOnStack) << "the accepted free cast puts Test Insight on the caster's stack";
+    const int insightsInLibraryAfter = std::count_if(
+        zone(players[1], ZoneNames::DECK)->getCards().cbegin(), zone(players[1], ZoneNames::DECK)->getCards().cend(),
+        [](const Server_Card *card) { return card->getName() == "Test Insight"; });
+    EXPECT_EQ(insightsInLibraryAfter, insightsInLibraryBefore - 1) << "the card was cast from the opponent's library";
+}
+
+TEST_F(ShuffleDefinedPlayerTest, KnowledgeExploitationWithNoInstantOrSorceryStillShufflesTheOpponent)
+{
+    if (realScript("k/knowledge_exploitation.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(3, true);
+    clearLibrary(players[1], {"Test Insight", "Knowledge Exploitation"}, ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Knowledge Exploitation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+
+    QList<int> shuffled;
+    QStringList refusals;
+    bool sawPickPrompt = false;
+    runKnowledgeExploitation(spell, false, shuffled, refusals, sawPickPrompt);
+    EXPECT_FALSE(sawPickPrompt) << "no instant or sorcery in the library, so nothing is offered";
+    EXPECT_TRUE(refusals.isEmpty()) << refusals.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(shuffled.contains(players[1]->getPlayerId())) << "target opponent shuffles their library";
+    EXPECT_FALSE(shuffled.contains(players[0]->getPlayerId())) << "not the caster";
+}
+
+TEST_F(ShuffleDefinedPlayerTest, KnowledgeExploitationChoosingNoCardStillShufflesTheOpponent)
+{
+    if (realScript("k/knowledge_exploitation.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(3, true);
+    ensureInLibrary(players[1], "Test Insight");
+    const int insightsInLibraryBefore = std::count_if(
+        zone(players[1], ZoneNames::DECK)->getCards().cbegin(), zone(players[1], ZoneNames::DECK)->getCards().cend(),
+        [](const Server_Card *card) { return card->getName() == "Test Insight"; });
+    Server_Card *spell = put(players[0], "Knowledge Exploitation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+
+    QList<int> shuffled;
+    QStringList refusals;
+    bool sawPickPrompt = false;
+    runKnowledgeExploitation(spell, false, shuffled, refusals, sawPickPrompt);
+    EXPECT_TRUE(sawPickPrompt);
+    EXPECT_TRUE(refusals.isEmpty()) << refusals.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(shuffled.contains(players[1]->getPlayerId())) << "target opponent shuffles their library";
+    EXPECT_FALSE(shuffled.contains(players[0]->getPlayerId())) << "not the caster";
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card != spell && card->getName() == "Test Insight") << "nothing was cast";
+    }
+    const int insightsInLibraryAfter = std::count_if(
+        zone(players[1], ZoneNames::DECK)->getCards().cbegin(), zone(players[1], ZoneNames::DECK)->getCards().cend(),
+        [](const Server_Card *card) { return card->getName() == "Test Insight"; });
+    EXPECT_EQ(insightsInLibraryAfter, insightsInLibraryBefore);
 }
