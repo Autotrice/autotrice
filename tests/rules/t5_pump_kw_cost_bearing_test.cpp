@@ -12,16 +12,27 @@ using namespace rules;
 
 namespace
 {
+FaceSupport supportOf(const std::string &ability)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
+                         QString::fromStdString(ability) + QLatin1Char('\n');
+    return checkSupport(CardScript::parse(text).faces[0]);
+}
+
 QStringList linkReasons(const std::string &ability)
 {
     return checkAbilityLink(ScriptAbility::parse(QStringLiteral("SP$ ") + QString::fromStdString(ability)));
 }
 
+QStringList manualReasonsOf(const std::string &ability)
+{
+    const FaceSupport s = supportOf(ability);
+    return s.abilities.size() == 1 ? s.abilities[0].manualReasons : QStringList();
+}
+
 bool supported(const char *ability)
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n');
-    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    const FaceSupport s = supportOf(ability);
     return s.abilities.size() == 1 && s.abilities[0].supported;
 }
 
@@ -67,18 +78,24 @@ TEST(PumpKwCostBearing, UnrunCostFamiliesReportTheirManualReason)
         EXPECT_TRUE(pumpKeyword(kw)) << kw;
         const std::string pump = std::string("Pump | ValidTgts$ Creature | KW$ ") + kw;
         const QStringList reasons = linkReasons(pump);
-        const QString manual = QStringLiteral("pump-kw-manual:") + familyOf(kw);
-        EXPECT_TRUE(reasons.contains(manual)) << kw << ": " << reasons.join(',').toStdString();
-        EXPECT_FALSE(supported(pump.c_str())) << kw;
+        const QStringList manual = manualReasonsOf(pump);
+        const QString expected = QStringLiteral("pump-kw-manual:") + familyOf(kw);
+        EXPECT_TRUE(reasons.isEmpty()) << kw << ": " << reasons.join(',').toStdString();
+        EXPECT_TRUE(supported(pump.c_str())) << kw;
+        EXPECT_TRUE(manual.contains(expected)) << kw << ": " << manual.join(',').toStdString();
     }
 }
 
-TEST(PumpKwCostBearing, FlashEquipAndGraveyardPermissionsAreAutomated)
+TEST(PumpKwCostBearing, EquipAndGraveyardPermissionsAreAutomatedAndFlashStaysManual)
 {
-    // Granted Flash is read by the cast-timing check; GRANTED-EQUIP reads a battlefield Pump's Equip from the
-    // until-end-of-turn buff.
-    EXPECT_TRUE(linkReasons("Pump | ValidTgts$ Creature | KW$ Flash").isEmpty());
+    // GRANTED-EQUIP reads a battlefield Pump's Equip from the until-end-of-turn buff. A Pump's Flash is not read by the
+    // cast-timing check (flashPermission reads statics), so it stays a manual reason.
     EXPECT_TRUE(linkReasons("Pump | ValidTgts$ Creature | KW$ Equip:1").isEmpty());
+    EXPECT_TRUE(manualReasonsOf("Pump | ValidTgts$ Creature | KW$ Equip:1").isEmpty());
+    const std::string flash = "Pump | ValidTgts$ Creature | KW$ Flash";
+    EXPECT_TRUE(linkReasons(flash).isEmpty());
+    EXPECT_TRUE(manualReasonsOf(flash).contains(QStringLiteral("pump-kw-manual:Flash")))
+        << manualReasonsOf(flash).join(',').toStdString();
     // GRAVEYARD-KEYWORDS: the FlashbackGrantHandler records these cast permissions in the play book, and the
     // existing simulation tests (t8_470, t8_553, t8_555, t8_556) cast with them.
     const std::string base = "Pump | ValidTgts$ Card.YouOwn | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ ";
@@ -86,26 +103,32 @@ TEST(PumpKwCostBearing, FlashEquipAndGraveyardPermissionsAreAutomated)
          {"Flashback", "Flashback:2 R G", "Escape:3 B ExileFromGrave<4/Card.Other/other>",
           "Escape:CardManaCost ExileFromGrave<2/Card.Other/other>", "Unearth:3", "Unearth:CardManaCost", "Harmonize",
           "Jump-start", "Embalm:CardManaCost", "Encore:CardManaCost"}) {
-        const QStringList reasons = linkReasons(base + kw);
-        EXPECT_TRUE(reasons.isEmpty()) << kw << ": " << reasons.join(',').toStdString();
-        EXPECT_TRUE(supported((base + kw).c_str())) << kw;
+        const std::string link = base + kw;
+        EXPECT_TRUE(linkReasons(link).isEmpty()) << kw << ": " << linkReasons(link).join(',').toStdString();
+        EXPECT_TRUE(manualReasonsOf(link).isEmpty()) << kw << ": " << manualReasonsOf(link).join(',').toStdString();
+        EXPECT_TRUE(supported(link.c_str())) << kw;
     }
     // The permission needs the graveyard pump shape: on a battlefield pump it is a manual reason.
-    const QStringList onBattlefield = linkReasons("Pump | ValidTgts$ Creature | KW$ Flashback:2 R G");
-    EXPECT_TRUE(onBattlefield.contains(QStringLiteral("pump-kw-manual:Flashback")))
-        << onBattlefield.join(',').toStdString();
+    const std::string onBattlefield = "Pump | ValidTgts$ Creature | KW$ Flashback:2 R G";
+    EXPECT_TRUE(linkReasons(onBattlefield).isEmpty()) << linkReasons(onBattlefield).join(',').toStdString();
+    EXPECT_TRUE(manualReasonsOf(onBattlefield).contains(QStringLiteral("pump-kw-manual:Flashback")))
+        << manualReasonsOf(onBattlefield).join(',').toStdString();
     // A non-mana Flashback cost is not a form the permission reader prices.
-    const QStringList badCost = linkReasons(base + "Flashback:Sac<1/Creature>");
-    EXPECT_TRUE(badCost.contains(QStringLiteral("pump-kw-manual:Flashback"))) << badCost.join(',').toStdString();
+    const std::string badCost = base + "Flashback:Sac<1/Creature>";
+    EXPECT_TRUE(manualReasonsOf(badCost).contains(QStringLiteral("pump-kw-manual:Flashback")))
+        << manualReasonsOf(badCost).join(',').toStdString();
 }
 
 TEST(PumpKwCostBearing, PumpAllAndKeywordChoiceReportManualFamilies)
 {
-    const QStringList all = linkReasons("PumpAll | ValidCards$ Creature.YouCtrl | KW$ Decayed");
-    EXPECT_TRUE(all.contains(QStringLiteral("pump-kw-manual:Decayed"))) << all.join(',').toStdString();
-    EXPECT_FALSE(supported("PumpAll | ValidCards$ Creature.YouCtrl | KW$ Decayed"));
+    const std::string allPump = "PumpAll | ValidCards$ Creature.YouCtrl | KW$ Decayed";
+    EXPECT_TRUE(linkReasons(allPump).isEmpty()) << linkReasons(allPump).join(',').toStdString();
+    EXPECT_TRUE(supported(allPump.c_str()));
+    EXPECT_TRUE(manualReasonsOf(allPump).contains(QStringLiteral("pump-kw-manual:Decayed")))
+        << manualReasonsOf(allPump).join(',').toStdString();
 
-    const QStringList choice = linkReasons("Pump | ValidTgts$ Creature | KWChoice$ Flying,Unearth:3,Flashback:2 R G");
+    const std::string choicePump = "Pump | ValidTgts$ Creature | KWChoice$ Flying,Unearth:3,Flashback:2 R G";
+    const QStringList choice = manualReasonsOf(choicePump);
     EXPECT_TRUE(choice.contains(QStringLiteral("pump-kw-manual:Unearth"))) << choice.join(',').toStdString();
     EXPECT_TRUE(choice.contains(QStringLiteral("pump-kw-manual:Flashback"))) << choice.join(',').toStdString();
     EXPECT_FALSE(choice.contains(QStringLiteral("pump-kw-manual:Flying"))) << choice.join(',').toStdString();
@@ -117,8 +140,10 @@ TEST(PumpKwCostBearing, MixedKeywordListKeepsEveryReadPart)
     EXPECT_EQ(pumpKeywords(QStringLiteral("Flying & Flashback:2 R G"), &unsupported),
               (QStringList{QStringLiteral("Flying"), QStringLiteral("Flashback:2 R G")}));
     EXPECT_TRUE(unsupported.isEmpty());
-    const QStringList reasons = linkReasons("Pump | ValidTgts$ Creature | KW$ Flying & Flashback:2 R G");
-    EXPECT_TRUE(reasons.contains(QStringLiteral("pump-kw-manual:Flashback"))) << reasons.join(',').toStdString();
+    const std::string pump = "Pump | ValidTgts$ Creature | KW$ Flying & Flashback:2 R G";
+    EXPECT_TRUE(linkReasons(pump).isEmpty()) << linkReasons(pump).join(',').toStdString();
+    EXPECT_TRUE(manualReasonsOf(pump).contains(QStringLiteral("pump-kw-manual:Flashback")))
+        << manualReasonsOf(pump).join(',').toStdString();
 }
 
 TEST(PumpKwCostBearing, MalformedShapesStayManual)
@@ -138,7 +163,9 @@ TEST(PumpKwCostBearing, StaticGrantedUnrunFamiliesReportTheirManualReason)
                              QString::fromLatin1(kw) + QLatin1Char('\n');
         const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
         const QString manual = QStringLiteral("granted-kw-manual:") + familyOf(kw);
-        EXPECT_TRUE(support.vetoReasons.contains(manual)) << kw << ": " << support.vetoReasons.join(',').toStdString();
+        EXPECT_TRUE(support.manualReasons.contains(manual))
+            << kw << ": " << support.manualReasons.join(',').toStdString();
+        EXPECT_FALSE(support.vetoed) << kw << ": " << support.vetoReasons.join(',').toStdString();
     }
     // A static-granted Cumulative upkeep is turned into a trigger grant by CardScript::parse and stays automated.
     const QString upkeep = QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\n"
@@ -146,6 +173,7 @@ TEST(PumpKwCostBearing, StaticGrantedUnrunFamiliesReportTheirManualReason)
                                           "AddKeyword$ Cumulative upkeep:1\n");
     const CardFace face = CardScript::parse(upkeep).faces[0];
     EXPECT_TRUE(checkSupport(face).vetoReasons.isEmpty()) << checkSupport(face).vetoReasons.join(',').toStdString();
+    EXPECT_TRUE(checkSupport(face).manualReasons.isEmpty()) << checkSupport(face).manualReasons.join(',').toStdString();
 }
 
 TEST(PumpKwCostBearing, OtherKeywordFamiliesAreUnchanged)

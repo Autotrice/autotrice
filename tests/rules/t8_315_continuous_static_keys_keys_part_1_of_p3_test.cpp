@@ -21,7 +21,12 @@ CardFace face(const char *text)
 /// failure.
 QStringList reasonsOf(const CardFace &f)
 {
-    const QStringList reasons = checkStaticLine(f, f.statics.value(0));
+    QStringList reasons = checkStaticLine(f, f.statics.value(0));
+    for (const QString &why : checkSupport(f).manualReasons) {
+        if (!reasons.contains(why)) {
+            reasons.append(why);
+        }
+    }
     if (reasons.isEmpty()) {
         return reasons;
     }

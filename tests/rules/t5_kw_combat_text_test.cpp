@@ -32,7 +32,9 @@ QStringList continuousReasons(const char *line, const QMap<QString, QString> &sv
     CardFace face;
     face.svars = svars;
     QStringList reasons;
-    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons);
+    QStringList manualReasons;
+    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons, &manualReasons);
+    reasons += manualReasons;
     return reasons;
 }
 
@@ -181,7 +183,10 @@ TEST(KwCombatText, KeywordGrantCarriesTheSameFormsTheStaticDoes)
             QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + QString::fromLatin1(kw);
         const KeywordGrant g = KeywordGrant::parse(ScriptAbility::parse(line), svars, true);
         const QString family = QString::fromLatin1(kw).section(QLatin1Char(':'), 0, 0);
-        EXPECT_TRUE(g.unsupported.contains(QStringLiteral("granted-kw-manual:") + family))
+        EXPECT_TRUE(g.supported()) << kw << ": " << g.unsupported.join(',').toStdString();
+        EXPECT_TRUE(g.manualReasons.contains(QStringLiteral("granted-kw-manual:") + family))
+            << kw << ": " << g.manualReasons.join(',').toStdString();
+        EXPECT_FALSE(g.unsupported.contains(QStringLiteral("granted-kw-manual:") + family))
             << kw << ": " << g.unsupported.join(',').toStdString();
     }
     // Without the SVar, X is not an amount the game could read.

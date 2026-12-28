@@ -14,7 +14,6 @@
 
 #include <QRegularExpression>
 #include <QSet>
-#include <algorithm>
 
 namespace rules
 {
@@ -1519,9 +1518,7 @@ void parseTypeRemoval(const ScriptAbility &ability,
     const PtStatic pt = PtStatic::parse(rest, svars);
     // GRANTED-KW-MANUAL: a keyword whose rules are left to the player (Crew:5) is reported on its own line; it does
     // not refuse the type change, only a keyword the type reader cannot parse does.
-    if (keywords.present && !keywords.supported() &&
-        std::any_of(keywords.unsupported.cbegin(), keywords.unsupported.cend(),
-                    [](const QString &why) { return !why.startsWith(QLatin1String("granted-kw-manual:")); })) {
+    if (keywords.present && !keywords.supported()) {
         grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddKeyword")));
     }
     if (pt.kind == PtStatic::Unsupported) {

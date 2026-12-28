@@ -21,6 +21,9 @@ QStringList reasonsOf(const QString &text)
         for (const QString &reason : ability.reasons) {
             reasons.append(ability.source + QLatin1Char(':') + reason);
         }
+        for (const QString &reason : ability.manualReasons) {
+            reasons.append(ability.source + QLatin1Char(':') + reason);
+        }
     }
     for (const QString &reason : s.vetoReasons) {
         reasons.append(QStringLiteral("veto:") + reason);
@@ -89,7 +92,8 @@ TEST(T5DefcardTriggeredLkiB, ADyingCardsCardIsReadable)
                           "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | KW$ Haste | Duration$ Perpetual"),
                 "Pump on a dies trigger");
     // PUMP-KW-MANUAL: a perpetual Unearth grant is outside the end-of-turn graveyard cast permission the server
-    // records, so the link reports the manual family instead of silently doing nothing (#4248).
+    // records, so the support check reports the manual family instead of silently doing nothing (#4248). The
+    // trigger itself still runs.
     const QStringList unearth =
         triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
                   "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | KW$ Unearth:5 | Duration$ Perpetual");

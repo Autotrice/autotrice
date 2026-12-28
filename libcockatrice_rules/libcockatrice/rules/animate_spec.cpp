@@ -642,6 +642,11 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             for (const QString &reason : parsed.unsupported) {
                 refuse(spec, reason);
             }
+            for (const QString &reason : parsed.manualReasons) {
+                if (!spec.manualReasons.contains(reason)) {
+                    spec.manualReasons.append(reason);
+                }
+            }
             for (const QString &keyword : parsed.keywords) {
                 QStringList &into = playerTurnOnly ? spec.controllerTurnKeywords : spec.keywords;
                 if (!into.contains(keyword)) {
@@ -1127,6 +1132,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
                 for (const QString &reason : parsed.unsupported) {
                     refuse(spec, reason);
+                }
+                for (const QString &reason : parsed.manualReasons) {
+                    if (!spec.manualReasons.contains(reason)) {
+                        spec.manualReasons.append(reason);
+                    }
                 }
                 // Keywords that put counters on a card as it enters (CR 702.44a Sunburst and kin) are read from the
                 // printed keywords only; a granted one would do nothing, so it stays manual.

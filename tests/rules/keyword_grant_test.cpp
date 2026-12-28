@@ -297,7 +297,9 @@ QStringList j2aReasons(const char *line)
 {
     CardFace face;
     QStringList reasons;
-    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons);
+    QStringList manualReasons;
+    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons, &manualReasons);
+    reasons += manualReasons;
     return reasons;
 }
 } // namespace

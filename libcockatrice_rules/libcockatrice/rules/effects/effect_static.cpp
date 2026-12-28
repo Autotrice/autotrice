@@ -3209,6 +3209,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             } else {
                 usable = true;
             }
+            for (const QString &why : grant.manualReasons) {
+                const QString reason = QStringLiteral("static:keyword:") + why;
+                if (!spec.manualReasons.contains(reason)) {
+                    spec.manualReasons.append(reason);
+                }
+            }
         }
         if (ability.api == QLatin1String("AttackRestrict") || ability.api == QLatin1String("BlockRestrict")) {
             // ATTACK-RESTRICT / BLOCK-RESTRICT: the server caps attackers or blockers when they are declared,

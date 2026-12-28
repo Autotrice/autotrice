@@ -26,6 +26,11 @@ QStringList animateReasons(const QString &line, const QMap<QString, QString> &sv
 {
     return AnimateSpec::parse(ScriptAbility::parse(line), svars).unsupported;
 }
+
+QStringList animateManualReasons(const QString &line, const QMap<QString, QString> &svars = {})
+{
+    return AnimateSpec::parse(ScriptAbility::parse(line), svars).manualReasons;
+}
 } // namespace
 
 // Animate's `Keywords$` grants to a battlefield permanent, so a parameterised combat keyword a static grant
@@ -36,8 +41,11 @@ TEST(T6KwCombatText, AnimateKeywordsCarryParameterisedCombatKeywords)
         animateReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Toxic:9 | Duration$ Permanent"));
     EXPECT_TRUE(toxic.isEmpty()) << toxic.join(',').toStdString();
     const QStringList bushid =
-        animateReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Bushido:1 | Duration$ Permanent"));
+        animateManualReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Bushido:1 | Duration$ Permanent"));
     EXPECT_TRUE(bushid.contains(QStringLiteral("granted-kw-manual:Bushido"))) << bushid.join(',').toStdString();
+    EXPECT_TRUE(
+        animateReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Bushido:1 | Duration$ Permanent"))
+            .isEmpty());
 }
 
 // Bloodthirst puts its counters on as the creature enters, and the server reads that from printed keywords only, so a

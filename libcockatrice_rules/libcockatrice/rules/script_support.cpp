@@ -3846,15 +3846,9 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
-            const QStringList granted = pumpKeywords(value, &unsupported);
+            pumpKeywords(value, &unsupported);
             for (const QString &keyword : unsupported) {
                 reasons.append(QStringLiteral("pump-param:KW.") + keyword);
-            }
-            for (const QString &keyword : granted) {
-                const QString manual = pumpKeywordManualReason(ability, keyword);
-                if (!manual.isEmpty()) {
-                    reasons.append(manual);
-                }
             }
             continue;
         }
@@ -3869,12 +3863,6 @@ void checkParams(const ScriptAbility &ability,
             }
             for (const QString &keyword : unsupported) {
                 reasons.append(QStringLiteral("pump-param:KW.") + keyword);
-            }
-            for (const QString &keyword : granted) {
-                const QString manual = pumpKeywordManualReason(ability, keyword);
-                if (!manual.isEmpty()) {
-                    reasons.append(manual);
-                }
             }
             continue;
         }
@@ -5272,6 +5260,49 @@ bool returnAbilityRuns(const CardFace &face, const QString &name)
     return checkAbilityChain(face, ScriptAbility::parse(face.svars.value(name)), scope).isEmpty();
 }
 
+namespace
+{
+/// Support-only manual reasons for one link: a granted keyword whose trigger, permission or cost the server does not
+/// run from the granted copy. Kept out of checkAbilityLink so the link still resolves and grants its other keywords.
+void appendLinkManualReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars, QStringList &out)
+{
+    if (!ability.isValid()) {
+        return;
+    }
+    const auto add = [&out](const QString &why) {
+        if (!why.isEmpty() && !out.contains(why)) {
+            out.append(why);
+        }
+    };
+    if (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) {
+        if (ability.has(QStringLiteral("KW"))) {
+            QStringList unsupported;
+            for (const QString &keyword : pumpKeywords(ability.param(QStringLiteral("KW")), &unsupported)) {
+                add(pumpKeywordManualReason(ability, keyword));
+            }
+        }
+        if (ability.has(QStringLiteral("KWChoice"))) {
+            QStringList unsupported;
+            const QString replaced =
+                QString(ability.param(QStringLiteral("KWChoice"))).replace(QLatin1Char(','), QLatin1Char('&'));
+            for (const QString &keyword : pumpKeywords(replaced, &unsupported)) {
+                add(pumpKeywordManualReason(ability, keyword));
+            }
+        }
+    } else if (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("AnimateAll")) {
+        const AnimateSpec spec = AnimateSpec::parse(ability, svars);
+        for (const QString &why : spec.manualReasons) {
+            add(why);
+        }
+    } else if (ability.api == QLatin1String("Effect")) {
+        const EffectStaticSpec spec = EffectStaticSpec::parse(ability, svars);
+        for (const QString &why : spec.manualReasons) {
+            add(why);
+        }
+    }
+}
+} // namespace
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -5281,7 +5312,8 @@ void checkChain(const CardFace &face,
                 bool &playerChosen,
                 ChainFlow &flow,
                 int depth = 0,
-                const TriggerScope &triggerScope = {})
+                const TriggerScope &triggerScope = {},
+                QStringList *manualReasons = nullptr)
 {
     if (depth > 16) {
         reasons.append(QStringLiteral("chain:too-deep"));
@@ -5298,6 +5330,9 @@ void checkChain(const CardFace &face,
     QMap<QString, QString> chainSvars = face.svars;
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
+    }
+    if (manualReasons) {
+        appendLinkManualReasons(ability, chainSvars, *manualReasons);
     }
     const UnlessSpec memoryUnless = UnlessSpec::parse(ability, &chainSvars);
     QStringList linkReasons =
@@ -6027,7 +6062,7 @@ void checkChain(const CardFace &face,
             ChainFlow subFlow = flowAfterLink(beforeBranches, ability);
             // #2443: a branch is spliced into the chain, and the server only pauses a chain it can follow link by link
             // from the first (pausableChain), so the branch keeps the choice's own non-plain flow.
-            checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
+            checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope, manualReasons);
             if (flow.hand.isEmpty()) {
                 flow.hand = subFlow.hand;
             }
@@ -6057,7 +6092,7 @@ void checkChain(const CardFace &face,
             bool subChosen = playerChosen;
             ChainFlow subFlow = flowAfterLink(flow, ability);
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
-                       depth + 1, triggerScope);
+                       depth + 1, triggerScope, manualReasons);
             flow.writes.merge(subFlow.writes);
             flow.writesBesideChosenMove.merge(subFlow.writes);
         }
@@ -6093,7 +6128,7 @@ void checkChain(const CardFace &face,
             bool subChosen = playerChosen;
             ChainFlow subFlow = flowAfterLink(before, ability);
             checkChain(once ? face : numberedFace, checkedLink, reasons, subTargeted, subChosen, subFlow, depth + 1,
-                       triggerScope);
+                       triggerScope, manualReasons);
             if (flow.hand.isEmpty()) {
                 flow.hand = subFlow.hand;
             }
@@ -6165,7 +6200,7 @@ void checkChain(const CardFace &face,
                           QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(name))
                     : choiceLink;
             checkChain(choiceIndex == tiedIndex ? face : votedFace, checkedLink, reasons, choiceTargeted, choiceChosen,
-                       choiceFlow, depth + 1, triggerScope);
+                       choiceFlow, depth + 1, triggerScope, manualReasons);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
             }
@@ -6185,7 +6220,7 @@ void checkChain(const CardFace &face,
                 bool subChosen = playerChosen;
                 ChainFlow subFlow = flowAfterLink(flow, ability);
                 checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
-                           depth + 1, triggerScope);
+                           depth + 1, triggerScope, manualReasons);
                 if (flow.hand.isEmpty()) {
                     flow.hand = subFlow.hand;
                 }
@@ -6213,7 +6248,7 @@ void checkChain(const CardFace &face,
             bool subChosen = playerChosen || key == QLatin1String("ChooseSubAbility");
             ChainFlow subFlow = flowAfterLink(flow, ability);
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
-                       depth + 1, triggerScope);
+                       depth + 1, triggerScope, manualReasons);
             flow.writes.merge(subFlow.writes);
             flow.writesBesideChosenMove.merge(subFlow.writes);
         }
@@ -6241,7 +6276,7 @@ void checkChain(const CardFace &face,
                 face,
                 ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1")
                                          .arg(pass.isEmpty() ? name : pass)),
-                reasons, targeted, playerChosen, choiceFlow, depth + 1, triggerScope);
+                reasons, targeted, playerChosen, choiceFlow, depth + 1, triggerScope, manualReasons);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
             }
@@ -6356,7 +6391,8 @@ void checkChain(const CardFace &face,
                     modeLink.params.append({QString::fromLatin1(kCharmModeFirst), QStringLiteral("True")});
                 }
             }
-            checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
+            checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope,
+                       manualReasons);
             flow.plain = flow.plain && modeFlow.plain;
             if (flow.hand.isEmpty()) {
                 flow.hand = modeFlow.hand;
@@ -6385,7 +6421,7 @@ void checkChain(const CardFace &face,
             fallbackFlow.tempChooser = true;
             fallbackFlow.tempChooserBare = ability.has(QStringLiteral("TempRemember"));
             checkChain(face, fallbackLink, reasons, fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1,
-                       triggerScope);
+                       triggerScope, manualReasons);
         }
     }
     if (ability.api == QLatin1String("RollDice") || ability.api == QLatin1String("FlipCoin")) {
@@ -6404,7 +6440,7 @@ void checkChain(const CardFace &face,
             bool branchChosen = playerChosen;
             ChainFlow branchFlow = flowAfterLink(before, ability);
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
-                       branchFlow, depth + 1, triggerScope);
+                       branchFlow, depth + 1, triggerScope, manualReasons);
             if (flow.hand.isEmpty()) {
                 flow.hand = branchFlow.hand;
             }
@@ -6558,7 +6594,7 @@ void checkChain(const CardFace &face,
             refScope.hasSpawner = true;
             refScope.hasTriggerAmount = ability.has(QStringLiteral("TriggerAmount"));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
-                       depth + 1, refScope);
+                       depth + 1, refScope, manualReasons);
         }
     }
     // EXILED-WITH-DIG: only ChangeZone and ChangeZoneAll record what they exile, so a host whose Dig exiles has an
@@ -7022,10 +7058,13 @@ void checkChain(const CardFace &face,
         }
         next = bindTempRememberedChooser(next, -1, flow.tempChooserBare);
     }
-    checkChain(face, next, reasons, targeted, playerChosen, flow, depth + 1, triggerScope);
+    checkChain(face, next, reasons, targeted, playerChosen, flow, depth + 1, triggerScope, manualReasons);
 }
 
-void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
+void checkStatic(const CardFace &face,
+                 const ScriptAbility &ability,
+                 QStringList &reasons,
+                 QStringList *manualReasons = nullptr)
 {
     if (!ability.isValid()) {
         reasons.append(QStringLiteral("unparsed"));
@@ -7111,7 +7150,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             bool playerChosen = false;
             ChainFlow flow;
             checkChain(face, ScriptAbility::parse(face.svars.value(cost.triggerSvar)), reasons, targeted, playerChosen,
-                       flow, 0, triggerScopeFor(TriggerSpec::Event::Attacks));
+                       flow, 0, triggerScopeFor(TriggerSpec::Event::Attacks), manualReasons);
         }
         return;
     }
@@ -7301,7 +7340,7 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
     }
-    statics::checkContinuous(face, ability, reasons);
+    statics::checkContinuous(face, ability, reasons, manualReasons);
 }
 
 bool witherDamageLineOk(const ScriptAbility &ability)
@@ -7666,7 +7705,8 @@ void checkTriggerImpl(const CardFace &face,
                       bool allowStaticRun,
                       bool effectHosted,
                       bool remembersPlayers,
-                      bool delayed)
+                      bool delayed,
+                      QStringList *manualReasons)
 {
     if (staticTriggerIsNoop(face, trigger)) {
         return;
@@ -7951,7 +7991,8 @@ void checkTriggerImpl(const CardFace &face,
     flow.returnRecorded = costRecordsReturn(triggerRoot);
     flow.discardRecorded = costRecordsDiscard(triggerRoot);
     flow.tapRecorded = costRecordsTap(triggerRoot);
-    checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope);
+    checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope,
+               manualReasons);
 }
 
 void checkTrigger(const CardFace &face,
@@ -7961,9 +8002,11 @@ void checkTrigger(const CardFace &face,
                   bool allowStaticRun = true,
                   bool effectHosted = false,
                   bool remembersPlayers = false,
-                  bool delayed = false)
+                  bool delayed = false,
+                  QStringList *manualReasons = nullptr)
 {
-    checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed);
+    checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed,
+                     manualReasons);
 }
 
 } // namespace
@@ -9337,9 +9380,10 @@ bool pumpReachesBattlefield(const ScriptAbility &ability)
 }
 
 /// PUMP-COST-KW: the rules a Pump's granted cost-bearing keyword gives are actually run only for the forms the server
-/// reads from the buff or the graveyard cast book: Flash (the cast-timing check reads granted Flash), a battlefield
-/// Equip (GRANTED-EQUIP) and the PumpZone$ Graveyard permissions the FlashbackGrantHandler records (Flashback, Escape,
-/// Unearth, Harmonize, Jump-start, Embalm, Encore).
+/// reads from the buff or the graveyard cast book: a battlefield Equip (GRANTED-EQUIP) and the PumpZone$ Graveyard
+/// permissions the FlashbackGrantHandler records (Flashback, Escape, Unearth, Harmonize, Jump-start, Embalm, Encore).
+/// A granted Flash is not read by the cast-timing check (flashPermission reads statics, not a Pump's buff), so it stays
+/// a manual reason with the other unrun cost keywords.
 bool pumpKeywordAutomated(const ScriptAbility &ability, const QString &keyword)
 {
     const QString trimmed = keyword.trimmed();
@@ -9347,9 +9391,6 @@ bool pumpKeywordAutomated(const ScriptAbility &ability, const QString &keyword)
         return true;
     }
     const QString family = trimmed.section(QLatin1Char(':'), 0, 0).trimmed();
-    if (family == QLatin1String("Flash")) {
-        return true;
-    }
     if (family == QLatin1String("Equip") && pumpReachesBattlefield(ability)) {
         return true;
     }
@@ -11078,7 +11119,7 @@ FaceSupport checkSupport(const CardFace &face)
     bool cdaToughnessGated = false;
     for (const ScriptAbility &s : face.statics) {
         QStringList staticReasons;
-        checkStatic(face, s, staticReasons);
+        checkStatic(face, s, staticReasons, &result.manualReasons);
         bool duplicateCda = false;
         const PtStatic pt = PtStatic::parse(s, face.svars);
         if (pt.kind == PtStatic::Cda) {
@@ -11158,14 +11199,14 @@ FaceSupport checkSupport(const CardFace &face)
             if (a.kind == QLatin1String("AB") && a.has(QStringLiteral("ReduceCost"))) {
                 entry.reasons.append(CostModifier::fromAbilityParam(a, face.svars).reasons);
             }
-            checkChain(face, a, entry.reasons, targeted, playerChosen, flow, 0, giftScope);
+            checkChain(face, a, entry.reasons, targeted, playerChosen, flow, 0, giftScope, &entry.manualReasons);
             if (gifted) {
                 int giftTargeted = 0;
                 bool giftChosen = false;
                 ChainFlow giftFlow;
                 QStringList giftReasons;
                 checkChain(face, ScriptAbility::parse(face.svars.value(QStringLiteral("GiftAbility"))), giftReasons,
-                           giftTargeted, giftChosen, giftFlow, 0, giftScope);
+                           giftTargeted, giftChosen, giftFlow, 0, giftScope, &entry.manualReasons);
                 if (giftTargeted > 0) {
                     giftReasons.append(QStringLiteral("gift:targets"));
                 }
@@ -11275,7 +11316,7 @@ FaceSupport checkSupport(const CardFace &face)
         AbilitySupport entry;
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
-        checkTrigger(face, face.triggers[i], entry.reasons);
+        checkTrigger(face, face.triggers[i], entry.reasons, false, true, false, false, false, &entry.manualReasons);
         // Only the face's own trigger keeps its closing direction choice for the face's own static: a granted or
         // Effect-hosted trigger runs on a permanent whose face need not carry that static. The server's runtime asks
         // the same helper about the trigger it resolves.
@@ -11289,8 +11330,10 @@ FaceSupport checkSupport(const CardFace &face)
     // A reason may embed a comma list of zone words (`Origin$ Hand,Graveyard`): expand it so each zone keeps its
     // tag instead of reading as a bare reason of its own in the coverage dump.
     result.vetoReasons = attributedZoneReasons(result.vetoReasons);
+    result.manualReasons.removeDuplicates();
     for (AbilitySupport &entry : result.abilities) {
         entry.reasons = attributedZoneReasons(entry.reasons);
+        entry.manualReasons.removeDuplicates();
     }
     for (KeywordSupport &line : result.keywordLines) {
         line.reasons = attributedZoneReasons(line.reasons);

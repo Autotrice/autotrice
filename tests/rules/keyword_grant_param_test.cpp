@@ -47,11 +47,17 @@ TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
                                      .arg(QString::fromLatin1(k))));
         // Continuous AddKeyword reads these forms since J2a (#1523); #2205 reads a granted Ward:Sac<1/Permanent>
         // (paid through the ordinary unless payment). Protection from opponents reads who controls the source (#3063).
-        const bool readNow = QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID "
-                                            "Flanking Ward:Sac<1/Permanent> "
+        const bool readNow = QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID Afterlife:1 "
+                                            "Annihilator:2 Flanking Ward:Sac<1/Permanent> "
                                             "Protection:Player.Opponent:opponents")
                                  .split(' ')
                                  .contains(QString::fromLatin1(k));
-        EXPECT_EQ(checkSupport(face).vetoedByStatic, !readNow) << k;
+        const FaceSupport support = checkSupport(face);
+        EXPECT_EQ(support.vetoedByStatic, !readNow) << k;
+        if (QString::fromLatin1(k) == QLatin1String("Afterlife:1") ||
+            QString::fromLatin1(k) == QLatin1String("Annihilator:2")) {
+            const QString family = QString::fromLatin1(k).section(QLatin1Char(':'), 0, 0);
+            EXPECT_TRUE(support.manualReasons.contains(QStringLiteral("granted-kw-manual:") + family)) << k;
+        }
     }
 }

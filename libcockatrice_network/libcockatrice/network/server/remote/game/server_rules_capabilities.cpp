@@ -56,15 +56,24 @@ struct FaceVerdict
     int total = 0;
     bool vetoed = false;
     bool etbAutomated = false;
+    bool manual = false;
 };
 
-FaceVerdict judge(const rules::CardFace &face)
+FaceVerdict judge(const rules::CardFace &face, bool withManual = true)
 {
     const rules::FaceSupport support = rules::checkSupport(face);
     FaceVerdict v;
     v.reasons = support.vetoReasons;
     v.vetoed = support.vetoed;
     v.etbAutomated = support.hasAutomatedEtb(face);
+    if (withManual) {
+        for (const QString &reason : support.manualReasons) {
+            if (!v.reasons.contains(reason)) {
+                v.reasons.append(reason);
+            }
+            v.manual = true;
+        }
+    }
     for (const rules::AbilitySupport &a : support.abilities) {
         ++v.total;
         if (a.supported) {
@@ -72,13 +81,22 @@ FaceVerdict judge(const rules::CardFace &face)
         } else {
             v.reasons += a.reasons;
         }
+        if (withManual) {
+            for (const QString &reason : a.manualReasons) {
+                if (!v.reasons.contains(reason)) {
+                    v.reasons.append(reason);
+                }
+                v.manual = true;
+            }
+        }
     }
     if (support.vetoed) {
         v.status = (v.automated > 0 || v.etbAutomated) ? Response_CardSupport::PARTIAL : Response_CardSupport::MANUAL;
     } else if (v.total == 0) {
-        v.status = Response_CardSupport::AUTOMATED; // nothing on the face for the server to run
+        // A static-only face with a manual keyword is partial (the keyword is shown, its trigger stays with players).
+        v.status = v.manual ? Response_CardSupport::PARTIAL : Response_CardSupport::AUTOMATED;
     } else if (v.automated == v.total) {
-        v.status = Response_CardSupport::AUTOMATED;
+        v.status = v.manual ? Response_CardSupport::PARTIAL : Response_CardSupport::AUTOMATED;
     } else if (support.anythingAutomated(face) || v.etbAutomated) {
         v.status = Response_CardSupport::PARTIAL;
     } else {
@@ -278,7 +296,8 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
 
 bool faceFullyAutomated(const rules::CardFace &face)
 {
-    return judge(face).status == Response_CardSupport::AUTOMATED;
+    // Manual keyword reasons only lower the support badge to PARTIAL; they never make the face untrusted for SBA.
+    return judge(face, false).status == Response_CardSupport::AUTOMATED;
 }
 
 bool describeCardSupport(const rules::CardScriptLibrary *library,
@@ -351,6 +370,7 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
         combined.total += v.total;
         combined.vetoed = combined.vetoed || v.vetoed;
         combined.etbAutomated = combined.etbAutomated || v.etbAutomated;
+        combined.manual = combined.manual || v.manual;
         for (const QString &reason : v.reasons) {
             if (!seen.contains(reason)) {
                 seen.insert(reason);
@@ -449,6 +469,13 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
                     QStringLiteral("%1 of %2 abilities are automated; unsupported static/replacement stays manual")
                         .arg(combined.automated)
                         .arg(combined.total);
+            } else if (combined.manual && combined.automated == combined.total) {
+                summary =
+                    combined.total == 0
+                        ? QStringLiteral("the granted keyword effects are left to the players")
+                        : QStringLiteral("all %1 abilities are automated; some granted keyword effects are left to the "
+                                         "players")
+                              .arg(combined.total);
             } else if (combined.etbAutomated && combined.automated == 0) {
                 summary = QStringLiteral("enters-the-battlefield effects are automated; other effects stay manual");
             } else {

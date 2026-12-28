@@ -60,6 +60,10 @@ struct KeywordGrant
     QStringList sharedZones;          ///< the zones named by SharedKeywordsZone$
     ValidSelector sharedRestrictions; ///< SharedRestrictions$: which cards in those zones share their keywords
     QStringList unsupported;          ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
+    /// GRANTED-KW-MANUAL: support-only reasons (`granted-kw-manual:<family>`) for keywords that are granted and shown
+    /// on the permanent, but whose trigger, permission or cost the server does not run from the granted copy. They do
+    /// not block the grant: the other keywords of the line (and any combat keyword it grants) still apply.
+    QStringList manualReasons;
 
     [[nodiscard]] bool supported() const
     {

@@ -28,6 +28,10 @@ struct AbilitySupport
     QString api;
     bool supported = false;
     QStringList reasons;
+    /// Support-only reasons (`pump-kw-manual:<family>`, `granted-kw-manual:<family>`) for keywords the link grants
+    /// while their trigger, permission or cost stays with the players. They make the support badge partial but do
+    /// not refuse the link. See FaceSupport.
+    QStringList manualReasons;
 };
 
 /**
@@ -57,6 +61,9 @@ struct FaceSupport
     bool vetoedByStatic = false;
     bool vetoedByReplacement = false;
     QStringList vetoReasons;
+    /// Support-only reasons for a granted keyword whose trigger, permission or cost stays with the players. They do
+    /// not veto the face (the grant still runs and `supported()` is unchanged): only the support badge reports them.
+    QStringList manualReasons;
     QList<AbilitySupport> abilities;
     /// `K:` lines in order. Reporting only; see KeywordSupport.
     QList<KeywordSupport> keywordLines;

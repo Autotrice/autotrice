@@ -602,15 +602,19 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
             QStringList pumpBad;
             const bool knownPumpShape =
                 !manual.isEmpty() && pumpKeywords(keyword, &pumpBad).contains(keyword) && pumpBad.isEmpty();
-            result.unsupported.append(knownPumpShape ? QStringLiteral("granted-kw-manual:") + manual
-                                                     : QStringLiteral("keyword:") + keyword);
+            if (knownPumpShape) {
+                result.manualReasons.append(QStringLiteral("granted-kw-manual:") + manual);
+            } else {
+                result.unsupported.append(QStringLiteral("keyword:") + keyword);
+            }
         } else if (!manual.isEmpty()) {
             // GRANTED-KW-MANUAL: the keyword is shown but its trigger/permission/cost is not run from the granted copy.
-            result.unsupported.append(QStringLiteral("granted-kw-manual:") + manual);
+            result.manualReasons.append(QStringLiteral("granted-kw-manual:") + manual);
         }
         result.keywords.append(keyword);
     }
     result.unsupported.removeDuplicates();
+    result.manualReasons.removeDuplicates();
     return result;
 }
 

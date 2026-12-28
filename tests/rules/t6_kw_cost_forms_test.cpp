@@ -21,7 +21,13 @@ CardFace faceOf(const QString &body)
 QStringList staticReasons(const QString &body)
 {
     const CardFace face = faceOf(body);
-    return checkStaticLine(face, face.statics.value(0));
+    QStringList reasons = checkStaticLine(face, face.statics.value(0));
+    for (const QString &why : checkSupport(face).manualReasons) {
+        if (!reasons.contains(why)) {
+            reasons.append(why);
+        }
+    }
+    return reasons;
 }
 
 QStringList keywordReasons(const QString &keyword, const QString &extra = {})
