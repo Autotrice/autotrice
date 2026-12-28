@@ -108,6 +108,8 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"banded", "Name:Test Banded\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\n"},
+    {"banded2", "Name:Test Banded Two\nManaCost:1 W\nTypes:Creature Soldier\nPT:2/2\nK:Banding\n"},
     {"squirrel", "Name:Test Squirrel\nManaCost:G\nTypes:Creature Squirrel\nPT:1/1\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:4/4\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
@@ -513,6 +515,44 @@ TEST_F(UndoRemovedAttackerTest, DestroyedAttackerIsBlockedByTheSameCreaturesAgai
         EXPECT_TRUE(attackOf(giant)->blockers ==
                     (QList<QPair<int, int>>{key(players[1], ogre), key(players[1], bear)}));
     }
+}
+
+TEST_F(UndoRemovedAttackerTest, DestroyedBandMemberComesBackIntoTheWholeBand)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Banded");
+    Server_Card *b = put(players[0], "Test Banded Two");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(a), Response::RespOk);
+    ASSERT_EQ(attack(b), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(ogre, a), Response::RespOk);
+    ASSERT_NE(attackOf(a), nullptr);
+    ASSERT_NE(attackOf(b), nullptr);
+    ASSERT_NE(attackOf(a)->bandId, 0);
+    ASSERT_EQ(attackOf(a)->bandId, attackOf(b)->bandId);
+    const QPair<int, int> blocker = key(players[1], ogre);
+    ASSERT_TRUE(attackOf(a)->blockers.contains(blocker));
+    ASSERT_TRUE(attackOf(b)->blockers.contains(blocker));
+
+    const Server_Card *doom = cast(players[1], "Test Doom", a, players[0]);
+    ASSERT_EQ(resolve(players[1], doom), Response::RespOk);
+    ASSERT_EQ(attackOf(a), nullptr);
+    ASSERT_NE(attackOf(b), nullptr);
+    EXPECT_EQ(attackOf(b)->bandId, 0) << "a survivor left alone in its band is no longer banded";
+
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    ASSERT_NE(attackOf(a), nullptr);
+    EXPECT_NE(attackOf(a)->bandId, 0);
+    EXPECT_EQ(attackOf(a)->bandId, attackOf(b)->bandId) << "the undo restores the whole band, not half of it";
+    EXPECT_TRUE(attackOf(a)->blocked);
+    EXPECT_TRUE(attackOf(b)->blocked);
+    EXPECT_TRUE(attackOf(a)->blockers.contains(blocker));
+    EXPECT_TRUE(attackOf(b)->blockers.contains(blocker));
+    EXPECT_TRUE(attackOf(a)->declaredBlockers.contains(blocker))
+        << "the blocker was still declared against the restored member";
 }
 
 TEST_F(UndoRemovedAttackerTest, DestroyedBlockerBlocksAgain)
