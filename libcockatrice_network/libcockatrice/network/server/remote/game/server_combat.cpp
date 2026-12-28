@@ -550,6 +550,7 @@ bool CombatState::clear()
     const bool changed = isActive() || damageStep_ != 0 || !issues_.isEmpty();
     attacks.clear();
     attackersConfirmed_ = false;
+    attackRequirementsAtConfirm_.clear();
     blockersConfirmed_ = false;
     blockConfirmedBy_.clear();
     damageStep_ = 0;
@@ -2093,6 +2094,7 @@ QString confirmCombat(Server_Game *game,
         // ATTACKED-THIS-COMBAT: the offers are withdrawn, so a re-confirm counts the attackers once, not twice.
         game->forgetDeclaredAttackers();
         state.setAttackersConfirmed(false);
+        state.setAttackRequirementsAtConfirm({});
         sendChanged(game, ges);
         return {};
     }
@@ -2102,6 +2104,19 @@ QString confirmCombat(Server_Game *game,
     }
     if (game->getActivePhase() != DECLARE_ATTACKERS_PHASE) {
         return QStringLiteral("attackers are confirmed in the declare attackers step");
+    }
+    // ATTACK-REQ (#4306): remember the requirements already unmet by this declaration before the attackers tap and
+    // confirmation ends the chance to change it. A creature that only becomes able or required later is not held to it,
+    // but a creature that stayed home while required keeps the step stopped.
+    if (game->getAutomateCardEffects()) {
+        const serverrules::BoardEvalScope evalScope(game, library);
+        QSet<QPair<int, int>> unmet;
+        for (const CombatIssue &issue : attackRequirementIssues(game, library, state.getAttacks())) {
+            if (issue.playerId == playerId && issue.cardId >= 0) {
+                unmet.insert({issue.playerId, issue.cardId});
+            }
+        }
+        state.setAttackRequirementsAtConfirm(unmet);
     }
     // Attackers tap as they are declared, except those with vigilance (and those already tapped).
     game->clearTriggerEvents();

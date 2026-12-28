@@ -24,7 +24,9 @@
 #include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
@@ -280,6 +282,32 @@ protected:
         const Response::ResponseCode code = player->cmdNextTurn(cmd, localRc, ges);
         ges.sendToGame(game);
         return code;
+    }
+
+    Response::ResponseCode runCommand(const GameCommand &command)
+    {
+        ResponseContainer localRc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->processGameCommand(command, localRc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode declareAttacker(Server_Card *attacker, int defenderId)
+    {
+        GameCommand command;
+        auto *declare = command.MutableExtension(Command_DeclareAttacker::ext);
+        declare->set_card_id(attacker->getId());
+        declare->set_defender_player_id(defenderId);
+        declare->set_defender_card_id(-1);
+        return runCommand(command);
+    }
+
+    Response::ResponseCode confirmAttackers()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::ATTACKERS);
+        return runCommand(command);
     }
 
     void clearNotices()
@@ -599,12 +627,71 @@ TEST_F(AttackRequirements4306Test, ConfirmedAttackIgnoresACreatureThatBecameAble
     startGame();
     put(players[0], "Test Rage");
     game->setActivePhase(5);
-    game->getCombat().setAttackersConfirmed(true);
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
     Server_Card *later = put(players[0], "Test Bear");
     clearNotices();
+    EXPECT_TRUE(reasonsFor(attackRequirementIssues(game, server.library, {}), later->getId()).isEmpty());
     EXPECT_EQ(setPhase(players[0], 6), Response::RespOk);
     EXPECT_EQ(game->getActivePhase(), 6);
-    EXPECT_TRUE(reasonsFor(attackRequirementIssues(game, server.library, {}), later->getId()).isEmpty());
+}
+
+TEST_F(AttackRequirements4306Test, ConfirmedAttackKeepsTheWarningForACreatureThatStayedHome)
+{
+    startGame();
+    Server_Card *home = put(players[0], "Test Bear");
+    Server_Card *attacker = put(players[0], "Test Bear");
+    goad(home, 0, 1);
+    game->setActivePhase(5);
+    ASSERT_EQ(declareAttacker(attacker, 1), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 5) << "the unmet goad keeps the declare attackers step stopped";
+    const QList<CombatIssue> remaining = attackRequirementIssues(game, server.library, game->getCombat().getAttacks());
+    EXPECT_FALSE(reasonsFor(remaining, home->getId()).isEmpty());
+}
+
+TEST_F(AttackRequirements4306Test, ConfirmingWithNoAttackersDoesNotSilenceGoadWhenPassingTheTurn)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goad(bear, 0, 1);
+    game->setActivePhase(5);
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    clearNotices();
+    EXPECT_EQ(nextTurn(players[0]), Response::RespContextError);
+    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_TRUE(refusalText().contains("Test Bear is goaded and must attack if able")) << refusalText().toStdString();
+}
+
+TEST_F(AttackRequirements4306Test, GoadedCreatureAttackingItsGoaderKeepsTheWarningAfterConfirm)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    goad(bear, 0, 1);
+    game->setActivePhase(5);
+    ASSERT_EQ(declareAttacker(bear, 1), Response::RespOk);
+    ASSERT_EQ(confirmAttackers(), Response::RespOk);
+    EXPECT_TRUE(bear->getTapped()) << "confirming tapped the attacker";
+    EXPECT_EQ(game->getActivePhase(), 5) << "the unmet goad holds the step even after the attacker tapped";
+    const QStringList remaining =
+        reasonsFor(attackRequirementIssues(game, server.library, game->getCombat().getAttacks()), bear->getId());
+    ASSERT_FALSE(remaining.isEmpty());
+    EXPECT_TRUE(remaining.first().contains("other than its goader")) << remaining.first().toStdString();
+}
+
+TEST_F(AttackRequirements4306Test, OptionalAttackerUnderAnAttackLimitDoesNotSilenceTheGoad)
+{
+    startGame();
+    Server_Card *goaded = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    put(players[0], "Test Arbiter"); // no more than one creature can attack
+    goad(goaded, 0, 1);
+    CombatAttack attack;
+    attack.attackerPlayerId = 0;
+    attack.attackerCardId = other->getId();
+    attack.defenderPlayerId = 1;
+    const QStringList reasons = reasonsFor(attackRequirementIssues(game, server.library, {attack}), goaded->getId());
+    ASSERT_FALSE(reasons.isEmpty()) << "the goaded creature should have been the one attacker";
+    EXPECT_TRUE(reasons.first().contains("is goaded and must attack if able")) << reasons.first().toStdString();
 }
 
 TEST_F(AttackRequirements4306Test, SkippedCombatAsksForNoGoatedAttack)

@@ -87,6 +87,9 @@ private:
     int damageStep_ = 0;
     QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
+    /// ATTACK-REQ (#4306): the (player id, card id) requirements that were already unmet when the attackers were
+    /// confirmed. A creature that became able or required to attack later is not reported, but these stay unmet.
+    QSet<QPair<int, int>> attackRequirementsAtConfirm_;
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
@@ -219,6 +222,14 @@ public:
     void setAttackersConfirmed(bool confirmed)
     {
         attackersConfirmed_ = confirmed;
+    }
+    const QSet<QPair<int, int>> &getAttackRequirementsAtConfirm() const
+    {
+        return attackRequirementsAtConfirm_;
+    }
+    void setAttackRequirementsAtConfirm(const QSet<QPair<int, int>> &unmet)
+    {
+        attackRequirementsAtConfirm_ = unmet;
     }
     void setBlockersConfirmed(bool confirmed)
     {
