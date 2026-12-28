@@ -111,6 +111,11 @@ const char *kScripts[][2] = {
                 "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigCopy | TriggerZones$ Battlefield\n"
                 "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredAttackerLKICopy | TokenTapped$ True | "
                 "TokenAttacking$ True\n"},
+    // An entering spell's shape: resolving it offers a trigger that makes a Soldier token.
+    {"watcher", "Name:Test Watcher\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
+                "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+                "SVar:TrigToken:DB$ Token | TokenScript$ w_1_1_soldier | TokenOwner$ You\n"},
+    {"insight", "Name:Test Insight\nManaCost:1 U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 QString realScript(const QString &file)
@@ -297,6 +302,17 @@ protected:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        GameEventStorage ges;
+        ResponseContainer commandRc(0);
+        const Response::ResponseCode response = player->processGameCommand(command, commandRc, ges);
+        ges.sendToGame(game);
+        return response;
     }
 
     Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender)
@@ -521,6 +537,55 @@ TEST_F(RedoTokenIdsTest, ReleasedTokenIdsAreUsedInOrderAndSkipTaken)
     EXPECT_GT(first->getId(), reserve2) << "the token whose id was taken gets a fresh id";
     EXPECT_EQ(second->getId(), reserve1) << "the next token still gets its own old id";
     EXPECT_EQ(third->getId(), reserve2);
+}
+
+// Two undone resolves redone in order: the first resolve's trigger offer keeps its id and then its Soldier token
+// keeps its id (the same shape as an enters trigger offer followed by its token).
+TEST_F(RedoTokenIdsTest, TwoUndoneResolvesRestoreOfferThenTokenIdsInOrder)
+{
+    startGame({"Test Watcher", "Test Insight"});
+    ASSERT_NE(put(players[0], "Test Watcher"), nullptr);
+    Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int firstTriggerId = offers(players[0]).first()->getId();
+    Server_Card *firstTrigger = offers(players[0]).first();
+
+    ASSERT_EQ(resolveCmd(players[0], firstTrigger), Response::RespOk);
+    const QList<int> firstTokenIds = createdTokenIds();
+    ASSERT_EQ(firstTokenIds.size(), 1);
+
+    // Undo the trigger resolve: the trigger offer comes back and the token's id waits for the redo.
+    GameEventStorage undoTriggerGes;
+    ASSERT_EQ(undoResolve(players[0], undoTriggerGes), Response::RespOk);
+    undoTriggerGes.sendToGame(game);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getId(), firstTriggerId);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(firstTokenIds.first()), nullptr);
+
+    // Undo the first resolve: its offer's id goes in front of the token's id, because this redo comes first.
+    GameEventStorage undoFirstGes;
+    ASSERT_EQ(undoResolve(players[0], undoFirstGes), Response::RespOk);
+    undoFirstGes.sendToGame(game);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    Server_Card *returnedSpell = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->getName() == "Test Insight") {
+            returnedSpell = c;
+        }
+    }
+    ASSERT_NE(returnedSpell, nullptr);
+
+    // Redo the first resolve: the trigger offer gets its old id, not the Soldier's id.
+    ASSERT_EQ(resolveCmd(players[0], returnedSpell), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getId(), firstTriggerId);
+    Server_Card *redoneTrigger = offers(players[0]).first();
+
+    // Redo the trigger resolve: the Soldier token gets its old id.
+    ASSERT_EQ(resolveCmd(players[0], redoneTrigger), Response::RespOk);
+    EXPECT_EQ(createdTokenIds(), firstTokenIds);
 }
 
 // Tokens released by a CreateTokens undo go in front of ids an offered token released first, so the redo makes the

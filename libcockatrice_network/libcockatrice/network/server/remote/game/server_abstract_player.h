@@ -211,19 +211,14 @@ public:
     }
 
     /// An undo took the token @p id off the table or stack: the next token this player creates gets the id back when
-    /// it is free, in the order the ids were released. Shared by offered triggers/abilities and every other token.
+    /// it is free. Shared by offered triggers/abilities and every other token.
     void releaseTokenId(int id)
     {
-        if (!releasedTokenIds.contains(id)) {
-            releasedTokenIds.append(id);
-        }
-        while (releasedTokenIds.size() > 256) {
-            releasedTokenIds.removeFirst();
-        }
+        releaseTokenIdsInCreationOrder({id});
     }
 
-    /// A CreateTokens undo hands @p ids back in creation order. Undo runs steps last first, so they go in front of
-    /// ids released earlier, keeping the order the redone resolve creates its tokens in.
+    /// An undo hands @p ids back in creation/offered order. Undo runs steps last first, so they go in front of ids
+    /// released earlier, keeping the order the redone resolve creates its tokens (and offers) in.
     void releaseTokenIdsInCreationOrder(const QList<int> &ids)
     {
         int at = 0;

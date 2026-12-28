@@ -6870,23 +6870,38 @@ void giveBackUse(const Server_Card *card, Server_Card *source)
 }
 
 /// @p releaseId: the id waits for a redo of the undone command; a merge does not release it, because members that came
-/// from this token still name it.
-void removeOfferToken(Server_Player *owner, Server_Card *card, GameEventStorage &ges, bool releaseId = true)
+/// from this token still name it. Returns the released id, or -1 when it was not released.
+int removeOfferToken(Server_Player *owner, Server_Card *card, GameEventStorage &ges, bool releaseId = true)
 {
     Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
     const int offerId = card->getId();
     CardToMove move;
     move.set_card_id(offerId);
     mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
-    if (releaseId) {
-        owner->releaseTokenId(offerId);
-    }
+    return releaseId ? offerId : -1;
 }
 } // namespace
 
 void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges, bool keepUse)
 {
-    for (const auto &offer : offers) {
+    // An undo runs records last first, and the redo runs them first first: the ids this record's offers had go in
+    // front of ids an earlier undo released, as one group in the order the offers were made.
+    QHash<Server_Player *, QList<QPair<int, int>>> releasedByOwner; // owner -> (position in offers, token id)
+    const auto noteReleased = [&](Server_Player *owner, int offerIndex, int releasedId) {
+        if (!owner || releasedId < 0) {
+            return;
+        }
+        int position = offerIndex;
+        for (int k = 0; k < offers.size(); ++k) {
+            if (offers.at(k).first == owner->getPlayerId() && offers.at(k).second == releasedId) {
+                position = k;
+                break;
+            }
+        }
+        releasedByOwner[owner].append({position, releasedId});
+    };
+    for (int offerIndex = 0; offerIndex < offers.size(); ++offerIndex) {
+        const auto &offer = offers.at(offerIndex);
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(offer.first));
         Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
         Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
@@ -6910,7 +6925,7 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
                 if (someLeft) {
                     refreshOfferGroupText(owner, token, ges);
                 } else {
-                    removeOfferToken(owner, token, ges);
+                    noteReleased(owner, offerIndex, removeOfferToken(owner, token, ges));
                 }
             }
             continue;
@@ -6929,7 +6944,18 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
                 game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
         }
-        removeOfferToken(owner, card, ges);
+        noteReleased(owner, offerIndex, removeOfferToken(owner, card, ges));
+    }
+    for (auto it = releasedByOwner.begin(); it != releasedByOwner.end(); ++it) {
+        QList<QPair<int, int>> released = it.value();
+        std::sort(released.begin(), released.end(),
+                  [](const QPair<int, int> &a, const QPair<int, int> &b) { return a.first < b.first; });
+        QList<int> ids;
+        ids.reserve(released.size());
+        for (const QPair<int, int> &entry : released) {
+            ids.append(entry.second);
+        }
+        it.key()->releaseTokenIdsInCreationOrder(ids);
     }
 }
 
