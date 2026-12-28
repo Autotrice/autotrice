@@ -106,13 +106,15 @@ public:
                            QList<QPointer<Server_ArrowTarget>> _carried,
                            QList<int> _carriedPlayers,
                            QList<QPointer<Server_ArrowTarget>> _carriedChosen,
-                           TriggerEventRecord _spawnerEvent)
+                           TriggerEventRecord _spawnerEvent,
+                           std::optional<rules::CardFacts> _sourceFacts)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), sourceZoneChanges(_sourceZoneChanges),
           executeSvar(std::move(_executeSvar)), eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc),
           eventAmount(_eventAmount), rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)),
           carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
-          carriedChosen(std::move(_carriedChosen)), spawnerEvent(std::move(_spawnerEvent))
+          carriedChosen(std::move(_carriedChosen)), spawnerEvent(std::move(_spawnerEvent)),
+          sourceFacts(std::move(_sourceFacts))
     {
     }
 
@@ -149,6 +151,11 @@ public:
         // separate field, so it never answers TriggerCount$Amount.
         record.rememberedAmount = rememberedAmount;
         offer->setOfferedEvent(record);
+        if (sourceFacts) {
+            // CR 608.2h: a reflexive trigger whose source was sacrificed in the same resolve reads the source's
+            // last-known facts as it was when the trigger was made.
+            offer->setOfferedSourceFacts(*sourceFacts);
+        }
         // SPAWNER-REF: the reflexive trigger also keeps the record of the trigger that spawned it, for the
         // `Spawner>` subjects of its Execute chain (the card that set it off, the spell it was about...).
         offer->setSpawnerEvent(spawnerEvent);
@@ -203,6 +210,7 @@ private:
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
     QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
     TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
+    std::optional<rules::CardFacts> sourceFacts;       ///< the source permanent as it was when the trigger was made
 public:
     QPointer<Server_Player> requireController; ///< offer only if the source is then controlled by this player
     bool carriedKnown = false;                 ///< the offer carries @ref carried and @ref carriedPlayers
@@ -851,13 +859,20 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
+        std::optional<rules::CardFacts> sourceFacts;
+        if (ctx.sourcePermanent && ctx.library && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE) {
+            sourceFacts = serverrules::factsOf(*ctx.library, ctx.sourcePermanent,
+                                               ctx.sourcePermanent->getZone()->getPlayer() == ctx.caster, false);
+        }
         const auto makeEffect = [&](const QList<QPointer<Server_ArrowTarget>> &cards, const QList<int> &playerIds,
                                     const QList<QPointer<Server_ArrowTarget>> &chosen, bool known) {
             auto effect = std::make_shared<ImmediateTriggerEffect>(
                 ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
                 sourceCountOf(ctx), execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount,
                 rememberedAmount, annotation, cards, playerIds, chosen,
-                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
+                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent(),
+                sourceFacts);
             effect->carriedKnown = known;
             effect->requireController = deferredController;
             effect->tokenGroups = carriedGroups;

@@ -248,8 +248,8 @@ int permittedPlayerOf(Server_Game *game,
 }
 
 /// The cards @p spec lets @p host play, over every player's zone: each goes to @p out, or, with a live limit @p group,
-/// to @p fresh (stored in the book by the caller). @p source is the card whose script holds the static; for an Effect
-/// it is the spell or ability that made it, and @p hostZoneName is the zone it is in now.
+/// to @p fresh (recorded by the caller and added to its answer). @p source is the card whose script holds the static;
+/// for an Effect it is the spell or ability that made it, and @p hostZoneName is the zone it is in now.
 void collectCandidates(Server_Game *game,
                        const rules::CardScriptLibrary &library,
                        const QList<Server_Player *> &players,
@@ -341,8 +341,8 @@ void collectCandidates(Server_Game *game,
                 p.withFlash = spec.withFlash;
                 p.castMode = spec.castMode;
                 if (group > 0) {
-                    // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
-                    // caller (playPermissionsOf) already lists every stored grant of its own.
+                    // LIVE-LIMIT: derived (ThisTurn, grouped), never stored in grants: the caller records the
+                    // card as a member of the group and appends the offer to its answer.
                     p.duration = PlayDuration::ThisTurn;
                     p.epoch = epoch;
                     p.limitGroup = group;
@@ -462,7 +462,6 @@ void addStaticPermissions(Server_Game *game,
                                 .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
                         group = book.liveLimitGroup(key, spec.limit);
                         if (book.liveLimitSpent(group)) {
-                            book.setLiveLimitGrants(group, {});
                             return;
                         }
                     }
@@ -470,7 +469,7 @@ void addStaticPermissions(Server_Game *game,
                     collectCandidates(game, library, players, host, source, hostZoneName, spec, group, out,
                                       freshForGroup, forPlayerId);
                     if (group > 0) {
-                        book.setLiveLimitGrants(group, freshForGroup);
+                        out.append(book.liveLimitOffers(group, freshForGroup));
                     }
                 };
                 // R6a: liveStaticsOf adds a Station line's grants while its threshold holds (Exploration Broodship);
@@ -556,7 +555,6 @@ void addEffectPermissions(Server_Game *game,
                                     .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
             group = book.liveLimitGroup(key, spec.limit);
             if (book.liveLimitSpent(group)) {
-                book.setLiveLimitGrants(group, {});
                 continue;
             }
         }
@@ -564,7 +562,7 @@ void addEffectPermissions(Server_Game *game,
         collectCandidates(game, library, players, effect.controller, effect.card, sourceZoneName, spec, group, out,
                           fresh, forPlayerId, &effect);
         if (group > 0) {
-            book.setLiveLimitGrants(group, fresh);
+            out.append(book.liveLimitOffers(group, fresh));
         }
     }
 }
@@ -702,7 +700,9 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
     }
     // LIVE-LIMIT: a member that is on the stack or the battlefield has been played, and so has one that left the
     // zone it was offered from and came back (a resolved spell, a destroyed permanent). A slot stays spent for the
-    // turn: only a cast actually taken back (giveBackLimit) gives it back.
+    // turn: only a cast actually taken back (giveBackLimit) gives it back. A card that came back from the library
+    // (a mill redone after its undo, or milled again) is a fresh object put into the zone, not a played card.
+    const auto history = game->getTurnHistory();
     for (auto it = limitMembers.begin(); it != limitMembers.end(); ++it) {
         for (LimitMember &member : it.value()) {
             const auto *card = qobject_cast<const Server_Card *>(member.card.data());
@@ -710,10 +710,18 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             if (!zone) {
                 continue;
             }
-            if (zone->getName() == ZoneNames::STACK || zone->getName() == ZoneNames::TABLE ||
-                (zone->getName() == member.zone && member.zoneChanges >= 0 &&
-                 card->getZoneChanges() != member.zoneChanges)) {
+            if (zone->getName() == ZoneNames::STACK || zone->getName() == ZoneNames::TABLE) {
                 member.spent = true;
+                continue;
+            }
+            if (zone->getName() == member.zone && member.zoneChanges >= 0 &&
+                card->getZoneChanges() != member.zoneChanges) {
+                const bool milledAgain =
+                    history && !history->movesTruncated &&
+                    history->entered.value(reinterpret_cast<quintptr>(card)) == QLatin1String(ZoneNames::DECK);
+                if (!milledAgain) {
+                    member.spent = true;
+                }
             }
         }
     }
@@ -1077,16 +1085,26 @@ bool PlayPermissionBook::liveLimitSpent(int group) const
     return spentInLimitGroup(group) >= limitBudget.value(group, 1);
 }
 
-void PlayPermissionBook::setLiveLimitGrants(int group, const QList<PlayPermission> &fresh)
+QList<PlayPermission> PlayPermissionBook::liveLimitOffers(int group, const QList<PlayPermission> &fresh)
 {
-    grants.removeIf([group](const PlayPermission &g) { return g.limitGroup == group; });
+    QList<PlayPermission> out;
+    if (fresh.isEmpty()) {
+        return out;
+    }
+    QList<LimitMember> &members = limitMembers[group];
     for (const PlayPermission &g : fresh) {
         const auto *card = qobject_cast<const Server_Card *>(g.card.data());
         if (card && limitMemberSpent(group, card)) {
             continue; // already played this turn: a fresh offer of it is not listed again
         }
-        grants.append(g);
+        if (card && std::none_of(members.cbegin(), members.cend(),
+                                 [card](const LimitMember &member) { return member.card.data() == card; })) {
+            members.append({QPointer<QObject>(const_cast<Server_Card *>(card)), g.zone,
+                            g.cardZoneChanges >= 0 ? g.cardZoneChanges : card->getZoneChanges()});
+        }
+        out.append(g);
     }
+    return out;
 }
 
 bool PlayPermissionBook::limitMemberSpent(int group, const Server_Card *card) const

@@ -234,6 +234,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.defaultControllerId, b.defaultControllerId) && same(a.exhausted, b.exhausted) &&
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
            same(a.offeredSourceZoneChanges, b.offeredSourceZoneChanges) &&
+           same(a.offeredSourceOnBattlefield, b.offeredSourceOnBattlefield) &&
            same(a.offeredChosenNumber, b.offeredChosenNumber) && same(a.offeredSourceFacts, b.offeredSourceFacts) &&
            same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
 }

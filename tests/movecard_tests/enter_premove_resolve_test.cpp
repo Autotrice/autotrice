@@ -215,6 +215,44 @@ const char *kScripts[][2] = {
                  "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
     {"mirrorany", "Name:Test Mirror Enchantment\nManaCost:U\nTypes:Sorcery\n"
                   "A:SP$ CopyPermanent | ValidTgts$ Enchantment\n"},
+    // #4488: enter choices the server can't ask. The rest of the entry (counters, tapped) is still applied.
+    {"oddnumber", "Name:Test Odd Number\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                  "K:ETBReplacement:Other:PickNumber\n"
+                  "SVar:PickNumber:DB$ ChooseNumber | Defined$ You | Mystery$ True | SpellDescription$ As CARDNAME "
+                  "enters, choose a number.\n"
+                  "K:etbCounter:P1P1:1\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
+                  "ReplacementResult$ Updated | Description$ tapped\n"
+                  "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self\n"},
+    {"vetoedchooser", "Name:Test Vetoed Chooser\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                      "K:ETBReplacement:Other:PickColor\n"
+                      "SVar:PickColor:DB$ ChooseColor | Defined$ You | SpellDescription$ As CARDNAME enters, choose a "
+                      "color.\n"
+                      "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBMystery | "
+                      "Description$ unread\n"
+                      "SVar:DBMystery:DB$ Mystery\n"},
+    {"choosingaura", "Name:Test Choosing Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                     "K:ETBReplacement:Other:PickCard\n"
+                     "SVar:PickCard:DB$ ChooseCard | Defined$ You | Mandatory$ True | Choices$ Creature.Other | "
+                     "SpellDescription$ As CARDNAME enters, choose a creature.\n"},
+    {"flatten", "Name:Test Flatten\nManaCost:2 W W\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | SetPower$ 1 | SetToughness$ 1\n"},
+    {"reattacher",
+     "Name:Test Reattacher\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:1\n"
+     "K:ETBReplacement:Other:PickHost\n"
+     "SVar:PickHost:DB$ Attach | Object$ Self | Choices$ Creature.YouCtrl | SpellDescription$ As CARDNAME "
+     "enters, choose a creature you control it could be attached to.\n"},
+    {"escaper",
+     "Name:Test Escaper\nManaCost:2 W\nTypes:Creature Pegasus\nPT:3/2\nK:Escape:4 W ExileFromGrave<5/Card.Other>\n"
+     "K:ETBReplacement:Other:PickCounter:Mandatory::Card.Self+escaped\n"
+     "SVar:PickCounter:DB$ PutCounter | ETB$ True | CounterType$ P1P1,Flying | CounterNum$ 1 | "
+     "SpellDescription$ CARDNAME escapes with your choice of a +1/+1 counter or a flying counter on it.\n"},
+    {"miller", "Name:Test Enter Miller\nManaCost:2 B\nTypes:Creature Leech\nPT:1/1\n"
+               "K:ETBReplacement:Other:MillFour\n"
+               "SVar:MillFour:DB$ Mill | Defined$ You | NumCards$ 4 | SpellDescription$ As CARDNAME enters, mill four "
+               "cards.\n"},
+    {"makeodd", "Name:Test Make Odd Token\nManaCost:2 W\nTypes:Sorcery\n"
+                "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_odd | TokenOwner$ You\n"},
     {"destroyandclone", "Name:Test Destroy And Clone Token\nManaCost:3 U B\nTypes:Sorcery\n"
                         "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBCloneTok\n"
                         "SVar:DBCloneTok:DB$ Token | TokenAmount$ 1 | TokenScript$ u_1_1_clone | TokenOwner$ You\n"},
@@ -227,6 +265,10 @@ const char *kTokenScripts[][2] = {
                              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                              "Execute$ TrigGain | TriggerDescription$ enters\n"
                              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"g_1_1_odd", "Name:Odd Token\nManaCost:no cost\nColors:green\nTypes:Creature Elf\nPT:1/1\n"
+                  "K:ETBReplacement:Other:PickNumber\n"
+                  "SVar:PickNumber:DB$ ChooseNumber | Defined$ You | Mystery$ True | SpellDescription$ As CARDNAME "
+                  "enters, choose a number.\n"},
     {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
     {"u_1_1_clone", "Name:Clone Token\nManaCost:no cost\nColors:blue\nTypes:Creature Shapeshifter\nPT:1/1\n"
                     "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
@@ -513,6 +555,18 @@ protected:
         GameEventStorage damageGes;
         ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, damageGes), Response::RespOk);
         damageGes.sendToGame(game);
+    }
+
+    /// The refusals player 0 was shown that name the enter choice @p text.
+    int choiceRefusals(const char *text) const
+    {
+        int found = 0;
+        for (const Event_GameLogNotice &notice : noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED)) {
+            const QString reason = QString::fromStdString(notice.reason());
+            found += reason.startsWith(QStringLiteral("enters with a choice by hand: ")) &&
+                     reason.contains(QString::fromLatin1(text));
+        }
+        return found;
     }
 
     static int counter(const Server_Card *card, const QString &type)
@@ -1174,6 +1228,157 @@ TEST_F(EnterPremoveResolveTest, TapUnlessLifeReplanRejectsStalePayAndKeepsDeclin
     EXPECT_FALSE(p1Shock->getTapped());
     EXPECT_EQ(players[0]->getLifeTotal(), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+// #4488: an enter choice the server can't ask is refused with a notice that says what to choose. The card still
+// enters, with its counters and tapped, on every way in.
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceIsRefusedAsTheSpellResolves)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Number", ZoneNames::STACK);
+    resolve(odd);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(odd));
+    EXPECT_EQ(choiceRefusals("As Test Odd Number enters, choose a number."), 1);
+    EXPECT_EQ(counter(odd, QStringLiteral("P1P1")), 1);
+    EXPECT_TRUE(odd->getTapped());
+    undo();
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(odd));
+}
+
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceIsRefusedAfterAMoveByHand)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Number", ZoneNames::STACK);
+    drag(odd, ZoneNames::TABLE);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(odd));
+    EXPECT_EQ(choiceRefusals("choose a number"), 1);
+    EXPECT_EQ(counter(odd, QStringLiteral("P1P1")), 1);
+    EXPECT_TRUE(odd->getTapped());
+}
+
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoicesOfABatchAreEachRefused)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Odd Number", ZoneNames::GRAVE);
+    Server_Card *second = put(players[0], "Test Odd Number", ZoneNames::GRAVE);
+    Server_Card *spirit = put(players[0], "Test Color Spirit", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {first, spirit, second}));
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the readable choice of the batch is still asked";
+    answer({"Blue"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Card *card : {first, second, spirit}) {
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+        EXPECT_EQ(counter(card, QStringLiteral("P1P1")), 1);
+    }
+    EXPECT_EQ(choiceRefusals("choose a number"), 2);
+}
+
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceOfATokenAndOfACopyIsRefused)
+{
+    startGame();
+    resolve(put(players[0], "Test Make Odd Token", ZoneNames::STACK));
+    EXPECT_EQ(choiceRefusals("As Odd Token enters, choose a number."), 1);
+
+    put(players[1], "Test Odd Number");
+    Server_Card *clone = put(players[0], "Test Clone", ZoneNames::STACK);
+    resolve(clone);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Odd Number"});
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_EQ(choiceRefusals("choose a number"), 2);
+}
+
+TEST_F(EnterPremoveResolveTest, FaceDownCardAndALineThatIsNoChoiceAreNotRefused)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Number", ZoneNames::STACK);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    auto *move = cmd->mutable_cards_to_move()->add_card();
+    move->set_card_id(odd->getId());
+    move->set_face_down(true);
+    ASSERT_EQ(send(command), Response::RespOk);
+    drag(put(players[0], "Test Enter Miller", ZoneNames::STACK), ZoneNames::TABLE);
+    resolve(put(players[0], "Test Enter Miller", ZoneNames::STACK));
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+// #4488: "escapes with your choice of ..." is not for a card cast from the hand, and is refused for one that escaped.
+TEST_F(EnterPremoveResolveTest, GatedEnterChoiceIsRefusedOnlyWhenItApplies)
+{
+    startGame();
+    Server_Card *cast = put(players[0], "Test Escaper", ZoneNames::HAND);
+    drag(cast, ZoneNames::STACK);
+    resolve(cast);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cast));
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    Server_Card *escaped = put(players[0], "Test Escaper", ZoneNames::GRAVE);
+    drag(escaped, ZoneNames::STACK);
+    resolve(escaped);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(escaped));
+    EXPECT_EQ(choiceRefusals("Test Escaper escapes with your choice of"), 1);
+}
+
+// #4488: another line of the card that the server can't read keeps its whole entry manual: the choice is named too.
+TEST_F(EnterPremoveResolveTest, ReadableEnterChoiceOfAVetoedCardIsRefusedNotSkipped)
+{
+    startGame();
+    resolve(put(players[0], "Test Vetoed Chooser", ZoneNames::STACK));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(choiceRefusals("As Test Vetoed Chooser enters, choose a color."), 1);
+    drag(put(players[0], "Test Vetoed Chooser", ZoneNames::STACK), ZoneNames::TABLE);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(choiceRefusals("choose a color"), 2);
+}
+
+// #4488: the refusal is about the choice alone: an Aura put onto the battlefield is still asked what it enchants.
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceOfAnAuraStillAsksForItsHost)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Choosing Aura", ZoneNames::GRAVE);
+    drag(aura, ZoneNames::TABLE);
+    EXPECT_EQ(choiceRefusals("As Test Choosing Aura enters, choose a creature."), 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Bear"});
+    EXPECT_EQ(aura->getParentCard(), bear);
+    EXPECT_EQ(choiceRefusals("choose a creature"), 1);
+}
+
+// #4488: a card that has lost its abilities chooses nothing, so nothing is said, whether or not the server could have
+// asked it.
+TEST_F(EnterPremoveResolveTest, EnterChoiceOfACardWithoutItsAbilitiesIsNotRefused)
+{
+    startGame();
+    put(players[1], "Test Flatten");
+    for (const char *name : {"Test Vetoed Chooser", "Test Odd Number"}) {
+        Server_Card *cast = put(players[0], name, ZoneNames::STACK);
+        resolve(cast);
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cast)) << name;
+        Server_Card *moved = put(players[0], name, ZoneNames::STACK);
+        drag(moved, ZoneNames::TABLE);
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(moved)) << name;
+    }
+    EXPECT_EQ(choiceRefusals(""), 0);
+}
+
+// #4488: a decision without a Choose* link is refused too, on both ways in.
+TEST_F(EnterPremoveResolveTest, EnterDecisionWithoutAChooseLinkIsRefused)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    resolve(put(players[0], "Test Reattacher", ZoneNames::STACK));
+    EXPECT_EQ(choiceRefusals("As Test Reattacher enters, choose a creature you control"), 1);
+    drag(put(players[0], "Test Reattacher", ZoneNames::STACK), ZoneNames::TABLE);
+    EXPECT_EQ(choiceRefusals("As Test Reattacher enters, choose a creature you control"), 2);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace
