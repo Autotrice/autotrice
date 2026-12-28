@@ -691,7 +691,7 @@ TEST_F(Issue4370Test, HandMadeTokenCombatDamageIsRedirectedByPariah)
     EXPECT_EQ(ox->getDamage(), 3) << "a token without a script has no keywords and its damage is redirected";
 }
 
-TEST_F(Issue4370Test, RedirectedSpellDamageWithTwoCountersInsteadLinesRefusesOutLoud)
+TEST_F(Issue4370Test, RedirectedSpellDamageWithTwoCountersInsteadLinesChoosesPlusOneCounters)
 {
     startGame();
     Server_Card *hydra = put(players[1], "Test Hydra");
@@ -702,16 +702,12 @@ TEST_F(Issue4370Test, RedirectedSpellDamageWithTwoCountersInsteadLinesRefusesOut
     ASSERT_NE(pariah, nullptr);
     pariah->setParentCard(hydra);
     GameEventStorage ges;
-    EXPECT_NE(castBolt(players[0], players[1], "Test Bolt", &ges), Response::RespOk)
-        << "the destination's two counter lines need the player's order, so the resolve refuses";
-    const QString why = refusalOf(ges);
-    EXPECT_TRUE(why.contains("Test Hydra") && why.contains("Test Vigor") && why.contains("by hand"))
-        << why.toStdString();
+    EXPECT_EQ(castBolt(players[0], players[1], "Test Bolt", &ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(hydra->getDamage(), 0);
     EXPECT_EQ(counters(hydra, "M1M1"), 0);
-    EXPECT_EQ(counters(hydra, "P1P1"), 0);
+    EXPECT_EQ(counters(hydra, "P1P1"), 3) << "the damaged player orders the counter lines and gets +1/+1 counters";
 }
 
 } // namespace

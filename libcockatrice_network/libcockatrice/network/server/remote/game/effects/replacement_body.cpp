@@ -577,9 +577,11 @@ public:
         options.retireSpentShields = true;
         if (const QString refusal = damageplanner::applyDamageEvent(game, *library, {hit}, options);
             !refusal.isEmpty()) {
-            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"),
-                                   source ? nameOf(source) : (victimCard ? nameOf(victimCard) : QString()), {}, {},
-                                   refusal, QStringLiteral("resolve"));
+            const QString cardName = source ? nameOf(source) : (victimCard ? nameOf(victimCard) : QString());
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), cardName, {}, {}, refusal,
+                                   QStringLiteral("resolve"));
+            effecthandlers::notice(ges, options.noticePlayerId, Event_GameLogNotice::RESOLVE_REFUSED, cardName,
+                                   refusal);
         }
     }
 

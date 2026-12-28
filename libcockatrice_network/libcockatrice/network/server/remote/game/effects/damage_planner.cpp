@@ -429,9 +429,7 @@ QString applyDamageEvent(Server_Game *game,
                 }
                 if (once.gainLifePlayerId >= 0) {
                     if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
-                        ResolveUndoStep lifeStep;
-                        mutators::changeLife(gainer, ges, hit.amount, &lifeStep);
-                        appendStep(lifeStep);
+                        mutators::changeLife(gainer, ges, hit.amount, &steps);
                     }
                 }
                 effectsupport::noticeEffectPrevented(ges, noticePlayerId, victimCard, hit.amount, byEffect);
@@ -662,10 +660,7 @@ QString applyDamageEvent(Server_Game *game,
                 appendStep(commanderStep);
                 result.commanderDamage = true;
             } else if (!poison) {
-                ResolveUndoStep undoStep;
-                undoStep.playerId = victimId;
-                mutators::changeLife(victim, ges, -amount, &undoStep, true);
-                appendStep(undoStep);
+                mutators::changeLife(victim, ges, -amount, &steps, true);
                 result.lifeLost = amount;
             }
             noteDamage(hit, victim, nullptr, amount);
@@ -689,9 +684,7 @@ QString applyDamageEvent(Server_Game *game,
             continue;
         }
         if (Server_Player *gainer = findLivePlayer(game, entry.controllerId)) {
-            ResolveUndoStep gain;
-            mutators::changeLife(gainer, ges, entry.amount, &gain);
-            appendStep(gain);
+            mutators::changeLife(gainer, ges, entry.amount, &steps);
             if (results && entry.resultIndex >= 0 && entry.resultIndex < results->size()) {
                 (*results)[entry.resultIndex].lifeGained = entry.amount;
             }

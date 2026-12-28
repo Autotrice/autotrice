@@ -4319,9 +4319,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             if (body.hit.body.api == Body::GainLife) {
-                ResolveUndoStep gain;
-                mutators::changeLife(p, ges, body.amount, &gain);
-                record.steps.append(gain);
+                mutators::changeLife(p, ges, body.amount, &record.steps);
                 told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body.amount));
                 continue;
             }
@@ -4491,7 +4489,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     eventOptions.noCountersLeft = &noCountersLeft;
     QString eventRefusal = damageplanner::checkDamageEvent(game, library, eventHits, eventOptions);
     if (!eventRefusal.isEmpty()) {
-        return eventRefusal;
+        return gaplog::refuseResolve(game, QStringLiteral("Combat damage"), {}, eventRefusal,
+                                     QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
     }
     for (const std::function<void()> &action : beforeEventActions) {
         action();
@@ -4499,7 +4498,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     QList<damageplanner::DamageEventResult> eventResults;
     eventRefusal = damageplanner::applyDamageEvent(game, library, eventHits, eventOptions, &eventResults);
     if (!eventRefusal.isEmpty()) {
-        return eventRefusal;
+        return gaplog::refuseResolve(game, QStringLiteral("Combat damage"), {}, eventRefusal,
+                                     QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
     }
     for (const std::function<void()> &action : afterEventActions) {
         action();
@@ -4775,8 +4775,6 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     }
     Event_GameLogNotice notice;
     if (!reason.isEmpty()) {
-        gaplog::refuseResolve(game, QStringLiteral("Combat damage"), {}, reason,
-                              QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
         notice.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
         notice.set_reason(reason.toStdString());
         ges.enqueueGameEvent(notice, dealerId);

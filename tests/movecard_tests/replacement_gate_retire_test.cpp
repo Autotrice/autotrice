@@ -1208,13 +1208,13 @@ TEST_F(ReplacementGateRetireTest, CombatAndRedirectDamageOnlyMutateFromTheDamage
     EXPECT_TRUE(linesWith(combat, QStringLiteral("setCardDamage")).isEmpty());
     EXPECT_TRUE(linesWith(combat, QStringLiteral("noteTriggerEvent")).isEmpty());
     EXPECT_EQ(linesWith(combat, QStringLiteral("mutators::changeLife")),
-              (QStringList{QStringLiteral("mutators::changeLife(p, ges, body.amount, &gain);")}));
+              (QStringList{QStringLiteral("mutators::changeLife(p, ges, body.amount, &record.steps);")}));
     EXPECT_TRUE(linesWith(redirect, QStringLiteral("noteTriggerEvent")).isEmpty());
     EXPECT_EQ(linesWith(redirect, QStringLiteral("mutators::setCardDamage")),
               (QStringList{QStringLiteral("if (mutators::setCardDamage(controller, ges, card->getId(), 0, &step) =="
                                           " Response::RespOk && step.delta != 0) {")}));
     EXPECT_EQ(linesWith(redirect, QStringLiteral("mutators::changeLife")),
-              (QStringList{QStringLiteral("mutators::changeLife(p, ges, amount, &step);")}));
+              (QStringList{QStringLiteral("mutators::changeLife(p, ges, amount, &undoSteps);")}));
     EXPECT_FALSE(linesWith(planner, QStringLiteral("setCardDamage")).isEmpty());
     EXPECT_FALSE(linesWith(planner, QStringLiteral("noteTriggerEvent")).isEmpty());
 }
