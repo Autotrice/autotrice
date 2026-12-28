@@ -340,6 +340,35 @@ TEST_F(SoulbondPairingTest, EnteringSoulbondCreaturePairsWithThePickedOneAndUndo
     EXPECT_EQ(bear->getPairedWith(), nullptr);
 }
 
+// #4367 review: undo still finds a paired creature that phased out after the pair was made, and unpairs both.
+TEST_F(SoulbondPairingTest, UndoUnpairsAPartnerThatPhasedOut)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    Server_Card *rock = enter(players[0], "Test Rock");
+    ASSERT_TRUE(bear && rock);
+    Server_Card *wolf = enter(players[0], "Test Wolf");
+    ASSERT_NE(wolf, nullptr);
+    const QList<Server_Card *> pending = offers(players[0]);
+    ASSERT_EQ(pending.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], pending[0], ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, answered), Response::RespOk);
+    ASSERT_EQ(wolf->getPairedWith(), bear);
+    ASSERT_EQ(bear->getPairedWith(), wolf);
+
+    bear->setPhasedOut(true);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wolf->getPairedWith(), nullptr);
+    EXPECT_EQ(bear->getPairedWith(), nullptr);
+    bear->setPhasedOut(false);
+    EXPECT_EQ(serverrules::livePartnerOf(server.library, wolf), nullptr);
+}
+
 // CR 702.95a: pairing is a may - an empty answer leaves both creatures unpaired.
 TEST_F(SoulbondPairingTest, DecliningThePairLeavesBothUnpaired)
 {
