@@ -1007,8 +1007,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card);
+                const creaturedamage::LethalLeft left =
+                    creaturedamage::lethalLeft(library, d.card, false, d.damage);
                 if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
-                    !creaturedamage::lethalDamageReached(d.damage, d.toughness)) {
+                    left.status != creaturedamage::LethalLeftStatus::Known || left.left > 0) {
                     continue;
                 }
                 // Already lethal last pass: the damage step handled it, unless indestructible left it standing
@@ -1114,8 +1116,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     {
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-            const bool standing =
-                creaturedamage::lethalDamageReached(d.damage, d.toughness) && serverrules::isIndestructible(library, d.card);
+            const creaturedamage::LethalLeft left =
+                creaturedamage::lethalLeft(library, d.card, false, d.damage);
+            const bool standing = left.status == creaturedamage::LethalLeftStatus::Known && left.left == 0 &&
+                                  serverrules::isIndestructible(library, d.card);
             state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);
