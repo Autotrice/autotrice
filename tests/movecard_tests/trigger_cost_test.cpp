@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -177,6 +178,14 @@ const char *kScripts[][2] = {
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
              "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+    // #4238/#4466: an owner cost with mana and a free X part, paid by the opponent who drew: the amount-bounded
+    // payer branch must ask that opponent when their pool is short but untapped lands could pay.
+    {"xtoll", "Name:Test Xtoll\nManaCost:2 W\nTypes:Enchantment\n"
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
+              "SVar:TrigPay:AB$ GainLife | Cost$ 1 Discard<X/Card> | UnlessPayer$ TriggeredCardController | "
+              "LifeAmount$ 3 | SubAbility$ DBMore\n"
+              "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"
+              "SVar:X:Count$xPaid\n"},
 };
 
 std::string makeDeck()
@@ -187,7 +196,7 @@ std::string makeDeck()
           "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",   "Test Mand",     "Test Nick",
           "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand",  "Test Clife",    "Test Csac",
           "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Evrector", "Test Mover",
-          "Test Xrmana",  "Test Times",   "Test Evx"}) {
+          "Test Xrmana",  "Test Times",   "Test Evx",    "Test Xtoll"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1278,6 +1287,60 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
     const int life = lifeOf(players[0]);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #4238/#4466: another payer whose pool is short but who has untapped lands is asked, like the plain mana-only cost.
+TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndUntappedLandIsAsked)
+{
+    startGame();
+    place(players[1], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    Server_Card *forest = place(players[1], QStringLiteral("Forest"), ZoneNames::TABLE);
+    ASSERT_NE(forest, nullptr);
+    watcher(QStringLiteral("Test Xtoll"));
+    const int hand = int(zone(players[1], ZoneNames::HAND)->getCards().size());
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the opponent with an empty pool and an untapped land is asked";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the free X is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+    EXPECT_EQ(game->getPendingResolve()->spec.max, hand);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the pool is still short: asked to tap mana first";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    // Tap the land while the question is open, then pay again.
+    GameCommand tap;
+    auto *tapMana = tap.MutableExtension(Command_TapForMana::ext);
+    tapMana->set_card_id(forest->getId());
+    tapMana->set_ability_index(0);
+    ASSERT_EQ(send(players[1], tap), Response::RespOk);
+    ASSERT_EQ(manaOf(players[1], QLatin1Char('G')), 1);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay again
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(manaOf(players[1], QLatin1Char('G')), 0);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::HAND)->getCards().size()), hand - 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5) << "paid: the trigger's chain runs";
+}
+
+// #4238/#4466: decline without asking only when nothing the payer controls could pay the short pool.
+TEST_F(TriggerCostTest, AnotherPayerWithAShortPoolAndNoUntappedSourceIsNotAsked)
+{
+    startGame();
+    place(players[1], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    Server_Card *forest = place(players[1], QStringLiteral("Forest"), ZoneNames::TABLE);
+    ASSERT_NE(forest, nullptr);
+    forest->setTapped(true);
+    watcher(QStringLiteral("Test Xtoll"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing they control could pay: declined without asking";
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
