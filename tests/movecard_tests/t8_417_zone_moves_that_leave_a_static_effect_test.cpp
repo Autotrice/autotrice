@@ -101,6 +101,31 @@ const char *kScripts[][2] = {
                   "A:SP$ ChangeZoneAll | ChangeType$ Creature.YouOwn | Origin$ Graveyard | "
                   "Destination$ Battlefield | GainControl$ True | StaticEffect$ Animate\n"
                   "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie | AddColor$ Black\n"},
+    // The shape of Ghost Vacuum's move, from the graveyard.
+    {"massraisecounters", "Name:Test Mass Raise Counters\nManaCost:2 B\nTypes:Sorcery\n"
+                          "A:SP$ ChangeZoneAll | ChangeType$ Creature.YouOwn | Origin$ Graveyard | "
+                          "Destination$ Battlefield | GainControl$ True | WithCountersType$ P1P1 | "
+                          "WithCountersAmount$ 3\n"},
+    {"hardened_scales",
+     "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+     "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"vorinclex",
+     "Name:Vorinclex, Monstrous Raider\nManaCost:4 G G\nTypes:Legendary Creature Phyrexian Praetor\nPT:6/6\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+     "Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Twice\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
+     "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+     "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+     "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
+    // A line the server can't apply: the cause is one it can't read.
+    {"oddline", "Name:Test Odd Line\nManaCost:2\nTypes:Artifact\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+                "ReplaceWith$ Odd\nSVar:Odd:DB$ RollDice | Sides$ 6\n"},
     {"massraisehand", "Name:Test Mass Raise Hand\nManaCost:2 B\nTypes:Sorcery\n"
                       "A:SP$ ChangeZoneAll | ChangeType$ Creature.YouOwn | Origin$ Graveyard | Destination$ Hand | "
                       "StaticEffect$ Animate\n"
@@ -115,7 +140,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Search Counter", "Test Search Two Counters", "Test Search Hand", "Test Mass Raise",
-                             "Test Mass Raise Hand", "Test Mass Raise Bad"}) {
+                             "Test Mass Raise Hand", "Test Mass Raise Bad", "Test Mass Raise Counters",
+                             "Hardened Scales", "Vorinclex, Monstrous Raider", "Test Odd Line"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -366,4 +392,63 @@ TEST_F(T8ZoneMovesStaticTest, MassMoveGivesTheAnimationAndUndoTakesBothBack)
     EXPECT_TRUE(table->getCards().isEmpty());
     EXPECT_EQ(grave->getCards().size(), 2);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// #4451: the cards enter with counters like any other permanent does, so the lines on the board change how many.
+TEST_F(T8ZoneMovesStaticTest, CounterLinesChangeTheCountersOfAMassMove)
+{
+    struct Case
+    {
+        const char *card;
+        int holder;
+        int landing;
+    };
+    startGame();
+    Server_Player *p = players[0];
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+    for (const Case &each : {Case{"Hardened Scales", 0, 4}, Case{"Vorinclex, Monstrous Raider", 1, 1}}) {
+        SCOPED_TRACE(each.card);
+        put(players[each.holder], QString::fromLatin1(each.card), ZoneNames::TABLE);
+        put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+        put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+        game->clearEntered(); // the line's card was there before, it doesn't enter with the others
+        const auto before = grave->getCards().size();
+        ASSERT_EQ(resolve(p, put(p, QStringLiteral("Test Mass Raise Counters"), ZoneNames::STACK)), Response::RespOk);
+        int raised = 0;
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getName() == QLatin1String("Test Bear")) {
+                ++raised;
+                EXPECT_EQ(counterOf(card, QStringLiteral("P1P1")), each.landing);
+            }
+        }
+        EXPECT_EQ(raised, before);
+        ASSERT_EQ(undoResolve(p), Response::RespOk);
+        EXPECT_EQ(grave->getCards().size(), before);
+        for (const Server_Card *card : grave->getCards()) {
+            EXPECT_EQ(counterOf(card, QStringLiteral("P1P1")), 0);
+        }
+        for (Server_Card *card : players[each.holder]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            Server_CardZone *from = players[each.holder]->getZones().value(ZoneNames::TABLE);
+            CardToMove move;
+            move.set_card_id(card->getId());
+            GameEventStorage ges;
+            players[each.holder]->moveCard(ges, from, {&move}, players[each.holder]->getZones().value(ZoneNames::EXILE),
+                                           0, 0);
+        }
+    }
+}
+
+TEST_F(T8ZoneMovesStaticTest, AMassMoveWithCountersIsRefusedForALineTheServerCantApply)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    // An opponent's line about what that opponent controls says nothing about these cards.
+    put(players[1], QStringLiteral("Test Odd Line"), ZoneNames::TABLE);
+    ASSERT_EQ(resolve(p, put(p, QStringLiteral("Test Mass Raise Counters"), ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    put(p, QStringLiteral("Test Odd Line"), ZoneNames::TABLE);
+    EXPECT_NE(resolve(p, p->getZones().value(ZoneNames::STACK)->getCards().first()), Response::RespOk);
+    EXPECT_EQ(p->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
 }

@@ -409,6 +409,9 @@ TEST_F(T8461RememberedCardsAndReferencesTest, RevealNoLeavesTheBasicLandInTheLib
 
     EXPECT_EQ(find(ZoneNames::TABLE, "Test Plains"), nullptr);
     EXPECT_EQ(deck->getCards().size(), deckSize);
+    // #2743: the declined card is not offered by a second prompt, and the spell has finished resolving.
+    EXPECT_FALSE(requestOf(done).has_prompt());
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
 TEST_F(T8461RememberedCardsAndReferencesTest, RevealedNonbasicLandIsNotMoved)

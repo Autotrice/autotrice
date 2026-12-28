@@ -1,0 +1,134 @@
+{
+    "cards": [
+        "Bonecache Overseer",
+        "Island",
+        "Mountain",
+        "Swamp",
+        "Forest",
+        "Plains"
+    ],
+    "name": "bonecache-overseer-support-mismatch-f8d4d5e1",
+    "origin": "found by sim_runner --probe-card \"Bonecache Overseer\" --policy first --seed 1: support_mismatch (ability 0 \"T PayLife<1>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Bonecache Overseer"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 10
+    },
+    "steps": [
+        {
+            "card": "Bonecache Overseer",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Bonecache Overseer",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1
+            }
+        },
+        {
+            "card": "Bonecache Overseer",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Bonecache Overseer",
+            "do": "resolve"
+        },
+        {
+            "card": "Bonecache Overseer",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "f8d4d5e1 support_mismatch (Bonecache Overseer): ability \"T PayLife<>\" refused, code"
+}

@@ -1,0 +1,54 @@
+{
+  "name": "issue-2919-martyr-of-sands-sacrifice",
+  "origin": "#2919: Martyr of Sands ({1}, reveal X white cards, sacrifice): the server pays the sacrifice itself; the reveal is left to the player (X is not known to the server)",
+  "cards": [
+    "Martyr of Sands",
+    "Savannah Lions",
+    "Plains"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Savannah Lions",
+        "Savannah Lions#2"
+      ],
+      "battlefield": [
+        {
+          "name": "Martyr of Sands",
+          "ready": true
+        },
+        {
+          "name": "Plains",
+          "ready": true
+        }
+      ]
+    },
+    "B": {}
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Plains",
+      "index": 0
+    },
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Martyr of Sands",
+      "index": 0,
+      "pay_cost": true,
+      "x": 2,
+      "expect": {
+        "zones": {
+          "A.graveyard": [
+            "Martyr of Sands"
+          ]
+        }
+      }
+    }
+  ],
+  "xfail": "#2919: the server no longer pays the sacrifice itself; it counts the X reveal as a second choice and pays neither (the Martyr stays on the battlefield, 'cost not paid ... pay by hand (cost:Reveal)')"
+}

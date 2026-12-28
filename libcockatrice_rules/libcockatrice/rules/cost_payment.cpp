@@ -37,7 +37,9 @@ struct ManaNeeds
 {
     QList<Alt> alts{Alt()};
     bool valid = true; ///< false when a shard names a type outside `WUBRGC`
-    bool snow = false; ///< the cost has `{S}`: any mana pays it here (the pool does not know its source)
+    /// The `{S}` symbols: any mana pays one here (the pool does not know its source), so each reading counts them in
+    /// its generic mana, but they are not generic: Delve and Improvise can't pay them (CR 107.4h).
+    int snow = 0;
 
     /// Folds one shard's options in: every reading so far crossed with every option.
     void apply(const QList<Alt> &options)
@@ -76,7 +78,7 @@ QList<Alt> colorOptions(const QString &colors, bool &valid)
     return options;
 }
 
-ManaNeeds needsOf(const ManaCost &mana)
+ManaNeeds needsOf(const ManaCost &mana, int minimumMana = 0, int genericPaid = 0)
 {
     ManaNeeds needs;
     for (const ManaShard &s : mana.shards) {
@@ -128,7 +130,7 @@ ManaNeeds needsOf(const ManaCost &mana)
             case ManaShard::Snow: {
                 Alt a;
                 a.generic = 1;
-                needs.snow = true;
+                ++needs.snow;
                 needs.apply({a});
                 break;
             }
@@ -137,17 +139,42 @@ ManaNeeds needsOf(const ManaCost &mana)
                 break;
         }
     }
+    if (minimumMana > 0) {
+        // A SetCost floor applies after the payer picked how to read each shard (CR 601.2f), so a reading that pays
+        // life for Phyrexian shards still has to pay the floor in mana.
+        QList<Alt> raised;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic += qMax(0, minimumMana - a.manaCount());
+            if (!raised.contains(a)) {
+                raised.append(a);
+            }
+        }
+        needs.alts = raised;
+    }
+    if (genericPaid > 0) {
+        QList<Alt> left;
+        for (Alt a : std::as_const(needs.alts)) {
+            a.generic -= genericPaid;
+            if (a.generic >= needs.snow && !left.contains(a)) {
+                left.append(a);
+            }
+        }
+        needs.alts = left;
+    }
     return needs;
 }
 
 /// Why v1 can't pay @p cost: `Cost::unsupportedReasons()`, plus `cost:no-cost` and `cost:unknown` for
 /// `no cost` and mana that did not parse.
-QStringList unsupportedOf(const Cost &cost)
+QStringList unsupportedOf(const Cost &cost, bool allowRollDice)
 {
     if (cost.mana.noCost) {
         return {QStringLiteral("cost:no-cost")};
     }
-    QStringList reasons = cost.unsupportedReasons();
+    // One die at most: CostPayer rolls a single `RollDice<1/SIDES/NAME>` part, and only for an activated ability.
+    const qsizetype dice =
+        std::count_if(cost.parts.begin(), cost.parts.end(), [](const CostPart &p) { return p.isRollDice(); });
+    QStringList reasons = cost.unsupportedReasons(allowRollDice && dice <= 1);
     // needsOf() is only trusted once the shard kinds are all v1 ones (X already has a reason).
     if (reasons.isEmpty() && (!cost.mana.valid || !needsOf(cost.mana).valid)) {
         reasons.append(QStringLiteral("cost:unknown"));
@@ -166,14 +193,39 @@ int lifeOf(const Cost &cost)
     return life;
 }
 
-/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour first and
-/// generic mana after; @p spend is left with the mana. A literal unit with nothing to pay stays out of both.
-Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &used)
+/// How many of @p units literal (convoked) units of @p type may pay a fixed pip of that type. The one place for the
+/// {C} rule: a {C} pip is paid only with colourless mana (CR 107.4c), and a convoked creature is tapped instead of
+/// paying mana (CR 702.51a), so a colourless creature's {C} unit pays generic only. Any other unit pays its own colour.
+int literalPaysFixed(int type, int units)
+{
+    return type == ManaPool::indexOf(QLatin1Char('C')) ? 0 : units;
+}
+
+/// The part of @p spend that can pay a fixed @p type pip when no conversion is in play: the mana itself, plus the
+/// literal units that literalPaysFixed lets pay it. @p pool is what @p spend was taken from: a spend of fewer units
+/// than the pool holds takes the real units first, so only the literal units it cannot avoid count as literal. The
+/// planner (spend = whole pool) and checkPayment (spend = the payment) both read it here, so they agree.
+int fixedSupply(int type, const ManaPool &spend, const ManaPool &pool, const ManaConversion &conversion)
+{
+    const int own = spend.at(type);
+    const int literalInPool = qBound(0, conversion.literal.at(type), qMax(0, pool.at(type)));
+    const int real = qMax(0, pool.at(type)) - literalInPool;
+    const int literal = qBound(0, own - real, literalInPool);
+    return own - literal + literalPaysFixed(type, literal);
+}
+
+/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour (as far as
+/// literalPaysFixed allows) first and generic mana after; @p spend is left with the mana. A literal unit with nothing
+/// to pay stays out of both. @p spend was taken from @p pool; as in fixedSupply a spend of fewer units than the pool
+/// holds takes the real units first, so only the literal units it cannot avoid count as literal here.
+Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, const ManaPool &pool, ManaPool &used)
 {
     ManaPool here;
     for (int i = 0; i < ManaPool::TypeCount; ++i) {
-        here.at(i) = qBound(0, literal.at(i), spend.at(i));
-        const int own = qMin(here.at(i), alt.fixed.at(i));
+        const int literalInPool = qBound(0, literal.at(i), qMax(0, pool.at(i)));
+        const int real = qMax(0, pool.at(i)) - literalInPool;
+        here.at(i) = qBound(0, spend.at(i) - real, literalInPool);
+        const int own = qMin(literalPaysFixed(i, here.at(i)), alt.fixed.at(i));
         alt.fixed.at(i) -= own;
         spend.at(i) -= here.at(i);
         used.at(i) = own;
@@ -454,11 +506,22 @@ bool ManaPool::operator==(const ManaPool &other) const
     return w == other.w && u == other.u && b == other.b && r == other.r && g == other.g && c == other.c;
 }
 
+int mostGenericOwed(const Cost &effectiveCost)
+{
+    int most = 0;
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
+    for (const Alt &alt : needs.alts) {
+        most = qMax(most, alt.generic - needs.snow);
+    }
+    return most;
+}
+
 PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
                         const QList<CostModifier> &modifiers,
-                        const ManaConversion &conversion)
+                        const ManaConversion &conversion,
+                        bool allowRollDice)
 {
     PaymentPlan plan;
     Cost effective = cost;
@@ -476,15 +539,15 @@ PaymentPlan planPayment(const Cost &cost,
     plan.effectiveCost = effective;
     plan.needsTap = effective.tap;
 
-    plan.reasons = unsupportedOf(effective);
+    plan.reasons = unsupportedOf(effective, allowRollDice);
     if (!plan.reasons.isEmpty()) {
         plan.status = PaymentPlan::Unsupported;
         return plan;
     }
     plan.payment.life = lifeOf(effective);
 
-    const ManaNeeds needs = needsOf(effective.mana);
-    if (needs.snow) {
+    const ManaNeeds needs = needsOf(effective.mana, effective.minimumMana, effective.genericPaid);
+    if (needs.snow > 0) {
         plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
                                          "where mana came from, so pay it from one"));
     }
@@ -502,7 +565,7 @@ PaymentPlan planPayment(const Cost &cost,
         // Pay with mana that counts as other types: the same question, asked of what each type may pay.
         ManaPool mana = available;
         ManaPool literal;
-        const Alt alt = takeLiteral(printed, mana, conversion.literal, literal);
+        const Alt alt = takeLiteral(printed, mana, conversion.literal, available, literal);
         QStringList missing;
         const int shortfall = shortBy(alt, mana, conversion, &missing);
         if (shortfall > 0) {
@@ -539,7 +602,7 @@ PaymentPlan planPayment(const Cost &cost,
         int shortfall = 0;
         QStringList missing;
         for (int i = 0; i < ManaPool::TypeCount; ++i) {
-            const int deficit = fixed.at(i) - available.at(i);
+            const int deficit = fixed.at(i) - fixedSupply(i, available, available, conversion);
             if (deficit > 0) {
                 shortfall += deficit;
                 missing.append(QStringLiteral("short:") + ManaPool::letter(i));
@@ -606,9 +669,10 @@ PaymentPlan planPayment(const Cost &cost,
 QString checkPayment(const Cost &effectiveCost,
                      const ManaPool &pool,
                      const PaymentChoice &chosen,
-                     const ManaConversion &conversion)
+                     const ManaConversion &conversion,
+                     bool allowRollDice)
 {
-    const QStringList unsupported = unsupportedOf(effectiveCost);
+    const QStringList unsupported = unsupportedOf(effectiveCost, allowRollDice);
     if (!unsupported.isEmpty()) {
         return QStringLiteral("cost is not payable automatically (%1)").arg(unsupported.join(QStringLiteral(", ")));
     }
@@ -627,7 +691,7 @@ QString checkPayment(const Cost &effectiveCost,
         return QStringLiteral("negative life payment");
     }
 
-    const ManaNeeds needs = needsOf(effectiveCost.mana);
+    const ManaNeeds needs = needsOf(effectiveCost.mana, effectiveCost.minimumMana, effectiveCost.genericPaid);
     const int paid = chosen.spend.total();
     // The readings that take exactly the mana paid; if none does, report against the nearest.
     QList<Alt> sameCount;
@@ -657,14 +721,14 @@ QString checkPayment(const Cost &effectiveCost,
         if (!conversion.isIdentity()) {
             ManaPool mana = chosen.spend;
             ManaPool literal;
-            const Alt left = takeLiteral(alt, mana, conversion.literal, literal);
+            const Alt left = takeLiteral(alt, mana, conversion.literal, pool, literal);
             missing = shortBy(left, mana, conversion, &types);
             for (QString &type : types) {
                 type.remove(QStringLiteral("short:"));
             }
         }
         for (int i = 0; i < ManaPool::TypeCount && conversion.isIdentity(); ++i) {
-            const int deficit = alt.fixed.at(i) - chosen.spend.at(i);
+            const int deficit = alt.fixed.at(i) - fixedSupply(i, chosen.spend, pool, conversion);
             if (deficit > 0) {
                 missing += deficit;
                 types.append(QString::number(deficit) + ManaPool::letter(i));

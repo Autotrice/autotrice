@@ -1,6 +1,7 @@
 #include "server_response_containers.h"
 
 #include "game/server_game.h"
+#include "libcockatrice/protocol/pb/event_game_log_notice.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
@@ -51,7 +52,19 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
                                         GameEventStorageItem::EventRecipients recipients,
                                         int _privatePlayerId)
 {
-    gameEventList.append(new GameEventStorageItem(event, playerId, recipients, _privatePlayerId));
+    const auto *notice = resolvedById != -1 && playerId == resolveControllerId
+                             ? dynamic_cast<const Event_GameLogNotice *>(&event)
+                             : nullptr;
+    if (notice && (notice->notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
+                   notice->notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
+                   notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+                   notice->notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED)) {
+        Event_GameLogNotice named = *notice;
+        named.set_resolved_by_player_id(resolvedById);
+        gameEventList.append(new GameEventStorageItem(named, playerId, recipients, _privatePlayerId));
+    } else {
+        gameEventList.append(new GameEventStorageItem(event, playerId, recipients, _privatePlayerId));
+    }
     if (_privatePlayerId != -1) {
         privatePlayerId = _privatePlayerId;
     }
@@ -152,6 +165,13 @@ void GameEventStorage::flushToGame(Server_Game *game)
     overwriteOwnership = keepOwnership;
     qDeleteAll(gameEventList);
     gameEventList.clear();
+}
+
+void GameEventStorage::dropEventsAfter(int count)
+{
+    while (gameEventList.size() > count) {
+        delete gameEventList.takeLast();
+    }
 }
 
 ResponseContainer::ResponseContainer(int _cmdId) : cmdId(_cmdId), responseExtension(nullptr)

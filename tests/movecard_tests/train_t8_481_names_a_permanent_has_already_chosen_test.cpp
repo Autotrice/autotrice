@@ -92,13 +92,16 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:2/2\n"},
     {"boar", "Name:Test Boar\nManaCost:1 G\nTypes:Creature Boar\nPT:2/2\n"},
-    // Two NameCard abilities: a plain six-name list, and one that names a real card and then plays a copy of it.
+    // NameCard abilities: a plain six-name list, then two that name a real card and play a copy of it or conjure it.
     {"namer", "Name:Test Namer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Alpha One,Beta Two,Gamma Three,"
               "Delta Four,Epsilon Five,Zeta Six | ExcludeChosen$ True\n"
               "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Test Bear,Test Wolf,Test Boar | "
               "ExcludeChosen$ True | SubAbility$ DBCast\n"
-              "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | WithoutManaCost$ True\n"},
+              "SVar:DBCast:DB$ Play | CopyFromChosenName$ True | WithoutManaCost$ True\n"
+              "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Test Bear,Test Wolf,Test Boar | "
+              "ExcludeChosen$ True | SubAbility$ DBMake\n"
+              "SVar:DBMake:DB$ MakeCard | Name$ ChosenName | Zone$ Hand | Conjure$ True\n"},
 };
 
 std::string makeDeck()
@@ -352,6 +355,64 @@ TEST_F(NamesTest, AfterEveryNameIsChosenTheAbilityDoesNothingAndAsksNothing)
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_EQ(namer->getChosenName(), last);
     EXPECT_EQ(namer->getChosenNames().size(), 6);
+}
+
+// Issue #2806: with every name chosen, a later step must not fall back to the last name and offer it again.
+TEST_F(NamesTest, AfterEveryNameIsChosenNoMoreCopiesAreOffered)
+{
+    startGame();
+    Server_Card *namer = put(players[0], "Test Namer");
+    ASSERT_NE(namer, nullptr);
+    for (int i = 0; i < 3; ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(run(namer, 1, ges), Response::RespOk) << i;
+        if (pendingId() != 0u) {
+            GameEventStorage done;
+            ASSERT_EQ(answer(0, done), Response::RespOk) << i;
+        }
+    }
+    ASSERT_EQ(namer->getChosenNames().size(), 3);
+    const auto stackSize = [this] { return zone(players[0], ZoneNames::STACK)->getCards().size(); };
+    const auto before = stackSize();
+
+    GameEventStorage fourth;
+    EXPECT_EQ(run(namer, 1, fourth), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(stackSize(), before) << "no copy of the last name is offered, and the ability leaves the stack";
+    EXPECT_EQ(namer->getChosenNames().size(), 3);
+}
+
+// Issue #2806: with every name chosen there is no card to conjure, and nothing to make by hand either.
+TEST_F(NamesTest, AfterEveryNameIsChosenNoCardIsConjured)
+{
+    startGame();
+    Server_Card *namer = put(players[0], "Test Namer");
+    ASSERT_NE(namer, nullptr);
+    const auto handSize = [this] { return zone(players[0], ZoneNames::HAND)->getCards().size(); };
+    const auto atStart = handSize();
+    for (int i = 0; i < 3; ++i) {
+        GameEventStorage ges;
+        ASSERT_EQ(run(namer, 2, ges), Response::RespOk) << i;
+        if (pendingId() != 0u) {
+            GameEventStorage done;
+            ASSERT_EQ(answer(0, done), Response::RespOk) << i;
+        }
+    }
+    ASSERT_EQ(namer->getChosenNames().size(), 3);
+    const auto before = handSize();
+    ASSERT_EQ(before, atStart + 3) << "each of the three names is conjured";
+
+    GameEventStorage fourth;
+    EXPECT_EQ(run(namer, 2, fourth), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty()) << "nothing is left to resolve by hand";
+    EXPECT_EQ(handSize(), before);
+
+    // Nothing was conjured, so undoing this resolve takes no card away.
+    GameEventStorage undone;
+    EXPECT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(handSize(), before);
+    EXPECT_EQ(namer->getChosenNames().size(), 3);
 }
 
 TEST_F(NamesTest, UndoGivesTheNameBack)

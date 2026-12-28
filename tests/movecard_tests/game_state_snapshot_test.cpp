@@ -501,7 +501,10 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
     EXPECT_EQ(game->getStackOrder().size(), 1);
     moveTo(players[1], second, ZoneNames::STACK);
     ASSERT_EQ(game->getStackOrder().size(), 2);
-    roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
+    GameStateDelta &slot =
+        roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
+    ASSERT_TRUE(slot.rules && slot.rules->stack);
+    EXPECT_FALSE(slot.rules->effects);
 }
 
 TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
@@ -530,6 +533,31 @@ TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
         },
         "until end of turn buff");
     ASSERT_TRUE(buff.rules && buff.rules->effects);
+}
+
+TEST_F(GameStateSnapshotTest, EndStepDutyConditionIsSeenAndRestored)
+{
+    Server_Card *land = put(players[0], ZoneNames::TABLE);
+    EndStepDuty duty;
+    duty.playerId = 0;
+    duty.cardId = land->getId();
+    duty.card = land;
+    game->addEndStepDuty(duty);
+    const EndStepDuty base = game->getEndStepDuties().first();
+    // two duties that differ in one condition field only are not the same duty
+    for (int EndStepDuty::*field : {&EndStepDuty::condition, &EndStepDuty::conditionSourcePlayerId,
+                                    &EndStepDuty::conditionSourceCardId, &EndStepDuty::conditionSourceZoneChanges}) {
+        const auto setField = [&](int value) {
+            EndStepDuty changed = game->getEndStepDuties().first();
+            changed.*field = value;
+            game->removeEndStepDuty(0, land->getId());
+            game->reinstateEndStepDuty(changed);
+        };
+        GameStateDelta &delta = roundTrip([&] { setField(7); }, "end-step duty condition");
+        ASSERT_TRUE(delta.rules && delta.rules->effects);
+        ASSERT_EQ(game->getEndStepDuties().size(), 1);
+        EXPECT_EQ(game->getEndStepDuties().first().*field, base.*field); // the round trip ends at its "before"
+    }
 }
 
 TEST_F(GameStateSnapshotTest, TriggerEventChangeOutsideItsIdentifyingFieldsIsSeenAndRestored)

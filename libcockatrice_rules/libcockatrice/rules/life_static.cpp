@@ -77,6 +77,9 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         // The player the source enchants: the server reads the source's enchanted player when the life changes.
         out.players = Everyone;
         out.enchantedBy = true;
+    } else if (who == QLatin1String("Player.IsRemembered")) {
+        out.players = Everyone;
+        out.rememberedPlayer = true;
     } else {
         out.reasons.append(QStringLiteral("player:") + who);
     }

@@ -60,7 +60,15 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     // OptionalDecider$ / TriggerController$: the shared readers take the words a phase's event names (the turn
     // player is the decider or the trigger's controller), any other word keeps its reason.
-    if (!eventparams::readOptionalDecider(trigger, spec)) {
+    // OptionalDecider$ EnchantedController beside ValidPlayer$ Player.EnchantedController (Dance of the Dead): the
+    // phase's player is the enchanted creature's controller, so that player is the turn player the offer goes to.
+    const bool enchantedDecider =
+        trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("EnchantedController") &&
+        trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("Player.EnchantedController");
+    if (enchantedDecider) {
+        spec.optionalDecider = TriggerSpec::TriggerPlayer::TriggeredPlayer;
+        spec.optional = true;
+    } else if (!eventparams::readOptionalDecider(trigger, spec)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.OptionalDecider"));
         ready = false;
     }
@@ -194,7 +202,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         static const QHash<QString, QString> zoneNames = {
             {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},      {"Library", "deck"},
             {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
-        const QString zone = zoneNames.value(trigger.param(QStringLiteral("EffectZone")).trimmed());
+        const QString zone = zoneNames.value(triggerZoneNames(trigger).value(0));
         if (zone.isEmpty()) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.EffectZone"));
             ready = false;
@@ -265,8 +273,10 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
     facts.isMonarch = context.turnPlayerIsMonarch;
     facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
     facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isChosen = context.turnPlayerIsChosen;
     facts.isRemembered = context.turnPlayerIsRemembered;
     facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
+    facts.controlsRememberedCreature = context.turnPlayerControlsRememberedCreature;
     facts.isCardOwner = context.turnPlayerIsCardOwner;
     return eventparams::playerAccepts(spec.player, spec.playerActive, facts, spec.playerNotRemembered);
 }

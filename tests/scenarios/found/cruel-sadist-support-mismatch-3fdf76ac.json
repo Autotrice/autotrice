@@ -1,0 +1,157 @@
+{
+    "cards": [
+        "Cruel Sadist",
+        "Forest",
+        "Plains",
+        "Swamp",
+        "Mountain",
+        "Island"
+    ],
+    "name": "cruel-sadist-support-mismatch-3fdf76ac",
+    "origin": "found by sim_runner --probe-card \"Cruel Sadist\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Cruel Sadist code 11: this spell has no damage amount the server can read)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Cruel Sadist"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 21
+    },
+    "steps": [
+        {
+            "card": "Cruel Sadist",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Swamp",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Cruel Sadist",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "b": 1
+            },
+            "x": 1
+        },
+        {
+            "card": "Cruel Sadist",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Cruel Sadist",
+            "do": "resolve"
+        },
+        {
+            "card": "Swamp#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Swamp#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Cruel Sadist",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true,
+            "x": 1
+        }
+    ],
+    "xfail": "3fdf76ac support_mismatch (Cruel Sadist): RESOLVE_REFUSED: Cruel Sadist code : this spell has no damage amount the server can read"
+}

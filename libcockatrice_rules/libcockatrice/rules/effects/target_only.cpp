@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 // TargetOnly: the support side. The resolve side is game/effects/target_only_handler.cpp in the network library.
 
+#include "../ability_grant.h"
+#include "../animate_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -32,7 +34,7 @@ bool targetsAnyPlayer(const QString &validTgts)
 /// (`TgtZone$ Graveyard`, `Exile`, `Stack`) is listed and checked in that zone; other zones and `Origin$` stay manual.
 /// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`;
 /// `ImprintCards$` keeps the same targets as imprinted, read by a later link as `Defined$ Imprinted`.
-QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
+QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts",
                                           "TargetMin",
@@ -43,7 +45,8 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
                                           "RememberTargets",
                                           "RememberObjects",
                                           "ImprintCards",
-                                          "TgtZone"};
+                                          "TgtZone",
+                                          "staticAbilities"};
     // `Defined$` is judged below (the server's definedresolver reads it) and `Origin$` too (the zone the target is
     // picked in); the generic checks for them are for other APIs.
     ScriptAbility rest = ability;
@@ -60,6 +63,32 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
         rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Choices"); });
     }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    // GRANT-TARGETONLY: `staticAbilities$ A` gives each target the combat-mode static (MustAttack, CantBlock ...) SVar
+    // A holds until end of turn (Norritt). It is the Animate reader's judgment of the same line, narrowed to statics
+    // the combat readers take from the buff: no P/T, keywords or SVar-naming lines, which a target-only link has no
+    // way to apply.
+    if (ability.has(QStringLiteral("staticAbilities"))) {
+        const QMap<QString, QString> none;
+        ScriptAbility probe;
+        probe.kind = ability.kind;
+        probe.api = QStringLiteral("Animate");
+        probe.params.append({QStringLiteral("Defined"), QStringLiteral("Targeted")});
+        probe.params.append({QStringLiteral("staticAbilities"), ability.param(QStringLiteral("staticAbilities"))});
+        const AnimateSpec spec = AnimateSpec::parse(probe, svars ? *svars : none);
+        reasons.append(spec.unsupported);
+        if (spec.statics.isEmpty() || !spec.keywords.isEmpty() || spec.hasPower || spec.hasToughness ||
+            spec.addsPtStatic || spec.livePt || spec.staticsNameSvars ||
+            spec.statics.size() != ability.param(QStringLiteral("staticAbilities")).split(QLatin1Char(',')).size() ||
+            !ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("grants:staticAbilities"));
+        } else {
+            for (const QString &name : spec.statics) {
+                if (!isGrantedCombatMode(ScriptAbility::parse(svars ? svars->value(name) : QString()).api)) {
+                    reasons.append(QStringLiteral("grants:staticAbilities"));
+                }
+            }
+        }
+    }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         // A1: with no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
         // Self, Targeted (an earlier link's card), Remembered or TriggeredCard. A bare `You` names a player: nothing to
@@ -118,7 +147,8 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
     // The imprinted set holds cards only: a player target (or a bare `You`) has none to keep.
     const QString imprints = ability.param(QStringLiteral("ImprintCards")).trimmed();
     if (ability.has(QStringLiteral("ImprintCards")) &&
-        ((imprints != QLatin1String("Targeted") && imprints != QLatin1String("ThisTargetedCard")) ||
+        ((imprints != QLatin1String("Targeted") && imprints != QLatin1String("ThisTargetedCard") &&
+          !(imprints == QLatin1String("TargetedSource") && ability.has(QStringLiteral("ValidTgts")))) ||
          targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))) ||
          (!ability.has(QStringLiteral("ValidTgts")) &&
           PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
@@ -132,7 +162,10 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 void registerTargetOnlyChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkTargetOnly;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkTargetOnly(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkTargetOnly;
     // #2283: checkTargetOnly judges Defined$ against the forms target_only_handler reads; the rest stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("TargetOnly"), check);

@@ -25,15 +25,10 @@ namespace
 
 const QString kFamily = QStringLiteral("Soulbond");
 
-bool onTable(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-}
-
 /// 0 when @p card is an unpaired creature on a battlefield, 1 when it is not, -1 when its types can't be told.
 int pairable(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (!onTable(card) || serverrules::livePartnerOf(library, card)) {
+    if (!serverrules::onBattlefield(card) || serverrules::livePartnerOf(library, card)) {
         return 1;
     }
     const rules::CardFacts facts = serverrules::factsOf(library, card, true);
@@ -70,13 +65,6 @@ private:
     Server_Card *b;
 };
 
-Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
-{
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
-}
-
 class Handler : public EffectHandler
 {
 public:
@@ -95,15 +83,15 @@ public:
         const QString mode = link.param(QStringLiteral("Pair")).trimmed();
         Server_Card *source = ctx.sourcePermanent;
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (!ctx.game || !ctx.library || !ctx.caster ||
             (mode != QLatin1String("Pick") && mode != QLatin1String("Entering"))) {
             return refuse(QStringLiteral("this Soulbond can't be done by the server; pair by hand"));
         }
-        if (!source || !onTable(source)) {
+        if (!serverrules::onBattlefield(source)) {
             return {}; // the soulbond creature left: nothing to pair
         }
         auto *sourceHolder = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
@@ -171,7 +159,7 @@ public:
                 return refuse(QStringLiteral("the chosen creature is no longer there; pair by hand"));
             }
         }
-        if (partner == source || !onTable(partner) || partner->getZone() != source->getZone() ||
+        if (partner == source || !serverrules::onBattlefield(partner) || partner->getZone() != source->getZone() ||
             (ctx.isLeaving && ctx.isLeaving(partner))) {
             return {}; // the partner left or changed controller
         }
@@ -188,8 +176,8 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Card *a = tableCard(game, step.playerId, step.cardId);
-        Server_Card *b = tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
+        Server_Card *a = serverrules::tableCard(game, step.playerId, step.cardId);
+        Server_Card *b = serverrules::tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
         if (a && b && (a->getPairedWith() != b || b->getPairedWith() != a)) {
             return QStringLiteral("the pair has changed since");
         }
@@ -198,8 +186,8 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        Server_Card *a = tableCard(game, step.playerId, step.cardId);
-        Server_Card *b = tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
+        Server_Card *a = serverrules::tableCard(game, step.playerId, step.cardId);
+        Server_Card *b = serverrules::tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
         if (a && a->getPairedWith() == b) {
             a->setPairedWith(nullptr);
         }

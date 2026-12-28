@@ -1,0 +1,449 @@
+[
+    {
+        "name": "issue-4240-angrath-minotaur-pirate",
+        "origin": "#4240 Angrath's first loyalty ability reads Creature.ControlledBy TargetedOrController for the damaged player's creatures",
+        "cards": ["Angrath, Minotaur Pirate", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Angrath, Minotaur Pirate"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Angrath, Minotaur Pirate", "counter": "loyalty", "value": 4},
+            {"by": "A", "do": "activate", "card": "Angrath, Minotaur Pirate", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Angrath, Minotaur Pirate", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Angrath, Minotaur Pirate", "do": "resolve", "expect": {"accepted": true, "life": {"B": 39}, "cards": [{"name": "Grizzly Bears", "owner": "B", "zone": "battlefield", "damage": 1}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-barrins-spite",
+        "origin": "#4240 Barrin's Spite: two targets controlled by the same player, then that player's controller chooses one to sacrifice and the other is returned to its owner's hand",
+        "cards": ["Barrin's Spite", "Grizzly Bears", "Llanowar Elves", "Swamp", "Island"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Island", "Island", "Swamp", "Swamp"], "hand": ["Barrin's Spite"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Barrin's Spite", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Barrin's Spite", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "do": "create_arrow", "card": "Barrin's Spite", "from": "stack", "target": {"card": "Llanowar Elves", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Island", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Island", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Barrin's Spite", "do": "pay_cost", "from": "stack", "payment": {"u": 2, "b": 2}},
+            {"by": "A", "card": "Barrin's Spite", "do": "resolve"},
+            {"by": "B", "do": "answer_prompt", "pick": ["Grizzly Bears"], "expect": {"accepted": true, "zones": {"B.graveyard": ["Grizzly Bears"], "B.hand": ["Llanowar Elves"], "B.battlefield": []}}}
+        ]
+    },
+    {
+        "name": "issue-4240-chandra-pyrogenius",
+        "origin": "#4240 Chandra, Pyrogenius +2 resolves against every opponent",
+        "cards": ["Chandra, Pyrogenius", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Chandra, Pyrogenius"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Chandra, Pyrogenius", "counter": "loyalty", "value": 5},
+            {"by": "A", "do": "activate", "card": "Chandra, Pyrogenius", "index": 0, "pay_cost": true},
+            {"by": "A", "card": "Chandra, Pyrogenius", "do": "resolve", "expect": {"accepted": true, "life": {"B": 38}}}
+        ]
+    },
+    {
+        "name": "issue-4240-chandra-pyromaster",
+        "origin": "#4240 Chandra, Pyromaster +1 reads Creature.ControlledBy TargetedOrController for the second target",
+        "cards": ["Chandra, Pyromaster", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Chandra, Pyromaster"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Chandra, Pyromaster", "counter": "loyalty", "value": 4},
+            {"by": "A", "do": "activate", "card": "Chandra, Pyromaster", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Chandra, Pyromaster", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "do": "create_arrow", "card": "Chandra, Pyromaster", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Chandra, Pyromaster", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "options": [0], "expect": {"accepted": true, "life": {"B": 39}, "cards": [{"name": "Grizzly Bears", "owner": "B", "zone": "battlefield", "damage": 1}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-soul-of-shandalar",
+        "origin": "#4240 Soul of Shandalar's first ability deals 3 to the target player and 3 to the target creature ControlledBy TargetedOrController",
+        "cards": ["Soul of Shandalar", "Grizzly Bears", "Mountain"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": [{"name": "Soul of Shandalar", "ready": true}, "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "do": "activate", "card": "Soul of Shandalar", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Soul of Shandalar", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "do": "create_arrow", "card": "Soul of Shandalar", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Soul of Shandalar", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "options": [0], "expect": {"accepted": true, "life": {"B": 37}, "cards": [{"name": "Grizzly Bears", "owner": "B", "zone": "graveyard"}]}}
+        ]
+    },    {
+        "name": "issue-4240-teferi-temporal-pilgrim",
+        "origin": "#4240 Teferi, Temporal Pilgrim's ultimate chooses a Permanent.TargetedPlayerCtrl for hand and shuffles the remaining nonland permanents of that player into their library",
+        "cards": ["Teferi, Temporal Pilgrim", "Grizzly Bears", "Llanowar Elves"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Teferi, Temporal Pilgrim"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Teferi, Temporal Pilgrim", "counter": "loyalty", "value": 12},
+            {"by": "A", "do": "activate", "card": "Teferi, Temporal Pilgrim", "index": 2, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Teferi, Temporal Pilgrim", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Teferi, Temporal Pilgrim", "do": "resolve"},
+            {"by": "B", "do": "answer_prompt", "pick": ["Grizzly Bears"], "expect": {"accepted": true, "cards": [{"name": "Grizzly Bears", "owner": "B", "zone": "hand"}, {"name": "Llanowar Elves", "owner": "B", "zone": "library"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-emeritus-of-truce",
+        "origin": "#4240 Emeritus of Truce's ETB token is owned by the targeted player, and the prepared condition compares opponent and own creature counts",
+        "cards": [{"name": "Emeritus of Truce", "file": "e/emeritus_of_truce_swords_to_plowshares.txt"}, "Plains", "Grizzly Bears", "Llanowar Elves", "Swords to Plowshares"],
+        "tokens": ["wb_1_1_inkling_flying"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Plains", "Plains", "Plains"], "hand": ["Emeritus of Truce"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Emeritus of Truce", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Emeritus of Truce", "do": "pay_cost", "from": "stack", "payment": {"w": 3}},
+            {"by": "A", "card": "Emeritus of Truce", "do": "resolve", "expect": {"accepted": true}},
+            {"by": "A", "do": "create_arrow", "card": "Emeritus of Truce", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "do": "resolve_offer", "source": "Emeritus of Truce", "expect": {"accepted": true, "cards": [{"name": "Inkling Token", "owner": "B", "zone": "battlefield"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-fervent-mastery",
+        "origin": "#4240 Fervent Mastery: the AltCostPaid branch searches the library and the random discard after that search picks from the hand it then has",
+        "cards": ["Fervent Mastery", "Mountain", "Forest"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"], "hand": ["Fervent Mastery"], "library_top": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"]},
+            "B": {"library_top": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Fervent Mastery", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Fervent Mastery", "do": "pay_cost", "from": "stack", "payment": {"r": 5}},
+            {"by": "A", "card": "Fervent Mastery", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "options": [0]},
+            {"by": "A", "do": "answer_prompt", "pick": ["Forest", "Forest", "Forest"], "expect": {"accepted": true, "zones": {"A.hand": [], "A.graveyard": ["Fervent Mastery", "Forest", "Forest", "Forest"]}}}
+        ]
+    },
+    {
+        "name": "issue-4240-mindblaze",
+        "origin": "#4240 Mindblaze counts the target player's library size for PeekAndReveal and reads NamedCard against the chosen number",
+        "cards": ["Mindblaze", "Mountain", "Forest", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Mountain", "Forest", "Forest", "Forest", "Forest", "Forest"], "hand": ["Mindblaze"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"library_top": ["Grizzly Bears", "Forest", "Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Mindblaze", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Mindblaze", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mindblaze", "do": "pay_cost", "from": "stack", "payment": {"g": 5, "r": 1}},
+            {"by": "A", "card": "Mindblaze", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "text": "Grizzly Bears"},
+            {"by": "A", "do": "answer_prompt", "amounts": [1], "expect": {"accepted": true, "life": {"B": 32}}}
+        ]
+    },
+    {
+        "name": "issue-4240-scrying-glass",
+        "origin": "#4240 Scrying Glass reveals the target opponent's hand, counts cards of the chosen color and compares it with the chosen number",
+        "cards": ["Scrying Glass", "Grizzly Bears", "Mountain"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Scrying Glass", "Mountain", "Mountain", "Mountain"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"hand": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "do": "activate", "card": "Scrying Glass", "index": 0, "pay_cost": true},
+            {"by": "A", "card": "Scrying Glass", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "pick": ["B"]},
+            {"by": "A", "do": "answer_prompt", "amounts": [1]},
+            {"by": "A", "do": "answer_prompt", "options": [4], "expect": {"accepted": true, "cards": [{"name": "Forest", "owner": "A", "zone": "hand"}]}}
+        ]
+    },    {
+        "name": "issue-4240-auriok-windwalker",
+        "origin": "#4240 Auriok Windwalker attaches the earlier link's Equipment target to the creature target",
+        "cards": ["Auriok Windwalker", "Bonesplitter", "Grizzly Bears", "Plains", "Forest"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": [{"name": "Auriok Windwalker", "ready": true}, {"name": "Bonesplitter", "attach_to": "Auriok Windwalker"}, "Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "activate", "card": "Auriok Windwalker", "index": 0},
+            {"by": "A", "do": "create_arrow", "card": "Auriok Windwalker", "from": "stack", "target": {"card": "Bonesplitter", "player": "A", "zone": "battlefield"}},
+            {"by": "A", "do": "create_arrow", "card": "Auriok Windwalker", "from": "stack", "target": {"card": "Grizzly Bears", "player": "A", "zone": "battlefield"}},
+            {"by": "A", "card": "Auriok Windwalker", "do": "resolve", "expect": {"accepted": true, "cards": [{"name": "Bonesplitter", "owner": "A", "zone": "battlefield", "attached_to": "Grizzly Bears"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-fleeting-reflection",
+        "origin": "#4240 Fleeting Reflection clones the parent-targeted creature into the other target",
+        "cards": ["Fleeting Reflection", "Grizzly Bears", "Llanowar Elves", "Island", "Forest"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Grizzly Bears", "Island", "Forest"], "hand": ["Fleeting Reflection"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Fleeting Reflection", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Fleeting Reflection", "from": "stack", "target": {"card": "Grizzly Bears", "player": "A", "zone": "battlefield"}},
+            {"by": "A", "do": "create_arrow", "card": "Fleeting Reflection", "from": "stack", "target": {"card": "Llanowar Elves", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Island", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Fleeting Reflection", "do": "pay_cost", "from": "stack", "payment": {"u": 1, "g": 1}},
+            {"by": "A", "card": "Fleeting Reflection", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "options": [0], "expect": {"accepted": true, "cards": [{"name": "Grizzly Bears", "owner": "A", "zone": "battlefield", "pt": "1/1"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-instigator",
+        "origin": "#4240 Instigator's activated ability remembers the targeted player for its MustAttack static",
+        "cards": ["Instigator", "Swamp", "Forest", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": [{"name": "Instigator", "ready": true}, "Swamp", "Swamp", "Swamp"], "hand": ["Forest"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "do": "activate", "card": "Instigator", "index": 0, "pay_cost": false},
+            {"by": "A", "card": "Instigator", "do": "pay_cost", "from": "stack", "payment": {"b": 3}},
+            {"by": "A", "do": "answer_prompt", "pick": ["Forest"]},
+            {"by": "A", "do": "create_arrow", "card": "Instigator", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Instigator", "do": "resolve", "expect": {"accepted": true, "cards": [{"name": "Forest", "owner": "A", "zone": "graveyard"}, {"name": "Instigator", "owner": "A", "zone": "battlefield"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-mogg-assassin",
+        "origin": "#4240 Mogg Assassin: the opponent chooses their target through ParentTargetedController and the flip destroys one of the two remembered or imprinted targets",
+        "cards": ["Mogg Assassin", "Grizzly Bears", "Llanowar Elves"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": [{"name": "Mogg Assassin", "ready": true}], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "activate", "card": "Mogg Assassin", "index": 0, "pay_cost": true},
+            {"by": "A", "card": "Mogg Assassin", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "pick": ["Grizzly Bears"]},
+            {"by": "B", "do": "answer_prompt", "pick": ["Llanowar Elves"], "expect": {"accepted": true, "cards": [{"name": "Grizzly Bears", "owner": "B", "zone": "graveyard"}, {"name": "Llanowar Elves", "owner": "B", "zone": "battlefield"}, {"name": "Mogg Assassin", "owner": "A", "zone": "battlefield"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-pardic-miner",
+        "origin": "#4240 Pardic Miner's sacrifice cost and remembered targeted player resolve",
+        "cards": ["Pardic Miner", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": [{"name": "Pardic Miner", "ready": true}], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "activate", "card": "Pardic Miner", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Pardic Miner", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Pardic Miner", "do": "resolve", "expect": {"accepted": true, "cards": [{"name": "Pardic Miner", "owner": "A", "zone": "graveyard"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-the-eternal-wanderer",
+        "origin": "#4240 The Eternal Wanderer's first loyalty ability exiles the target artifact or creature for its delayed return",
+        "cards": ["The Eternal Wanderer", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["The Eternal Wanderer"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "The Eternal Wanderer", "counter": "loyalty", "value": 4},
+            {"by": "A", "do": "activate", "card": "The Eternal Wanderer", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "The Eternal Wanderer", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "The Eternal Wanderer", "do": "resolve", "expect": {"accepted": true, "cards": [{"name": "Grizzly Bears", "owner": "B", "zone": "exile"}, {"name": "The Eternal Wanderer", "owner": "A", "zone": "battlefield"}]}}
+        ]
+    },    {
+        "name": "issue-4240-maelstrom-pulse",
+        "origin": "#4240 Maelstrom Pulse's DestroyAll reads TargetedCard and NotDefinedTargeted+sharesNameWith Targeted from the parent TargetOnly link",
+        "cards": ["Maelstrom Pulse", "Grizzly Bears", "Llanowar Elves", "Swamp", "Forest"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Swamp", "Forest", "Forest"], "hand": ["Maelstrom Pulse"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears", "Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Maelstrom Pulse", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Maelstrom Pulse", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Maelstrom Pulse", "do": "pay_cost", "from": "stack", "payment": {"b": 1, "g": 2}},
+            {"by": "A", "card": "Maelstrom Pulse", "do": "resolve", "expect": {"accepted": true, "zones": {"B.graveyard": ["Grizzly Bears", "Grizzly Bears"], "B.battlefield": ["Llanowar Elves"]}}}
+        ]
+    },
+    {
+        "name": "issue-4240-echoing-ruin",
+        "origin": "#4240 Echoing Ruin destroys the target artifact and the other artifacts with the same name",
+        "cards": ["Echoing Ruin", "Bonesplitter", "Grizzly Bears", "Mountain"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Mountain", "Mountain"], "hand": ["Echoing Ruin"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Bonesplitter", "Bonesplitter", "Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Echoing Ruin", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Echoing Ruin", "from": "stack", "target": {"card": "Bonesplitter", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Echoing Ruin", "do": "pay_cost", "from": "stack", "payment": {"r": 2}},
+            {"by": "A", "card": "Echoing Ruin", "do": "resolve", "expect": {"accepted": true, "zones": {"B.graveyard": ["Bonesplitter", "Bonesplitter"], "B.battlefield": ["Grizzly Bears"]}}}
+        ]
+    },
+    {
+        "name": "issue-4240-echoing-calm",
+        "origin": "#4240 Echoing Calm destroys the target enchantment and the other enchantments with the same name",
+        "cards": ["Echoing Calm", "Holy Strength", "Grizzly Bears", "Llanowar Elves", "Plains"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Plains", "Plains"], "hand": ["Echoing Calm"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves", {"name": "Holy Strength", "attach_to": "Grizzly Bears"}, {"name": "Holy Strength", "attach_to": "Llanowar Elves"}], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Echoing Calm", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Echoing Calm", "from": "stack", "target": {"card": "Holy Strength", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Echoing Calm", "do": "pay_cost", "from": "stack", "payment": {"w": 2}},
+            {"by": "A", "card": "Echoing Calm", "do": "resolve", "expect": {"accepted": true, "zones": {"B.graveyard": ["Holy Strength", "Holy Strength"], "B.battlefield": ["Grizzly Bears", "Llanowar Elves"]}}}
+        ]
+    },
+    {
+        "name": "issue-4240-wake-of-destruction",
+        "origin": "#4240 Wake of Destruction destroys the target land and the other lands with the same name",
+        "cards": ["Wake of Destruction", "Island", "Grizzly Bears", "Mountain", "Forest"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Mountain", "Mountain", "Mountain", "Forest", "Forest", "Forest"], "hand": ["Wake of Destruction"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Island", "Island", "Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Wake of Destruction", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "do": "create_arrow", "card": "Wake of Destruction", "from": "stack", "target": {"card": "Island", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Wake of Destruction", "do": "pay_cost", "from": "stack", "payment": {"r": 3, "g": 3}},
+            {"by": "A", "card": "Wake of Destruction", "do": "resolve", "expect": {"accepted": true, "zones": {"B.graveyard": ["Island", "Island"], "B.battlefield": ["Grizzly Bears"]}}}
+        ]
+    },
+    {
+        "name": "issue-4240-kaya-orzhov-usurper",
+        "origin": "#4240 Kaya's ultimate remembers the targeted player and counts cards that player owns in exile",
+        "cards": ["Kaya, Orzhov Usurper", "Forest"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Kaya, Orzhov Usurper"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"exile": ["Forest", "Forest"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Kaya, Orzhov Usurper", "counter": "loyalty", "value": 5},
+            {"by": "A", "do": "activate", "card": "Kaya, Orzhov Usurper", "index": 2, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Kaya, Orzhov Usurper", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Kaya, Orzhov Usurper", "do": "resolve", "expect": {"accepted": true, "life": {"B": 38, "A": 42}}}
+        ]
+    },
+    {
+        "name": "issue-4240-gore-vassal",
+        "origin": "#4240 Gore Vassal puts a -1/-1 counter on the target, remembers it, and its toughness condition keeps the regenerate for a surviving creature",
+        "cards": ["Gore Vassal", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Gore Vassal"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "do": "activate", "card": "Gore Vassal", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Gore Vassal", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+            {"by": "A", "card": "Gore Vassal", "do": "resolve", "expect": {"accepted": true, "cards": [{"name": "Gore Vassal", "owner": "A", "zone": "graveyard"}, {"name": "Grizzly Bears", "owner": "B", "zone": "battlefield", "pt": "1/1"}]}}
+        ]
+    },
+    {
+        "name": "issue-4240-revenant-patriarch",
+        "origin": "#4240 Revenant Patriarch's ETB condition reads the white mana spent to cast it and targets a player",
+        "cards": ["Revenant Patriarch", "Plains", "Swamp"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": ["Plains", "Plains", "Plains", "Plains", "Swamp"], "hand": ["Revenant Patriarch"], "library_top": ["Forest", "Forest", "Forest"]},
+            "B": {"library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Revenant Patriarch", "do": "move", "from": "hand", "to": "stack"},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Revenant Patriarch", "do": "pay_cost", "from": "stack", "payment": {"w": 4, "b": 1}},
+            {"by": "A", "card": "Revenant Patriarch", "do": "resolve", "expect": {"accepted": true}},
+            {"by": "A", "do": "create_arrow", "card": "Revenant Patriarch", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "do": "resolve_offer", "source": "Revenant Patriarch", "expect": {"accepted": true}}
+        ]
+    },
+    {
+        "name": "issue-4240-plargg-dean-of-chaos",
+        "origin": "#4240 Plargg, Dean of Chaos's DigUntil reads Card.nonLand+nonLegendary+cmcLE3 and may cast the found card",
+        "cards": [{"name": "Plargg, Dean of Chaos", "file": "p/plargg_dean_of_chaos_augusta_dean_of_order.txt"}, "Mountain", "Forest", "Grizzly Bears"],
+        "setup": {
+            "active": "A", "phase": "main1",
+            "A": {"battlefield": [{"name": "Plargg, Dean of Chaos", "ready": true}, "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"], "library_top": ["Forest", "Grizzly Bears", "Forest", "Forest"]},
+            "B": {"library_top": ["Forest", "Forest", "Forest"]}
+        },
+        "steps": [
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+            {"by": "A", "do": "activate", "card": "Plargg, Dean of Chaos", "index": 1, "pay_cost": true},
+            {"by": "A", "card": "Plargg, Dean of Chaos", "do": "resolve"},
+            {"by": "A", "do": "answer_prompt", "options": [1], "expect": {"accepted": true, "zones": {"A.hand": [], "A.graveyard": [], "A.battlefield": ["Plargg, Dean of Chaos", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]}}}
+        ]
+    }
+]

@@ -154,18 +154,39 @@ TEST(T5CostUnless, SVarAmountsArePaidWhenCountExprReadsThem)
         << chosen.unsupported.join(",").toStdString();
 }
 
+TEST(T5CostUnless, AnSVarNameCostReadsRememberedAmount)
+{
+    // Scent of Brine: `UnlessCost$ ScentOfBrineX`, `SVar:ScentOfBrineX:Remembered$Amount`.
+    const UnlessSpec spec = specOf(QStringLiteral("ScentOfBrineX"), "SVar:ScentOfBrineX:Remembered$Amount\n",
+                                   QStringLiteral("DB$ Counter | TargetType$ Spell | ValidTgts$ Card"));
+    ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.variable);
+    EXPECT_EQ(spec.amountText, QStringLiteral("ScentOfBrineX"));
+    // The whole Scent of Brine / Brine Seer chain: Reveal remembers the cards, then the late unless reads their count.
+    const QString counter = QStringLiteral(
+        "SVar:DBCounter:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ ScentOfBrineX | "
+        "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+        "SVar:ScentOfBrineX:Remembered$Amount\n");
+    const QStringList scentReasons =
+        faceReasons(QStringLiteral("SP$ Reveal | Defined$ You | RevealValid$ Card.Blue | AnyNumber$ True | "
+                                   "RememberRevealed$ True | SubAbility$ DBCounter"),
+                    counter.toUtf8().constData());
+    EXPECT_TRUE(scentReasons.isEmpty()) << scentReasons.join(", ").toStdString();
+    // Without an earlier link producing the remembered count, the cost stays manual with its own reason.
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
+                                           "UnlessCost$ ScentOfBrineX"),
+                            QStringLiteral("SVar:ScentOfBrineX:Remembered$Amount\n").toUtf8().constData())
+                    .contains(QStringLiteral("unless:cost:EarlierMemory")));
+}
+
 TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
 {
     // Each keeps its own reason instead of running free; they need a payment the unless path does not plan yet.
     const QList<QPair<QString, QString>> refused = {
-        {QStringLiteral("DefinedCost_Remembered_Minus2"), QStringLiteral("unless:cost:DefinedCost_Remembered_Minus2")},
-        {QStringLiteral("DefinedCost_ChosenCard"), QStringLiteral("unless:cost:DefinedCost_ChosenCard")},
-        {QStringLiteral("DefinedSACost_TriggeredSpellAbility"),
-         QStringLiteral("unless:cost:DefinedSACost_TriggeredSpellAbility")},
-        {QStringLiteral("CollectEvidence<9>"), QStringLiteral("unless:cost:CollectEvidence<9>")},
+        // t8-321: the DefinedCost_* / DefinedSACost_* words are priced by the server and no longer refused here.
+        {QStringLiteral("CollectEvidence<X>"), QStringLiteral("unless:cost:CollectEvidence<X>")},
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
-        {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
-        {QStringLiteral("FlipCoin<1>"), QStringLiteral("unless:cost:FlipCoin<1>")},
+        {QStringLiteral("ExileFromTop<1/Creature>"), QStringLiteral("unless:cost:ExileFromTop<1/Creature>")},
     };
     for (const auto &each : refused) {
         const UnlessSpec spec = specOf(each.first);
@@ -175,11 +196,20 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
     }
 }
 
+TEST(T5CostUnless, TopCardsAndACoinArePaid)
+{
+    for (const char *cost : {"ExileFromTop<1/Card>", "FlipCoin<1>"}) {
+        const UnlessSpec spec = specOf(QString::fromLatin1(cost));
+        EXPECT_TRUE(spec.isSupported()) << cost << ": " << spec.unsupported.join(",").toStdString();
+    }
+}
+
 TEST(T5CostUnless, FaceSupportReportsTheSameShapes)
 {
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ Draw<1/Player.Activator>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ 1 PayLife<1>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ PutCardToLibFromHand<1/0/Card>")).isEmpty());
-    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>"))
-                    .contains(QStringLiteral("unless:cost:CollectEvidence<9>")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>")).isEmpty());
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<X>"))
+                    .contains(QStringLiteral("unless:cost:CollectEvidence<X>")));
 }

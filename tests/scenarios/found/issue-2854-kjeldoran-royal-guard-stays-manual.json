@@ -1,0 +1,80 @@
+{
+  "name": "issue-2854-kjeldoran-royal-guard-stays-manual",
+  "origin": "#2854 (closed): Kjeldoran Royal Guard's redirect of unblocked combat damage. Refused as manual until develop automated the redirect (#3333, #3344): the damage must land on the Guard, not the player",
+  "cards": [
+    "Kjeldoran Royal Guard",
+    "Hill Giant"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Kjeldoran Royal Guard",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "A",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "activate",
+      "card": "Kjeldoran Royal Guard",
+      "index": 0
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Kjeldoran Royal Guard"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "B",
+      "do": "deal_combat_damage",
+      "expect": {
+        "life": {"A": 40},
+        "cards": [{"name": "Kjeldoran Royal Guard", "zone": "battlefield", "damage": 3}]
+      }
+    }
+  ]
+}

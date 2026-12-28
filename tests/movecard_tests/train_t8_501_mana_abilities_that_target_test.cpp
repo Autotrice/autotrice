@@ -94,6 +94,10 @@ const char *kScripts[][2] = {
     // Targets, so it is no mana ability: activated on the stack (The Warring Triad shape).
     {"seer", "Name:Test Seer\nManaCost:1\nTypes:Artifact\n"
              "A:AB$ Mana | Cost$ T | ValidTgts$ Player | Produced$ G\n"},
+    // The target is on a later step: no mana ability either.
+    {"pinger", "Name:Test Pinger\nManaCost:1\nTypes:Artifact\n"
+               "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBHit\n"
+               "SVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 2\n"},
     // No target: still a mana ability, tapped through Command_TapForMana.
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
     // Targets, and its cost is one the mana path does not pay: checkAbility refuses it (Radiant Lotus's shape).
@@ -298,6 +302,29 @@ TEST_F(ManaAbilitiesThatTargetTest, TargetingManaAbilityGoesOnTheStackAndFeedsIt
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(pool(players[1], "g"), 0);
     // The printed {T} is still the player's to tap by hand (CostPayer says so); the ability resolves either way.
+}
+
+TEST_F(ManaAbilitiesThatTargetTest, ATargetOnALaterStepIsHitWhileTheControllerGetsTheMana)
+{
+    startGame();
+    Server_Card *pinger = put(players[0], "Test Pinger");
+    ASSERT_NE(pinger, nullptr);
+    const int life = players[1]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], pinger, 0, true, ges), Response::RespOk);
+    Server_Card *ability = offeredAbility(players[0]);
+    ASSERT_NE(ability, nullptr);
+    EXPECT_EQ(pool(players[0], "x"), 0) << "no mana before it resolves";
+    aim(players[0], ability, players[1]);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], ability, resolveGes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_EQ(pool(players[1], "x"), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), life);
 }
 
 TEST_F(ManaAbilitiesThatTargetTest, TargetingManaAbilityMayTargetItself)

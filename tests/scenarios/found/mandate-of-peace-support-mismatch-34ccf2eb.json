@@ -1,0 +1,135 @@
+{
+    "cards": [
+        "Swamp",
+        "Island",
+        "Forest",
+        "Plains",
+        "Mountain",
+        "Mandate of Peace"
+    ],
+    "name": "mandate-of-peace-support-mismatch-34ccf2eb",
+    "origin": "found by sim_runner --probe-card \"Mandate of Peace\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Mandate of Peace code 11 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Mandate of Peace"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mandate of Peace",
+                "Mountain",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 11
+    },
+    "steps": [
+        {
+            "card": "Mandate of Peace",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mandate of Peace",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 2
+            }
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        }
+    ],
+    "xfail": "34ccf2eb support_mismatch (Mandate of Peace): unpaid: PAY_REFUSED: Mandate of Peace code"
+}

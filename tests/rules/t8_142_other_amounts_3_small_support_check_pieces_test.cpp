@@ -82,7 +82,7 @@ TEST(T8142OtherAmounts, NegatedInlineCountStillNegates)
 }
 
 // The supported form did not widen to everything: a name that is no SVar is still named, and a count the server
-// cannot run (the caster's library) stays manual.
+// cannot run stays manual. (The caster's own library is read since t8-635.)
 TEST(T8142OtherAmounts, UnreadableAmountsStayManual)
 {
     const PtStatic missing =
@@ -92,6 +92,6 @@ TEST(T8142OtherAmounts, UnreadableAmountsStayManual)
 
     const PtStatic library = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ Count$ValidLibrary Creature.YouOwn"));
-    EXPECT_EQ(library.kind, PtStatic::Unsupported) << library.reasons.join(',').toStdString();
-    EXPECT_TRUE(library.reasons.contains("count:ValidLibrary")) << library.reasons.join(',').toStdString();
+    EXPECT_EQ(library.kind, PtStatic::Additive) << library.reasons.join(',').toStdString();
+    EXPECT_TRUE(library.power.expr && library.power.expr->usesLibraryCards());
 }

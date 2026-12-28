@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -52,4 +53,12 @@ TEST(MakeCardSeekSpecTest, ChosenNameAndSpellbookStayManual)
     EXPECT_FALSE(supported("MakeCard | Conjure$ True | Name$ ChosenName | Zone$ Battlefield"));
     EXPECT_FALSE(supported("MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand"));
     EXPECT_FALSE(supported("MakeCard | Conjure$ True | Spellbook$ A,B | Zone$ Hand"));
+}
+
+TEST(MakeCardSeekSpecTest, DraftSpellbookUnescapesSemicolonCommas)
+{
+    const QStringList names =
+        draftSpellbook(QStringLiteral("Jor Kadeen; the Prevailer,Boseiju; Who Endures, Plain Card"));
+    EXPECT_EQ(names, (QStringList{QStringLiteral("Jor Kadeen, the Prevailer"), QStringLiteral("Boseiju, Who Endures"),
+                                  QStringLiteral("Plain Card")}));
 }

@@ -39,7 +39,7 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
     }
     BoardEvalScope evalScope(game, *library);
     const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller,
-                                                const Server_Card *source) {
+                                                const Server_Card *source, const EffectStaticSource *effect) {
         const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
         const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
                            : lock == LifeLock::Loss ? spec.stopsLoss
@@ -49,6 +49,10 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         }
         if (lock == LifeLock::Pay && !spec.stopsPayment(payment)) {
             return false;
+        }
+        if (spec.rememberedPlayer) {
+            // `ValidPlayer$ Player.IsRemembered`: the players the hosting Effect remembered.
+            return effect && effect->rememberedPlayers.contains(player->getPlayerId());
         }
         if (spec.enchantedBy) {
             // `ValidPlayer$ Player.EnchantedBy`: the player the source enchants (a Curse attached to a player).
@@ -66,7 +70,7 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
             if (card->getFaceDown() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(*library, card);
+            const rules::CardFace *printed = textBoxFaceOf(*library, card);
             if (!printed || printed->statics.isEmpty()) {
                 continue;
             }
@@ -75,14 +79,14 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (covers(ability, controller, card)) {
+                if (covers(ability, controller, card, nullptr)) {
                     return true;
                 }
             }
         }
     }
     for (const EffectStaticSource &source : effectStaticSources(game, *library)) {
-        if (covers(source.ability, source.controller, source.card)) {
+        if (covers(source.ability, source.controller, source.card, &source)) {
             return true;
         }
     }

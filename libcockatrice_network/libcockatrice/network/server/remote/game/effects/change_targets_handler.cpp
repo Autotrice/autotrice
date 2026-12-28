@@ -47,6 +47,7 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::stackKindOf;
 
 namespace
 {
@@ -152,17 +153,6 @@ void eraseArrow(Server_Player *owner, int arrowId, GameEventStorage &ges)
     owner->deleteArrow(arrowId);
 }
 
-QString stackKindOf(const Server_Card *card)
-{
-    if (card->isOfferedAbility()) {
-        return QStringLiteral("Activated");
-    }
-    if (card->isOfferedTrigger()) {
-        return QStringLiteral("Triggered");
-    }
-    return QStringLiteral("Spell");
-}
-
 QString labelOf(Server_Game *game, const TargetRef &ref)
 {
     Server_Player *player = findLivePlayer(game, ref.playerId);
@@ -204,7 +194,9 @@ QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
     for (Server_Player *holder : serverrules::livePlayers(game)) {
         Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
         for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-            out.append({holder->getPlayerId(), current.zone, card->getId()});
+            if (serverrules::exists(card)) {
+                out.append({holder->getPlayerId(), current.zone, card->getId()});
+            }
         }
     }
     return out;
@@ -329,15 +321,29 @@ public:
             // or ability, an activated ability).
             Server_Card *named =
                 spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
-            if (!named || !named->getZone() || named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
-                return QStringLiteral("the spell is no longer on the stack; change its target by hand");
-            }
-            addSpell(named);
+            if (named && named->getZone() && named->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+                addSpell(named);
+            } // CR 608.2b: a spell that has left the stack has nothing to change
+
         } else if (spec.defined == QLatin1String("Targeted")) {
             // What an earlier link of this chain targeted (this link has no target of its own: the support check
             // refuses Defined$ together with ValidTgts$).
             for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
                 addSpell(each.card);
+            }
+        } else if (spec.defined == QLatin1String("ValidStack SpellAbility")) {
+            // Every other spell and ability on the stack (the resolving object itself is not "other"); each asks for
+            // its own new targets below.
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+                if (!stack) {
+                    continue;
+                }
+                for (Server_Card *each : stack->getCards()) {
+                    if (each != ctx.spell) {
+                        addSpell(each);
+                    }
+                }
             }
         } else if (spec.defined == QLatin1String("Remembered")) {
             if (!ctx.remembered) {
@@ -394,13 +400,11 @@ public:
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }
-            // The spell's arrows, by whoever drew them, in the order they were drawn.
+            // The spell's arrows from the controller only (other players' arrows are just pointers).
             QList<ArrowChange> arrows;
-            for (auto *player : ctx.game->getPlayers()) {
-                for (Server_Arrow *candidate : player->getArrows()) {
-                    if (candidate->getStartCard() == spell) {
-                        arrows.append({spell, candidate});
-                    }
+            for (Server_Arrow *candidate : controller->getArrows()) {
+                if (candidate->getStartCard() == spell) {
+                    arrows.append({spell, candidate});
                 }
             }
             std::sort(arrows.begin(), arrows.end(),

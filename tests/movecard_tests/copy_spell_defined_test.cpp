@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -31,7 +32,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -90,20 +93,38 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Q5b: tokens a later link reads. Counters on the new tokens are read; a Goad on them stays manual.
+    // Q5b: tokens a later link reads. Counters on the new tokens are read; a Tap on them stays manual.
     {"geometry",
      "Name:Test Geometry\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Fractal | RememberTokens$ True | SubAbility$ DBPut\n"
      "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"goader", "Name:Test Goader\nManaCost:1 U\nTypes:Instant\n"
-               "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBGoad\n"
-               "SVar:DBGoad:DB$ Goad | Defined$ Remembered | SubAbility$ DBCleanup\n"
+    {"tapper", "Name:Test Tapper\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBTap\n"
+               "SVar:DBTap:DB$ Tap | Defined$ Remembered | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     // T5B-COPY-SOURCE: the copy names what the earlier link targeted, having no target of its own.
     {"mirror", "Name:Test Mirror\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ TargetOnly | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Instant | SubAbility$ DBCopy\n"
                "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Targeted | MayChooseTarget$ True\n"},
+    // t8-1003: mana tagged `TriggersWhenSpent$` whose line copies the spell it was spent on.
+    {"goggles", "Name:Test Goggles\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ TrigCopy\n"
+                "SVar:TrigCopy:Mode$ SpellCast | ValidCard$ Instant.Red,Sorcery.Red | ValidActivatingPlayer$ You | "
+                "Execute$ TrigCopyBody\n"
+                "SVar:TrigCopyBody:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
+    {"wellspring", "Name:Test Wellspring\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ Mana | Cost$ T | Produced$ Any | TriggersWhenSpent$ TrigCopy\n"
+                   "SVar:TrigCopy:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | "
+                   "Execute$ TrigCopyBody\n"
+                   "SVar:TrigCopyBody:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
+    {"redinst", "Name:Test Red Inst\nManaCost:R\nTypes:Instant\n"},
+    {"redsorc", "Name:Test Red Sorc\nManaCost:1 R\nTypes:Sorcery\n"},
+    {"plainsorc", "Name:Test Plain Sorc\nManaCost:1\nTypes:Sorcery\n"},
+    {"blueinst", "Name:Test Blue Inst\nManaCost:1\nColors:blue\nTypes:Instant\n"},
+    {"redcreature", "Name:Test Red Creature\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
+    {"island", "Name:Island\nTypes:Basic Land Island\n"},
 };
 
 std::string makeDeck()
@@ -112,7 +133,9 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Geometry", "Test Goader", "Test Mirror"}) {
+    for (const char *name : {"Test Geometry", "Test Tapper", "Test Mirror", "Test Goggles", "Test Goggles",
+                             "Test Wellspring", "Test Red Inst", "Test Red Sorc", "Test Plain Sorc", "Test Blue Inst",
+                             "Test Red Creature", "Mountain", "Island"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -128,6 +151,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    ResponseContainer rc{0};
 
     void SetUp() override
     {
@@ -233,6 +257,64 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    /// Casts @p name from the hand and pays it by tapping @p sources (a client's Command_MoveCard, then PayCost).
+    Server_Card *castAndPay(const QString &name, const QList<Server_Card *> &sources)
+    {
+        Server_Card *card = put(players[0], name, ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        GameCommand move;
+        auto *mv = move.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::HAND);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::STACK);
+        mv->set_x(0);
+        mv->set_y(0);
+        GameEventStorage moveGes;
+        EXPECT_EQ(players[0]->processGameCommand(move, rc, moveGes), Response::RespOk);
+        moveGes.sendToGame(game);
+        GameCommand pay;
+        auto *pc = pay.MutableExtension(Command_PayCost::ext);
+        pc->set_card_id(card->getId());
+        for (Server_Card *source : sources) {
+            Command_PayCost::Source *entry = pc->add_sources();
+            entry->set_card_id(source->getId());
+            if (source->getName() == QLatin1String("Test Wellspring")) {
+                entry->add_choice("G"); // an any-colour source names the colour it adds
+            }
+        }
+        GameEventStorage payGes;
+        const int payCode = players[0]->processGameCommand(pay, rc, payGes);
+        EXPECT_EQ(payCode, int(Response::RespOk)) << "paying " << name.toStdString();
+        payGes.sendToGame(game);
+        return card->getZone() && card->getZone()->getName() == ZoneNames::STACK ? card : nullptr;
+    }
+
+    QList<Server_Card *> offers() const
+    {
+        QList<Server_Card *> out;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                out.append(card);
+            }
+        }
+        return out;
+    }
+
+    int copiesOf(const QString &name) const
+    {
+        int n = 0;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->getDestroyOnZoneChange() && card->getName() == name && !card->isOfferedTrigger()) {
+                ++n;
+            }
+        }
+        return n;
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -300,7 +382,7 @@ TEST_F(CopySpellDefinedTest, ALinkThatDoesMoreThanCountTheTokensStaysManualAndCh
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    Server_Card *spell = put(players[1], "Test Goader", ZoneNames::STACK);
+    Server_Card *spell = put(players[1], "Test Tapper", ZoneNames::STACK);
     ASSERT_EQ(aim(players[1], spell, bear), Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[1], spell, ges), Response::RespOk);
@@ -335,6 +417,95 @@ TEST_F(CopySpellDefinedTest, WithAutomationOffNothingIsMade)
     GameEventStorage ges;
     resolve(players[1], spell, ges);
     EXPECT_EQ(bearTokens(players[1]).size(), 0);
+}
+
+TEST_F(CopySpellDefinedTest, GogglesManaSpentOnARedInstantOffersACopyAboveItAndResolvingMakesTheCopy)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *goggles = put(players[0], "Test Goggles");
+    Server_Card *spell = castAndPay("Test Red Inst", {goggles});
+    ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> mine = offers();
+    ASSERT_EQ(mine.size(), 1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    EXPECT_GT(stack.indexOf(mine[0]), stack.indexOf(spell));
+    EXPECT_EQ(copiesOf("Test Red Inst"), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], mine[0], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(copiesOf("Test Red Inst"), 1);
+    EXPECT_TRUE(offers().isEmpty()) << "a copy is not cast, so nothing retriggers";
+}
+
+TEST_F(CopySpellDefinedTest, GogglesManaSpentOnANonRedSpellOrACreatureOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *goggles = put(players[0], "Test Goggles");
+    ASSERT_NE(castAndPay("Test Blue Inst", {goggles}), nullptr);
+    EXPECT_TRUE(offers().isEmpty()) << "a blue instant";
+}
+
+TEST_F(CopySpellDefinedTest, GogglesManaSpentOnARedCreatureOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *goggles = put(players[0], "Test Goggles");
+    ASSERT_NE(castAndPay("Test Red Creature", {goggles}), nullptr);
+    EXPECT_TRUE(offers().isEmpty());
+}
+
+TEST_F(CopySpellDefinedTest, TwoGogglesBothSpentOffersTwoCopies)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *first = put(players[0], "Test Goggles");
+    Server_Card *second = put(players[0], "Test Goggles");
+    ASSERT_NE(castAndPay("Test Red Sorc", {first, second}), nullptr);
+    const QList<Server_Card *> mine = offers();
+    ASSERT_EQ(mine.size(), 2);
+    for (Server_Card *offer : mine) {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << noticeText(ges).toStdString();
+    }
+    EXPECT_EQ(copiesOf("Test Red Sorc"), 2);
+}
+
+TEST_F(CopySpellDefinedTest, WellspringManaSpentOnASorceryOffersACopy)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *wellspring = put(players[0], "Test Wellspring");
+    ASSERT_NE(castAndPay("Test Plain Sorc", {wellspring}), nullptr);
+    const QList<Server_Card *> mine = offers();
+    ASSERT_EQ(mine.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], mine[0], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(copiesOf("Test Plain Sorc"), 1);
+}
+
+TEST(SpentCopyCoverage, TheCopyBodyIsSupportedAndAnUnreadShapeStaysRefused)
+{
+    const auto reasons = [](const char *body) {
+        const QString text =
+            QStringLiteral(
+                "Name:T\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ "
+                "TrigSpent\nSVar:TrigSpent:Mode$ SpellCast | ValidCard$ Instant.Red | ValidActivatingPlayer$ "
+                "You | Execute$ TrigBody\nSVar:TrigBody:%1\n")
+                .arg(QString::fromLatin1(body));
+        const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        QStringList out = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            out << a.reasons;
+        }
+        return out;
+    };
+    EXPECT_FALSE(reasons("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True")
+                     .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ Self | MayChooseTarget$ True")
+                    .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(reasons("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ 2")
+                    .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
 }
 
 } // namespace

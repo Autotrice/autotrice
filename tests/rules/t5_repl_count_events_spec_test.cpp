@@ -201,9 +201,16 @@ TEST(T5ReplCountEvents, OtherReadsStayManualForNow)
                          {"X", "ReplaceCount$LifeGained"}})
                   .kind,
               ReplacementSpec::Unsupported);
-    // Rain of Gore's source filter is not carried by a life change, so that line stays manual.
+    // Rain of Gore's source filter is read: the server knows the cause of a life change.
+    EXPECT_NE(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Player | "
+                        "ValidSource$ SpellAbility | SourceController$ True | ReplaceWith$ RLoseLife",
+                        {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
+                         {"X", "ReplaceCount$LifeGained"}})
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // SourceController$ is only read beside ValidSource$ and only as True.
     EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Player | "
-                        "ValidSource$ SpellAbility | ReplaceWith$ RLoseLife",
+                        "SourceController$ True | ReplaceWith$ RLoseLife",
                         {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
                          {"X", "ReplaceCount$LifeGained"}})
                   .kind,

@@ -100,14 +100,18 @@ TEST(T8_305ZoneWordsP1, HandToSideboardExchangeStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Destination.Sideboard")) << joined(reasons);
 }
 
-TEST(T8_305ZoneWordsP1, WishFromSideboardOrExileStaysManual)
+TEST(T8_305ZoneWordsP1, WishFromSideboardOrExileIsRead)
 {
-    // Coax from the Blind Eternities: an Eldrazi from outside the game or exile into the hand. Missing: a pick
-    // across the sideboard and exile (only a single sideboard origin is read).
+    // Coax from the Blind Eternities: an Eldrazi from outside the game or exile into the hand. T8-952: the pick across
+    // the sideboard and exile is read; a move option the server does not read for it stays manual.
     const QStringList reasons =
         reasonsOf("SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Card.Eldrazi+YouOwn | "
                   "ChangeNum$ 1 | Hidden$ True | Reveal$ True");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Sideboard")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.Sideboard")) << joined(reasons);
+    const QStringList tapped =
+        reasonsOf("SP$ ChangeZone | Origin$ Sideboard,Exile | Destination$ Hand | ChangeType$ Card.Eldrazi+YouOwn | "
+                  "ChangeNum$ 1 | Hidden$ True | Reveal$ True | Shuffle$ True");
+    EXPECT_TRUE(has(tapped, "zone:ChangeZone.Origin.Sideboard")) << joined(tapped);
 }
 
 TEST(T8_305ZoneWordsP1, NotedNameSearchInHandStaysManual)
@@ -120,11 +124,11 @@ TEST(T8_305ZoneWordsP1, NotedNameSearchInHandStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Destination.Hand")) << joined(reasons);
 }
 
-TEST(T8_305ZoneWordsP1, BottomOfLibraryCardStaysManual)
+TEST(T8_305ZoneWordsP1, ARememberedBottomOfLibraryCardStaysManual)
 {
-    // Grenzo, Dungeon Warden: the bottom card of the library is put into the graveyard. Missing: reading the
-    // bottom of the library as the named card's zone.
+    // Grenzo, Dungeon Warden: the bottom card of the library is put into the graveyard. The move is read
+    // since #3789; remembering the card for a later link is not.
     const QStringList reasons = reasonsOf("AB$ ChangeZone | Cost$ 2 | Defined$ BottomOfLibrary | Origin$ Library | "
                                           "Destination$ Graveyard | RememberChanged$ True");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Library")) << joined(reasons);
+    EXPECT_TRUE(has(reasons, "param:ChangeZone.RememberChanged")) << joined(reasons);
 }

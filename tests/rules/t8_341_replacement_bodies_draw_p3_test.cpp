@@ -82,12 +82,11 @@ TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawBodyIsReadButTheEffectSta
         << support.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
 }
 
-TEST(T8341ReplacementBodiesDrawP3, DigThenDrawStaysManual)
+TEST(T8341ReplacementBodiesDrawP3, DigThenDrawIsRead)
 {
-    // Aladdin's Lamp: the Dig takes its count from `Count$ChosenNumber`, puts the rest back on top in a random order,
-    // and the draw that follows ends the Effect two links down. The draw gate refuses a Dig that looks at a library a
-    // later link of the same body draws from, and the tail is only stripped after the first link, so the body stays
-    // manual.
+    // Aladdin's Lamp (t8-438d): the Dig takes its count from `Count$ChosenNumber`, puts the pick back on top and the
+    // rest on the bottom in a random order, and the draw that follows ends the Effect two links down. The tail is the
+    // draw gate's to retire after the body, so the whole chain is read.
     const CardFace card = face(QStringLiteral(
         "Name:Aladdin's Lamp\nManaCost:10\nTypes:Artifact\n"
         "A:AB$ Effect | Cost$ XMin1 X T | Name$ Aladdin's Wish | ReplacementEffects$ DrawReplace | SetChosenNumber$ X "
@@ -99,8 +98,7 @@ TEST(T8341ReplacementBodiesDrawP3, DigThenDrawStaysManual)
         "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
         "SVar:X:Count$xPaid\n"));
     const ReplacementSpec spec = replacement(card, card.svars.value(QStringLiteral("DrawReplace")));
-    EXPECT_FALSE(spec.bodySupported(card));
-    EXPECT_STREQ(spec.reason().toStdString().c_str(), "replacement:Draw.AladdinDraw");
+    EXPECT_TRUE(spec.bodySupported(card));
 }
 
 TEST(T8341ReplacementBodiesDrawP3, GrantedFirstDrawEachTurnStaysManual)
@@ -123,20 +121,6 @@ TEST(T8341ReplacementBodiesDrawP3, GrantedFirstDrawEachTurnStaysManual)
     EXPECT_FALSE(grant.replacementStatics);
     EXPECT_TRUE(grant.unsupported.contains(QStringLiteral("granted:") + spec.reason()))
         << grant.unsupported.join(QLatin1Char(',')).toStdString();
-}
-
-TEST(T8341ReplacementBodiesDrawP3, FirstExtraDrawStaysManual)
-{
-    // Reed Richards, Smartest Man: the line names a draw this turn beyond the draw step's own card, which the draw
-    // gate does not count as a line key.
-    const CardFace card = face(QStringLiteral(
-        "Name:Reed Richards, Smartest Man\nManaCost:2 U\nTypes:Legendary Creature\nPT:2/2\n"
-        "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | FirstExtraCardDrawnThisTurn$ True | "
-        "ReplaceWith$ DrawFour | Description$ x\n"
-        "SVar:DrawFour:DB$ Draw | Defined$ You | NumCards$ 4\n"));
-    const ReplacementSpec spec = replacement(card, card.replacements[0]);
-    EXPECT_FALSE(spec.bodySupported(card));
-    EXPECT_STREQ(spec.reason().toStdString().c_str(), "replacement:Draw.DrawFour");
 }
 
 TEST(T8341ReplacementBodiesDrawP3, BounceAllStaysManual)

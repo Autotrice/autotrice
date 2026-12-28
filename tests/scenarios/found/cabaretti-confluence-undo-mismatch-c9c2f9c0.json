@@ -1,0 +1,290 @@
+{
+    "cards": [
+        "Plains",
+        "Forest",
+        "Ornithopter",
+        "Cabaretti Confluence",
+        "Grizzly Bears",
+        "Swamp",
+        "Island",
+        "Mountain"
+    ],
+    "name": "cabaretti-confluence-undo-mismatch-c9c2f9c0",
+    "origin": "found by sim_runner --probe-card \"Cabaretti Confluence\" --policy first --seed 1: undo_mismatch (5 undo probe: redo-resolve of Cabaretti Confluence did not restore the state:\n  - (lost) A.table#47 goo.gle/debugstr  id: 47 name: \"Grizzly Bears\" x: 55 y: 0 ta)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Cabaretti Confluence",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Cabaretti Confluence"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest",
+                "Island"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 34
+    },
+    "steps": [
+        {
+            "card": "Cabaretti Confluence",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0,
+                1,
+                2
+            ]
+        },
+        {
+            "card": "Cabaretti Confluence",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Cabaretti Confluence",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Ornithopter",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Cabaretti Confluence",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "player": "A"
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Forest",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Cabaretti Confluence",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "r": 1,
+                "w": 4
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "card": "Cabaretti Confluence",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        }
+    ],
+    "xfail": "c9c2f9c0 undo_mismatch (Cabaretti Confluence): undo probe: redo-resolve of Cabaretti Confluence did not restore the state: - (lost) A.table id: name: \"Cabaretti Confluence\" x: y: tapped: false pt: ..."
+}

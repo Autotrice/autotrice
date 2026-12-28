@@ -29,6 +29,7 @@ struct DurationMoment
         TurnStart,   ///< @ref activePlayer's turn is beginning
         EndOfCombat, ///< the combat phase is over
         UpkeepStart, ///< @ref activePlayer's upkeep is beginning (the untap step is over); @ref turn is the turn number
+        UpkeepEnd,   ///< @ref activePlayer's upkeep is over (the draw step begins); @ref turn is the turn number
     };
     Kind kind = TurnEnd;
     /// TurnStart: the player whose turn begins. TurnEnd: the player whose turn ends (the OUTGOING one; the turn hooks
@@ -36,6 +37,9 @@ struct DurationMoment
     /// when no turn-bound duration is asked about.
     int activePlayer = -1;
     int turn = -1; ///< TurnEnd: the number of the turn that is ending
+    /// TurnEnd: the seat's turn was passed over (a player who left): it would have begun but is not a turn taken, so a
+    /// duration counting real turns does not count it.
+    bool skippedSeat = false;
 };
 
 struct Duration
@@ -57,10 +61,18 @@ struct Duration
         /// ends as @ref playerId's upkeep begins in a turn later than @ref sinceTurn ("until your next upkeep"); at the
         /// end of that turn when the upkeep never began.
         UntilUpkeep,
+        /// ends as @ref playerId's upkeep is over in a turn later than @ref sinceTurn ("until the end of your next
+        /// upkeep"); at the end of that turn when the upkeep never ended.
+        UntilUpkeepEnd,
+        /// ends as the turn after @ref sinceTurn ends ("this turn and next turn"): whoever's turn that is.
+        ThisAndNextTurn,
     };
     Kind kind = Kind::EndOfTurn;
     int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn, UntilUpkeep
     int sinceTurn = 0; ///< UntilEndOfPlayerTurn, UntilUpkeep: the number of the turn the effect was made in
+    /// UntilEndOfPlayerTurn: the effect does nothing until @ref playerId's next turn (later than @ref sinceTurn) has
+    /// begun ("during that player's next turn", RepeatEach NextTurnForEachPlayer); it still ends with that turn.
+    bool startsAtPlayerTurn = false;
 
     /// Perpetual: the card object (a Server_Card) the effect stays with.
     QPointer<QObject> card;
@@ -98,12 +110,40 @@ struct Duration
         d.sinceTurn = madeInTurn;
         return d;
     }
+    /// During @p player's next turn only: inactive until that turn begins, over as it ends.
+    static Duration duringNextTurnOf(int player, int madeInTurn)
+    {
+        Duration d = untilEndOfTurnOf(player, madeInTurn);
+        d.startsAtPlayerTurn = true;
+        return d;
+    }
+    /// Whether the effect applies at the moment the game is in turn @p turn of @p activePlayer: always, except while
+    /// it waits for its player's next turn.
+    bool appliesAt(int activePlayer, int turn) const
+    {
+        return !startsAtPlayerTurn || (activePlayer == playerId && turn > sinceTurn);
+    }
     /// Until @p player's next upkeep begins, made during turn number @p madeInTurn.
     static Duration untilUpkeepOf(int player, int madeInTurn)
     {
         Duration d;
         d.kind = Kind::UntilUpkeep;
         d.playerId = player;
+        d.sinceTurn = madeInTurn;
+        return d;
+    }
+    /// Until @p player's upkeep is over in a later turn than @p madeInTurn.
+    static Duration untilUpkeepEndOf(int player, int madeInTurn)
+    {
+        Duration d = untilUpkeepOf(player, madeInTurn);
+        d.kind = Kind::UntilUpkeepEnd;
+        return d;
+    }
+    /// This turn (number @p madeInTurn) and the next one.
+    static Duration thisAndNextTurn(int madeInTurn)
+    {
+        Duration d;
+        d.kind = Kind::ThisAndNextTurn;
         d.sinceTurn = madeInTurn;
         return d;
     }
@@ -137,9 +177,10 @@ struct Duration
 
     bool operator==(const Duration &o) const
     {
-        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn && card == o.card &&
-               sourceKey == o.sourceKey && sourceZoneChanges == o.sourceZoneChanges &&
-               sourceController == o.sourceController && sourceTapped == o.sourceTapped;
+        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn &&
+               startsAtPlayerTurn == o.startsAtPlayerTurn && card == o.card && sourceKey == o.sourceKey &&
+               sourceZoneChanges == o.sourceZoneChanges && sourceController == o.sourceController &&
+               sourceTapped == o.sourceTapped;
     }
     bool operator!=(const Duration &o) const
     {
@@ -154,14 +195,19 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
         case DurationMoment::TurnEnd:
             return duration.kind == Duration::Kind::EndOfTurn || duration.kind == Duration::Kind::EndOfCombat ||
                    ((duration.kind == Duration::Kind::UntilEndOfPlayerTurn ||
-                     duration.kind == Duration::Kind::UntilUpkeep) &&
-                    duration.playerId == moment.activePlayer && moment.turn > duration.sinceTurn);
+                     duration.kind == Duration::Kind::UntilUpkeep || duration.kind == Duration::Kind::UntilUpkeepEnd) &&
+                    duration.playerId == moment.activePlayer && moment.turn > duration.sinceTurn) ||
+                   (duration.kind == Duration::Kind::ThisAndNextTurn && !moment.skippedSeat &&
+                    moment.turn > duration.sinceTurn);
         case DurationMoment::TurnStart:
             return duration.kind == Duration::Kind::UntilPlayerTurn && duration.playerId == moment.activePlayer;
         case DurationMoment::EndOfCombat:
             return duration.kind == Duration::Kind::EndOfCombat;
         case DurationMoment::UpkeepStart:
             return duration.kind == Duration::Kind::UntilUpkeep && duration.playerId == moment.activePlayer &&
+                   moment.turn > duration.sinceTurn;
+        case DurationMoment::UpkeepEnd:
+            return duration.kind == Duration::Kind::UntilUpkeepEnd && duration.playerId == moment.activePlayer &&
                    moment.turn > duration.sinceTurn;
     }
     return false;
@@ -175,7 +221,7 @@ inline QVariantMap toVariant(const Duration &d)
         {QStringLiteral("kind"), int(d.kind)},          {QStringLiteral("player"), d.playerId},
         {QStringLiteral("since"), d.sinceTurn},         {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
         {QStringLiteral("srcZc"), d.sourceZoneChanges}, {QStringLiteral("srcCtl"), d.sourceController},
-        {QStringLiteral("srcTapped"), d.sourceTapped}};
+        {QStringLiteral("srcTapped"), d.sourceTapped},  {QStringLiteral("starts"), d.startsAtPlayerTurn}};
 }
 
 /// Reads toVariant()'s output; anything else (a step written before durations were recorded, or none) is EndOfTurn.
@@ -187,7 +233,7 @@ inline Duration durationFrom(const QVariant &value)
         return d;
     }
     const int kind = m.value(QStringLiteral("kind")).toInt();
-    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::UntilUpkeep)) {
+    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::ThisAndNextTurn)) {
         return d;
     }
     d.kind = static_cast<Duration::Kind>(kind);
@@ -197,6 +243,7 @@ inline Duration durationFrom(const QVariant &value)
     d.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
     d.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
     d.sourceTapped = m.value(QStringLiteral("srcTapped")).toBool();
+    d.startsAtPlayerTurn = m.value(QStringLiteral("starts")).toBool();
     return d;
 }
 

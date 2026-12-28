@@ -93,6 +93,10 @@ const char *kScripts[][2] = {
      "Name:Test Refuge\nManaCost:1 U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Flash | Duration$ EOT\n"
      "SVar:Flash:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
+    {"scheme", "Name:Test Scheme\nManaCost:no cost\nTypes:Ongoing Scheme\n"
+               "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command\n"},
+    {"ban", "Name:Test Ban\nManaCost:no cost\nTypes:Ongoing Scheme\n"
+            "S:Mode$ CantBeCast | ValidCard$ Artifact | Caster$ Opponent | EffectZone$ Command\n"},
     {"inert", "Name:Test Inert\nManaCost:1\nTypes:Artifact\n"
               "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command\n"},
 };
@@ -105,6 +109,8 @@ std::string makeDeck()
         deck.addCard("Test Refuge", "main");
         deck.addCard("Test Rock", "main");
         deck.addCard("Test Inert", "main");
+        deck.addCard("Test Scheme", "main");
+        deck.addCard("Test Ban", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -258,6 +264,51 @@ TEST_F(SwflashTest, CommandZoneFlashEffectGrantsInstantSpeedUntilUndone)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(p, undoGes), Response::RespOk);
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, id, rock).isEmpty());
+}
+
+TEST_F(SwflashTest, CommandZoneCardGrantsFlashToItsOwnerOnlyWhileThere)
+{
+    startGame(true); // the command zone exists in Commander games
+    Server_Player *p = players[game->getActivePlayer()];
+    Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
+    Server_Card *rock = put(p, "Test Rock", ZoneNames::HAND);
+    Server_Card *theirs = put(other, "Test Rock", ZoneNames::HAND);
+    GameCommand command;
+    command.MutableExtension(Command_SetActivePhase::ext)->set_phase(4);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    const auto refused = [&](Server_Player *caster, const Server_Card *card) {
+        return !serverrules::castTimingRefusal(game, server.library, caster->getPlayerId(), card).isEmpty();
+    };
+    EXPECT_TRUE(refused(p, rock));
+    Server_Card *scheme = put(p, "Test Scheme", ZoneNames::COMMAND);
+    ASSERT_NE(scheme, nullptr);
+    EXPECT_FALSE(refused(p, rock));
+    EXPECT_TRUE(refused(other, theirs)) << "only its controller's spells gain flash";
+    CardToMove move;
+    move.set_card_id(scheme->getId());
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::COMMAND), {&move}, zone(p, ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    EXPECT_TRUE(refused(p, rock));
+}
+
+TEST_F(SwflashTest, CommandZoneCardStopsTheOpponentsCasts)
+{
+    startGame(true); // the command zone exists in Commander games
+    Server_Player *p = players[game->getActivePlayer()];
+    Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
+    Server_Card *mine = put(p, "Test Rock", ZoneNames::HAND);
+    Server_Card *theirs = put(other, "Test Rock", ZoneNames::HAND);
+    Server_Card *bear = put(other, "Test Bear", ZoneNames::HAND);
+    const auto refusal = [&](Server_Player *caster, Server_Card *card) {
+        return serverrules::castRestriction(game, server.library, caster->getPlayerId(), card, ZoneNames::HAND);
+    };
+    EXPECT_TRUE(refusal(other, theirs).isEmpty());
+    put(p, "Test Ban", ZoneNames::COMMAND);
+    EXPECT_FALSE(refusal(other, theirs).isEmpty());
+    EXPECT_TRUE(refusal(other, bear).isEmpty()) << "not an artifact";
+    EXPECT_TRUE(refusal(p, mine).isEmpty()) << "not an opponent";
 }
 
 TEST_F(SwflashTest, CommandZoneStaticOnAPermanentNeverGrantsFlash)

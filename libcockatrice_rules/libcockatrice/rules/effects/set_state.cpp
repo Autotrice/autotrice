@@ -35,12 +35,16 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
     }
     reasons.removeAll(QStringLiteral("condition:CheckSVar"));
     const bool meldApi = ability.api == QLatin1String("Meld");
-    const bool knownMode = meldApi ? spec.mode == SetStateSpec::Meld
-                                   : (spec.mode == SetStateSpec::Transform || spec.mode == SetStateSpec::Flip ||
-                                      spec.mode == SetStateSpec::TurnFaceDown ||
-                                      spec.mode == SetStateSpec::TurnFaceUp || spec.mode == SetStateSpec::UnknownMode);
+    const bool knownMode = meldApi
+                               ? spec.mode == SetStateSpec::Meld
+                               : (spec.mode == SetStateSpec::Transform || spec.mode == SetStateSpec::Flip ||
+                                  spec.mode == SetStateSpec::TurnFaceDown || spec.mode == SetStateSpec::TurnFaceUp ||
+                                  spec.mode == SetStateSpec::Specialize || spec.mode == SetStateSpec::UnknownMode);
     if (!knownMode) {
         reasons.append(QStringLiteral("mode:") + SetStateSpec::modeName(spec.mode));
+    }
+    if (spec.mode == SetStateSpec::Specialize && spec.target != SetStateSpec::Self) {
+        reasons.append(QStringLiteral("defined:") + spec.defined); // only the source specializes
     }
     if (spec.mode == SetStateSpec::TurnFaceDown && spec.target == SetStateSpec::Other) {
         reasons.append(QStringLiteral("defined:") + spec.defined); // only the source or a target is turned face down

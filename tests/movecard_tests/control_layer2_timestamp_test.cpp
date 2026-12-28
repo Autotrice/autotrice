@@ -93,6 +93,8 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
     {"steal_perm", "Name:Test Steal Perm\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Permanent\n"},
+    {"unsummon", "Name:Test Unsummon\nManaCost:U\nTypes:Instant\n"
+                 "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand\n"},
     {"borrow", "Name:Test Borrow\nManaCost:3 U\nTypes:Sorcery\n"
                "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT\n"},
     {"threaten", "Name:Test Threaten\nManaCost:2 R\nTypes:Sorcery\n"
@@ -114,7 +116,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Steal", "Test Steal Perm", "Test Borrow", "Test Threaten", "Test Mind Aura",
-          "Test Aladdin", "Test Aladdin Perm", "Test Lord", "Test Unsupported Control"}) {
+          "Test Aladdin", "Test Aladdin Perm", "Test Lord", "Test Unsupported Control", "Test Unsummon"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -461,6 +463,39 @@ TEST_F(ControlLayer2TimestampTest, ManualOverrideWinsOverEarlierEffectsAndLosesT
     // Undoing P2's GainControl pops T3 and restores T2 (ManualOverride to P1), NOT T1 (Aura to P0).
     ASSERT_EQ(undoCmd(players[2]), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 1);
+}
+
+// The undo of the bounce makes the manual override again, with a new stamp. Undoing the arrow before it leaves that one
+// alone, so it must not take the counter back below it: the next control effect is the later one.
+TEST_F(ControlLayer2TimestampTest, ControlEffectAfterAnUndoneArrowIsLaterThanAnOverrideAnUndoMadeAgain)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_EQ(moveCmd(players[1], bear, players[0], ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(controllerOf(bear), 0);
+
+    Server_Card *spell = put(players[0], "Test Unsummon", ZoneNames::STACK);
+    GameCommand aim;
+    auto *cmd = aim.MutableExtension(Command_CreateArrow::ext);
+    cmd->set_start_player_id(0);
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->set_start_card_id(spell->getId());
+    cmd->set_target_player_id(0);
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(aim, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk) << "the spell";
+    ASSERT_EQ(controllerOf(bear), 0);
+    const quint64 stamp = game->nextTimestamp();
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk) << "the arrow";
+    EXPECT_GT(game->nextTimestamp(), stamp);
+    ASSERT_EQ(castAt(players[2], "Test Steal", bear), Response::RespOk);
+    EXPECT_EQ(controllerOf(bear), 2);
 }
 
 TEST_F(ControlLayer2TimestampTest, UndoOfGainControlRestoresEarlierStaticAuraOrDefaultController)

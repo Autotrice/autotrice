@@ -69,6 +69,24 @@ struct FaceSupport
 
 FaceSupport checkSupport(const CardFace &face);
 
+/// Whether @p face carries a CantAttack static reading the direction its permanent chose
+/// (`DefenderNotNearestToYouInChosenDirection$ True`).
+bool hasChosenDirectionStatic(const CardFace &face);
+
+/// Whether @p face is marked `SVar:NonStackingEffect:True`: a new copy of its effect replaces the older one
+/// (Mystic Barrier's "last chosen direction"), unlike a face that keeps its own (Pramikon).
+bool isNonStackingEffect(const CardFace &face);
+
+/// Whether @p trigger of @p face is an enters or battlefield Phase trigger that ends in a lone `DB$ ChooseDirection`
+/// (Mystic Barrier): the permanent keeps the choice. Dies, leaves and other Modes are not.
+bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger);
+
+/// Whether the trigger at @p triggerIndex of @p face (the index an offered trigger carries) keeps its closing
+/// direction choice for the face's own CantAttack `DefenderNotNearestToYouInChosenDirection` static. Decided per
+/// trigger, so the support check and the server's runtime agree: a face's other trigger ending in a lone
+/// `DB$ ChooseDirection` that is not kept (dies, leaves) stays refused even when the face has the static.
+bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex);
+
 /// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
 /// TRIG-CTX: the rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
 /// fills the record field a Triggered* name reads (player, card controller/owner, card, activator, amount).
@@ -106,20 +124,33 @@ struct TriggerScope
     bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;  ///< TriggerCount$DamageAmount
     bool hasTriggerAmount = false; ///< TriggerCount$Amount
+    /// TriggeredCounterMap$: the trigger is a card-counter CounterAddedOnce one, whose record names the kind put on
+    bool hasCounterMap = false;
     bool hasRollResult = false;    ///< TriggerCount$Result: the trigger is a RolledDie one (one die)
+    bool hasRollHighest = false;   ///< TriggerCountMax$Result: the trigger is a RolledDieOnce one
     bool hasScryNum = false;       ///< TriggerCount$ScryNum: the trigger is a Scry one
+    bool hasScryBottom = false;    ///< TriggerCount$ScryBottom: the trigger is a Scry one
     bool hasStormCount = false;    ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
+    /// Defined$ TriggeredOpponentVotedSame / Diff and TriggeredPlayersOpponentVotedDiff$Amount: a Vote trigger
+    bool hasVoteLists = false;
     bool hasOpponentsAttackedCount =
         false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
+    /// An offered trigger of a face with a CantAttack `DefenderNotNearestToYouInChosenDirection` static: a closing
+    /// `DB$ ChooseDirection` is kept on the source permanent for that static (Mystic Barrier).
+    bool keepsDirection = false;
+    /// an AttackersDeclared trigger's own AttackedTarget$ `life<op><SVar>` properties (as written)
+    QStringList attackedLifeProps;
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
     /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
-    bool hasTriggeredAttackers = false; ///< Defined$ TriggeredAttackers: every attacker of a declaration
-    bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
-    bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
-    bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredAttackers = false;   ///< Defined$ TriggeredAttackers: every attacker of a declaration
+    bool hasTriggeredBlockers = false;    ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
+    bool hasTriggeredSources = false;     ///< Defined$ TriggeredSources: every source of a damage batch
+    bool hasTriggeredTargets = false;     ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredTappedCards = false; ///< Defined$ TriggeredSpellAbility>TappedCards: an AbilityCast event
     bool hasTriggeredSpellAbilityTargets =
         false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
     /// LKI-TRIGGERED: whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
@@ -148,15 +179,26 @@ class CountExpr;
 /// TRIG-CTX-b: every trigger value @p expr reads is one the trigger's event fills (@p scope).
 bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
 
+/// review-G6-L3: how the resolver plans a link's UnlessCost$ (the late markers are its own records, not params).
+enum class LateUnless
+{
+    No,       // judged as written
+    Late,     // t8-796a: asked when the plan reaches the link, the payer having picked the number it reads
+    LateStore // t8-796c: the same, in a pass body the chain walk judged, so a store link may carry it
+};
+
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
 /// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without
 /// them only plain integers pass.
+/// @p lateUnless: the resolver plans this link's UnlessCost$ late (when the plan reaches it); it is judged with the
+/// payer as the picker of the number it reads.
 QStringList checkAbilityLink(const ScriptAbility &ability,
                              bool playerChosen = false,
                              const QMap<QString, QString> *svars = nullptr,
                              const TriggerScope &triggerScope = {},
-                             bool hasTarget = false);
+                             bool hasTarget = false,
+                             LateUnless lateUnless = LateUnless::No);
 
 /// SPLICE (CR 702.46c): one card spliced onto a spell, read as part of that spell's chain.
 struct SplicedChain
@@ -183,11 +225,25 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// A `Static$ True` line on a permanent entering the battlefield whose chain is one `AB$ PutCounter` on itself paying a
+/// Cost$ (an as-enters optional cost). The server offers it as an ordinary enters trigger instead of a static run.
+bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger);
+
+/// A `Origin$ Battlefield | ValidCard$ Card.Self` line (with or without `Static$ True`) whose chain is only
+/// `Cleanup | ClearImprinted$ True`: a permanent that leaves is a new object holding no imprints (Server_Card), so
+/// there is nothing to run and the line must not reach the stack as an offer.
+bool selfLeaveClearsImprintTrigger(const CardFace &face, const ScriptAbility &trigger);
+
 /// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
 /// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
 /// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
 /// stay in step.
 bool definedBesidePlayerTarget(const ScriptAbility &ability);
+
+/// A Token link whose only use of its targets is to count what the targeted players control: `ValidTgts$` names
+/// players alone, the tokens are the caster's, `TokenAmount$` is a `Count$Valid <X>.TargetedPlayerCtrl` SVar and no
+/// later link reads the targets. Such a link takes any number of target players and counts over all of them.
+bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 /// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
 /// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
@@ -201,11 +257,6 @@ bool chooserNamesOnePlayer(const QString &who);
 /// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
-
-/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
-/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
-/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
-bool ignoreEffectCostReadable(const QString &text);
 
 /// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
@@ -267,8 +318,31 @@ bool isPlayerKeywordPump(const ScriptAbility &ability);
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
 
+/// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
+/// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
+/// hosting zone) is not read; @p reasons (when given) gets why.
+bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
+
+/// T8-848: a `Mode$ WitherDamage` static with nothing but its description: all damage is dealt as though its source had
+/// wither. A line with a `ValidSource$`, a gate or any other key is not read, so it stays manual.
+bool isWitherDamageStatic(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
+
+/// `Flag$ True` on a script ability: @p key is a case-insensitive true flag.
+bool isTrue(const ScriptAbility &ability, const char *key);
+
+/// Whether @p ability carries only @p keys and ignored parameters.
+bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys);
+
+/// RX1/D3: whether @p svarValue is exactly `DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`,
+/// the tail that exiles a once-only Effect itself.
+bool isSelfExileTail(const QString &svarValue);
+
+/// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
+/// that reads nothing the effect context lacks (a target or a trigger's amounts).
+bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars);
 
 /// REBLAME: @p reason attributed to the API that emitted it. A bare `param:<key>` becomes `param:<api>.<key>`, and a
 /// family prefix (`token-param:<key>`, ...) keeps its prefix with the API after it (`token-param:Token.<key>`). Reasons
@@ -316,10 +390,13 @@ struct ActivationRestriction
         AnyPlayer,           ///< `Player`: any player
         Opponents,           ///< `Player.Opponent` / `Opponent`: only an opponent of the controller
         ControllerNotActive, ///< `You.!Active`: the controller, but not during their own turn
+        EnchantedController, ///< `Player.EnchantedController`: the controller of the permanent this one is attached to
+        Owner,               ///< `Player.Owner`: the owner of the permanent (Personal Incarnation)
     };
     Activator activator = Activator::Controller;
     /// Whether a player may activate it, given their relation to the permanent's controller and the turn.
-    bool activatorAllows(bool isController, bool isActivePlayer) const;
+    bool
+    activatorAllows(bool isController, bool isActivePlayer, bool isHostController = false, bool isOwner = false) const;
     QStringList reasons;
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
@@ -328,6 +405,11 @@ struct ActivationRestriction
     /// limitText instead of being refused.
     static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
+
+/// `ConditionActivationLimit$` (Dragon Whelp: "if this ability has been activated four or more times this turn"):
+/// true when @p ability or a link of its SubAbility chain carries one, so the activation must be counted even though
+/// the ability has no `ActivationLimit$`.
+bool chainReadsActivationCount(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
 } // namespace rules
 

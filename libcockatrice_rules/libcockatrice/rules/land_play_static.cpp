@@ -43,7 +43,7 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Player", "EffectZone"};
     for (const auto &[key, value] : ability.params) {
         if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
-            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key)) {
+            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         if (key == QLatin1String("ValidCard")) {
@@ -53,18 +53,36 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
             for (const QString &why : card.unsupported) {
                 result.reasons.append(QStringLiteral("selector:") + why);
             }
-            if (card.isSupported()) {
+            if (card.isSupported() && value.trimmed() == QLatin1String("Card.NamedCard")) {
+                result.namedCardOnly = true;
+                result.namedCard = card;
+                result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+            } else if (card.isSupported()) {
                 CardFacts land;
                 land.typesKnown = true;
                 land.types = {QStringLiteral("Land")};
                 if (card.matches(land) != Match::Yes) {
-                    result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                    // PLAYED-LAND-FILTER: a selector over the played land's own facts (and the board's names) is
+                    // judged against that land; one that reads the host (a chosen name, Self, ...) stays manual.
+                    static const QStringList hostWords = {"Named",     "Self",     "Chosen", "Remembered", "Imprinted",
+                                                          "Enchanted", "Equipped", "Exiled", "Targeted"};
+                    const bool readsHost = std::any_of(hostWords.cbegin(), hostWords.cend(),
+                                                       [&value](const QString &w) { return value.contains(w); });
+                    if (!readsHost && !value.contains(QLatin1Char(',')) && card.matches(land) != Match::No) {
+                        result.filtered = true;
+                        result.playedFilter = card;
+                    } else {
+                        result.reasons.append(QStringLiteral("valid:") + value.trimmed());
+                    }
                 }
             }
             continue;
         }
-        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster") ||
-                       key == QLatin1String("IgnoreEffectCost"))) {
+        if (hosted && key == QLatin1String("IgnoreEffectCost")) {
+            result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+            continue;
+        }
+        if (hosted && (key == QLatin1String("Affected") || key == QLatin1String("Caster"))) {
             continue; // the Continuous part's Affected$, or the CastRestriction part's keys
         }
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
@@ -115,16 +133,20 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     return result;
 }
 
-LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability)
+LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    LandPlayStatic out = parse(ability);
+    LandPlayStatic out = parse(ability, svars);
     if (out.rememberedPlayer) {
         out.reasons.removeAll(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+    }
+    if (out.namedCardOnly) {
+        // The Effect holds the name its spell chose; the server matches the played land against it.
+        out.reasons.removeAll(QStringLiteral("valid:Card.NamedCard"));
     }
     return out;
 }
 
-LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
+LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     LandPlayStatic result;
     if (ability.isValid() && ability.kind == QLatin1String("Mode") &&
@@ -144,6 +166,8 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
         const int n = raw.toInt(&ok);
         if (ok && n >= 0) {
             result.extra = n;
+        } else if (svars && svars->value(raw).trimmed() == QLatin1String("Count$ChosenNumber")) {
+            result.chosenAmount = true;
         } else {
             result.reasons.append(QStringLiteral("land-plays:amount.") + raw);
         }
@@ -153,7 +177,7 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
-            StaticCondition::isGateKey(key)) {
+            StaticCondition::isGateKey(key, ability)) {
             continue;
         }
         result.reasons.append(QStringLiteral("static-param:Continuous.") + key);

@@ -145,7 +145,8 @@ QStringList checkExchangePower(const ScriptAbility &ability, bool playerChosen)
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("param:ExchangePower.ValidTgts"));
     } else {
-        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        // `Creature.blockedBySource` (the creature this one blocks) reads the source's combat entry.
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true);
         if (spec.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }

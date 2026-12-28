@@ -1,5 +1,6 @@
 /** @file damage_dealt_once_test.cpp
- *  @brief Mode$ DamageDealtOnce (TRIG-DAMAGE-ONCE): one offer per source per damage deal, DamageAmount summed. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief Mode$ DamageDealtOnce (TRIG-DAMAGE-ONCE): one offer per source per damage deal, DamageAmount summed. Real
+ * Forge scripts need FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
 
@@ -17,47 +18,47 @@
 
 #include <QFile>
 #include <QList>
-#include <QProcessEnvironment>
 #include <QMap>
-#include <iostream>
+#include <QProcessEnvironment>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -121,11 +122,11 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"turnwatch", "Name:Test Turn Watch\nManaCost:2\nTypes:Artifact\n"
-        "T:Mode$ DamageDealtOnce | CombatDamage$ True | PlayerTurn$ True | ValidSource$ Creature.YouCtrl | "
-        "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+                  "T:Mode$ DamageDealtOnce | CombatDamage$ True | PlayerTurn$ True | ValidSource$ Creature.YouCtrl | "
+                  "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"odd", "Name:Test Odd Watch\nManaCost:2\nTypes:Artifact\n"
-        "T:Mode$ DamageDealtOnce | CombatDamage$ True | Bogus$ True | ValidSource$ Creature.YouCtrl | "
-        "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+            "T:Mode$ DamageDealtOnce | CombatDamage$ True | Bogus$ True | ValidSource$ Creature.YouCtrl | "
+            "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -248,8 +249,8 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Exalted Angel", "4/5"},
-                                                                   {"Test Ogre", "4/4"}};
+                        static const QMap<QString, QString> pts = {
+                            {"Test Bear", "2/2"}, {"Exalted Angel", "4/5"}, {"Test Ogre", "4/4"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -261,8 +262,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to, int faceDown = -1)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -399,9 +400,31 @@ TEST_F(DamageDealtOnceTest, OneOfferPerSourceForAWatcherOfAllYourCreatures)
     attack("Test Ogre");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
+    // Offers of one watcher's one trigger share a token (G1a); each member keeps its own source's damage.
     const QList<Server_Card *> mine = offers(players[0]);
-    ASSERT_EQ(mine.size(), 2);
-    EXPECT_EQ(mine[0]->getOfferedEventAmount() + mine[1]->getOfferedEventAmount(), 6);
+    // G1a: the two sources' triggers share one offer token, one member per source.
+    ASSERT_EQ(mine.size(), 1);
+    ASSERT_EQ(mine[0]->getOfferCount(), 2);
+    int total = mine[0]->getOfferedEventAmount();
+    for (const OfferedMember &member : mine[0]->getOfferedQueue()) {
+        total += member.event.amount;
+    }
+    EXPECT_EQ(total, 6);
+    const int life = players[0]->getLifeTotal();
+    QList<int> gained;
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(offers(players[0]).size(), 1);
+        const int before = players[0]->getLifeTotal();
+        Command_ResolveCard cmd;
+        cmd.set_card_id(offers(players[0]).first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        gained.append(players[0]->getLifeTotal() - before);
+    }
+    std::sort(gained.begin(), gained.end());
+    EXPECT_EQ(gained, QList<int>({2, 4}));
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 6);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(DamageDealtOnceTest, UndoRemovesTheOffersAndRestoresLife)

@@ -12,8 +12,15 @@
 // trigger's activator or spell controller, the seat to your left, the players beside the trigger's controller), read
 // here while CopySpec refuses every Controller$ on this API. `NonLegendary$ True` is read too: the copy of a legendary
 // permanent spell isn't legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$
-// values, RememberNewCard$, CopyForEachCanTarget$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type
+// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, numTargets type
 // filters, several targets, ...) stays manual.
+//
+// `CantCopy$ True` on a line (Gogo): a copy effect leaves that ability out (server_cant_actions canBeCopied).
+//
+// COPY-FOR-EACH (`CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
+// copy for each other battlefield object the selector names that the spell could target, each copy aimed at that one
+// object. Read for a plain card selector (`Creature`, `Creature.YouCtrl`); a selector that reads a remembered set,
+// a trigger reference or a player stays manual.
 
 #include "../copy_spec.h"
 #include "../defined_spec.h"
@@ -83,6 +90,24 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
     }
     if (!spec.numCopiesIsExpr && spec.numCopies > 20) {
         reasons.append(QStringLiteral("expr:CopySpellAbility.Amount"));
+    }
+    if (!spec.copyForEachCanTarget.isEmpty()) {
+        const QString &each = spec.copyForEachCanTarget;
+        const bool plainSelector = !each.contains(QLatin1Char(' ')) && !each.contains(QLatin1String("IsRemembered")) &&
+                                   !each.contains(QLatin1String("Player")) &&
+                                   !each.contains(QLatin1String("inRealZone")) &&
+                                   spec.copyForEachSelector.unsupported.isEmpty();
+        if (!plainSelector || targeted || spec.defined != QLatin1String("TriggeredSpellAbility") ||
+            spec.numCopiesIsExpr || spec.numCopies != 1 || spec.mayChooseTarget || spec.rememberNewCard ||
+            spec.rememberCopies) {
+            reasons.append(QStringLiteral("param:CopySpellAbility.CopyForEachCanTarget"));
+        }
+    }
+    if (spec.definedTargetSelf &&
+        (targeted || spec.defined != QLatin1String("TriggeredSpellAbility") || !spec.copyForEachCanTarget.isEmpty() ||
+         spec.mayChooseTarget || spec.numCopiesIsExpr || spec.numCopies != 1)) {
+        // The copy is aimed at the source of the trigger: only one plain copy of the triggering spell is read.
+        reasons.append(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
     }
     reasons.removeDuplicates();
     return reasons;

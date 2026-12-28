@@ -449,24 +449,28 @@ TEST_F(UndoRewindVoteTest, TheTimeoutCancelsTheRequest)
 TEST_F(UndoRewindVoteTest, AnAskedPlayerLeavingCancelsTheRequestAndRewindsNothing)
 {
     const auto s = setup(true);
-    const int entriesNow = entries();
+    const Server_CardZone *table = s.a->getZones().value(ZoneNames::TABLE);
+    const QList<Server_Card *> onTable = table->getCards();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     ASSERT_EQ(game->undoState().rewind->actionCounts.size(), 2);
     ASSERT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespOk);
     ASSERT_TRUE(rewindvote::isPending(game));
     game->removeParticipant(s.c, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game)); // leaving is not an approval: the remaining approvals do not run it
-    EXPECT_EQ(entries(), entriesNow);
+    EXPECT_EQ(table->getCards(), onTable) << "nothing was taken back";
+    EXPECT_EQ(entries(), 0) << "a player who leaves ends what can be undone";
 }
 
 TEST_F(UndoRewindVoteTest, TheLastAskedPlayerLeavingCancelsInsteadOfRunning)
 {
     const auto s = setup();
-    const int entriesNow = entries();
+    const Server_CardZone *table = s.a->getZones().value(ZoneNames::TABLE);
+    const QList<Server_Card *> onTable = table->getCards();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     game->removeParticipant(s.b, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game));
-    EXPECT_EQ(entries(), entriesNow); // nothing was taken back
+    EXPECT_EQ(table->getCards(), onTable) << "nothing was taken back";
+    EXPECT_EQ(entries(), 0) << "a player who leaves ends what can be undone";
 }
 
 TEST_F(UndoRewindVoteTest, ANewEntryAfterTheRequestOpenedCancelsTheApprovedRewind)
@@ -512,6 +516,47 @@ TEST_F(UndoRewindVoteTest, ARangeOfSystemAndOwnEntriesNeedsNoVote)
     EXPECT_TRUE(rewindvote::otherOwners(game, a->getPlayerId(), game->findResolveRecord(landEntry)).isEmpty());
     EXPECT_NE(undo(a, landEntry), Response::RespFunctionNotAllowed);
     EXPECT_FALSE(rewindvote::isPending(game));
+}
+
+// #2863: B's bear carries two -1/-1 counters set outside any command, so the next command's sweep kills it.
+TEST_F(UndoRewindVoteTest, AStateBasedActionAfterMyCommandIsMineToUndoAtOnce)
+{
+    Server_Player *a = active();
+    Server_Player *b = players[(a->getPlayerId() + 1) % 3];
+    Server_Card *land = put(a, "Test Meadow", ZoneNames::HAND);
+    Server_Card *bear = put(b, "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear->setCounterByType("-1/-1", 2));
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    undoentries::clearKeyframes(game);
+    undoentries::captureKeyframe(game);
+    const int firstNew = game->nextUndoEntryId();
+    ASSERT_EQ(run(a, moveCommand(a, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    ASSERT_EQ(newest().spellName, QStringLiteral("State-based actions")); // A's command made B's bear die
+    EXPECT_EQ(newest().casterPlayerId, a->getPlayerId());
+    ASSERT_EQ(undo(a, firstNew), Response::RespOk);
+    EXPECT_FALSE(rewindvote::isPending(game));
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE)); // B's bear is back, no vote needed
+    EXPECT_EQ(b->getZones().value(ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(UndoRewindVoteTest, AStateBasedActionAfterAnotherPlayersCommandStillAsksThem)
+{
+    Server_Player *a = active();
+    Server_Player *b = players[(a->getPlayerId() + 1) % 3];
+    Server_Card *land = put(a, "Test Meadow", ZoneNames::HAND);
+    undoentries::clearKeyframes(game);
+    undoentries::captureKeyframe(game);
+    const int firstNew = game->nextUndoEntryId();
+    ASSERT_EQ(run(a, moveCommand(a, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear->setCounterByType("-1/-1", 2));
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    ASSERT_EQ(run(b, tokenCommand("Goblin")), Response::RespOk); // B's command: the sweep kills A's bear
+    EXPECT_EQ(newest().casterPlayerId, b->getPlayerId());
+    ASSERT_EQ(undo(a, firstNew), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
 }
 
 } // namespace

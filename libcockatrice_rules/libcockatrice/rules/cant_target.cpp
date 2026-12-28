@@ -147,6 +147,131 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     return out;
 }
 
+MustTargetStatic MustTargetStatic::parse(const ScriptAbility &ability)
+{
+    MustTargetStatic out;
+    if (!ability.isValid() || ability.api != QLatin1String("MustTarget")) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "ValidSA", "ValidTarget", "ValidZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    if (ability.param(QStringLiteral("ValidZone")).trimmed() != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("valid_zone"));
+    }
+    if (!ability.has(QStringLiteral("ValidTarget"))) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTarget")));
+    } else {
+        out.card = ValidSelector::parse(ability.param(QStringLiteral("ValidTarget")).trimmed());
+        for (const QString &why : out.card.unsupported) {
+            out.reasons.append(QStringLiteral("selector:") + why);
+        }
+    }
+    for (const QString &part : ability.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString kind = part.trimmed().section(QLatin1Char('.'), 0, 0);
+        const QString who =
+            part.trimmed().contains(QLatin1Char('.')) ? part.trimmed().section(QLatin1Char('.'), 1) : QString();
+        if (kind == QLatin1String("Spell")) {
+            out.spell = true;
+        } else if (kind == QLatin1String("Activated")) {
+            out.activated = true;
+        } else {
+            out.reasons.append(QStringLiteral("valid_sa:") + part.trimmed());
+            continue;
+        }
+        if (who.isEmpty()) {
+            out.fromAny = true;
+        } else if (who == QLatin1String("OppCtrl")) {
+            out.fromOpp = true;
+        } else if (who == QLatin1String("YouCtrl")) {
+            out.fromYou = true;
+        } else {
+            out.reasons.append(QStringLiteral("valid_sa:") + part.trimmed());
+        }
+    }
+    if (!out.spell && !out.activated) {
+        out.reasons.append(QStringLiteral("valid_sa"));
+    }
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+IgnoreProtectionStatic IgnoreProtectionStatic::parse(const ScriptAbility &ability)
+{
+    IgnoreProtectionStatic out;
+    const bool hexproof = ability.api == QLatin1String("IgnoreHexproof");
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (!hexproof && ability.api != QLatin1String("IgnoreShroud"))) {
+        return out;
+    }
+    out.present = true;
+    out.hexproof = hexproof;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Activator", "ValidEntity"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    if (ability.has(QStringLiteral("Activator"))) {
+        out.hasActivator = true;
+        const QString who = ability.param(QStringLiteral("Activator")).trimmed();
+        if (who == QLatin1String("Player.IsRemembered")) {
+            out.rememberedActivator = true;
+            out.activator = ValidSelector::PlayerWord::Player;
+        } else {
+            out.activator = playerWord(who);
+            if (out.activator == ValidSelector::PlayerWord::None) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activator")));
+                out.activator = ValidSelector::PlayerWord::Player;
+            }
+        }
+    }
+    if (!ability.has(QStringLiteral("ValidEntity"))) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidEntity")));
+        return out;
+    }
+    QStringList cardParts;
+    QSet<int> words;
+    for (const QString &raw :
+         ability.param(QStringLiteral("ValidEntity")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        const auto word = playerWord(part);
+        if (word != ValidSelector::PlayerWord::None) {
+            words.insert(static_cast<int>(word));
+        } else if (part == QLatin1String("Card.EffectSource") || part == QLatin1String("Creature.EffectSource") ||
+                   part == QLatin1String("Permanent.EffectSource")) {
+            out.effectSource = true; // alone: the card itself
+        } else {
+            cardParts.append(part);
+        }
+    }
+    if (!words.isEmpty()) {
+        out.hasPlayer = true;
+        out.players = words.size() > 1 ? ValidSelector::PlayerWord::Player
+                                       : static_cast<ValidSelector::PlayerWord>(*words.begin());
+    }
+    if (out.effectSource && !cardParts.isEmpty()) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidEntity")));
+    }
+    if (!cardParts.isEmpty()) {
+        out.card = ValidSelector::parse(cardParts.join(QLatin1Char(',')));
+        for (const QString &why : out.card.unsupported) {
+            out.reasons.append(QStringLiteral("selector:") + why);
+        }
+    }
+    out.hasCard = out.effectSource || !cardParts.isEmpty();
+    if (!out.hasCard && !out.hasPlayer) {
+        out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidEntity")));
+    }
+    return out;
+}
+
 PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
 {
     PlayerKeywordStatic out;
@@ -183,6 +308,9 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             out.hexproof = true;
         } else if (keyword == QLatin1String("Shroud")) {
             out.shroud = true;
+        } else if (keyword == QLatin1String("Protection from everything")) {
+            // CR 702.16j: every source, so no selector: an emblem or an unknown source is covered too.
+            out.everything = true;
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
@@ -191,6 +319,14 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
                 quality = QStringLiteral("Card.OppCtrl");
             } else if (quality == QLatin1String("Player.You")) {
                 quality = QStringLiteral("Card.YouCtrl");
+            }
+            if (quality == QLatin1String("ChosenName")) {
+                // Runed Halo: the name the static's host stored, read as `NamedCard` against the host's facts.
+                quality = QStringLiteral("Card.NamedCard");
+            }
+            if (quality == QLatin1String("ChosenType")) {
+                out.chosenTypeProtection = true;
+                continue;
             }
             if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
                 quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {
@@ -215,6 +351,50 @@ QString PlayerKeywordStatic::permanentPartsOf(const QString &affected)
         }
     }
     return kept.join(QLatin1Char(','));
+}
+
+LibrarySearchStatic LibrarySearchStatic::parse(const ScriptAbility &ability)
+{
+    LibrarySearchStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+        return out;
+    }
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    if (keyword == QLatin1String("CantSearchLibrary")) {
+        out.kind = Kind::CantSearch;
+    } else if (keyword == QLatin1String("LimitSearchLibrary")) {
+        out.kind = Kind::TopFourOnly;
+    } else if (keyword == QLatin1String("Spells and abilities you control can't cause you to search your library.")) {
+        out.kind = Kind::OwnCauseCantSearch;
+    } else {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
+    for (const auto &[key, value] : ability.params) {
+        if (key == QLatin1String("IgnoreEffectCost")) {
+            // Only a generic mana amount can be paid by the server; sacrifice and exile costs stay manual.
+            bool number = false;
+            out.ignoreCost = value.trimmed().toInt(&number);
+            if (number && out.ignoreCost > 0) {
+                continue;
+            }
+            out.ignoreCost = 0;
+        }
+        if (!plain.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("zone:") + zone);
+    }
+    out.who = playerWord(ability.param(QStringLiteral("Affected")));
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("affected:") + ability.param(QStringLiteral("Affected")).trimmed());
+    }
+    out.reasons.removeDuplicates();
+    return out;
 }
 
 PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)

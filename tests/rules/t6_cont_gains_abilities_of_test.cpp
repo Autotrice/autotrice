@@ -48,12 +48,11 @@ TEST(T6ContGainsAbilitiesOfTest, EveryKeyTheGainReadsIsQuiet)
 
 TEST(T6ContGainsAbilitiesOfTest, AnUnreadSiblingKeyNamesOnlyItself)
 {
-    // ManaConversion is not the gain's: the keys it reads stay quiet.
+    // The gain reads ManaConversion$ (#3750), but not this value: the keys it did read stay quiet.
     const QStringList reasons =
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
-                                          "ManaConversion$ AnyType->AnyColor"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.ManaConversion")))
-        << reasons.join(',').toStdString();
+                                          "ManaConversion$ Nonsense"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Continuous.ManaConversion"))) << reasons.join(',').toStdString();
     EXPECT_FALSE(hasGainsKeyReason(reasons)) << reasons.join(',').toStdString();
 }
 
@@ -81,8 +80,10 @@ TEST(T6ContGainsAbilitiesOfTest, GainsFormsTheServerDoesNotRunStillNameTheirKey)
     // #2494 reads GainsTriggerAbsOf$, so it is no longer one of these.
     EXPECT_TRUE(
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature")).isEmpty());
-    for (const char *rest : {"GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
-                             "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature"}) {
+    // GainsAbilitiesLimitPerTurn$ N is read (the activate path counts it), so it is no longer one of these.
+    EXPECT_TRUE(
+        reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1")).isEmpty());
+    for (const char *rest : {"GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature"}) {
         const QStringList reasons = reasonsOf(kGains + QLatin1String(rest));
         EXPECT_TRUE(hasGainsKeyReason(reasons)) << rest << " -> " << reasons.join(',').toStdString();
         EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.GainsAbilitiesOf")))

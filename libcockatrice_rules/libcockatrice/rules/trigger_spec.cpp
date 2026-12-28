@@ -252,12 +252,13 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
     }
     // `CheckOnTriggeredCard$ <SVar> <compare>` counts for the card the event is about (the land that entered), not for
-    // the trigger's host. The gate can read it when that card is still on the battlefield to be its source (a trigger
-    // on an entering card), and when the gate holds no other expression: one gate, one source. A card that left the
-    // battlefield would need its history from before it left, so those forms stay manual (#1957).
+    // the trigger's host. The gate can read it when the gate holds no other expression (one gate, one source): for an
+    // entering card, which is on the battlefield to be the gate's source, and for one that left the battlefield, which
+    // is judged as it last was there, under the identity it had then (its damage and sacrifice history). Other zone
+    // changes stay manual (#1957).
     bool eventCardSource = false;
     if (trigger.has(QStringLiteral("CheckOnTriggeredCard")) && copy.params.isEmpty() &&
-        spec.event == TriggerSpec::Event::Entered) {
+        (spec.event == TriggerSpec::Event::Entered || spec.event == TriggerSpec::Event::Dies)) {
         const QString text = trigger.param(QStringLiteral("CheckOnTriggeredCard")).trimmed();
         const int space = text.indexOf(QLatin1Char(' '));
         ConditionCompare compare;
@@ -268,8 +269,8 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             eventCardSource = true;
         }
     }
-    // Every other `CheckOnTriggeredCard$` keeps its reason (#1957): a trigger whose card leaves the battlefield (the
-    // gate would need its history from before it left), a gate that already holds an expression, and a delayed
+    // Every other `CheckOnTriggeredCard$` keeps its reason (#1957): a trigger on another kind of event, a gate that
+    // already holds an expression, and a delayed
     // trigger (where it belongs to the link that makes the trigger, not to the trigger).
     // `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast, not a count that may change
     // before the recheck at resolution. `Condition*` on a trigger (ConditionCheckSVar$, ConditionPresent$) is judged at
@@ -484,6 +485,19 @@ bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondit
 }
 
 } // namespace
+
+QStringList triggerZoneNames(const ScriptAbility &trigger)
+{
+    QStringList names;
+    for (const QString &raw :
+         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        names.append(raw.trimmed());
+    }
+    if (names.isEmpty() && trigger.has(QStringLiteral("EffectZone"))) {
+        names.append(trigger.param(QStringLiteral("EffectZone")).trimmed());
+    }
+    return names;
+}
 
 TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
 {

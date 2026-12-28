@@ -17,6 +17,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -32,11 +33,37 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.kind != QLatin1String("AB") &&
-        (ability.has(QStringLiteral("AddsKeywords")) || ability.has(QStringLiteral("AddsKeywordsValid")) ||
-         ability.has(QStringLiteral("AddsKeywordsUntil")))) {
-        // The keyword rider belongs to the mana a permanent's mana ability makes (ManaAbility reads it there).
+    if (!ability.has(QStringLiteral("AddsKeywords")) &&
+        (ability.has(QStringLiteral("AddsKeywordsValid")) || ability.has(QStringLiteral("AddsKeywordsUntil")))) {
         reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+    }
+    if (ability.has(QStringLiteral("AddsKeywords"))) {
+        // MANA-ADDKEYWORDS: the keyword rider travels with the mana (ProvenanceLot) and is granted to matching spells
+        // paid with it (mana_handler.cpp records it for stack-resolved Mana links, matching mana_ability.cpp).
+        const QString until = ability.param(QStringLiteral("AddsKeywordsUntil")).trimmed();
+        if (!until.isEmpty() && until != QLatin1String("UntilEOT")) {
+            reasons.append(QStringLiteral("param:Mana.AddsKeywordsUntil"));
+        } else {
+            bool anyKeyword = false;
+            for (const QString &word :
+                 ability.param(QStringLiteral("AddsKeywords")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (!word.trimmed().isEmpty()) {
+                    anyKeyword = true;
+                    break;
+                }
+            }
+            if (!anyKeyword) {
+                reasons.append(QStringLiteral("param:Mana.AddsKeywords"));
+            }
+            const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
+            if (!valid.isEmpty()) {
+                // Judged against a spell on the stack, so the `Spell` base is read.
+                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                for (const QString &part : selector.unsupported) {
+                    reasons.append(QStringLiteral("valid:") + part);
+                }
+            }
+        }
     }
     if (ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
         reasons.append(QStringLiteral("defined:Mana.%1").arg(ability.param(QStringLiteral("Defined")).trimmed()));
@@ -54,7 +81,8 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() ||
             (ability.has(QStringLiteral("Defined")) &&
-             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted"))) {
             reasons.append(QStringLiteral("valid:Mana.%1").arg(ability.param(QStringLiteral("ValidTgts"))));
         }
         for (const char *key : {"TargetMin", "TargetMax"}) {
@@ -100,6 +128,32 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     return reasons;
 }
 
+/// t8-1060 `ManaReflected | Produced$ Combo | ReflectProperty$ Is | ColorOrType$ Color | Valid$ Defined.Imprinted`: the
+/// mana is in any combination of the colours of the imprinted cards (CR 106.1b). Other reflected forms stay manual.
+QStringList checkManaReflected(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Produced", "ReflectProperty", "ColorOrType",  "Valid",
+                                          "Amount",   "Defined",         "RestrictValid"};
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Produced")).trimmed() != QLatin1String("Combo") ||
+        ability.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Is") ||
+        ability.param(QStringLiteral("ColorOrType")).trimmed() != QLatin1String("Color") ||
+        ability.param(QStringLiteral("Valid")).trimmed() != QLatin1String("Defined.Imprinted") ||
+        ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
+        reasons.append(QStringLiteral("api:ManaReflected"));
+    }
+    const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+    bool isInt = false;
+    const int n = amount.toInt(&isInt);
+    if (isInt ? n < 0 : (!svars || !CountExpr::parseAmount(amount, *svars).isSupported())) {
+        reasons.append(QStringLiteral("expr:ManaReflected.Amount"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 } // namespace
 
 void registerManaChecks(EffectRegistry &registry)
@@ -110,6 +164,12 @@ void registerManaChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkMana;
     registry.add(QStringLiteral("Mana"), check);
+    EffectCheck reflected;
+    reflected.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkManaReflected(ability, playerChosen, nullptr);
+    };
+    reflected.checkWithSvars = checkManaReflected;
+    registry.add(QStringLiteral("ManaReflected"), reflected);
 }
 
 } // namespace rules

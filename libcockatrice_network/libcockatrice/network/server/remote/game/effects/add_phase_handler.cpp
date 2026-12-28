@@ -72,28 +72,6 @@ void runDelayedExecute(Server_Game *game,
     ges.sendToGame(game);
 }
 
-/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases.
-bool parseConditionPhases(const QString &list, QList<int> *out)
-{
-    QList<int> phases;
-    for (const QString &raw : list.split(QLatin1Char(','))) {
-        const QString name = raw.trimmed();
-        if (name == QLatin1String("Main")) {
-            phases << 3 << 9;
-            continue;
-        }
-        int number = -1;
-        if (!rules::addphase::phaseNumber(name, &number)) {
-            return false;
-        }
-        phases.append(number);
-    }
-    if (out) {
-        *out = phases;
-    }
-    return true;
-}
-
 /// The phase `AfterPhase$` @p name means from @p currentPhase: plain `Main` is the main phase the effect resolves in,
 /// not always the first one.
 int afterPhaseNumber(const QString &name, int currentPhase)
@@ -165,13 +143,19 @@ public:
         }
         if (link.has(QStringLiteral("ConditionPhases"))) {
             QList<int> phases;
-            if (!parseConditionPhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
+            if (!rules::addphase::parseConditionPhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
                 return QStringLiteral("%1 has a ConditionPhases$ the server does not know; resolve it by hand")
                     .arg(link.api);
             }
             if (!phases.contains(ctx.game->getActivePhase())) {
                 return {}; // the condition failed: this link does nothing and the rest of the chain runs.
             }
+        }
+        // BeforeFirstPostCombatMainEnd$ True: past the second main phase (end step) it is too late to add the phase
+        // after it, so the link does nothing.
+        if (link.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed() == QLatin1String("True") &&
+            (ctx.game->hasMainTwoEndedThisTurn() || ctx.game->getActivePhase() > 9)) {
+            return {};
         }
         int startPhase = -1;
         if (!rules::addphase::phaseNumber(link.param(QStringLiteral("ExtraPhase")), &startPhase)) {
@@ -203,11 +187,20 @@ public:
             return {};
         }
         if (ctx.library) {
+            // The extra steps come in this turn, so they are the active player's.
+            effectsupport::EventSubject begins;
+            begins.player = qobject_cast<Server_Player *>(ctx.game->getPlayer(ctx.game->getActivePlayer()));
+            for (int phase = startPhase; phase <= exitPhase; ++phase) {
+                begins.phases.append(phase);
+            }
+            if (followedByPhase >= 0) {
+                begins.phases.append(followedByPhase);
+            }
             const QString sourceName =
                 ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
             if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
                     ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {},
-                    false, false, sourceName, link.api, QStringLiteral("resolve"));
+                    false, false, sourceName, link.api, QStringLiteral("resolve"), nullptr, begins);
                 !gate.allowed()) {
                 return gate.reason;
             }

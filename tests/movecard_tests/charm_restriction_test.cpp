@@ -1,5 +1,5 @@
 /** @file charm_restriction_test.cpp
- *  @brief CHARM-CHOICE-TAIL: Charm ChoiceRestriction$ (ThisGame / ThisTurn; YourLastCombat stays unsupported),
+ *  @brief CHARM-CHOICE-TAIL: Charm ChoiceRestriction$ (ThisGame / ThisTurn / YourLastCombat),
  *  remembered on the source permanent, undone with the resolve and forgotten on a zone change.
  *  @ingroup Tests
  */
@@ -40,6 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+extern RNG_Abstract *rng; // defined once for the grouped suite in movecard_rng.cpp
 
 namespace
 {
@@ -373,19 +374,18 @@ protected:
 
 } // namespace
 
-TEST_F(CharmRestrictionTest, SupportCheckAcceptsThisGameAndThisTurnOnly)
+TEST_F(CharmRestrictionTest, SupportCheckAcceptsTheKnownRestrictions)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     const QMap<QString, QString> svars{{"DBA", "DB$ GainLife | LifeAmount$ 1"}};
-    for (const char *scope : {"ThisGame", "ThisTurn"}) {
+    for (const char *scope : {"ThisGame", "ThisTurn", "YourLastCombat"}) {
         EXPECT_EQ(checkAbilityLink(
                       ScriptAbility::parse(QString("SP$ Charm | Choices$ DBA | ChoiceRestriction$ %1").arg(scope)),
                       false, &svars),
                   QStringList{});
     }
-    // YourLastCombat needs a per-player combat history the server doesn't keep.
-    for (const char *scope : {"Forever", "YourLastCombat"}) {
+    for (const char *scope : {"Forever", "YourNextCombat"}) {
         EXPECT_TRUE(checkAbilityLink(
                         ScriptAbility::parse(QString("SP$ Charm | Choices$ DBA | ChoiceRestriction$ %1").arg(scope)),
                         false, &svars)

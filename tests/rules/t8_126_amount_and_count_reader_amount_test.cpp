@@ -59,13 +59,13 @@ TEST(AmountReaderTest, DiceAndCoinAmountsReadComputedCounts)
         << joined(reasonsOf(coin)).toStdString();
 }
 
-// Luck Bobblehead: X is the Bobbleheads you control. Still manual: the shared subtype list has no Bobblehead word.
-TEST(AmountReaderTest, BobbleheadSubtypeCountStaysManual)
+// Luck Bobblehead: X is the Bobbleheads you control. The word is read since #3086.
+TEST(AmountReaderTest, BobbleheadSubtypeCountIsRead)
 {
     const QString body = QStringLiteral(
         "A:AB$ RollDice | Cost$ 1 T | Amount$ X | Sides$ 6 | MaxRollsResults$ True | EvenOddResults$ True\n"
         "SVar:X:Count$Valid Card.Bobblehead+YouCtrl\n");
-    EXPECT_TRUE(reasonsOf(body).contains(QStringLiteral("param:RollDice.Amount")))
+    EXPECT_FALSE(reasonsOf(body).contains(QStringLiteral("param:RollDice.Amount")))
         << joined(reasonsOf(body)).toStdString();
 }
 

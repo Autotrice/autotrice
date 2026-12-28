@@ -1,0 +1,135 @@
+{
+    "cards": [
+        "Mountain",
+        "Island",
+        "Swamp",
+        "Forest",
+        "Devastating Dreams",
+        "Plains"
+    ],
+    "name": "devastating-dreams-support-mismatch-75a7a574",
+    "origin": "found by sim_runner --probe-card \"Devastating Dreams\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Devastating Dreams code 11: this spell has no amount the server can read)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Devastating Dreams"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 9
+    },
+    "steps": [
+        {
+            "card": "Devastating Dreams",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Devastating Dreams",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 2
+            },
+            "x": 1
+        },
+        {
+            "card": "Devastating Dreams",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ],
+    "xfail": "75a7a574 support_mismatch (Devastating Dreams): RESOLVE_REFUSED: Devastating Dreams code : this spell has no amount the server can read"
+}

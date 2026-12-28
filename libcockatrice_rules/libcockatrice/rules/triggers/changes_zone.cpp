@@ -73,9 +73,9 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {
-        "Destination",  "ValidCard",         "Origin", "Execute",   "OptionalDecider",      "TriggerZones",
-        "Static",       "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility",
-        "ManaNotSpent", "ExcludedOrigins"};
+        "Destination",  "ValidCard",         "Origin",    "Execute",   "OptionalDecider",      "TriggerZones",
+        "Static",       "TriggerController", "Phase",     "ManaSpent", "ExcludedDestinations", "NotThisAbility",
+        "ManaNotSpent", "ExcludedOrigins",   "ValidCards"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -140,7 +140,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.event = TriggerSpec::Event::Dies; // leaves the battlefield for any zone: no zone list
     } else if (origin == QLatin1String("Battlefield")) {
         spec.event = TriggerSpec::Event::Dies;
-        for (const QString &raw : destination.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList rawZones = destination.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        bool otherZone = false;
+        for (const QString &raw : rawZones) {
+            otherZone = otherZone || raw.trimmed() != QLatin1String("Ante");
+        }
+        for (const QString &raw : rawZones) {
+            // No card is ever in or moves to the ante zone, so a raw Ante among other zones can never match.
+            if (otherZone && raw.trimmed() == QLatin1String("Ante")) {
+                continue;
+            }
             const QString zone = leaveZone(raw.trimmed());
             if (zone.isEmpty()) {
                 spec.unsupported.append(QStringLiteral("trigger-zone:Destination.") + raw.trimmed());
@@ -160,7 +169,11 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
-    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
+    // `ValidCards$` is a script typo of `ValidCard$` (Mangled Soulrager's boon); Forge's mode reads only ValidCard, so
+    // the typo'd line never filters there, but the card's text is the ValidCard selector: read it as that.
+    const QString validKey =
+        trigger.has(QStringLiteral("ValidCard")) ? QStringLiteral("ValidCard") : QStringLiteral("ValidCards");
+    const QString valid = TriggerSelfState::strip(trigger.param(validKey).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
@@ -188,9 +201,14 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
     // (blocked this turn, ...); a form no server fact fills yet (goaded, enlisted, had to attack) keeps its reason
     // through appendSelectorReasons, which adds nothing for any other readable selector (#2426).
-    spec.validCard = ValidSelector::parse(valid, false, false, true);
+    // HOST-STAT-X: `Creature.powerGTX` with `SVar:X:Count$CardPower` compares the moved card with the watcher's own
+    // power or toughness. X is read here; checkTrigger accepts it only when the face SVar names a host stat, and the
+    // server binds it to the watcher's stat when it judges the event (server_trigger_offers.cpp).
+    spec.validCard = ValidSelector::parse(valid, true, true, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
-    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
+    // IsGoaded: a leaver's facts (Dies event) are captured before it moves, while it is still on the battlefield, so
+    // they carry the goad fill (buffs and statics): its last-known goad state (CR 701.15). Other origins have no fill.
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported, spec.event == TriggerSpec::Event::Dies);
     // Watchers sit on the battlefield, in a graveyard or in the command zone (TriggerSpec::watchZones).
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {
@@ -232,6 +250,10 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (spec.staticCleanup || (spec.destroyedOnly && !context.destroyed)) {
+        return false;
+    }
+    if (spec.causer != TriggerSpec::Causer::Any &&
+        (!context.causerKnown || context.causerIsYou != (spec.causer == TriggerSpec::Causer::You))) {
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||

@@ -52,12 +52,13 @@ TEST(RepeatUntilSpecTest, UnreadableCheckIsRefused)
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:unreadable"))) << r.join(',').toStdString();
 }
 
-TEST(RepeatUntilSpecTest, SVarCheckWithPresentIsRefused)
+TEST(RepeatUntilSpecTest, SVarCheckWithPresentIsSupportedAsBothChecks)
 {
     const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatCheckSVar$ Z | RepeatPresent$ Land",
                                     "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"
                                     "SVar:Z:Count$Valid Creature.YouCtrl\n");
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:both"))) << r.join(',').toStdString();
+    EXPECT_FALSE(r.contains(QStringLiteral("repeat:check:both"))) << r.join(',').toStdString();
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
 TEST(RepeatUntilSpecTest, MaxRepeatMissingStaysRefusedWithoutStopParam)
@@ -116,7 +117,7 @@ TEST(RepeatUntilSpecTest, HiddenRememberedCheckIsRefused)
 TEST(RepeatUntilSpecTest, SplicingApiInThePassIsRefused)
 {
     const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBFlip | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
-                                    "SVar:DBFlip:DB$ FlipCoin | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
+                                    "SVar:DBFlip:DB$ Clash | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
 }
 

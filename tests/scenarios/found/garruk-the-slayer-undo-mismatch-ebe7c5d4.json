@@ -1,0 +1,118 @@
+{
+    "cards": [
+        "Island",
+        "Forest",
+        "Plains",
+        "Garruk the Slayer",
+        "Mountain",
+        "Swamp"
+    ],
+    "name": "garruk-the-slayer-undo-mismatch-ebe7c5d4",
+    "origin": "found by sim_runner --probe-card \"Garruk the Slayer\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Garruk the Slayer did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history c)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Garruk the Slayer"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 44
+    },
+    "steps": [
+        {
+            "card": "Garruk the Slayer",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Garruk the Slayer",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+            }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Garruk the Slayer#2",
+            "counter": "loyalty",
+            "do": "set_counter",
+            "value": 25
+        }
+    ],
+    "tokens": [
+        "g_2_2_wolf"
+    ],
+    "xfail": "ebe7c5d4 undo_mismatch (Garruk the Slayer): undo probe: undo-resolve of Garruk the Slayer did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+}

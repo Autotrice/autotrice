@@ -325,10 +325,19 @@ TEST(TrigSpellParams, BecomesTargetReadsAbilitySourceControl)
 
 TEST(TrigSpellParams, BecomesTargetKeepsUnreadableSourceShapesManual)
 {
-    // The targeting source's card facts (types, name) and an ability's target count or keyword identity are not in
-    // an offer, so these ValidSource$ forms keep the trigger manual.
-    for (const char *source : {"Spell.Aura", "Instant,Sorcery", "Ability.Land+namedLabyrinth of Skophos",
-                               "Ability.numTargets EQ1", "Ability.Backup"}) {
+    // A spell's own types are read since #3171.
+    for (const char *source : {"Spell.Aura", "Instant,Sorcery"}) {
+        const TriggerSpec s = specOf(QStringLiteral("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ ") +
+                                     QString::fromLatin1(source) + QStringLiteral(" | Execute$ X"));
+        EXPECT_EQ(s.unsupported, QStringList{}) << source;
+    }
+    // An ability's host card is in the offer since #3757.
+    EXPECT_EQ(specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | "
+                     "ValidSource$ Ability.Land+namedLabyrinth of Skophos | Execute$ X")
+                  .unsupported,
+              QStringList{});
+    // An ability's target count and keyword identity are not, so these ValidSource$ forms keep the trigger manual.
+    for (const char *source : {"Ability.numTargets EQ1", "Ability.Backup"}) {
         const TriggerSpec s = specOf(QStringLiteral("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ ") +
                                      QString::fromLatin1(source) + QStringLiteral(" | Execute$ X"));
         EXPECT_TRUE(s.unsupported.contains(QStringLiteral("trigger-valid:ValidSource.") + QString::fromLatin1(source)))

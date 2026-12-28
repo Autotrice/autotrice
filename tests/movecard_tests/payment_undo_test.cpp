@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -506,6 +507,74 @@ TEST_F(PaymentUndoTest, ACyclingPaymentCannotBeUndoneSoItsTriggerStays)
     EXPECT_EQ(waiting(p, kMourner), 1);
 }
 
+/// The cycling has an entry of its own, so the play before it can still be undone.
+TEST_F(PaymentUndoTest, APaidCyclingIsUndoneAndThenThePlayBeforeIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(3);
+    Server_Card *fox = put(p, QStringLiteral("Test Fox"), ZoneNames::HAND);
+    Server_Card *cycler = put(p, QStringLiteral("Test Cycler"), ZoneNames::HAND);
+    setGreen(p, 1);
+    const int life = p->getLifeTotal();
+    const auto handBefore = zone(p, ZoneNames::HAND)->getCards();
+    GameCommand play;
+    auto *move = play.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(p->getPlayerId());
+    move->set_start_zone(ZoneNames::HAND);
+    move->set_target_player_id(p->getPlayerId());
+    move->set_target_zone(ZoneNames::TABLE);
+    move->set_x(0);
+    move->set_y(0);
+    move->mutable_cards_to_move()->add_card()->set_card_id(fox->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(send(p, play, ges), Response::RespOk);
+    ASSERT_EQ(activateFrom(p, cycler, ZoneNames::HAND), Response::RespOk);
+    ASSERT_EQ(cycler->getZone(), zone(p, ZoneNames::GRAVE));
+    ASSERT_EQ(green(p), 0);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_EQ(send(p, undo, ges), Response::RespOk) << "the cycling";
+    EXPECT_EQ(cycler->getZone(), zone(p, ZoneNames::HAND));
+    EXPECT_EQ(green(p), 1);
+    EXPECT_EQ(p->getLifeTotal(), life);
+    GameEventStorage again;
+    EXPECT_NE(undoMana(p, again), Response::RespOk) << "the payment is not taken back twice";
+    EXPECT_EQ(green(p), 1);
+    EXPECT_EQ(send(p, undo, ges), Response::RespOk) << "the play";
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCards(), handBefore);
+}
+
+TEST_F(PaymentUndoTest, APaidCyclingIsUndoneOnlyAfterTheManaMadeSince)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(3);
+    Server_Card *forest = put(p, QStringLiteral("Forest"));
+    Server_Card *cycler = put(p, QStringLiteral("Test Cycler"), ZoneNames::HAND);
+    setGreen(p, 1);
+    ASSERT_EQ(activateFrom(p, cycler, ZoneNames::HAND), Response::RespOk);
+    GameCommand tap;
+    tap.MutableExtension(Command_TapForMana::ext)->set_card_id(forest->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(send(p, tap, ges), Response::RespOk);
+    ASSERT_TRUE(forest->getTapped());
+    ASSERT_EQ(green(p), 1);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_NE(send(p, undo, ges), Response::RespOk);
+    EXPECT_EQ(cycler->getZone(), zone(p, ZoneNames::GRAVE));
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_EQ(send(p, undo, ges), Response::RespOk);
+    EXPECT_EQ(cycler->getZone(), zone(p, ZoneNames::HAND));
+    EXPECT_EQ(green(p), 1);
+}
+
 TEST_F(PaymentUndoTest, AnUnearthPaymentIsUndoneSoItsTriggerIsWithdrawn)
 {
     startGame();
@@ -527,4 +596,35 @@ TEST_F(PaymentUndoTest, AnUnearthPaymentIsUndoneSoItsTriggerIsWithdrawn)
     EXPECT_EQ(phoenix->getZone(), zone(p, ZoneNames::GRAVE));
     EXPECT_FALSE(phoenix->isUnearthed());
     EXPECT_EQ(waiting(p, kMourner), 0) << "the trigger of the undone activation is withdrawn";
+}
+
+/// A graveyard card id sent as an ordinary tap source (not a delve pick) for a spell is refused, not dereferenced.
+TEST_F(PaymentUndoTest, AGraveyardCardIdAsATapSourceForANonDelveSpellIsRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, QStringLiteral("Test Cycler"), ZoneNames::STACK);
+    Server_Card *buried = put(p, QStringLiteral("Test Phoenix"), ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(buried, nullptr);
+
+    CostPayRequest request;
+    CostPayRequest::Tap tap;
+    tap.cardId = buried->getId();
+    tap.abilityIndex = 0;
+    request.taps.append(tap);
+
+    const auto poolTotal = [p]() {
+        const rules::ManaPool &m = p->getPersistentMana();
+        return m.w + m.u + m.b + m.r + m.g + m.c;
+    };
+    const int poolBefore = poolTotal();
+
+    GameEventStorage ges;
+    const CostPayResult result = CostPayer(game, p, &server.library).pay(spell, request, {}, &ges);
+    EXPECT_EQ(result.outcome, CostPayResult::Refused);
+    EXPECT_EQ(spell->getZone(), zone(p, ZoneNames::STACK)) << "the spell stays on the stack";
+    EXPECT_EQ(poolTotal(), poolBefore) << "the refusal leaves the mana pool unchanged";
+    EXPECT_TRUE(result.reason.contains(QStringLiteral("graveyard"))) << result.reason.toStdString();
+    EXPECT_EQ(buried->getZone(), zone(p, ZoneNames::GRAVE));
 }

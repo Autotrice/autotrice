@@ -117,7 +117,7 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, CostModifierReadsTheFou
 TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, FormsTheServerCannotRunStillKeepTheirReason)
 {
     // Cast modes this server never offers: a permission or a price naming one would never apply, so it stays manual.
-    for (const char *mode : {"Spell.Teamwork", "Spell.Dash"}) {
+    for (const char *mode : {"Spell.Teamwork"}) {
         const QString word = QString::fromLatin1(mode);
         EXPECT_FALSE(rules::SpellAbilitySelector::parse(word).isSupported()) << mode;
         const QByteArray line =
@@ -127,8 +127,10 @@ TEST(T8252SpellAndAbilityPropertySelectorSelectorP2Test, FormsTheServerCannotRun
         EXPECT_FALSE(mod(line.constData()).isSupported()) << mode;
     }
     // Blitz is offered since #2978, so its word is read. A price naming it is not applied yet (#2983;
-    // CostChangeTest.ADashOrBlitzDiscountIsLeftToThePayer covers it).
+    // CostChangeTest.ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast covers it). Dash is offered and read the same
+    // way.
     EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Blitz")).isSupported());
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Dash")).isSupported());
     // A union of a spell and an ability filter is priced for a spell only; its ability half is paid by hand, so the
     // static stays manual (#2598).
     const rules::CostModifier unionMod =

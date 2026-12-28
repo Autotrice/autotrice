@@ -33,6 +33,18 @@ QList<Server_Card *> setByHand(GameEventStorage &ges, Server_Card *card, bool ou
 /// PHASED_IN notice. Returns how many permanents changed.
 int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage &ges);
 
+/// The phased-in permanents on @p player's battlefield that have the Phasing keyword (printed or granted) and can
+/// phase out. Collected before phaseInForPlayer so a permanent that phases in this step is not phased out again
+/// (CR 502.1: they all phase in and out simultaneously). A permanent whose keywords cannot be read is left alone.
+QList<Server_Card *> keywordPhasingOut(Server_Game *game, Server_Player *player);
+
+/// Phases out the cards from keywordPhasingOut (each with what is attached to it, unless that is in the set too) and
+/// sends one PHASED_OUT notice. Returns how many permanents changed.
+int phaseOutKeywordForPlayer(Server_Game *game,
+                             Server_Player *player,
+                             const QList<Server_Card *> &candidates,
+                             GameEventStorage &ges);
+
 } // namespace phasing
 
 #endif

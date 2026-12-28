@@ -117,11 +117,14 @@ TEST(T8ZoneMoveOptionsZone, RepeatCardsOnTheMemoryNeedsADiscardAndEveryZone)
         EXPECT_EQ(reasons(kDiscard, QString::fromLatin1(header)), memory) << header;
     }
     // Nothing answers these for a loop's pool, whatever the zones.
-    for (const char *valid : {"Card.!IsRemembered", "Card.IsImprinted", "Card.ChosenCard", "Card.IsRemembered,Creature",
+    for (const char *valid : {"Card.!IsRemembered", "Card.IsImprinted", "Card.IsRemembered,Creature",
                               "Card.IsRemembered+inZoneGraveyard"}) {
         EXPECT_EQ(reasons(kDiscard, QStringLiteral("RepeatCards$ ") + QLatin1String(valid) + everywhere), memory)
             << valid;
     }
+    // Sylvan Library: a pool of exactly the chosen cards is the deferred `DefinedCards$ ChosenCard` loop.
+    const RepeatEachPlan chosen = planFor(QStringLiteral("RepeatCards$ Card.ChosenCard | Zone$ Hand"));
+    EXPECT_TRUE(chosen.deferred && chosen.fromChosen) << chosen.reasons.join(",").toStdString();
     const QString all = QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand") + everywhere;
     EXPECT_EQ(reasons(kDiscard, all), QStringList{});
     // The resolver can only tell whose card it is for a planned discard.
@@ -178,9 +181,10 @@ SVar:X:Remembered$CardManaCost
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
 }
 
-TEST(T8ZoneMoveOptionsZone, CreepingDreadsLoopAfterForgettingACardStaysManual)
+TEST(T8ZoneMoveOptionsZone, CreepingDreadsLoopAfterForgettingTheImprintedCardsIsSupported)
 {
-    // The real chain (c/creeping_dread.txt): the resolver refuses a loop over a set an earlier link took a card out of.
+    // The real chain (c/creeping_dread.txt): forgetting the imprinted cards only narrows the set the loop runs over
+    // (T8-675).
     const RepeatEachPlan plan = loopOf(R"(Name:Creeping Dread
 Types:Enchantment
 SVar:TrigDiscard:DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose | RememberDiscarded$ True | SubAbility$ DBImprint
@@ -190,9 +194,7 @@ SVar:DBRepeat:DB$ RepeatEach | DefinedCards$ Remembered | ClearRemembered$ True 
 SVar:DBDmg:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card.sharesCardTypeWith Imprinted+OppOwn
 SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True
 )");
-    EXPECT_FALSE(plan.clearRemembered);
-    EXPECT_FALSE(plan.clearRememberedBeforePasses);
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
 TEST(T8ZoneMoveOptionsZone, RepeatCardsUnknownZoneWordStaysManual)

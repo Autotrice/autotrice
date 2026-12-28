@@ -92,6 +92,18 @@ TEST(AltCastSpec, FlashbackWithXMin1IsUnsupported)
     EXPECT_TRUE(s.reasons.contains("cost:unknown:XMin1"));
 }
 
+TEST(AltCastSpec, BeamMeUpCostAndReturnPick)
+{
+    const AltCastSpec s = parse("Beam me up:3 U");
+    EXPECT_EQ(s.kind, AltCastSpec::BeamMeUp);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 4);
+    AltCostPick pick;
+    ASSERT_TRUE(graveyardKeywordPick(s, pick));
+    EXPECT_EQ(pick.kind, AltCostPick::ReturnToHand);
+    EXPECT_FALSE(parse("Beam me up").isSupported());
+}
+
 TEST(AltCastSpec, Unearth)
 {
     EXPECT_TRUE(parse("Unearth:1 B").isSupported());

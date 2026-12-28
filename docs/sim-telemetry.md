@@ -6,9 +6,9 @@ given by `--telemetry <file>`. Fields:
 | Field | Meaning |
 |---|---|
 | `tier` | `A` (synthetic pod), `B` (real Forge decks) or `single` (a `--decks` run) |
-| `seed`, `turns_requested`, `policy`, `probe_undo`, `invariants` | the run's inputs (the repro line in a failure bundle carries them too) |
+| `seed`, `turns_requested`, `policy`, `probe_undo`, `invariants` | the run's inputs (also in the failure bundle's repro line) |
 | `result`, `error` | `pass` or `fail`; the first failing invariant, with its diff |
-| `turns_played`, `spells_cast`, `attacks` | game length and activity (turns counts every seat's turn) |
+| `turns_played`, `spells_cast`, `attacks` | game length and activity (`turns_played` counts every seat's turn) |
 | `wall_ms` | wall-clock time of the game |
 | `invariant_checks`, `parity_checks` | how often Invariants 2+3 and the reconnect-parity check 4 ran |
 | `mana.taps` | `Command_TapForMana` sent for automated payments |
@@ -18,41 +18,37 @@ given by `--telemetry <file>`. Fields:
 | `mana.tap_refused`, `mana.pay_refused` | automated taps or payments the server refused (a not-paid answer counts) |
 | `mana.refusals` | one `MANA_REFUSED` / `PAY_NOT_PAID` / `PAY_REFUSED` line per refusal |
 | `probe.resolve`, `probe.combat_damage`, `probe.mana` | undo/redo probes run |
+| `probe.attack` | attacks made by `--probe-card` to test the card's own attack trigger |
 | `probe.undo_refused` | probes where the server refused the undo (and the state was verified unchanged) |
-| `probe.prompt_undo_warnings` | resolves that paused on a prompt whose undo or redo did not restore the state: a list of gaps, not failures |
+| `probe.rewind_votes` | undos that opened a rewind vote, which the probe approved as the other seats |
+| `probe.prompt_undo_warnings` | resolves that paused on a prompt whose undo or redo did not restore the state: gaps, not failures |
 | `probe.xfails` | known server bugs the probe hit, with a note; not failures |
 | `adversarial_responses` | instants cast by the adversarial policy out of turn or in response |
 
 ## Flags
 
-- `--probe-undo [--probe-rate N]`: at N percent (default 25) of resolves, mana taps and combat-damage steps, capture the full
-  state (every card of every zone as `ServerInfo_Card`, counters, mana pool, and the omniscient snapshot without its player
-  list), undo, assert the state equals the one before the action, then redo and assert it equals the state before the undo.
-  Strict for completed resolves, combat damage and `Command_UndoMana`; a resolve that paused on a prompt is a soft warning.
-  Library order is compared only when the resolve did not use the rng. Trigger offers are compared by source, not id.
-  A mismatch fails with invariant `5 undo probe`, the action and the diff in `violation.txt` and `last30.txt`.
+- `--probe-undo [--probe-rate N]`: at N percent (default 25) of resolves, mana taps and combat-damage steps, capture the
+  full state (every card of every zone as `ServerInfo_Card`, counters, mana pool, and the omniscient snapshot without its
+  player list), undo, assert the state equals the one before the action, then redo and assert it equals the state before
+  the undo. Strict for completed resolves, combat damage and `Command_UndoMana`; a resolve that paused on a prompt is a
+  soft warning. Library order is compared only when the resolve did not use the rng. Trigger offers are compared by
+  source, not id. A mismatch fails with invariant `5 undo probe`, the action and the diff in `violation.txt` and
+  `last30.txt`.
 - `--policy=adversarial`: legal but unusual choices: random targets (self included), prompt answers at the min or max,
   declined UNLESS_PAY, lopsided DIVIDE, shuffled orders, X at 0 or the maximum, instants held back and cast in response to
   every spell and at every step change, partial and split attacks, random blocks.
-- `--invariants=every|turn|end` (default `turn`): `every` checks after each command (reconnect parity once per phase), `turn`
-  after each turn, `end` once at the end of the game. A failure found later than `every` still has the full command log.
-  Seed 1, Tier A, run in parallel with other games: every 48.6 s, turn about 26 s, end 15.9 s.
+- `--invariants=every|turn|end` (default `turn`): `every` checks after each command (reconnect parity once per phase),
+  `turn` after each turn, `end` once at the end of the game. Failures found by `turn` or `end` still have the full
+  command log. Seed 1, Tier A, in parallel with other games: `every` 48.6 s, `turn` about 26 s, `end` 15.9 s.
 - `SIM_SUITE3=1` enables the `Suite3*` gtest cases (probe on Tier A and B, adversarial on Tier A).
 
 ## Known server bugs the probe reports (XFAIL)
 
-The list is `Sim::knownXfails()` in `sim_runner.cpp`. Each entry matches the exact shape of its bug (trigger-offer ids only,
-or the pt field only), so any other mismatch still fails hard. #333 fixed the three earlier XFAILs (arrow lost on undo, trigger
-re-offered under a new id on undo, battlefield x/y swap); ids and positions are compared exactly again.
+The list is `Sim::knownXfails()` in `sim_runner.cpp`. Each entry matches only the exact shape of its bug (trigger-offer
+ids only, or the pt field only), so any other mismatch still fails.
 
-Repro for all: `sim_runner --decks tests/sim/decks/*.cod --cards $FORGE_CARDSFOLDER --seed N --turns 8 --policy P --probe-undo --probe-rate 100`
-(4 players).
+- `refused-undo-combat-pt`: a refused undo after combat damage changes a creature's pt (3/1 becomes 1/1). Seed 5
+  normal, seed 8 adversarial.
 
-Reported as XFAIL (in the list):
-- `refused-undo-combat-pt`: a refused undo after combat damage changes a creature's pt (3/1 becomes 1/1). Seed 5 normal, seed 8 adversarial.
-
-- `undo-resolve-trigger-lost` (FIXED in #350): the graveyard-origin ChangeZone offered battlefield cards as targets; the answer was refused, the trigger resolve never recorded, and the probe's undo undid the earlier spell resolve.
-Not suppressed, still failing hard (new findings, no XFAIL entry yet):
-- `undo-resolve-izzet-charm` (FIXED in #350, probe-side): the probe answered the Charm mode with no legal target; the server correctly refused ("draw an arrow from this spell ... to its target", code 11) and closed the prompt, so no resolve was recorded and the probe's undo undid older work. The probe now skips the undo when an answer was refused and re-resolves the redo with the next option. Seed 4 normal passes.
-- `undo-combat-damage-issues` (FIXED in #350): `CombatResolver::undo` now restores `combat.issue` entries from the recorded combat. Seed 4 adversarial passes.
-- `redo-combat-damage-trigger` and `redo-trigger-id` (FIXED in #350, XFAIL removed): withdrawing an offer on undo releases its id on the owner, and the next offered trigger or ability token that player gets reuses it. Seeds 7 adversarial and 1 normal pass.
+Repro: `sim_runner --decks tests/sim/decks/*.cod --cards $FORGE_CARDSFOLDER --seed N --turns 8 --policy P --probe-undo
+--probe-rate 100` (4 players).

@@ -1,0 +1,98 @@
+name: Server Tests setup
+description: Installs the build dependencies, restores the compiler cache and configures the headless build.
+
+runs:
+  using: composite
+  steps:
+    - name: "Choose the caches"
+      id: choose
+      shell: bash
+      run: |
+        echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+        echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    # Eight jobs need the same packages, and the package server now and then sends to one of them at a crawl, which
+    # has held a run up for 11 minutes. So the .deb files come from a cache. The same runner image needs the same
+    # files, and a new image gets new ones, so updates arrive with it. Only develop saves them.
+    - name: "Restore packages"
+      id: packages
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/server-tests-packages
+        key: server-tests-packages-${{ steps.choose.outputs.image }}-${{ hashFiles('.github/actions/server-tests-setup/packages.txt') }}
+
+    - name: "Install packages"
+      id: install
+      shell: bash
+      env:
+        DEBIAN_FRONTEND: noninteractive
+        RESTORED: ${{ steps.packages.outputs.cache-hit }}
+      run: |
+        debs="$HOME/server-tests-packages"
+        # Installs exactly the files in the folder. apt may still prefer to take one of them from its own list of
+        # packages, and then looks for the file in its archive folder, so that is the same folder.
+        install_debs() {
+          mkdir -p "$debs/partial"
+          sudo apt-get install -y --no-install-recommends --no-download -o Dir::Cache::archives="$debs" "$debs"/*.deb
+        }
+        if [[ "$RESTORED" == true ]]; then
+          if install_debs; then
+            exit 0
+          fi
+          echo "::warning::The cached packages could not be installed; downloading them."
+        fi
+
+        mapfile -t packages < .github/actions/server-tests-setup/packages.txt
+        # Give up on a slow connection twice and try a new one; finished downloads are kept.
+        patiently() {
+          sudo timeout -k 5 45 "$@" || sudo timeout -k 5 45 "$@" || sudo "$@"
+        }
+        sudo rm -rf "$debs"
+        mkdir -p "$debs/partial"
+        patiently apt-get update
+        patiently apt-get install -y --no-install-recommends --download-only -o Dir::Cache::archives="$debs" "${packages[@]}"
+        mkdir -p "$HOME/server-tests-packages-copy"
+        cp "$debs"/*.deb "$HOME/server-tests-packages-copy/" # apt may tidy its folder after installing
+        install_debs
+        sudo rm -rf "$debs"
+        mv "$HOME/server-tests-packages-copy" "$debs"
+        echo "downloaded=true" >> "$GITHUB_OUTPUT"
+
+    # Several jobs may try at once: the first one wins and the others only print a warning.
+    - name: "Save packages"
+      if: steps.install.outputs.downloaded == 'true' && steps.packages.outputs.cache-hit != 'true' && github.ref == 'refs/heads/develop'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/server-tests-packages
+        key: ${{ steps.packages.outputs.cache-primary-key }}
+
+    # Only develop saves this cache (see "Save compiler cache" in server-tests.yml), so the newest entry is
+    # always one complete build of develop. The key itself never matches; restore-keys finds the newest.
+    - name: "Restore compiler cache"
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .ccache
+        key: server-tests-ccache-${{ runner.os }}-none
+        restore-keys: server-tests-ccache-${{ runner.os }}-
+
+    # LINKER_LAUNCHER: linking about 160 programs is most of a shard's build when the cache has every object.
+    # AUTOGEN_ORIGIN_DEPENDS=OFF: otherwise compiling one library first builds the libraries it links, and the
+    # library jobs repeat each other's work.
+    # Precompiled headers only for the tests: all files that use the same one must be compiled by the job that
+    # builds it, which kept the libraries from being split evenly. They hardly speed up the libraries.
+    # COCKATRICE_TEST_OPTIMIZATION: tests compile about a fifth faster at -O1. The libraries, and the test programs
+    # with timing checks, keep -O2. Don't use -O0: the linker may then keep the tests' slow copies of shared inline
+    # functions, which doubled the time of the sim games.
+    - name: "Configure"
+      shell: bash
+      run: |
+        ccache -z
+        echo "BUILD_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DWITH_CLIENT=OFF -DWITH_ORACLE=OFF -DWITH_SERVER=ON -DTEST=ON \
+          -DWARNING_AS_ERROR=OFF -DUSE_CCACHE=ON \
+          -DCMAKE_CXX_LINKER_LAUNCHER="$PWD/.ci/link_fast.sh" \
+          -DCMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF \
+          -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCOCKATRICE_TEST_PRECOMPILE_HEADERS=ON \
+          -DCOCKATRICE_TEST_OPTIMIZATION=-O1

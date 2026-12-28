@@ -471,6 +471,27 @@ TEST_F(BlockCountTest, CountedAdditionalBlocksAreReadFromTheBoard)
     EXPECT_EQ(game->getCombat().blockedAttackCount(1, marshal->getId()), 3);
 }
 
+// T8-291: a resolved Pump's `CanBlockAmount$ 1` is an until-end-of-turn buff: one more blocked attacker, no more.
+TEST_F(BlockCountTest, PumpBuffAddsOneBlockedAttackerThisTurn)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *other = put(players[0], "Test Bear");
+    Server_Card *plain = put(players[1], "Test Bear");
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = 1;
+    buff.targetCardId = plain->getId();
+    buff.canBlockExtra = 1;
+    game->addEotBuffs({buff});
+    attackAndAdvance({bear, ogre, other});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], plain, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(block(players[1], plain, 0, ogre->getId(), b), Response::RespOk);
+    EXPECT_NE(block(players[1], plain, 0, other->getId(), b), Response::RespOk);
+    EXPECT_EQ(game->getCombat().blockedAttackCount(1, plain->getId()), 2);
+}
+
 TEST(BlockCountSupport, CountedNumbersAreSupported)
 {
     const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl")}};

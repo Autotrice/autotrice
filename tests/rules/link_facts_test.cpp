@@ -126,7 +126,10 @@ TEST(LinkFacts, MovedTargetsAreLastKnownButTheBoardIsNot)
     EXPECT_FALSE(afterReason(reasonsOf(bounce, {{"B", about.arg("Card.tapped")}})));
     EXPECT_TRUE(afterReason(reasonsOf(bounce, {{"B", kDraw.arg("Dragon.YouCtrl")}})));
     const QString destroy = QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ B");
-    EXPECT_TRUE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.tapped")}}))); // regeneration taps it
+    // The gate is read before the Destroy runs; the server refuses a target with a regeneration shield.
+    EXPECT_FALSE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.tapped")}})));
+    // What another permanent is like after the Destroy is not last known information.
+    EXPECT_TRUE(afterReason(reasonsOf(destroy, {{"B", kDraw.arg("Creature.YouCtrl")}})));
     EXPECT_FALSE(afterReason(reasonsOf(destroy, {{"B", about.arg("Card.YouCtrl")}})));
 }
 
@@ -186,21 +189,29 @@ TEST(LinkFacts, PausingGateOnAMovedTargetIsReadBeforeTheMove)
     }
 }
 
-TEST(LinkFacts, PausingGateOnAMovedTargetStaysManualWhenTheEarlierLinkChangesIt)
+TEST(LinkFacts, PausingGateOnADestroyedTargetIsReadBeforeTheDestroy)
 {
-    // A destroyed creature may regenerate: it stays, tapped and out of combat, so a combat read is disturbed.
+    // The target is judged as it was (CR 608.2h). One that may regenerate (it stays, tapped and out of combat) is
+    // refused by the server when the spell resolves, not here.
     const QString spell = QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ B");
-    EXPECT_TRUE(afterReason(
+    EXPECT_FALSE(afterReason(
         reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
                                                "Card.attacking")}})));
     EXPECT_FALSE(afterReason(
         reasonsOf(spell, {{"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
                                                "Card.cmcLE3")}})));
+    // Another earlier link that changes what the gate reads still disturbs it.
+    EXPECT_TRUE(afterReason(
+        reasonsOf(QStringLiteral("SP$ Destroy | ValidTgts$ Creature | SubAbility$ T"),
+                  {{"T", QStringLiteral("DB$ Tap | Defined$ Targeted | SubAbility$ B")},
+                   {"B", QStringLiteral("DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | ConditionPresent$ "
+                                        "Card.tapped")}})));
 }
 
 // P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
 // run. It stands when no earlier link writes a fact the count reads (link_facts.h svarReads), whatever the earlier link
-// is. A later ungated link keeps the step from being guarded, so the count has to stand on its own. Made-up scripts.
+// is. The ungated draw behind it touches the library the Dig writes, which keeps the step from being guarded (a tail
+// that reads nothing of it would not, #3210), so the count has to stand on its own. Made-up scripts.
 namespace
 {
 QStringList svarGateReasons(const QString &first, const QString &count, const QString &gated = QString())
@@ -210,7 +221,7 @@ QStringList svarGateReasons(const QString &first, const QString &count, const QS
     return reasonsOf(
         first + QStringLiteral(" | SubAbility$ B"),
         {{"B", link + QStringLiteral(" | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2 | SubAbility$ C")},
-         {"C", QStringLiteral("DB$ GainLife | LifeAmount$ 2")},
+         {"C", QStringLiteral("DB$ Draw | NumCards$ 1")},
          {"X", count}});
 }
 const QString kPut = QStringLiteral("SP$ PutCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1");
@@ -300,4 +311,59 @@ TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
     EXPECT_FALSE(LinkGate::ownsForgePresence(link("SP$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
     EXPECT_TRUE(LinkGate::ownsForgePresence(link("DB$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
     EXPECT_TRUE(LinkGate::ownsForgePresence(link("Mode$ ChangesZone | IsPresent$ Creature.YouCtrl")));
+}
+
+// G7: the Self-gate refusal label (script_support.cpp, t8-1050) used to skip a hand-coded list of APIs before asking
+// which earlier link's own writes conflict: Token and the five neutral APIs. disturbsBesidesTokens() asks the write
+// table instead. Every API of the old list is passed over, and every other link gets the old answer (its own writes).
+TEST(LinkFacts, DisturbsBesidesTokensPassesOverTheOldSkipList)
+{
+    const auto link = [](const char *text) { return ScriptAbility::parse(QString::fromLatin1(text)); };
+    linkfacts::Reads selfGate;
+    selfGate.facts.bits = linkfacts::Members;
+    selfGate.facts.kinds = {QStringLiteral("P1P1")};
+    selfGate.selfOnly = true;
+    const linkfacts::Reads everything = linkfacts::Reads::everything();
+    const QList<ScriptAbility> skipped = {
+        link("DB$ Token | TokenScript$ b_2_2_zombie"),
+        link("DB$ Token | TokenScript$ b_2_2_zombie | TokenAmount$ 3 | TokenOwner$ Targeted | ValidTgts$ Player"),
+        link("DB$ TargetOnly | ValidTgts$ Creature"),
+        link("DB$ ChoosePlayer | Choices$ Player"),
+        link("DB$ Cleanup | ClearRemembered$ True"),
+        link("DB$ DamageResolve"),
+        link("DB$ Nothing")};
+    for (const ScriptAbility &earlier : skipped) {
+        EXPECT_FALSE(linkfacts::disturbsBesidesTokens(selfGate, earlier)) << earlier.api.toStdString();
+        EXPECT_FALSE(linkfacts::disturbsBesidesTokens(everything, earlier)) << earlier.api.toStdString();
+    }
+    // The tokens themselves still conflict: only the label passes them over.
+    linkfacts::Writes token;
+    token.add(skipped.first());
+    EXPECT_TRUE(linkfacts::conflicts(selfGate, token));
+
+    const QList<ScriptAbility> judged = {
+        link("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1"),
+        link("DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1"),
+        link("DB$ Pump | Defined$ Self | NumAtt$ 1"),
+        link("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2"),
+        link("DB$ GainLife | LifeAmount$ 2"),
+        link("DB$ Draw | NumCards$ 1"),
+        link("DB$ Mill | NumCards$ 2"),
+        link("DB$ Sacrifice | SacValid$ Creature"),
+        link("DB$ Destroy | ValidTgts$ Creature"),
+        link("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature"),
+        link("DB$ Amass | Type$ Zombie | Num$ 2"),
+        link("DB$ BidLife | BidSubAbility$ X"),
+        link("DB$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3")};
+    for (const linkfacts::Reads &reads : {selfGate, everything}) {
+        for (const ScriptAbility &earlier : judged) {
+            linkfacts::Writes own;
+            own.add(earlier);
+            EXPECT_EQ(linkfacts::disturbsBesidesTokens(reads, earlier), linkfacts::conflicts(reads, own))
+                << earlier.api.toStdString();
+        }
+    }
+    // A link that writes the gated counter kind is still named.
+    EXPECT_TRUE(linkfacts::disturbsBesidesTokens(selfGate, judged.first()));
+    EXPECT_FALSE(linkfacts::disturbsBesidesTokens(selfGate, judged.at(1)));
 }

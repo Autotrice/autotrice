@@ -72,9 +72,15 @@ TEST(CastRestrictionForms, ActivationActiveFilterAndCombatWindowAreRead)
         "Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat | ValidSA$ Activated.!ManaAbility");
     EXPECT_TRUE(combat.isSupported());
     EXPECT_TRUE(combat.combatOnly);
+    // Overwhelming Splendor: the enchanted player, read since #3031.
+    const CastRestrictionStatic enchanted =
+        parse("Mode$ CantBeActivated | Activator$ Player.EnchantedBy | ValidSA$ Activated");
+    EXPECT_TRUE(enchanted.isSupported());
+    EXPECT_EQ(enchanted.casterSuffix, CastRestrictionStatic::CasterSuffix::EnchantedBy);
     // Still manual.
     EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | ValidCard$ Card | Phases$ Upkeep->Draw").isEmpty());
-    EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | Activator$ Player.EnchantedBy | ValidSA$ Activated").isEmpty());
+    EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | Activator$ Player.EnchantedController | ValidSA$ Activated")
+                     .isEmpty());
 }
 
 TEST(CostModifierForms, AnyActivatorIsReadButASpellFilterIsNotIgnored)
@@ -91,5 +97,8 @@ TEST(CostModifierForms, AnyActivatorIsReadButASpellFilterIsNotIgnored)
     EXPECT_TRUE(coverageReasons(
                     "Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ Player | Amount$ 2")
                     .isEmpty());
-    EXPECT_FALSE(coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Amount$ 2").isEmpty());
+    EXPECT_TRUE(
+        coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.EnchantedBy | Amount$ 2").isEmpty());
+    EXPECT_FALSE(
+        coverageReasons("Mode$ ReduceCost | ValidCard$ Card | Activator$ Player.Chosen | Amount$ 2").isEmpty());
 }

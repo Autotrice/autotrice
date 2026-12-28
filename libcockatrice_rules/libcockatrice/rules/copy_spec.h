@@ -16,6 +16,9 @@
 namespace rules
 {
 
+/// The parameter RepeatEachPlan adds to a pass's CopyPermanent whose tokens a link after the loop reads.
+inline constexpr const char *kTokensReadAfterLoop = "__TokensReadAfterLoop";
+
 /**
  * What a Forge copy effect asks for (COPY-S1a). Parsing only: nothing here makes a token or changes a
  * card. It reads the `CopyPermanent` (create tokens that are copies), `Clone` (a card becomes a copy)
@@ -45,6 +48,11 @@ struct CopySpec
         /// T8-511: Clone `UntilFacedown`: the copy ends when the permanent is turned face down (Vesuvan
         /// Shapeshifter's turn-up copy). Only the turn-up path applies it.
         UntilFaceDown,
+        /// Clone `UntilUnattached`: the copy lasts while the ability's source (an Aura or Equipment) stays attached to
+        /// the permanent that became the copy; the server's sweep ends it (Server_Game::endSourceTempCopies).
+        UntilUnattached,
+        /// Clone `UntilHostLeavesPlay`: the copy lasts while the ability's source stays on the battlefield.
+        UntilHostLeavesPlay,
         Other, ///< anything that needs tracking past this turn (`UntilHostLeavesPlay`, ...); `durationText` has it
     };
 
@@ -64,10 +72,19 @@ struct CopySpec
     bool numCopiesIsExpr = false; ///< numCopiesText is an SVar name (or number) that CountExpr parsed
     QString numCopiesText;        ///< the value as written, empty when absent
     CountExpr numCopiesExpr;      ///< set only when numCopiesIsExpr
+    /// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's
+    /// event or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the
+    /// chain. A value of the target needs this link to target a permanent.
+    [[nodiscard]] bool numCopiesComputable() const;
 
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
     QString controller;
+    /// CopyPermanent `ValidSupportedCopy$ <selector>` + `RandomCopied$ True`: the token copies a card picked at random
+    /// from the card scripts whose front face passes the selector (`Creature.cmcEQX`; a mana value test reads its
+    /// SVar).
+    QString validSupportedCopy;
+    bool randomCopied = false;
     QString definedName; ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
     /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
     [[nodiscard]] bool targetsController() const
@@ -84,10 +101,20 @@ struct CopySpec
     /// `TokenAttacking$ TriggeredAttackedTarget`: the tokens attack the player the trigger saw attacked (Echoing
     /// Assault), read from the event record instead of asking or using the source's own attack.
     bool attackingTriggeredTarget = false;
+    /// `TokenBlocking$ <card set>`: the new tokens enter blocking that card (Mirror Match's
+    /// `TokenBlocking$ Imprinted`, the pass's attacker). The value is the card reference as written; the handler
+    /// resolves it like a `Defined$` word.
+    bool blocking = false;
+    QString blockingDefined;
     /// `TokenAttacking$ Remembered`: the tokens attack the player the RepeatEach pass is on (Myriad). The pass
     /// rewrites the value to `RepeatEachPlayer` and instantiate() writes the player's id, read here; -1 when the id
     /// isn't known (the support check) or the link isn't inside a pass.
     int attackingRememberedPlayerId = -1;
+    /// `MustAttackPlayer$ Remembered` (Encore): each new token attacks the player the RepeatEach pass is on this turn
+    /// if able. Same pass rewrite as @ref attackingRememberedPlayerId; the id is -1 when it isn't known (the support
+    /// check) or the link isn't inside a pass.
+    bool mustAttackPlayer = false;
+    int mustAttackPlayerId = -1;
     bool populate = false;      ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords;   ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;       ///< `AddTypes$ Artifact & Legendary`, in order
@@ -100,7 +127,15 @@ struct CopySpec
     /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
+    /// CopyPermanent `ImprintTokens$ True` (Shredder, Shadow Master): the new tokens are imprinted on the source
+    /// permanent, as a Token link's are. The server adds them to the source's imprinted set when they are made.
+    bool imprintTokens = false;
+    bool tokensReadAfterLoop = false; ///< set by RepeatEach: a link after the loop reads the tokens
     bool tokensReadLater = false; ///< `rememberTokens` and a later `PutCounter | Defined$ Remembered` reads the tokens
+    /// t8-927: `rememberTokens` and a later link only gates on the tokens (`ConditionDefined$ Remembered |
+    /// ConditionPresent$ Card.<Type>`). The server reads the gate from the copied card's types (the tokens copy them),
+    /// so only a plain targeted copy with no type exception is accepted.
+    bool tokensGatedLater = false;
     bool nonLegendary = false; ///< CopyPermanent / CopySpellAbility `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `WithCountersType$ P1P1` / `WithCountersAmount$ 2`: the new tokens enter with that many counters
     /// of that type (1 when only the type is written). The amount is a fixed integer.
@@ -108,6 +143,8 @@ struct CopySpec
     int withCountersAmount = 0;
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// CopyPermanent `AtEOTCondition$`: the end-step action is done only while this holds (see TokenEffect).
+    TokenEffect::EndStepCondition atEotCondition = TokenEffect::EndStepCondition::None;
     /// CopyPermanent `AtEOTTrig$ Sacrifice|Exile`: the token itself has "At the beginning of the end step,
     /// sacrifice/exile this". Unlike `atEot` (a one-shot duty bound to the creator) it repeats and follows the
     /// token's controller. The value as written; `grantedAbility` carries the trigger and the SVar it runs.
@@ -117,8 +154,10 @@ struct CopySpec
     bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
     bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
-    QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
-    QStringList addColors;  ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
+    bool setsNoManaCost =
+        false;             ///< CopyPermanent `SetManaCost$ None`: "the token has no mana cost" (CR 707.9b, 702.128a)
+    QStringList setColors; ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    QStringList addColors; ///< CopyPermanent `AddColors$ Black & Red`: "in addition to its other colors"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -128,6 +167,11 @@ struct CopySpec
     QString durationText;                    ///< as written, empty when absent
 
     // CopySpellAbility.
+    /// `CopyForEachCanTarget$ <selector>`: one copy of the spell per battlefield object the selector names that the
+    /// spell could target, each copy aimed at that one object. Empty when absent.
+    QString copyForEachCanTarget;
+    ValidSelector copyForEachSelector;
+    bool definedTargetSelf = false;  ///< `DefinedTarget$ Self` (CopySpellAbility): every copy is aimed at the source
     bool mayChooseTarget = false;    ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;              ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
     StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
@@ -160,11 +204,29 @@ struct CopySpec
     ValidSelector cloneTargetSelector;
     bool cloneTargetIsValid = false;
     bool cloneExcludesTarget = false;
+    /// `ChoiceOptional$ True` (Clone): the `Choices$` pick may be declined, and then nothing changes.
+    bool choiceOptional = false;
+    /// `ExcludeChosen$ True` (Clone): the `Choices$` pick is not itself one of the permanents that become copies.
+    bool excludeChosen = false;
+    /// `Choices$` picks the card and `CloneTarget$ Valid <selector>` names every permanent that becomes a copy of
+    /// it (no target of its own, no `Defined$`): "choose a token; each other token becomes a copy of it".
+    bool clonesChosenOntoAll() const
+    {
+        return api == Api::Clone && cloneTargetIsValid && !choices.isEmpty() && defined.isEmpty() &&
+               validTgts.isEmpty() && choicesSelector.isSupported() && cloneTargetSelector.isSupported();
+    }
     /// `TargetUnique$ True`: this link's target can't be a target of an earlier link ("another target").
     bool targetUnique = false;
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
     /// battlefield)
     QString choiceZone;
+    /// Clone `CloneZone$ Battlefield`: only a permanent still on the battlefield becomes the copy; one that has left
+    /// is skipped and nothing is left to do by hand. Other zones stay manual.
+    bool cloneZoneBattlefield = false;
+    /// The `CloneZone$` form the server runs: `Defined$ Self` names the card copied and `CloneTarget$` names the
+    /// permanent that becomes it (`ParentTarget`, or the permanent a DamageDone trigger's damage went to), with no
+    /// target or `Choices$` pick of this link's own.
+    [[nodiscard]] bool clonesOntoNamedCard() const;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false;       ///< `Optional$ True`: "you may"
     /// Clone `ImprintRememberedNoCleanup$ True`: the card this copy was made from stays imprinted on the source, and
@@ -178,6 +240,12 @@ struct CopySpec
     /// the `SVar:<name>:<text>` lines of every `AddSVars$` name; the server adds the host's triggers that execute
     /// @ref grantedSelfSvar as `T:<text>` lines when it resolves (a host with none refuses).
     QString grantedSelfSvar;
+    /// CopyPermanent `DoesntHaveThisAbility$ True`: "except it doesn't have this ability". The SVar the line is stored
+    /// under; the server drops the host's trigger(s) and sub-ability links that run it from the copy's face.
+    QString withoutSelfSvar;
+    /// CopyPermanent `SetLoyalty$ N`: "its starting loyalty is N" (a planeswalker copy enters with N loyalty counters).
+    bool setsLoyalty = false;
+    int setLoyalty = 0;
     /// ETB Clone `AddSVars$ A,B`: the cloner's SVars the copy keeps so abilities it is given resolve. Only the
     /// ETBReplacement:Copy form fills it (EtbCopySpec::parse); a Clone ability line refuses AddSVars$.
     QStringList addSVars;
@@ -239,6 +307,19 @@ struct CopySpec
     /// (#2305) and keeps the whole list for Clone, so a form read here but not copied there stays manual with a defined
     /// reason.
     static bool isSubjectForm(const QString &value);
+};
+
+/// The trigger `AtEOTTrig$ Sacrifice|Exile` gives a token copy: "At the beginning of the end step, sacrifice (exile)
+/// this". The names are ours, so no script defines them. CardScript::parse puts both SVars on a face that has such a
+/// line: the server names the offered trigger after that card and reads its chain there.
+struct CopyEndStepTrigger
+{
+    QString svar;    ///< the SVar that holds the trigger line; empty for another value
+    QString line;    ///< `Mode$ Phase | ...`
+    QString execute; ///< the SVar it runs
+    QString chain;   ///< what that SVar holds
+
+    static CopyEndStepTrigger of(const QString &value);
 };
 
 /**

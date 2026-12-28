@@ -47,7 +47,8 @@ struct PanharmoniconStatic
         Subject,  ///< Discarded(All) / Sacrificed / counters / TurnFaceUp: the card the event is about
         Player,   ///< LifeGained: `ValidPlayer$` on the player whose life total went up
         Damage,   ///< DamageDone(Once) / DamageDealtOnce / DamageAll: the damage's source
-        Target    ///< BecomesTarget(Once): the permanent or player that became the target
+        Target,   ///< BecomesTarget(Once): the permanent or player that became the target
+        Room      ///< RoomEntered: a dungeon's room ability (ValidCard$ judges the dungeon, ValidZone$ Command)
     };
     Cause cause = Cause::None;
     /// `ValidMode$` names the static covers, as written; empty covers every triggered ability.
@@ -66,6 +67,9 @@ struct PanharmoniconStatic
     /// ValidCard$ named `inZoneBattlefield`: a card that already left the battlefield does not count.
     bool watcherOnBattlefield = false;
     ValidSelector validCard;
+    /// ValidCard$ `<selector>.IsRemembered` (taken out of validCard): the watcher must be a card the hosting Effect
+    /// remembers. Only an Effect's static can answer it; a permanent's own line with it covers nothing.
+    bool watcherRemembered = false;
     ValidSelector validCause;
     /// LifeGained: `ValidPlayer$` (whose life gain counts); None when absent.
     ValidSelector::PlayerWord validPlayer = ValidSelector::PlayerWord::None;

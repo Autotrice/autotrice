@@ -1,0 +1,31 @@
+{
+    "name": "legate-lanius-caesar-s-ace-support-mismatch-8c103ac2",
+    "origin": "#4240 Legate Lanius: Decimate repeats over opponents, the remembered-player creature count picks the sacrifice and the sacrifice puts a counter on Lanius",
+    "cards": ["Legate Lanius, Caesar's Ace", "Swamp", "Mountain", "Forest", "Grizzly Bears", "Llanowar Elves"],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Swamp", "Swamp", "Mountain", "Forest"],
+            "hand": ["Legate Lanius, Caesar's Ace"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+    },
+    "steps": [
+        {"by": "A", "card": "Legate Lanius, Caesar's Ace", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Legate Lanius, Caesar's Ace", "do": "pay_cost", "from": "stack", "payment": {"b": 2, "r": 1, "g": 1}},
+        {"by": "A", "card": "Legate Lanius, Caesar's Ace", "do": "resolve", "expect": {"accepted": true}},
+        {"by": "A", "do": "resolve_offer", "source": "Legate Lanius, Caesar's Ace"},
+        {"by": "B", "do": "answer_prompt", "pick": ["Grizzly Bears"]},
+        {"by": "A", "do": "resolve_offer", "source": "Legate Lanius, Caesar's Ace", "expect": {"accepted": true, "cards": [
+            {"name": "Grizzly Bears", "owner": "B", "zone": "graveyard"},
+            {"name": "Llanowar Elves", "owner": "B", "zone": "battlefield"},
+            {"name": "Legate Lanius, Caesar's Ace", "owner": "A", "zone": "battlefield", "pt": "3/3"}
+        ]}}
+    ]
+}

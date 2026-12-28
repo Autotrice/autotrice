@@ -3,17 +3,13 @@
 #include "attach_spec.h"
 
 #include "craft_spec.h"
+#include "script_support.h"
 
 namespace rules
 {
 
 namespace
 {
-bool isTrue(const ScriptAbility &a, const char *key)
-{
-    return a.param(QString::fromLatin1(key)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
-}
-
 int intParam(const ScriptAbility &a, const char *key, int fallback)
 {
     bool ok = false;
@@ -64,10 +60,13 @@ bool AttachSpec::Enchant::allowsPlayer(int playerId, int controllerId) const
 bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
 {
     const QStringList f = keyword.split(QLatin1Char(':'));
-    if (f.size() < 2 || f.first() != QLatin1String("Equip") || f.at(1).trimmed().isEmpty()) {
+    // KW-FORTIFY (CR 702.67): `Fortify:<cost>` is the Equip shape aimed at a land you control.
+    const bool fortify = !f.isEmpty() && f.first() == QLatin1String("Fortify");
+    if (f.size() < 2 || (f.first() != QLatin1String("Equip") && !fortify) || f.at(1).trimmed().isEmpty()) {
         return false;
     }
     out = Equip();
+    out.fortify = fortify;
     out.costText = f.at(1).trimmed();
     out.cost = Cost::parse(out.costText);
     out.valid = f.value(2).trimmed();
@@ -243,14 +242,21 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
     return true;
 }
 
-ScriptAbility AttachSpec::equipAsAbility(const Equip &equip)
+QString AttachSpec::equipAbilityLine(const Equip &equip)
 {
     QString line = QStringLiteral("AB$ Attach | Cost$ %1 | ValidTgts$ %2 | SorcerySpeed$ True")
-                       .arg(equip.costText, equip.valid.isEmpty() ? QStringLiteral("Creature.YouCtrl") : equip.valid);
+                       .arg(equip.costText, equip.valid.isEmpty()
+                                                ? QStringLiteral("%1.YouCtrl").arg(equip.fortify ? "Land" : "Creature")
+                                                : equip.valid);
     if (equip.activationLimit > 0) {
         line += QStringLiteral(" | ActivationLimit$ %1").arg(equip.activationLimit);
     }
-    return ScriptAbility::parse(line);
+    return line;
+}
+
+ScriptAbility AttachSpec::equipAsAbility(const Equip &equip)
+{
+    return ScriptAbility::parse(equipAbilityLine(equip));
 }
 
 bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility &out, Equip *equip)
@@ -375,6 +381,27 @@ bool AttachSpec::isSupported() const
         }
     }
     return true;
+}
+
+QList<SharesTypeWithHostChoice> parseSharesTypeWithHostChoices(const QString &choices)
+{
+    static const QString marker = QStringLiteral(".sharesCardTypeWith AttachedBy Targeted.");
+    QList<SharesTypeWithHostChoice> out;
+    for (const QString &alt : choices.split(QLatin1Char(','))) {
+        const int at = alt.indexOf(marker);
+        if (at <= 0) {
+            return {};
+        }
+        SharesTypeWithHostChoice one;
+        one.selector = alt.left(at).trimmed();
+        one.hostType = alt.mid(at + marker.size()).trimmed();
+        if (one.selector.isEmpty() || one.hostType.isEmpty() || one.hostType.contains(QLatin1Char('.')) ||
+            one.hostType.contains(QLatin1Char(' '))) {
+            return {};
+        }
+        out.append(one);
+    }
+    return out;
 }
 
 } // namespace rules

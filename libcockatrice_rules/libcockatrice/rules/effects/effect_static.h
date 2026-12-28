@@ -79,6 +79,10 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 /// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
 /// without the delayed-only keys. True when @p svarValue is such a line.
 [[nodiscard]] bool isDelayedTriggerLine(const QString &svarValue);
+/// EXTRA-TURN-DELAYED: the trigger line an `AddTurn` link's `ExtraTurnDelayedTrigger$` SVar stands for (in Forge, a
+/// `DB$ DelayedTrigger` parameter list without the leading `DB$ DelayedTrigger | `), with
+/// `ExtraTurnDelayedTriggerExecute$` attached as `Execute$` when non-empty.
+[[nodiscard]] ScriptAbility extraTurnDelayedTriggerLine(const QString &svarValue, const QString &executeSvar = {});
 /// True when @p svarValue is a delayed trigger that carries cards (`RememberObjects$`): its Execute chain reads them
 /// as `Remembered`, so the chain check must treat them as produced.
 [[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
@@ -177,6 +181,10 @@ struct EffectReplacementLine
     /// CE5: the same for `IsImprinted` (alone or beside `IsRemembered`): the cards the effect imprints.
     bool sourceImprinted = false;
     bool targetImprinted = false;
+    /// t8-902: a redirect line whose `ValidSource$` was `Card.ChosenCardStrict,Emblem.ChosenCard`: the filter is
+    /// dropped from @ref line and the source is read as the imprinted set (@ref sourceImprinted), which the handler
+    /// fills with the card the link's ChooseSource picked.
+    bool sourceChosen = false;
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
     /// RX1: a `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
     /// Defined$ Self | Origin$ Command | Destination$ Exile`). @ref line is then the line without the tail: a plain
@@ -187,6 +195,18 @@ struct EffectReplacementLine
     /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount. The
     /// tail may be absent (t8-487): then @ref retiresEffect stays false and the shield lasts.
     bool gainsLife = false;
+    /// A `GainLife` prevention line (`Prevent$ True`) whose `ValidPlayer$` was `Player.IsRemembered`: @ref line is
+    /// the same prevention with the player filter dropped, and the server applies it only to the players the Effect
+    /// remembered (Flames of the Blood Hand).
+    bool playerRemembered = false;
+    /// t8-459: a `Prevent$ True` DamageDone line whose `ValidSource$` was `<type>.!IsRemembered` (any source but the
+    /// remembered cards) or `<type>.ControlledBy Player.IsRemembered` (a source a remembered player controls).
+    bool sourceNotRemembered = false;
+    bool sourceControllerRemembered = false;
+    /// A DamageDone line whose `ValidTarget$` was `Player.IsRemembered,Permanent.ControlledBy Player.IsRemembered`
+    /// (Lightning, Army of One): @ref line reads `Player,Permanent` and the server requires the damaged player, or
+    /// the damaged permanent's controller, to be a player the Effect remembered.
+    bool targetOrControllerRemembered = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
@@ -253,9 +273,17 @@ struct EffectStaticSpec
     /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
     /// the permission lapses when its controller's next turn ends.
     bool untilEndOfNextTurn = false;
+    /// `NextTurnForEachPlayer$` pass: the player whose next turn the effect lasts through (it does nothing before
+    /// that turn begins and ends with it); -1 for none.
+    int startsOnTurnOf = -1;
     /// R1: `Duration$ UntilYourNextUpkeep`: lapses as its owner's next upkeep begins (a stored permission lapses with
     /// the turn's start instead, which is the same moment: no player has priority in the untap step).
     bool untilNextUpkeep = false;
+    /// t8-836: `Duration$ ThisTurnAndNextTurn`: lasts until the end of the turn after this one (any player's).
+    bool thisTurnAndNextTurn = false;
+    /// t8-836: `Duration$ UntilTargetedUntaps`: a remembered card is forgotten once it is untapped, and the effect ends
+    /// with the last one.
+    bool untilTargetedUntaps = false;
     /// C4: `Duration$ UntilTheEndOfYourNextUntap`, read only for an Effect whose replacements are all Untap holds:
     /// lasts through its controller's next untap step.
     bool untilEndOfNextUntap = false;
@@ -278,6 +306,10 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// `RememberObjects$ Targeted & TargetedOwner` read by a `sharesNameWith RememberedLKI` static with `Caster$
+    /// Player.IsRemembered` (Reflector Mage): the server keeps only the target's last-known name (taken before it
+    /// moved) and its owner, not the card.
+    bool remembersTargetedNames = false;
     /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
     bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
@@ -300,6 +332,9 @@ struct EffectStaticSpec
     /// `Boon$ True`: the single trigger this link adds is a boon. It offers once (BoonAmount$ times), and the effect
     /// is removed once the last offer resolves (undo puts it back).
     bool boon = false;
+    /// `AtEOT$ Exile|Sacrifice|Destroy`: what the next end step does to the effect's source permanent (a
+    /// TokenEffect::EndStep value, 0 for nothing). "Exile it at the beginning of the next end step."
+    int atEot = 0;
     /// `BoonAmount$ N` on a boon's trigger: the boon offers N times before the effect is spent (1 when absent, and
     /// for every Effect that is not a boon). Each offer spends one use.
     int boonCount = 1;
@@ -319,6 +354,15 @@ struct EffectStaticSpec
     /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
+    /// `ImprintOnHost$ True` on a permission-only Effect: its stored permissions are the host's imprint, which a later
+    /// `ChangeZone | Defined$ Imprinted | Origin$ Command | Destination$ Exile` of the same host ends.
+    bool imprintOnHost = false;
+    /// `ForgetOnPhasedIn$ True`: a remembered card is dropped from the set once it is phased in again (CR 702.26);
+    /// the effect ends once none is left. Needs `RememberObjects$` cards.
+    bool forgetOnPhasedIn = false;
+    /// `ForgetOnPhasedIn$` with a hosted trigger that phases the cards in `Tapped$ True`: so does the phase-in made
+    /// when the source is gone (a token copy that left, a conceded controller).
+    bool phaseInTapped = false;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
     /// (normalized name). Needs `RememberObjects$` cards; empty when absent.
     QString forgetCounter;

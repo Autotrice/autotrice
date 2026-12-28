@@ -21,6 +21,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -115,6 +116,15 @@ const char *kScripts[][2] = {
              "SVar:DBSac:DB$ Sacrifice | Amount$ Y | SacValid$ Creature | Defined$ Remembered\n"
              "SVar:X:Count$Blessing.1.0\n"
              "SVar:Y:Count$Valid Creature.RememberedPlayerCtrl/HalfUp\n"},
+    // Vona's Hunger as printed: Ascend, so ten permanents make the blessing as the spell resolves.
+    {"ascvona",
+     "Name:Test Ascvona\nManaCost:B\nTypes:Sorcery\nK:Ascend\n"
+     "A:SP$ Sacrifice | SacValid$ Creature | Defined$ Player.Opponent | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ EQ0 | SubAbility$ DBRepeat\n"
+     "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Opponent | ConditionCheckSVar$ X | ConditionSVarCompare$ "
+     "EQ1 | RepeatSubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ LoseLife | LifeAmount$ 5 | Defined$ Player.IsRemembered\n"
+     "SVar:X:Count$Blessing.1.0\n"},
     // #2451: a count of the player's creatures, then a sacrifice of a fixed size.
     {"toll", "Name:Test Toll\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\n"
@@ -127,12 +137,18 @@ const char *kScripts[][2] = {
               "SVar:DBCreature:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered | "
               "SubAbility$ DBLand\n"
               "SVar:DBLand:DB$ Sacrifice | SacValid$ Land | Defined$ Player.IsRemembered\n"},
+    // A discard-only loop: each player discards half of their hand, rounded up.
+    {"purge", "Name:Test Purge\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard\n"
+              "SVar:DBDiscard:DB$ Discard | NumCards$ C | Defined$ Player.IsRemembered | Mode$ TgtChoose\n"
+              "SVar:C:PlayerCountRemembered$CardsInHand/HalfUp\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fraying", "Test Share", "Test Vona", "Test Toll", "Test Twice"}) {
+    for (const char *name :
+         {"Test Fraying", "Test Share", "Test Vona", "Test Ascvona", "Test Toll", "Test Twice", "Test Purge"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -150,10 +166,10 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
+    ServerInfo_User users[4];
+    QuietUserInterface *uis[4] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
+    Server_Player *players[4] = {};
 
     void SetUp() override
     {
@@ -161,7 +177,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -177,13 +193,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, int seats = 3)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 3,
+                          .maxPlayers = seats,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -198,11 +214,11 @@ protected:
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < seats; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < seats; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -301,6 +317,20 @@ protected:
         GameEventStorage ges;
         return resolve(players[0], spell, ges);
     }
+
+    /// Answers the open question, which @p player must be asked, with its first option.
+    void chooseFirst(int player)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr) << "player " << player << " is not asked";
+        ASSERT_EQ(pending->spec.responderId, players[player]->getPlayerId());
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        cmd.add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[player]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
 };
 
 // Fraying's shape: pass 1 discards and sacrifices; pass 2 asks the same of a different player. Before T8-513 the
@@ -349,6 +379,60 @@ TEST_F(T8_513LoopsTest, APassPlayerWithNothingToSacrificeDoesNotStopTheLoop)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
 }
 
+// Four players, the third has nothing: the players before and after them still sacrifice.
+TEST_F(T8_513LoopsTest, WithFourPlayersOneWithNothingDoesNotStopTheOthers)
+{
+    startGame(true, 4);
+    for (const int i : {0, 1, 3}) {
+        put(players[i], "Test Bear");
+    }
+    ASSERT_EQ(cast("Test Share"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 0) << "player " << i;
+        EXPECT_EQ(named(players[i], ZoneNames::GRAVE, "Test Bear"), i == 2 ? 0 : 1) << "player " << i;
+    }
+    EXPECT_EQ(named(players[0], ZoneNames::STACK, "Test Share"), 0) << "the spell has resolved";
+}
+
+// The same with cards in hand.
+TEST_F(T8_513LoopsTest, WithFourPlayersOneWithAnEmptyHandDoesNotStopTheOthers)
+{
+    startGame(true, 4);
+    Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
+    for (int i = 0; i < 4; ++i) {
+        setHand(players[i], i == 2 ? 0 : 1);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::HAND), 0) << "player " << i;
+    }
+    EXPECT_EQ(named(players[0], ZoneNames::STACK, "Test Purge"), 0) << "the spell has resolved";
+}
+
+// CR 101.4: every player chooses in turn order, then the creatures are sacrificed at the same time.
+TEST_F(T8_513LoopsTest, NothingIsSacrificedUntilEveryPlayerHasChosen)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[i], "Test Bear");
+        put(players[i], "Test Bear");
+    }
+    ASSERT_EQ(cast("Test Share"), Response::RespOk);
+    for (int asked = 0; asked < 3; ++asked) {
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(count(players[i], ZoneNames::TABLE), 2) << "player " << i << " before answer " << asked;
+        }
+        ASSERT_NO_FATAL_FAILURE(chooseFirst(asked));
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 1) << "player " << i;
+    }
+}
+
 // Vona without the city's blessing: the first sacrifice runs once per opponent and the loop is gated off.
 TEST_F(T8_513LoopsTest, VonaWithoutBlessingSacrificesOneCreaturePerOpponent)
 {
@@ -377,6 +461,25 @@ TEST_F(T8_513LoopsTest, VonaWithBlessingSacrificesEachOpponentsShare)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE), 0);
+}
+
+// Ascend on resolution: ten permanents give the blessing before the gates are read, so the one-creature sacrifice is
+// gated off and the per-opponent loop runs instead (each opponent loses life and keeps their creature).
+TEST_F(T8_513LoopsTest, VonaAscendingOnResolutionTakesTheLoop)
+{
+    startGame();
+    for (int i = 0; i < 10; ++i) {
+        put(players[0], "Forest");
+    }
+    put(players[1], "Test Bear");
+    put(players[2], "Test Bear");
+    ASSERT_FALSE(game->hasCitysBlessing(players[0]->getPlayerId()));
+    ASSERT_EQ(cast("Test Ascvona"), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE), 1) << "player " << i;
+        EXPECT_EQ(players[i]->getLifeTotal(), 35) << "player " << i;
+    }
 }
 
 // #2451: losing life leaves the board alone, so the sacrifice after the count still runs for every player.

@@ -1,0 +1,218 @@
+{
+    "cards": [
+        "Plains",
+        "Mountain",
+        "Forest",
+        "Sigarda's Imprisonment",
+        "Grizzly Bears",
+        "Swamp",
+        "Island"
+    ],
+    "name": "sigarda-s-imprisonment-undo-mismatch-146dab23",
+    "origin": "found by sim_runner --probe-card \"Sigarda's Imprisonment\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Sigarda's Imprisonment did not restore the state:\n  + (extra) A.rfg#8 goo.gle/debugproto    id: 8 name: \"Grizzly Bears\" x: 0 y: 0 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears",
+                {
+                    "name": "Sigarda's Imprisonment",
+                    "ready": true
+                }
+            ],
+            "hand": [
+                "Sigarda's Imprisonment"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 33
+    },
+    "steps": [
+        {
+            "card": "Sigarda's Imprisonment",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-1"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-2"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Sigarda's Imprisonment",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 3
+            }
+        },
+        {
+            "card": "Sigarda's Imprisonment",
+            "do": "resolve"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                2
+            ]
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Sigarda's Imprisonment",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Sigarda's Imprisonment"
+        }
+    ],
+    "tokens": [
+        "c_a_blood_draw"
+    ],
+    "xfail": "146dab23 undo_mismatch (Sigarda's Imprisonment): undo probe: undo-resolve of Sigarda's Imprisonment did not restore the state: + (extra) A.rfg id: name: \"Sigarda's Imprisonment\" x: y: tapped: false ..."
+}

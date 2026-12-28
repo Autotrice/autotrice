@@ -1,0 +1,83 @@
+{
+  "name": "issue-2105-dark-sphere-prevents-half-rounded-down",
+  "origin": "#2105: Dark Sphere prevents half of the next damage from a chosen source, rounded down: of Lightning Bolt's 3 damage, 1 is prevented and 2 is dealt (B at 38). HalfDown maps to the same rounding as HalfUp, so 2 is prevented",
+  "cards": [
+    "Lightning Bolt",
+    "Dark Sphere",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Lightning Bolt"
+      ],
+      "battlefield": [
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        "Dark Sphere"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Lightning Bolt",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "target": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "payment": {
+        "r": 1
+      }
+    },
+    {
+      "by": "B",
+      "do": "activate",
+      "card": "Dark Sphere",
+      "index": 0
+    },
+    {
+      "by": "B",
+      "do": "answer_prompt",
+      "pick": [
+        "Lightning Bolt"
+      ]
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Lightning Bolt",
+      "expect": {
+        "life": {
+          "B": 38
+        }
+      }
+    }
+  ],
+  "xfail": "#2105 (differs): the HalfStepUp rounding is in the code now, but Dark Sphere itself is refused (activate: not automated yet, replacement:DamageDone.body:ReplaceDamage), so the rounding is not reachable through the real card"
+}

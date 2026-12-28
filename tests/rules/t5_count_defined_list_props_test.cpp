@@ -267,16 +267,24 @@ TEST(T5CountDefinedListProps, ValidAllCountsEveryListedZone)
     EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Count$ValidAll Card"), {}).isSupported());
 }
 
+TEST(T5CountDefinedListProps, CountDevouredReadsTheDevouredCards)
+{
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$Devoured Card"), {}).isSupported());
+    BoardView board;
+    EXPECT_EQ(eval("Count$Devoured Card", board), std::nullopt); // the server did not say: stays manual
+    board.devoured = QList<CardFacts>{card("A", 1, 1), card("B", 2, 2)};
+    EXPECT_EQ(eval("Count$Devoured Card", board), 2);
+    board.devoured = QList<CardFacts>{};
+    EXPECT_EQ(eval("Count$Devoured Card", board), 0); // devoured nothing
+}
+
 TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
 {
     // Owned by other slices or needing records the count context has not: the reason names the form. Bare list
     // heads reach the parser as SVar values, the way Forge scripts write them (`SVar:X:Tapped$CardPower`).
     const QList<QPair<QString, QString>> forms = {
-        {QStringLiteral("Count$Devoured Card"), QStringLiteral("count:Devoured")},
-        {QStringLiteral("Tapped$CardPower"), QStringLiteral("count:Tapped")},
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
         {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
-        {QStringLiteral("TargetedByTarget$Valid Card"), QStringLiteral("count:TargetedByTarget")},
     };
     for (const auto &[text, reason] : forms) {
         const bool headIsCount = text.startsWith(QLatin1String("Count$"));

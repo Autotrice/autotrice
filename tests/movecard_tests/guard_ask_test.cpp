@@ -1,9 +1,11 @@
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,8 +19,8 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -27,7 +29,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -79,22 +81,29 @@ public:
     }
 };
 
+const char *const kDraw = "Draw | NumCards$ 1";
+// The top card of the library goes to the hand, which planning doesn't count.
+const char *const kDig = "Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Hand";
 
-// A draw, then an optional cast of a card from hand behind a condition on the hand size. The compare is the only
-// difference between the spells.
-std::string spell(const char *name, const char *compare)
+// A draw (or @p first), then an optional cast of a card from hand behind a condition on the hand size.
+std::string spell(const char *name, const char *compare, const char *first = kDraw)
 {
-    return std::string("Name:") + name + "\nManaCost:no cost\nTypes:Sorcery\n"
-           "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBCast | SpellDescription$ Draw, then maybe cast.\n"
+    return std::string("Name:") + name +
+           "\nManaCost:no cost\nTypes:Sorcery\n"
+           "A:SP$ " +
+           first +
+           " | SubAbility$ DBCast | SpellDescription$ Draw, then maybe cast.\n"
            "SVar:DBCast:DB$ Play | Valid$ Card.YouOwn | ValidZone$ Hand | ValidSA$ Spell | WithoutManaCost$ True | "
-           "Optional$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ " + compare + "\n"
+           "Optional$ True | ConditionCheckSVar$ X | ConditionSVarCompare$ " +
+           compare +
+           "\n"
            "SVar:X:Count$ValidHand Card.YouOwn\n";
 }
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Never", "Test Always", "Test Later"}) {
+    for (const char *name : {"Test Never", "Test Always", "Test Sooner", "Test Later"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -134,7 +143,8 @@ protected:
         rng = &testRng;
         server.library.addScript("never", QString::fromStdString(spell("Test Never", "LE0")));
         server.library.addScript("always", QString::fromStdString(spell("Test Always", "GE1")));
-        server.library.addScript("later", QString::fromStdString(spell("Test Later", "GE2")));
+        server.library.addScript("later", QString::fromStdString(spell("Test Later", "GE2", kDig)));
+        server.library.addScript("sooner", QString::fromStdString(spell("Test Sooner", "GE2")));
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -310,9 +320,21 @@ TEST_F(GuardAskTest, UndoRestoresAsOneUnit)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Never"), 1);
 }
 
-/// A bear in hand is the one candidate. Planning reads one card in hand (it does not count the draw), so the step is
-/// expected to be skipped; the draw makes it two when the step runs. The step is reported as "do it by hand", never
-/// silently skipped, asks nothing, and the draw is undone with the rest.
+/// #3109: the draw before it makes the condition true, and planning counts the drawn card, so the question is asked.
+TEST_F(GuardAskTest, ConditionTheDrawMakesTrueStillAsks)
+{
+    startGame();
+    GameEventStorage ges;
+    cast("Test Sooner", ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(players[0], 0);
+    EXPECT_EQ(partialNotices(ges), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
+}
+
+/// A bear in hand is the one candidate. Planning reads one card in hand (it does not count what a Dig puts there), so
+/// the step is expected to be skipped; the Dig makes it two when the step runs. The step is reported as "do it by
+/// hand", never silently skipped, asks nothing, and the Dig is undone with the rest.
 TEST_F(GuardAskTest, ConditionThatUnexpectedlyHoldsIsReportedNotSkipped)
 {
     startGame();
@@ -326,6 +348,61 @@ TEST_F(GuardAskTest, ConditionThatUnexpectedlyHoldsIsReportedNotSkipped)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(handSize(), 1) << "only the bear the test placed";
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Later"), 1);
+}
+
+TEST(GuardAskHelpers, ConfirmPromptIsAYesNoConfirm)
+{
+    const PromptSpec spec = confirmPrompt(3, QStringLiteral("Draw?"));
+    EXPECT_EQ(spec.kind, PromptSpec::Confirm);
+    EXPECT_EQ(spec.responderId, 3);
+    EXPECT_EQ(spec.text, QStringLiteral("Draw?"));
+    ASSERT_EQ(spec.options.size(), 2);
+    EXPECT_EQ(spec.options[0].key, QStringLiteral("yes"));
+    EXPECT_EQ(spec.options[0].label, QStringLiteral("Yes"));
+    EXPECT_EQ(spec.options[1].key, QStringLiteral("no"));
+}
+
+TEST(GuardAskHelpers, TwoOptionPromptTakesKindAndBothKeys)
+{
+    const PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, 1, QStringLiteral("Pay?"), QStringLiteral("pay"),
+                                            QStringLiteral("decline"));
+    EXPECT_EQ(spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(spec.options.size(), 2);
+    EXPECT_EQ(spec.options[0].key, QStringLiteral("pay"));
+    EXPECT_EQ(spec.options[0].label, QStringLiteral("pay"));
+    EXPECT_EQ(spec.options[1].key, QStringLiteral("decline"));
+}
+
+TEST(GuardAskHelpers, AskYesNoIsEmptyWhileAskedAndReadsTheAnswer)
+{
+    EffectPlanContext ctx;
+    QString answer;
+    bool answered = false;
+    ctx.ask = [&](const PromptSpec &, QStringList &keys) {
+        if (answered) {
+            keys = {answer};
+        }
+        return answered;
+    };
+    const PromptSpec spec = confirmPrompt(0, QStringLiteral("?"));
+    EXPECT_FALSE(effectsupport::askYesNo(ctx, spec).has_value());
+    answered = true;
+    answer = QStringLiteral("yes");
+    EXPECT_EQ(effectsupport::askYesNo(ctx, spec), std::optional<bool>(true));
+    answer = QStringLiteral("no");
+    EXPECT_EQ(effectsupport::askYesNo(ctx, spec), std::optional<bool>(false));
+}
+
+TEST(GuardAskHelpers, RefuseResolveReturnsTheReasonAndNoticeCarriesIt)
+{
+    EXPECT_EQ(gaplog::refuseResolve(nullptr, QStringLiteral("Card"), QStringLiteral("Draw"), QStringLiteral("why")),
+              QStringLiteral("why"));
+    const Event_GameLogNotice notice =
+        gaplog::resolveRefusedNotice(7, QStringLiteral("Card"), QStringLiteral("table"), QStringLiteral("why"));
+    EXPECT_EQ(notice.notice_type(), Event_GameLogNotice::RESOLVE_REFUSED);
+    EXPECT_EQ(notice.card_id(), 7);
+    EXPECT_EQ(notice.card_name(), "Card");
+    EXPECT_EQ(notice.reason(), "why");
 }
 
 } // namespace

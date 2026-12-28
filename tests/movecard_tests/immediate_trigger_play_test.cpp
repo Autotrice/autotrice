@@ -107,6 +107,16 @@ const char *kScripts[][2] = {
      "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | Amount$ All | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:TriggerRemembered$CardManaCost\n"},
+    {"grave_counter", "Name:Test Grave Counter\n"
+                      "Types:Enchantment\n"
+                      "T:Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Battlefield | Execute$ TrigImm\n"
+                      "SVar:TrigImm:DB$ ImmediateTrigger | Execute$ TrigGain\n"
+                      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ Y\n"
+                      "SVar:Y:Count$ValidGraveyard Creature.OwnedBy Spawner>TriggeredTarget\n"},
+    {"ping", "Name:Test Ping\n"
+             "ManaCost:R\n"
+             "Types:Instant\n"
+             "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
     {"three_drop",
      "Name:Test Three Drop\n"
      "ManaCost:2 U\n"
@@ -150,7 +160,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mill Sage", "Test Three Drop", "Test Cheap Bolt", "Test Big Blast",
+    for (const char *name : {"Test Mill Sage", "Test Grave Counter", "Test Ping", "Test Three Drop",
+                             "Test Cheap Bolt", "Test Big Blast",
                              "Test Own Free Cast", "Test Enemy Free Cast"}) {
         deck.addCard(name, "main");
     }
@@ -641,6 +652,47 @@ TEST_F(ImmediateTriggerPlayTest, PlayCopyFalseRefusesOpponentsCard)
     // Board unchanged: oppBolt stays in P1's graveyard, spell stays on P0's stack.
     EXPECT_EQ(p1->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_EQ(p0->getZones().value(ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(ImmediateTriggerPlayTest, SpawnerOwnedByCountsTheDamagedPlayersGraveyard)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Grave Counter"), ZoneNames::TABLE), nullptr);
+    ASSERT_NE(moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(moveFromDeck(p1, QStringLiteral("Test Bear"), ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(moveFromDeck(p1, QStringLiteral("Test Bear"), ZoneNames::GRAVE), nullptr);
+    Server_Card *ping = moveFromDeck(p0, QStringLiteral("Test Ping"), ZoneNames::STACK);
+    ASSERT_NE(ping, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(p0->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(ping->getId());
+    arrow.set_target_player_id(p1->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(p0->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+    GameEventStorage pingGes;
+    ASSERT_EQ(resolveCard(p0, ping, pingGes), Response::RespOk);
+
+    const auto offered = [p0](bool reflexive) -> Server_Card * {
+        for (Server_Card *c : p0->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (c->isOfferedTrigger() && (c->getOfferedTrigger() == rules::kImmediateTriggerOffer) == reflexive) {
+                return c;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *main = offered(false);
+    ASSERT_NE(main, nullptr);
+    GameEventStorage mainGes;
+    ASSERT_EQ(resolveCard(p0, main, mainGes), Response::RespOk);
+    Server_Card *reflex = offered(true);
+    ASSERT_NE(reflex, nullptr);
+    const int before = lifeOf(p0);
+    GameEventStorage gainGes;
+    ASSERT_EQ(resolveCard(p0, reflex, gainGes), Response::RespOk);
+    EXPECT_EQ(lifeOf(p0), before + 2);
 }
 
 } // namespace

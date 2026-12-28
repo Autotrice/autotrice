@@ -92,6 +92,9 @@ const char *kScripts[][2] = {
                "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
                "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Brute\nTypes:Creature Werewolf\nPT:3/2\n"
                "K:Nightbound\n"},
+    {"howler", "Name:Test Howler\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\nK:Daybound\n"
+               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Howl\nTypes:Creature Werewolf\nPT:3/3\n"
+               "K:Nightbound\nK:etbCounter:P1P1:2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
     {"night", "Name:Test Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Night\n"},
@@ -101,8 +104,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cathar", "Test Cathar", "Test Bear", "Test Bolt", "Test Bolt", "Test Night", "Test Day"}) {
+    for (const char *name : {"Test Cathar", "Test Cathar", "Test Howler", "Test Bear", "Test Bolt", "Test Bolt",
+                             "Test Night", "Test Day"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -369,6 +372,22 @@ TEST_F(DayAndNightTest, ADayboundPermanentRefusesAnOrdinaryTransform)
     ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
     activateAndResolve(players[0], cathar, 0);
     EXPECT_EQ(faceName(cathar), "Test Cathar");
+}
+
+// CR 702.145b: entering at night, the permanent is on its night face before its enter replacements are read, so the
+// night face's own "enters with counters" applies.
+TEST_F(DayAndNightTest, ADayboundPermanentEnteringAtNightReadsItsNightFaceForEnterReplacements)
+{
+    startGame();
+    Server_Card *cathar = enterCathar(players[0]);
+    ASSERT_NE(cathar, nullptr);
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk); // quiet turn: night
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Night);
+    Server_Card *howler = place(players[1], "Test Howler", ZoneNames::HAND);
+    ASSERT_NE(howler, nullptr);
+    ASSERT_EQ(moveCmd(players[1], {howler}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(faceName(howler), "Test Howl");
+    EXPECT_EQ(howler->getCounter(howler->counterIdForType("P1P1")), 2);
 }
 
 } // namespace

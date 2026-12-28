@@ -67,10 +67,12 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
         if (key == QLatin1String("Defined")) {
             out.defined = value;
             // The stack object: the spell a trigger is about, the source spell ability of the trigger's event,
-            // what an earlier link targeted, or what the resolve remembered. Everything else
+            // what an earlier link targeted, what the resolve remembered, or every other spell and ability on the stack
+            // (`ValidStack SpellAbility`, each with its own optional new target). Everything else
             // (DefinedMagnet$, SourceFirstSpell, ...) stays manual.
             if (value != QLatin1String("TriggeredSpellAbility") && value != QLatin1String("TriggeredSourceSA") &&
-                value != QLatin1String("Targeted") && value != QLatin1String("Remembered")) {
+                value != QLatin1String("Targeted") && value != QLatin1String("Remembered") &&
+                value != QLatin1String("ValidStack SpellAbility")) {
                 refuse(QStringLiteral("defined:ChangeTargets.%1").arg(value));
             }
         } else if (key == QLatin1String("ValidTgts")) {

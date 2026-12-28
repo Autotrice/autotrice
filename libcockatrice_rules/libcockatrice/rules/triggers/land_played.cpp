@@ -19,9 +19,17 @@ namespace
 void parseLandPlayed(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::LandPlayed;
-    eventparams::checkParams(
-        trigger, spec, QStringLiteral("LandPlayed"),
-        {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider", "ValidSA", "ValidActivatingPlayer"});
+    eventparams::checkParams(trigger, spec, QStringLiteral("LandPlayed"),
+                             {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider", "ValidSA",
+                              "ValidActivatingPlayer", "NotFirstLand"});
+    // NotFirstLand$ True: the Nth land play of the turn must be N >= 2 (the server counts the plays).
+    if (trigger.has(QStringLiteral("NotFirstLand"))) {
+        if (trigger.param(QStringLiteral("NotFirstLand")).trimmed() == QLatin1String("True")) {
+            spec.notFirstLand = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:LandPlayed.NotFirstLand"));
+        }
+    }
     if (trigger.has(QStringLiteral("ValidSA"))) {
         if (trigger.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("SpellAbility.MayPlaySource")) {
             spec.spellFilter = SpellFilter::parse(QStringLiteral("Card.MayPlaySource"));
@@ -44,6 +52,9 @@ bool landPlayedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (spec.activator != TriggerSpec::PlayerFilter::Any &&
         (spec.activator == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
+    if (spec.notFirstLand && context.drawNumber < 2) {
         return false;
     }
     if (!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) {

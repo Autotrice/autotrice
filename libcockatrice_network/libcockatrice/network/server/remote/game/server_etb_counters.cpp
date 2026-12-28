@@ -2,25 +2,33 @@
 
 #include "server_etb_counters.h"
 
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_prepared.h"
 #include "server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_number.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -48,7 +56,7 @@ bool choosesAsItEnters(const rules::CardFace &face)
         return true;
     }
     for (const QString &keyword : face.keywords) {
-        if (keyword.startsWith(QLatin1String("Devour"))) {
+        if (keyword.startsWith(QLatin1String("Devour")) || keyword.startsWith(QLatin1String("Amplify"))) {
             return true;
         }
     }
@@ -62,6 +70,87 @@ bool choosesAsItEnters(const rules::CardFace &face)
         }
     }
     return false;
+}
+
+/// "As it enters, roll two dice; its base power and toughness become the results" (Vedalken Squirrel-Whacker): the
+/// roller (the controller) rolls two six-sided dice, each announced like any roll, and the permanent's base power and
+/// toughness are set for good through the same buff an Animate makes. A permanent that changes how dice are rolled
+/// (an exchange, an advantage line) would change these rolls, which isn't automated: the rolls are then left by hand.
+void applyEtbRollPt(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    const rules::CardFace &face,
+                    GameEventStorage &ges,
+                    const QSet<const Server_Card *> &enteringSet)
+{
+    if (!rules::EtbRollPt::parse(face).isValid() || !game->getAutomateCardEffects()) {
+        return;
+    }
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *other : table ? table->getCards() : QList<Server_Card *>()) {
+            if (other == card || enteringSet.contains(other) || other->getFaceDown() || !serverrules::exists(other)) {
+                continue;
+            }
+            const rules::CardFace *current = serverrules::faceOf(library, other);
+            for (const rules::ScriptAbility &line : current ? current->replacements : QList<rules::ScriptAbility>()) {
+                if (line.api != QLatin1String("RollDice")) {
+                    continue;
+                }
+                // `ValidPlayer$ You` only changes its own controller's rolls (CR 614.1).
+                if (holder != controller &&
+                    line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You")) {
+                    continue;
+                }
+                gaplog::noteResolveGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},
+                                       QStringLiteral("%1 changes how dice are rolled").arg(other->getName()),
+                                       QStringLiteral("enter"));
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_card_id(card->getId());
+                notice.set_card_name(card->getName().toStdString());
+                notice.set_zone_name(ZoneNames::TABLE);
+                notice.set_reason(QStringLiteral("%1 changes how dice are rolled: roll two dice by hand for the base "
+                                                 "power and toughness of %2")
+                                      .arg(other->getName(), card->getName())
+                                      .toStdString());
+                ges.enqueueGameEvent(notice, controller->getPlayerId());
+                return;
+            }
+        }
+    }
+    QList<int> results;
+    for (int die = 0; die < 2; ++die) {
+        const int value = static_cast<int>(rng->rand(1, 6));
+        results.append(value);
+        Event_RollDie event;
+        event.set_sides(6);
+        event.set_value(static_cast<uint32_t>(value));
+        event.add_values(static_cast<uint32_t>(value));
+        ges.enqueueGameEvent(event, controller->getPlayerId());
+        TriggerEvent noted;
+        noted.kind = rules::TriggerSpec::Event::RolledDie;
+        noted.controllerId = controller->getPlayerId();
+        noted.eventAmount = value;
+        noted.rollSides = 6;
+        noted.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(noted);
+        TriggerEvent once = noted;
+        once.kind = rules::TriggerSpec::Event::RolledDieOnce;
+        once.rollHighest = value;
+        game->noteTriggerEvent(once);
+    }
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = controller->getPlayerId();
+    buff.targetCardId = card->getId();
+    buff.setsPT = true;
+    buff.setsPower = true;
+    buff.setsToughness = true;
+    buff.setPower = results.at(0);
+    buff.setToughness = results.at(1);
+    buff.duration = serverrules::Duration::permanent();
+    game->addEotBuffs({buff});
 }
 } // namespace
 
@@ -131,15 +220,83 @@ void applyEtbCounters(Server_Game *game,
     if (!table || table->getCard(card->getId()) != card) {
         return;
     }
-    EffectPlanContext ctx;
-    ctx.game = game;
-    ctx.caster = controller;
-    ctx.library = &library;
-    ctx.spell = card; // carries the X and kicker count the server recorded when it was cast
-    ctx.sourcePermanent = card;
+    // KW-MAYFLASHSAC (CR 603.7): it was cast with flash only the keyword gave, so its controller sacrifices it at the
+    // beginning of the next cleanup step. A delayed trigger kept by the game; it follows the permanent and goes with
+    // it.
+    if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
+        bool already = false;
+        for (const EndStepDuty &have : game->getEndStepDuties()) {
+            already = already || (have.playerId == controller->getPlayerId() && have.cardId == card->getId() &&
+                                  have.source == card->getName());
+        }
+        if (!already) {
+            EndStepDuty duty;
+            duty.playerId = controller->getPlayerId();
+            duty.cardId = card->getId();
+            duty.card = card;
+            duty.action = static_cast<int>(rules::TokenEffect::EndStep::SacrificeCleanup);
+            duty.source = card->getName();
+            game->addEndStepDuty(duty);
+        }
+    }
+    // spell carries the X and kicker count the server recorded when it was cast
+    EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, card, &face.svars,
+                                                           serverrules::livePlayers(game));
     ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
-    ctx.svars = &face.svars;
-    ctx.players = serverrules::livePlayers(game);
+    // Compleated: the starting loyalty was put on first; 2 fewer for each Phyrexian symbol paid with life (never below
+    // 0). A copy or token was not cast, so it keeps all of it; a manual cast says nothing about how it was paid.
+    if (face.keywords.contains(QStringLiteral("Compleated"))) {
+        const int loyaltyId = card->counterIdForType(QStringLiteral("loyalty"));
+        const int loyalty = card->getCounter(loyaltyId);
+        const bool cast = !card->getEnteredCastFrom().isEmpty();
+        if (cast && card->getManaSpent().isEmpty()) {
+            gaplog::noteResolveGap(game, QStringLiteral("refused:compleated"), card->getName(), {}, {},
+                                   QStringLiteral("Compleated: payment not recorded (manual cast)"),
+                                   QStringLiteral("enter"));
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(card->getName().toStdString());
+            notice.set_zone_name(ZoneNames::TABLE);
+            notice.set_reason(
+                "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life");
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        } else if (cast && card->getSpentFrom().phyrexianLife > 0 && loyalty > 0) {
+            const int lowered = qMax(0, loyalty - 2 * card->getSpentFrom().phyrexianLife);
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(card->getId());
+            cmd.set_counter_type("loyalty");
+            cmd.set_counter_value(lowered);
+            ResponseContainer rc(0);
+            controller->cmdSetCardCounter(cmd, rc, ges);
+            serverrules::invalidateActiveEvalCache(game);
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+            notice.set_card_id(card->getId());
+            notice.set_card_name(card->getName().toStdString());
+            notice.set_zone_name(ZoneNames::TABLE);
+            notice.set_reason(QStringLiteral("Compleated: enters with %1 fewer loyalty counters")
+                                  .arg(loyalty - lowered)
+                                  .toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        }
+    }
+    // KW-CHORUS: the {1} paid per count for a Chorus permanent's extra cost comes after the face's own announced costs;
+    // each count is one more +1/+1 counter as the creature enters (through the counter replacements).
+    {
+        const QList<int> &counts = card->getEnteredAnnouncedCounts();
+        const int own = static_cast<int>(rules::announcedCosts(face).size());
+        int paid = counts.size() > own ? counts.at(own) : 0;
+        if (paid > 0) {
+            paid = effectsupport::replacedCounterCount(library, ctx.players, card, controller, QStringLiteral("P1P1"),
+                                                       paid, controller, enteringSet);
+        }
+        if (paid > 0) {
+            effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                        QStringLiteral("P1P1"), paid);
+        }
+    }
     for (const QString &keyword : face.keywords) {
         const rules::EtbCounter etb = rules::EtbCounter::parse(keyword, face.svars);
         if (!etb.isValid()) {
@@ -156,6 +313,8 @@ void applyEtbCounters(Server_Game *game,
                     value = !from.isEmpty();
                 } else if (name == QLatin1String("wasCastFromYourHandByYou")) {
                     value = from == QLatin1String(ZoneNames::HAND);
+                } else if (name == QLatin1String("impended")) {
+                    value = card->isImpended();
                 } else { // escaped: cast from the graveyard by a card that has Escape
                     bool hasEscape = false;
                     for (const QString &kw : face.keywords) {
@@ -205,18 +364,51 @@ void applyEtbCounters(Server_Game *game,
         // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
         amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount,
                                                      controller, enteringSet);
-        const int counterId = card->counterIdForType(etb.type);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(etb.type.toStdString());
-        cmd.set_counter_value(card->getCounter(counterId) + amount);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        serverrules::invalidateActiveEvalCache(game);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
+                                    amount);
+    }
+    // "As this enters, choose a creature type ... it enters with a counter for each creature you control of that type"
+    // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
+    for (const rules::ScriptAbility &line : face.replacements) {
+        const rules::ReplacementSpec &repl = rules::cachedReplacementSpec(face, line);
+        if (repl.kind != rules::ReplacementSpec::EnterPromptLine || repl.enterPrompt.chooseCounterType.isEmpty()) {
+            continue;
+        }
+        int amount = 0;
+        RememberedCards chosen;
+        EffectPlanContext counted = ctx;
+        if (repl.enterPrompt.choosePlayer) {
+            // `ChosenCtrl` reads the player the card kept as it entered (Canker Abomination).
+            Server_Player *picked = nullptr;
+            for (Server_Player *other : ctx.players) {
+                if (other->getPlayerId() == card->getChosenPlayerId()) {
+                    picked = other;
+                }
+            }
+            if (!picked) {
+                continue;
+            }
+            counted.chosenPlayer = picked;
+        } else {
+            if (card->getChosenType().isEmpty()) {
+                continue;
+            }
+            // `ChosenType` reads the type the card kept as it entered.
+            chosen.spellChosenType = card->getChosenType();
+        }
+        counted.remembered = &chosen;
+        if (!effectsupport::evalAmount(repl.enterPrompt.chooseCounterAmount, counted, &amount) || amount <= 0) {
+            continue;
+        }
+        const QString type = repl.enterPrompt.chooseCounterType;
+        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, type, amount, controller,
+                                                     enteringSet);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
+                                    amount);
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
-    // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as source.
+    // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
+    // source.
     {
         serverrules::BoardEvalScope evalScope(game, library);
         auto checkHolder = [&](Server_Player *holderController, const Server_Card *holder) {
@@ -231,8 +423,8 @@ void applyEtbCounters(Server_Game *game,
                     continue;
                 }
                 const rules::ValidSelector selector = rules::ValidSelector::parse(other.selector);
-                const rules::CardFacts facts = serverrules::factsOf(library, card, holderController == controller,
-                                                                    false, false, holder);
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderController == controller, false, false, holder);
                 if (selector.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
@@ -241,15 +433,8 @@ void applyEtbCounters(Server_Game *game,
                 if (amount <= 0) {
                     continue;
                 }
-                const int counterId = card->counterIdForType(other.type);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(card->getId());
-                cmd.set_counter_type(other.type.toStdString());
-                cmd.set_counter_value(card->getCounter(counterId) + amount);
-                ResponseContainer rc(0);
-                controller->cmdSetCardCounter(cmd, rc, ges);
-                serverrules::invalidateActiveEvalCache(game);
+                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
+                                            other.type, amount, nullptr, holderController);
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -288,8 +473,8 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any enters
-    // trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
+    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any
+    // enters trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
     if (!card->isPrepared() && hasPrepareSpell(&library, card)) {
         for (const QString &keyword : face.keywords) {
             if (rules::EtbPrepared::parse(keyword, face.svars).isValid()) {
@@ -299,6 +484,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
+    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet);
     card->setEtbCountersApplied(true);
 }
 
@@ -326,12 +512,40 @@ void applyBackupCounters(Server_Game *game,
     if (amount <= 0) {
         return;
     }
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::CardCounter;
-    step.playerId = targetController->getPlayerId();
-    const int before = target->getCounter(target->counterIdForType(type));
-    if (mutators::setCardCounterByType(ges, targetController->getPlayerId(), table, target, type, before + amount,
-                                       &step)) {
-        record.steps.append(step);
-    }
+    effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps, controller);
 }
+
+namespace effecthandlers
+{
+
+QList<Server_Card *> createTokens(GameEventStorage &ges,
+                                  Server_Player *owner,
+                                  Server_CardZone *table,
+                                  const rules::TokenAppearance &look,
+                                  const QString &script,
+                                  int count,
+                                  QList<ResolveUndoStep> *undoSteps,
+                                  const QString &pt)
+{
+    QList<Server_Card *> made;
+    if (count <= 0 || !table) {
+        return made;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CreateTokens;
+    step.playerId = owner->getPlayerId();
+    for (int i = 0; i < count; ++i) {
+        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+        Server_Card *token =
+            owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+                                   true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+        made.append(token);
+        step.createdTokenIds.append(token->getId());
+    }
+    if (undoSteps) {
+        undoSteps->append(step);
+    }
+    return made;
+}
+
+} // namespace effecthandlers

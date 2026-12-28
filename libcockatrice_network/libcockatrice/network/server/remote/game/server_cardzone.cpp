@@ -399,6 +399,30 @@ void Server_CardZone::addWritePermission(int playerId)
     playersWithWritePermission.insert(playerId);
 }
 
+bool Server_CardZone::mayKnowCard(const Server_Card *card, const Server_AbstractParticipant *viewer)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const Server_AbstractPlayer *holder = zone ? zone->getPlayer() : nullptr;
+    if (!viewer || !holder) {
+        return false;
+    }
+    if (zone->getType() == ServerInfo_Zone::PublicZone && !card->getFaceDown()) {
+        return true;
+    }
+    if (zone->getType() == ServerInfo_Zone::HiddenZone) {
+        return false; // nobody knows where in a library a card is
+    }
+    const Server_Game *game = holder->getGame();
+    if (card->mayLookFaceDown(viewer->getPlayerId()) || card->mayLookFaceDown(game->turnControlledBy(viewer))) {
+        return true;
+    }
+    if (zone->getType() == ServerInfo_Zone::PublicZone && zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return false; // face down in exile: only with permission to look
+    }
+    return viewer == holder || game->controlsTestPlayer(viewer, holder->getPlayerId()) ||
+           game->controlsTurnOf(viewer, holder->getPlayerId());
+}
+
 void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient)
 {
     info->set_name(name.toStdString());
@@ -411,7 +435,10 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     // #2325: the admin controlling a test player sees its zones as that player would.
     const bool selfPlayerAsking =
         recipient == player || omniscient ||
-        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId()));
+        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId())) ||
+        // CR 722: the turn's controller sees what that player can see, but nothing outside the game.
+        (recipient && player && name != QLatin1String(ZoneNames::SIDEBOARD) &&
+         player->getGame()->controlsTurnOf(recipient, player->getPlayerId()));
     const bool zonesSelfCanSee = type != ServerInfo_Zone::HiddenZone;
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;
@@ -421,7 +448,13 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
         QListIterator<Server_Card *> cardIterator(cards);
         while (cardIterator.hasNext()) {
             Server_Card *card = cardIterator.next();
-            card->getInfo(info->add_card_list(), card->mayLookFaceDown(recipientId));
+            // CR 722.2: a turn controller also sees what the controlled player may look at, in whichever zone it is.
+            const bool mayLook =
+                card->mayLookFaceDown(recipientId) ||
+                (recipient && player && card->mayLookFaceDown(player->getGame()->turnControlledBy(recipient)));
+            const bool knowsSource =
+                card->isOfferedTrigger() && (omniscient || mayKnowCard(card->getOfferedTriggerSource(), recipient));
+            card->getInfo(info->add_card_list(), mayLook, knowsSource);
         }
     }
 }

@@ -24,8 +24,8 @@ TEST(EachDamagePlayersSpecTest, PlayerTargets)
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ Valid Creature.YouCtrl | NumDmg$ Count$CardPower | "
                           "ValidTgts$ Opponent"));
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ ParentTarget | NumDmg$ 2 | ValidTgts$ Player"));
-    // a player or a planeswalker, or a creature or a player, stays manual
-    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Player,Planeswalker"));
+    // a player or a planeswalker is read (t8-844); a creature or a player stays manual
+    EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Player,Planeswalker"));
     EXPECT_FALSE(supported("EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature,Player | NumDmg$ 2"));
     EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Any"));
 }
@@ -63,8 +63,8 @@ TEST(EachDamagePlayersSpecTest, PlaneswalkerAndBattleTargets)
     EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 2 | ValidTgts$ Battle"));
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ ParentTarget | NumDmg$ 2 | ValidTgts$ Creature,Planeswalker"));
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ Valid Creature.YouCtrl | NumDmg$ 2 | ValidTgts$ Permanent"));
-    // a player mixed with a permanent, or a target list that includes players, stays manual
-    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Planeswalker,Player"));
-    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Battle,Opponent"));
+    // a player beside a planeswalker or battle is read (t8-844); any other mix stays manual
+    EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Planeswalker,Player"));
+    EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Battle,Opponent"));
     EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Any"));
 }

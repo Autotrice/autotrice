@@ -19,13 +19,17 @@
 // the registration files other open PRs edit (effect_handler.cpp, effect_registry.*, CMake lists).
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 
 #include <QHash>
@@ -34,11 +38,15 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace minigames
@@ -62,13 +70,8 @@ inline int libraryPosition(const Server_CardZone *deck, int cardId)
 
 inline void announce(GameEventStorage &ges, Server_Player *who, const QString &what, const QString &reason, int value)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-    notice.set_card_name(what.toStdString());
-    notice.set_zone_name(ZoneNames::DECK);
-    notice.set_value(value);
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, who->getPlayerId());
+    effecthandlers::notice(ges, who->getPlayerId(), Event_GameLogNotice::LIBRARY_LOOKED, what, reason, value,
+                           effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
 }
 
 inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int cardId, bool toBottom)
@@ -87,13 +90,131 @@ inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int ca
 // ---------------------------------------------------------------------------------------------------- Clash
 
 /// Links that change the top of a library. A Clash planned after one of them would read a library that is not the one
-/// it will meet, so it is refused rather than guessed.
-inline bool changesLibraryTop(const QString &api)
+/// it will meet, so it is refused rather than guessed. Besides the library APIs, any link whose destination is a
+/// library counts (Memory Lapse's `Counter | Destination$ TopOfLibrary`, a `ChangeZone | LibraryPosition$ 0`): its
+/// Destination$ / DestinationZone$ word names the library (Library, TopOfLibrary, BottomOfLibrary,
+/// ShuffleIntoLibrary), whatever its API. So does any link naming the top card of a library the way the manifest
+/// handler reads it (`Defined$ ValidLibrary Card.TopLibrary+ControlledBy P`, PlayerSpec::topOfLibraryPlayer), whatever
+/// its API. The APIs whose default source is the top of a library (Manifest, ManifestDread and Cloak with no Defined$)
+/// or that draw (Connive, Recruit, Learn) or reveal and bottom it (Ripple) are listed, as the script carries no word.
+inline bool changesLibraryTop(const rules::ScriptAbility &link)
 {
-    static const QSet<QString> apis = {"Draw",    "Mill", "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
-                                       "Shuffle", "Scry", "Surveil", "Cascade",  "Discover",   "Explore",
-                                       "Seek",    "Play", "Clash",   "Repeat",   "RepeatEach", "Rearrange"};
-    return apis.contains(api);
+    static const QSet<QString> apis = {
+        "Draw",     "Mill",          "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
+        "Shuffle",  "Scry",          "Surveil", "Cascade",  "Discover",   "Explore",
+        "Seek",     "Play",          "Clash",   "Repeat",   "RepeatEach", "RearrangeTopOfLibrary",
+        "Manifest", "ManifestDread", "Cloak",   "Connive",  "Recruit",    "Learn",
+        "Ripple"};
+    if (apis.contains(link.api) || link.has(QStringLiteral("LibraryPosition"))) {
+        return true;
+    }
+    for (const auto &param : link.params) {
+        if (!rules::PlayerSpec::topOfLibraryPlayer(param.second).isEmpty()) {
+            return true;
+        }
+    }
+    const QString library = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
+    for (const char *key : {"Destination", "DestinationZone"}) {
+        for (const QString &word : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (word.trimmed().endsWith(library)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// Whether @p link moves cards out of a hand. Which card goes, and so whether a replacement line of its own sends it to
+/// a library, is hidden while the chain is planned.
+inline bool movesHandCards(const rules::ScriptAbility &link)
+{
+    return link.api == QLatin1String("Discard") || link.api == QLatin1String("Balance") ||
+           link.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"));
+}
+
+/// #4403: whether the clash @p link waits until the links before it in @p chain have run, because one of them moves
+/// cards out of a hand. It then reads the libraries as they really are, and nothing is refused (or shown) up front
+/// because of a card in a hand.
+inline bool clashWaitsForHandMove(const rules::ScriptAbility &link, const QList<rules::ScriptAbility> &chain)
+{
+    return link.api == QLatin1String("Clash") && std::any_of(chain.cbegin(), chain.cend(), movesHandCards);
+}
+
+/// Whether @p link may take a permanent off the battlefield or a spell off the stack, which a replacement line may then
+/// send into a library. Only APIs that move neither are left out; any other counts.
+inline bool mayMovePublicCards(const rules::ScriptAbility &link)
+{
+    static const QSet<QString> still = {"Draw",       "GainLife", "LoseLife",      "Fog",       "PreventDamage",
+                                        "Protection", "Token",    "Tap",           "TapAll",    "Untap",
+                                        "UntapAll",   "Cleanup",  "Nothing",       "BlankLine", "TargetOnly",
+                                        "StoreSVar",  "Reveal",   "PeekAndReveal", "RevealHand"};
+    return !still.contains(link.api);
+}
+
+/// Whether a live replacement line may send a card an earlier link moves into a library instead (Gravebane Zombie's "if
+/// it would die, put it on top of its owner's library instead"). Then a link that destroys, sacrifices, counters or
+/// kills a card may change a library's top before the Clash reveals it. Reads public cards only (#4403): the lines of
+/// the face-up permanents and command-zone cards (the replacement index), the effects', and, when @p fromStack (a link
+/// counters a spell), the own lines of the face-up cards on the stack. A face-down card has no such line (CR 708.2),
+/// and a card in a hand is not read: a clash after a link that moves one waits (clashWaitsForHandMove). Granted lines,
+/// which this does not read, count. A line the move verdict can't apply already refuses the move.
+inline bool boardRedirectsMovesToLibrary(Server_Game *game, const rules::CardScriptLibrary &library, bool fromStack)
+{
+    if (!game) {
+        return false;
+    }
+    serverrules::BoardEvalScope scope(game, library);
+    const QString libraryWord = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
+    auto toLibrary = [&](const rules::CardFace &face, const QList<rules::ScriptAbility> &lines) {
+        for (const rules::ScriptAbility &line : lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+            if (spec.kind == rules::ReplacementSpec::Inert || !(spec.events & rules::ReplacementSpec::MoveEvent)) {
+                continue;
+            }
+            if ((spec.redirect.present && spec.redirect.newDestination == libraryWord) ||
+                (spec.moveBody.present && spec.moveBody.newDestination == libraryWord)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+    if (!cache || cache->anyReplacementGrantor) {
+        return true; // granted lines are not read here
+    }
+    serverrules::ensureReplacementIndex(*cache);
+    if (cache->replacementEventsMask & rules::ReplacementSpec::MoveEvent) {
+        for (const serverrules::BoardEvalCache::ReplacementRef &ref : cache->cardsWithReplacements) {
+            if (!ref.card || !(ref.events & rules::ReplacementSpec::MoveEvent) || ref.zone.isEmpty()) {
+                continue; // effects are read below
+            }
+            if (ref.card->getFaceDown()) {
+                continue; // the index lists its printed lines, which don't work and which nobody may learn of
+            }
+            const rules::CardFace *printed = serverrules::textBoxFaceOf(library, ref.card);
+            const rules::CardFace *face = serverrules::faceOf(library, ref.card);
+            if ((printed && toLibrary(*printed, printed->replacements)) ||
+                (face && toLibrary(*face, face->replacements))) {
+                return true;
+            }
+        }
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(game, library)) {
+            if (!source.face || toLibrary(*source.face, source.lines)) {
+                return true;
+            }
+        }
+    }
+    for (Server_Player *player : fromStack ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
+        const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+        for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *printed = card->getFaceDown() ? nullptr : serverrules::textBoxFaceOf(library, card);
+            if (printed && !printed->replacements.isEmpty() && toLibrary(*printed, printed->replacements)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 class ClashEffect : public PlannedEffect
@@ -233,6 +354,10 @@ struct PileState
     QList<Server_Card *> all;
     QList<Server_Card *> chosen;
     QList<Server_Card *> unchosen;
+    /// The pool was gathered by ValidCards$, so it is not itself part of the remembered set.
+    bool gathered = false;
+    QList<Server_Card *> before; ///< remembered before the split
+    bool producedBefore = false;
 };
 
 class PileNoteEffect : public PlannedEffect
@@ -262,9 +387,24 @@ inline QString pileLabel(const QList<Server_Card *> &cards, bool hidden = false)
     }
     QStringList names;
     for (const Server_Card *c : cards) {
-        names.append(c->getName());
+        names.append(effecthandlers::nameOf(c)); // a face-down permanent is never named
     }
     return names.isEmpty() ? QStringLiteral("(no cards)") : names.join(QStringLiteral(", "));
+}
+
+/// Whether a card of a DefinedPiles$ pile will lie face down in exile when the piles are looked at.
+inline bool liesFaceDown(const Server_Card *c, const RememberedCards &remembered)
+{
+    return !remembered.turnedFaceUp.contains(c) &&
+           (remembered.exiledFaceDown.contains(c) ||
+            (c->getZone() && c->getZone()->getName() == ZoneNames::EXILE && c->getFaceDown()));
+}
+
+/// Whether it lies face up in exile: turned up by an earlier link of this plan, or already so.
+inline bool liesFaceUp(const Server_Card *c, const RememberedCards &remembered)
+{
+    return remembered.turnedFaceUp.contains(c) || (!remembered.exiledFaceDown.contains(c) && c->getZone() &&
+                                                   c->getZone()->getName() == ZoneNames::EXILE && !c->getFaceDown());
 }
 
 class TwoPilesHandler : public EffectHandler
@@ -279,6 +419,13 @@ public:
         return {QStringLiteral("TwoPiles")};
     }
 
+    /// Defined$, which defaults to the targeted player when the link targets (Forge reads the target players first).
+    static QString definedWordOf(const rules::ScriptAbility &link)
+    {
+        const QString word = link.param(QStringLiteral("Defined"));
+        return word.isEmpty() && link.has(QStringLiteral("ValidTgts")) ? QStringLiteral("Targeted") : word;
+    }
+
     /// The player a Defined$/Separator$/Chooser$ word names. A lone opponent is chosen without a question; with several
     /// the caster is asked. Returns false when a question is open (plan must stop) or the word is unsupported (@p why).
     static bool
@@ -287,6 +434,16 @@ public:
         waiting = false;
         if (word.isEmpty() || word == QLatin1String("You")) {
             out = ctx.caster;
+            return true;
+        }
+        if (word == QLatin1String("Targeted") || word == QLatin1String("TargetedPlayer")) {
+            // ACTOR-FROM-TARGET: the one player this link (or its parent) targeted.
+            const QList<Server_Player *> targeted = effecthandlers::targetedPlayers(ctx);
+            if (targeted.size() != 1) {
+                why = QStringLiteral("there is no single targeted player; resolve it by hand");
+                return false;
+            }
+            out = targeted.first();
             return true;
         }
         if (word != QLatin1String("Opponent")) {
@@ -348,10 +505,32 @@ public:
         } else if (step == QLatin1String("Unchosen")) {
             ctx.remembered->cards = it->unchosen;
         } else {
-            // TWOPILES-ZONES: RememberChosen$ True keeps just the chosen pile for the links after the piles.
-            ctx.remembered->cards =
-                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ? it->chosen : it->all;
+            const bool rememberChosen =
+                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+            // KeepRemembered$ True: what was remembered before the piles stays (a second TwoPiles reads it again).
+            const bool keep = link.param(QStringLiteral("KeepRemembered")).trimmed() == QLatin1String("True");
+            if (it->gathered || keep) {
+                // The ValidCards$ pool was only gathered for the split (or KeepRemembered$ asks for it): what was
+                // remembered before stays, and RememberChosen$ True adds the chosen pile to it (each RepeatEach pass
+                // adds its own).
+                ctx.remembered->cards = it->before;
+                if (rememberChosen) {
+                    for (Server_Card *card : it->chosen) {
+                        if (!ctx.remembered->cards.contains(card)) {
+                            ctx.remembered->cards.append(card);
+                        }
+                    }
+                    // An empty pile is still a known set, also after the pass is over.
+                    ctx.remembered->producedExplicitly = true;
+                }
+                ctx.remembered->produced = it->producedBefore || rememberChosen;
+            } else {
+                // TWOPILES-ZONES: RememberChosen$ True keeps just the chosen pile for the links after the piles.
+                ctx.remembered->cards = rememberChosen ? it->chosen : it->all;
+                ctx.remembered->produced = true;
+            }
             states.remove(ctx.remembered);
+            return {};
         }
         ctx.remembered->produced = true;
         return {};
@@ -368,7 +547,12 @@ public:
 private:
     QString planSplit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        PileState state;
+        state.before = ctx.remembered->cards;
+        state.producedBefore = ctx.remembered->produced;
+        Server_Player *definedHolder = nullptr; // the player Defined$ names, asked for once
         const bool fromTargets = link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Targeted");
+        bool fromPiles = false; // DefinedPiles$: the piles are already made
         if (fromTargets) {
             // TWOPILES-ZONES: the cards an earlier targeted link chose, still in the zone Zone$ names.
             const QString zoneName = link.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Graveyard")
@@ -383,19 +567,90 @@ private:
             }
             ctx.remembered->cards = cards;
             ctx.remembered->produced = true;
+        } else if (link.has(QStringLiteral("DefinedPiles"))) {
+            // t8-762: pile 1 is what an earlier link remembered, pile 2 what an earlier link imprinted (this resolve's
+            // memory only). Nobody separates; the Defined$ player (or the chooser) picks a pile.
+            if (link.param(QStringLiteral("DefinedPiles")).trimmed() != QLatin1String("Remembered,Imprinted") ||
+                !ctx.remembered->produced) {
+                return QStringLiteral("the two piles are not known here; resolve it by hand");
+            }
+            state.chosen = ctx.remembered->cards;
+            state.unchosen = ctx.remembered->imprinted;
+            for (Server_Card *c : std::as_const(state.unchosen)) {
+                if (state.chosen.contains(c)) {
+                    return QStringLiteral("a card is in both piles; resolve it by hand");
+                }
+            }
+            fromPiles = true;
+        } else if (link.has(QStringLiteral("ValidCards")) && link.param(QStringLiteral("DefinedCards")).isEmpty()) {
+            // ValidCards$ + Zone$: every card of that zone the selector names, whoever holds it. A pass of a
+            // RepeatEach frames its player as the remembered one, so `RememberedPlayerCtrl` reads that player's cards.
+            const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
+            const rules::ValidSelector selector =
+                rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
+            const char *zoneName = zoneWord == QLatin1String("Graveyard")     ? ZoneNames::GRAVE
+                                   : zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
+                                                                              : nullptr;
+            if (!zoneName || !selector.isSupported() || !ctx.library) {
+                return QStringLiteral("the cards to separate can't be picked by the server; resolve it by hand");
+            }
+            // The piles are made of the cards of the player Defined$ names (Fight or Flight, Death or Glory). A
+            // selector that names the pass's player itself (`RememberedPlayerCtrl`) looks at every player's cards.
+            QList<Server_Player *> holders = ctx.players;
+            if (!link.param(QStringLiteral("ValidCards")).contains(QLatin1String("RememberedPlayer"))) {
+                QString why;
+                bool waiting = false;
+                if (!playerFor(definedWordOf(link), ctx, definedHolder, why, waiting)) {
+                    return waiting ? QString() : why;
+                }
+                holders = {definedHolder};
+            }
+            QList<Server_Card *> cards;
+            for (Server_Player *player : std::as_const(holders)) {
+                Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
+                        (ctx.isLeaving && ctx.isLeaving(card))) {
+                        continue;
+                    }
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false,
+                                                                  false, ctx.sourcePermanent);
+                    // The pass frame holds the iteration's player among the remembered ones.
+                    effectsupport::applyRememberedPlayers(facts, ctx.remembered, player);
+                    if (zoneWord == QLatin1String("Graveyard")) {
+                        facts.offBattlefield = true;
+                        facts.ownerKnown = true; // a graveyard card is in its owner's zone
+                        facts.ownerId = player->getPlayerId();
+                        facts.youOwn = player == ctx.caster;
+                    }
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is one of the cards to separate; resolve it by "
+                                              "hand")
+                            .arg(effecthandlers::nameOf(card));
+                    }
+                    if (m == rules::Match::Yes) {
+                        cards.append(card);
+                    }
+                }
+            }
+            ctx.remembered->cards = cards;
+            ctx.remembered->produced = true;
+            state.gathered = true;
         } else if (!ctx.remembered->produced) {
             return QStringLiteral("the cards to separate are not known here; resolve it by hand");
         }
-        Server_Player *chooserDefault = nullptr;
+        Server_Player *chooserDefault = definedHolder;
         Server_Player *separator = nullptr;
         Server_Player *chooser = nullptr;
         QString why;
         bool waiting = false;
         // Forge: Defined$ is the player who puts the piles to use (and chooses unless Chooser$ says otherwise).
-        if (!playerFor(link.param(QStringLiteral("Defined")), ctx, chooserDefault, why, waiting)) {
+        if (!chooserDefault && !playerFor(definedWordOf(link), ctx, chooserDefault, why, waiting)) {
             return waiting ? QString() : why;
         }
-        if (!playerFor(link.param(QStringLiteral("Separator")), ctx, separator, why, waiting)) {
+        if (!fromPiles && !playerFor(link.param(QStringLiteral("Separator")), ctx, separator, why, waiting)) {
             return waiting ? QString() : why;
         }
         const QString chooserWord = link.param(QStringLiteral("Chooser"));
@@ -404,16 +659,26 @@ private:
         } else if (!playerFor(chooserWord, ctx, chooser, why, waiting)) {
             return waiting ? QString() : why;
         }
-        PileState state;
-        state.all = ctx.remembered->cards;
+        state.all = fromPiles ? state.chosen + state.unchosen : ctx.remembered->cards;
         // FaceDown$ One hides pile 1 (the picked cards) and True hides both: a hidden pile is named by its size
         // only, in the chooser's prompt and in the note everyone reads. The separator sees the cards in the split
         // prompt, so they are told which pile will be face down.
         const QString faceDown = link.param(QStringLiteral("FaceDown")).trimmed();
-        const bool hidePile1 = faceDown == QLatin1String("One") || faceDown == QLatin1String("True");
-        const bool hidePile2 = faceDown == QLatin1String("True");
+        // DefinedPiles$: the first pile is normally the face-down one (Abstract Performance exiles it face down), so it
+        // is named by its size unless FaceDown$ says otherwise or all of it is face up.
+        bool hidePile1 = faceDown == QLatin1String("One") || faceDown == QLatin1String("True");
+        bool hidePile2 = faceDown == QLatin1String("True");
+        if (fromPiles && faceDown.isEmpty()) {
+            // A pile an earlier link turned face up is named; a second pile that lies face down is not.
+            const auto all = [&](const QList<Server_Card *> &pile, auto &&test) {
+                return !pile.isEmpty() && std::all_of(pile.begin(), pile.end(),
+                                                      [&](const Server_Card *c) { return test(c, *ctx.remembered); });
+            };
+            hidePile1 = !all(state.chosen, liesFaceUp);
+            hidePile2 = all(state.unchosen, liesFaceDown);
+        }
         const int n = int(state.all.size());
-        if (n > 0) {
+        if (n > 0 && !fromPiles) {
             PromptSpec split;
             split.kind = PromptSpec::PickCards;
             split.responderId = separator->getPlayerId();
@@ -429,7 +694,7 @@ private:
                 auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
                 PromptOption o;
                 o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId());
-                o.label = c->getName();
+                o.label = effecthandlers::nameOf(c);
                 o.playerId = holder->getPlayerId();
                 o.zoneName = c->getZone()->getName();
                 o.cardId = c->getZone()->getName() == QLatin1String(ZoneNames::DECK)
@@ -447,15 +712,24 @@ private:
                     picked.contains(QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId()));
                 (inFirst ? state.chosen : state.unchosen).append(c);
             }
+        }
+        if (n > 0) {
             // state.chosen holds pile 1 until the chooser answers.
             const QString pile1Label = pileLabel(state.chosen, hidePile1);
             const QString pile2Label = pileLabel(state.unchosen, hidePile2);
             PromptSpec pick;
             pick.kind = PromptSpec::PickMode;
             pick.responderId = chooser->getPlayerId();
-            pick.text = QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator));
-            pick.options = {{QStringLiteral("pile1"), QStringLiteral("Pile 1: %1").arg(pile1Label)},
-                            {QStringLiteral("pile2"), QStringLiteral("Pile 2: %1").arg(pile2Label)}};
+            pick.text = separator ? QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator))
+                                  : QStringLiteral("Choose a pile");
+            // The caster choosing between two DefinedPiles$ with no FaceDown$ or Chooser$ exiled both piles and
+            // looks through them (Forge shows them the cards): the prompt, theirs alone, names every card. The
+            // public note keeps the labels above.
+            const bool looks = fromPiles && faceDown.isEmpty() && chooserWord.isEmpty() && chooser == ctx.caster;
+            pick.options = {{QStringLiteral("pile1"),
+                             QStringLiteral("Pile 1: %1").arg(looks ? pileLabel(state.chosen) : pile1Label)},
+                            {QStringLiteral("pile2"),
+                             QStringLiteral("Pile 2: %1").arg(looks ? pileLabel(state.unchosen) : pile2Label)}};
             pick.min = 1;
             pick.max = 1;
             QStringList answer;
@@ -468,9 +742,12 @@ private:
             }
             out.effects.append(std::make_shared<PileNoteEffect>(
                 ctx.caster,
-                QStringLiteral("%1 separated the cards into two piles and %2 chose: %3 (the other: %4)")
-                    .arg(playerName(separator), playerName(chooser), pickedPile2 ? pile2Label : pile1Label,
-                         pickedPile2 ? pile1Label : pile2Label),
+                separator ? QStringLiteral("%1 separated the cards into two piles and %2 chose: %3 (the other: %4)")
+                                .arg(playerName(separator), playerName(chooser), pickedPile2 ? pile2Label : pile1Label,
+                                     pickedPile2 ? pile1Label : pile2Label)
+                          : QStringLiteral("%1 chose a pile: %2 (the other: %3)")
+                                .arg(playerName(chooser), pickedPile2 ? pile2Label : pile1Label,
+                                     pickedPile2 ? pile1Label : pile2Label),
                 effecthandlers::nameOf(ctx.spell)));
         }
         states.insert(ctx.remembered, state);
@@ -533,6 +810,12 @@ bool expand(const rules::ScriptAbility &link,
     };
     auto marker = [&](const QString &step) {
         rules::ScriptAbility m = link;
+        if (step != QLatin1String("Split")) {
+            // Only the split reads the targeted player; a copy that kept ValidTgts$ would count as a target more.
+            m.params.removeIf([](const auto &pair) {
+                return pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt");
+            });
+        }
         m.params.append({QStringLiteral("PileStep"), step});
         chain.append(m);
     };
@@ -558,13 +841,40 @@ bool expand(const rules::ScriptAbility &link,
         return true;
     }
 
+    // Every earlier library-changing link must be a Draw of a fixed size by the caster; the clash then reveals the
+    // card just below the ones drawn (the caster's library is offset by the sum, the opponent's is not).
+    // An earlier link may also move a card that a replacement line then puts into a library instead. No earlier link
+    // moves cards out of a hand here: such a clash waits for it (clashWaitsForHandMove).
+    int casterDrawn = 0;
+    const bool counters = std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
+        return earlier.api == QLatin1String("Counter");
+    });
+    const bool redirected = caster && std::any_of(chain.cbegin(), chain.cend(), mayMovePublicCards) &&
+                            boardRedirectsMovesToLibrary(caster->getGame(), library, counters);
     for (const rules::ScriptAbility &earlier : chain) {
-        if (changesLibraryTop(earlier.api)) {
+        if (!(redirected && mayMovePublicCards(earlier)) && !changesLibraryTop(earlier)) {
+            continue;
+        }
+        bool fixed = earlier.api == QLatin1String("Draw");
+        if (fixed) {
+            const QString who = earlier.param(QStringLiteral("Defined")).trimmed();
+            fixed = (who.isEmpty() || who == QLatin1String("You")) && !earlier.has(QStringLiteral("ValidTgts")) &&
+                    !earlier.has(QStringLiteral("Optional")) && !earlier.has(QStringLiteral("Unless")) &&
+                    !earlier.has(QStringLiteral("UnlessCost"));
+        }
+        int n = 1;
+        if (fixed && earlier.has(QStringLiteral("NumCards"))) {
+            const QString num = earlier.param(QStringLiteral("NumCards")).trimmed();
+            n = num.toInt(&fixed);
+            fixed = fixed && n >= 0;
+        }
+        if (!fixed) {
             halted = true;
             refusal = QStringLiteral(
                 "an earlier effect of this spell changes the library the clash reveals; resolve the clash by hand");
             return true;
         }
+        casterDrawn += n;
     }
     // CLASH-DEFINED: Defined$ (e.g. TriggeredDefendingPlayer, the player an attack trigger is naming) picks the
     // clashing opponent directly; without it the caster clashes with their only opponent, or is asked when there
@@ -621,7 +931,14 @@ bool expand(const rules::ScriptAbility &link,
     QList<Server_Card *> tops;
     for (Server_Player *p : clashers) {
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().first() : nullptr;
+        const int offset = p == caster ? casterDrawn : 0;
+        if (offset > 0 && (!deck || deck->getCards().size() <= offset)) {
+            halted = true;
+            refusal = QStringLiteral("the library is too short to know what the clash reveals after the draw; "
+                                     "resolve the clash by hand");
+            return true;
+        }
+        Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().value(offset) : nullptr;
         tops.append(top);
         int value = -1; // no card to reveal: it can't beat anything
         if (top) {
@@ -690,6 +1007,10 @@ bool expand(const rules::ScriptAbility &link,
     rules::ScriptAbility sub;
     if (subLink(won ? QStringLiteral("WinSubAbility") : QStringLiteral("OtherwiseSubAbility"), sub)) {
         spliceLink(sub);
+    } else if (!won && face.svars.value(link.param(QStringLiteral("WinSubAbility")).trimmed())
+                           .contains(QLatin1String("Remember"))) {
+        // T8-675: the branch that would have remembered did not run, so later links read a known empty set.
+        chain.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Cleanup | EmptyRemembered$ True")));
     }
     return true;
 }

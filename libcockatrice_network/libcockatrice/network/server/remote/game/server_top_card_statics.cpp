@@ -15,7 +15,9 @@
 #include <libcockatrice/protocol/pb/event_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -49,25 +51,8 @@ struct Wanted
 {
     bool reveal = false;
     bool look = false;
+    bool hand = false; ///< a shared MayLookAt$ Player static shows this player's hand
 };
-
-/// Where a static's host may sit for it to apply, as the zone name the server keeps (`EffectZone$` may name a list).
-bool hostMayApply(const rules::ScriptAbility &ability, const QString &zoneName)
-{
-    const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    for (const QString &raw : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = raw.trimmed();
-        if (zone == QLatin1String("All")) {
-            return true;
-        }
-        if ((zone == QLatin1String("Battlefield") && zoneName == ZoneNames::TABLE) ||
-            (zone == QLatin1String("Command") && zoneName == ZoneNames::COMMAND) ||
-            (zone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE)) {
-            return true;
-        }
-    }
-    return false;
-}
 
 /// The players a look shows the cards to: the controller for a private look, everyone for a reveal.
 QList<Server_Player *>
@@ -181,6 +166,34 @@ void showTopCard(Server_CardZone *zone, int ownerId, GameEventStorage &ges)
         ges.enqueueGameEvent(reveal, ownerId, GameEventStorageItem::SendToPrivate, ownerId);
     }
 }
+
+/// Shows the hand cards a shared MayLookAt$ static covers to everyone, once each (the cards already shown are kept in
+/// the zone). A card that left the hand is forgotten, so it is shown again if it comes back; with no static the set
+/// empties and nothing is sent.
+void showHand(Server_CardZone *hand, int ownerId, bool wanted, GameEventStorage &ges)
+{
+    QSet<int> &shown = hand->staticRevealedCardIds();
+    if (!wanted) {
+        shown.clear();
+        return;
+    }
+    QSet<int> present;
+    Event_RevealCards reveal;
+    for (Server_Card *card : hand->getCards()) {
+        present.insert(card->getId());
+        if (shown.contains(card->getId())) {
+            continue;
+        }
+        reveal.add_card_id(card->getId());
+        card->getInfo(reveal.add_cards());
+    }
+    shown = present;
+    if (reveal.card_id_size() == 0) {
+        return;
+    }
+    reveal.set_zone_name(hand->getName().toStdString());
+    ges.enqueueGameEvent(reveal, ownerId);
+}
 } // namespace
 
 void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
@@ -214,6 +227,16 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                     (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
                 }
             }
+            if (spec.coversZone(QStringLiteral("Hand")) && spec.handScope != rules::LookTopStatic::HandScope::None) {
+                for (Server_Player *owner : players) {
+                    const bool own = owner == controller;
+                    const bool covered = spec.handScope == rules::LookTopStatic::HandScope::All ||
+                                         (spec.handScope == rules::LookTopStatic::HandScope::Own ? own : !own);
+                    if (covered) {
+                        wanted[owner->getPlayerId()].hand = true;
+                    }
+                }
+            }
             if (spec.coversZone(QStringLiteral("Battlefield"))) {
                 markFaceDownPermanents(*library, spec, controller, host, players, effect);
             }
@@ -235,7 +258,7 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::LookTopStatic spec = rules::LookTopStatic::parse(ability);
-                if (!spec.isSupported() || !hostMayApply(ability, hostZone->getName())) {
+                if (!spec.isSupported() || !rules::effectZoneNames(ability, rules::forgeWordOf(hostZone->getName()))) {
                     continue;
                 }
                 applyLook(spec, controller, host, face, nullptr);
@@ -284,11 +307,14 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
         if (!owner) {
             continue;
         }
+        const Wanted w = wanted.value(owner->getPlayerId());
+        if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND, nullptr)) {
+            showHand(hand, owner->getPlayerId(), w.hand, ges);
+        }
         Server_CardZone *deck = owner->getZones().value(ZoneNames::DECK, nullptr);
         if (!deck) {
             continue;
         }
-        const Wanted w = wanted.value(owner->getPlayerId());
         const bool revealBefore = deck->getAlwaysRevealTopCard();
         const bool lookBefore = deck->getAlwaysLookAtTopCard();
         deck->setStaticTopCard(w.reveal, w.look);

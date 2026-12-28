@@ -402,9 +402,9 @@ TEST(StaticTriggerSupport, EffectEndingOnAnExcludedDestinationIsSupported)
     EXPECT_EQ(spec.reasons, QStringList{});
 }
 
-TEST(StaticTriggerSupport, PhasesBodyWithTappedStaysManual)
+TEST(StaticTriggerSupport, PhasesBodyWithTappedIsRead)
 {
-    // A `Phases$` body that asks to tap as it phases in is not run yet.
+    // t8-691 v2: Oubliette's "phase it in tapped" body is run.
     const QMap<QString, QString> svars = {
         {"Moved", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.IsRemembered | "
                   "TriggerZones$ Command | Static$ True | Execute$ PhaseIn"},
@@ -412,7 +412,7 @@ TEST(StaticTriggerSupport, PhasesBodyWithTappedStaysManual)
     };
     const EffectStaticSpec spec = EffectStaticSpec::parse(
         ScriptAbility::parse("DB$ Effect | Triggers$ Moved | RememberObjects$ Remembered"), svars);
-    EXPECT_TRUE(spec.reasons.contains("trigger-param:ChangesZone.Static"));
+    EXPECT_EQ(spec.reasons, QStringList{});
 }
 
 TEST(StaticTriggerSupport, MovedCardsControllerRunsAStaticLine)

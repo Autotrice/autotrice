@@ -216,6 +216,10 @@ const char *kScripts[][2] = {
     {"topgrower", "Name:Test Top Grower\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
                   "S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | AddToughness$ 3 | TopCardOfLibraryIs$ "
                   "Creature\n"},
+    // T8-180: the Mul Daya Channelers shape, a granted mana ability gated on the top card.
+    {"topmana", "Name:Test Top Mana\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ AnyMana | TopCardOfLibraryIs$ Land\n"
+                "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 2\n"},
     // SHARED-KEYWORDS: the Cairn Wanderer shape.
     {"cairn", "Name:Test Cairn\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:2/2\n"
               "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying & Trample | SharedKeywordsZone$ "
@@ -242,16 +246,16 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear",          "Test Bear",       "Test Anthem",        "Test Selfish",    "Test Charger",
-          "Test Grower",        "Test Hive",       "Test Riotous",       "Test Bander",     "Test Hostward",
-          "Test Phaser",        "Test Aura",       "Test Aura",          "Test Sword",      "Test Warding",
-          "Test Saga",          "Test Saga",       "Test Bombadil",      "Test Thrall",     "Test Banner",
-          "Test Mystery",       "Test Lorebanner", "Test Dimbanner",     "Test Dasher",     "Test Hellbender",
-          "Test Halo",          "Test Wonder",     "Test Beacon",        "Test Portal",     "Test Nightform",
-          "Test Cant Trample",  "Test Cant Fly",   "Test Trample Giver", "Test Wing Giver", "Test Trampler",
-          "Test Nocturnus",     "Test Top Grower", "Test Cairn",         "Test Flyer",      "Test Stomper",
-          "Test Flying Rock",   "Test Rack",       "Test Braid",         "Test Stripper",   "Test Grave Remover",
-          "Test Command Banner"}) {
+         {"Test Bear",          "Test Bear",          "Test Anthem",        "Test Selfish",    "Test Charger",
+          "Test Grower",        "Test Hive",          "Test Riotous",       "Test Bander",     "Test Hostward",
+          "Test Phaser",        "Test Aura",          "Test Aura",          "Test Sword",      "Test Warding",
+          "Test Saga",          "Test Saga",          "Test Bombadil",      "Test Thrall",     "Test Banner",
+          "Test Mystery",       "Test Lorebanner",    "Test Dimbanner",     "Test Dasher",     "Test Hellbender",
+          "Test Halo",          "Test Wonder",        "Test Beacon",        "Test Portal",     "Test Nightform",
+          "Test Cant Trample",  "Test Cant Fly",      "Test Trample Giver", "Test Wing Giver", "Test Trampler",
+          "Test Nocturnus",     "Test Top Grower",    "Test Top Mana",      "Test Cairn",      "Test Flyer",
+          "Test Stomper",       "Test Flying Rock",   "Test Rack",          "Test Braid",      "Test Stripper",
+          "Test Grave Remover", "Test Command Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -929,6 +933,23 @@ TEST_F(KeywordStaticsTest, TopCardGateGatesPtStatics)
     toTopOfLibrary(players[0], land);
     recomputePtStatics(game, server.library, ges, &uncertain);
     EXPECT_EQ(grower->getPT(), QString("1/1"));
+}
+
+// T8-180: an AddAbility$ grant with TopCardOfLibraryIs$ is on only while the library top matches.
+TEST_F(KeywordStaticsTest, TopCardGateGatesGrantedMana)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Top Mana", ZoneNames::TABLE);
+    Server_Card *creature = toHand(players[0], "Test Bear");
+    Server_Card *land = toHand(players[0], "Forest");
+    toTopOfLibrary(players[0], land);
+    const GrantedManaSet on = grantedManaOf(game, server.library, elf);
+    EXPECT_FALSE(on.unknown);
+    EXPECT_EQ(on.lines.size(), 1);
+    toTopOfLibrary(players[0], creature);
+    const GrantedManaSet off = grantedManaOf(game, server.library, elf);
+    EXPECT_FALSE(off.unknown);
+    EXPECT_TRUE(off.lines.isEmpty());
 }
 
 // SHARED-KEYWORDS: "as long as a creature card with flying is in a graveyard, CARDNAME has flying".

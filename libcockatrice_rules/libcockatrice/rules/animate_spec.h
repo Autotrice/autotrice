@@ -31,16 +31,18 @@ struct AnimateSpec
 {
     enum Duration
     {
-        EndOfTurn,              ///< no `Duration$`, or `UntilEndOfTurn`
-        Permanent,              ///< `Permanent`
-        UntilHostLeavesPlay,    ///< `UntilHostLeavesPlay`
-        UntilYourNextTurn,      ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
-        UntilUntaps,            ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
-        AsLongAsControl,        ///< `AsLongAsControl`: while the controller controls the source
-        AsLongAsInPlay,         ///< `AsLongAsInPlay`: while the source stays on the battlefield
-        UntilEndOfYourNextTurn, ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
-        UntilYourNextUpkeep,    ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
-        UntilEndOfCombat        ///< `UntilEndOfCombat`: lapses as the combat phase ends
+        EndOfTurn,                ///< no `Duration$`, or `UntilEndOfTurn`
+        Permanent,                ///< `Permanent`
+        UntilHostLeavesPlay,      ///< `UntilHostLeavesPlay`
+        UntilYourNextTurn,        ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
+        UntilUntaps,              ///< `UntilUntaps`: while the source stays tapped (and on the battlefield)
+        AsLongAsControl,          ///< `AsLongAsControl`: while the controller controls the source
+        AsLongAsInPlay,           ///< `AsLongAsInPlay`: while the source stays on the battlefield
+        UntilEndOfYourNextTurn,   ///< `UntilTheEndOfYourNextTurn`: through the end of the controller's next turn
+        UntilYourNextUpkeep,      ///< `UntilYourNextUpkeep`: lapses as the controller's next upkeep begins
+        UntilEndOfYourNextUpkeep, ///< `UntilTheEndOfYourNextUpkeep`: lapses as the controller's next upkeep is over
+        UntilAnimatedFaceup,      ///< `UntilAnimatedFaceup`: lasts while the permanent stays face down
+        UntilEndOfCombat          ///< `UntilEndOfCombat`: lapses as the combat phase ends
     };
 
     bool present = false; ///< the line is an Animate or AnimateAll
@@ -63,6 +65,8 @@ struct AnimateSpec
     /// per-effect allow list does not have to know each one.
     bool defineMemory = false;
     QString defineMemoryForm;
+    /// `ImprintCards$ Remembered`: the animated permanents imprint the cards an earlier link remembered.
+    bool imprintRemembered = false;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     /// `RememberAnimated$ True` / `RememberTargets$ True`: the animated cards join the resolve's remembered set, so a
     /// later link reads them as `Defined$ Remembered` (Rise and Shine's counters, Flourishing Grapple's damage).
@@ -84,6 +88,12 @@ struct AnimateSpec
     int addPower = 0;
     int addToughness = 0;
     bool addsPtStatic = false;
+    /// A `staticAbilities$` line's `AddPower$ X` / `AddToughness$ X` count (Iron Man Armor): a layer 7c bonus the
+    /// server re-reads against the board on every recompute, like the live set count above.
+    bool liveAddPower = false;
+    bool liveAddToughness = false;
+    CountExpr addPowerExpr;
+    CountExpr addToughnessExpr;
     /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
@@ -114,11 +124,17 @@ struct AnimateSpec
     QStringList colors; ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
+    /// A granted `AddKeyword$` static gated by `Condition$ PlayerTurn` ("during your turn, this has first strike"):
+    /// the keyword counts only while its controller is the active player (EndOfTurnBuff::controllerTurnKeywords).
+    QStringList controllerTurnKeywords;
     /// `RemoveKeywords$ A & B`: keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords, the list
     /// Debuff uses). Any keyword the keyword walk can carry is kept, including a bare `Protection` / `Ward` (the
     /// server matches those against every parameterised form). `Enchant:<selector>` is the Aura's enchant restriction,
     /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
+    /// `CantHaveKeyword$ A & B` (AnimateAll): the same keywords also can't be gained back while the buff stands
+    /// (EndOfTurnBuff::cantHaveKeywords). Only read when every one is also in `removeKeywords`.
+    QStringList cantHaveKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
     /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). A keyword or
     /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
@@ -136,7 +152,16 @@ struct AnimateSpec
     /// M5c: `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
+    /// `RemoveKeywords$ Enchant:<selector>`: a printed enchant restriction the animated Aura loses (Animate Dead swaps
+    /// the graveyard one for `Enchant:Creature.IsRemembered`). Kept apart from removeKeywords, which the keyword walk
+    /// reads.
+    QStringList removeEnchantKeywords;
     Duration duration = EndOfTurn;
+    /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
+    /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
+    /// buff follows the card object; the cost reader prices the spell from it. Only this one shape is read.
+    bool zoneHand = false;
+    bool perpetual = false;
     /// UntilUntaps / AsLongAsControl / AsLongAsInPlay / UntilHostLeavesPlay: the animation lapses when its source
     /// stops holding.
     [[nodiscard]] bool tiedToSource() const
@@ -169,6 +194,18 @@ struct AnimateSpec
     /// The same `Replacements$` replacement limited to `Destination$ Graveyard`: if the permanent would die, it is
     /// exiled instead (a bounce or a shuffle still moves it normally).
     bool exileIfDies = false;
+    /// A `Replacements$` untap line (`Event$ Untap | ValidCard$ Card.Self+counters_GE1_<TYPE> |
+    /// ValidStepTurnToController$ You | Layer$ CantHappen`): the permanent doesn't untap during its controller's untap
+    /// step while it has a counter of this type. Empty when no such line is granted.
+    QString untapHeldCounter;
+    /// A `Replacements$` pair `Event$ GameLoss | ValidPlayer$ You | Layer$ CantHappen` plus `Event$ GameWin |
+    /// ValidPlayer$ Opponent | Layer$ CantHappen` (The Book of Exalted Deeds): while the permanent stays on the
+    /// battlefield its controller can't lose the game and their opponents can't win it.
+    bool grantsCantLoseShield = false;
+    /// A `Replacements$` `Event$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | IsCombat$ True |
+    /// Prevent$ True | ReplaceWith$ <chain>` line (Sokrates): the SVar names, held by the buff (EndOfTurnBuff::
+    /// addDamageLines) and offered as the permanent's own DamageDone body line until the buff ends.
+    QStringList damageDrawReplacements;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
@@ -203,6 +240,10 @@ struct AnimateSpec
     /// @p svars is the face's SVars, for `Power$ X`. A line that is not Animate/AnimateAll gives present=false.
     static AnimateSpec parse(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 };
+
+/// An `Animate | Defined$ Imprinted` whose granted trigger reads `Remembered` in its chain: the imprinted token's own
+/// remembered list. Judged only with an earlier Token link that wrote it (`TokenRemembered$` + `ImprintTokens$`).
+bool grantsRememberedReader(const ScriptAbility &animate, const QMap<QString, QString> &svars);
 
 /// Which card type a subtype belongs to (CR 205.3): "Land", "Artifact", "Enchantment", "Battle" or "Creature" (every
 /// subtype this small table doesn't know is taken to be a creature type, as most are).

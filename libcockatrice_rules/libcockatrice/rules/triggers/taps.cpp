@@ -18,10 +18,33 @@ void parseTaps(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Taps;
     eventparams::checkParams(trigger, spec, QStringLiteral("Taps"),
-                             {"ValidCard", "ValidPlayer", "Attacker", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "ValidPlayer", "ValidActivatingPlayer", "Attacker", "Teamwork", "Execute",
+                              "TriggerZones", "OptionalDecider"});
     if (trigger.has(QStringLiteral("ValidPlayer")) &&
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Taps.ValidPlayer"));
+    }
+    // ValidActivatingPlayer$ is the same actor as ValidPlayer$ on a tap (who tapped it): an alias read by the same
+    // shared player filter.
+    if (trigger.has(QStringLiteral("ValidActivatingPlayer"))) {
+        if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.player,
+                                       &spec.playerActive)) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Taps.ValidActivatingPlayer"));
+        }
+    }
+    // Teamwork$ True / False: whether the tap paid a teamwork additional cost. The server never offers a teamwork
+    // cost, so every tap it raises is False: False is always true and supported; True could never fire, so it stays
+    // manual until that cost is automated.
+    if (trigger.has(QStringLiteral("Teamwork"))) {
+        const QString text = trigger.param(QStringLiteral("Teamwork")).trimmed();
+        if (text == QLatin1String("True")) {
+            spec.tapTeamwork = 1;
+            spec.unsupported.append(QStringLiteral("trigger-param:Taps.Teamwork"));
+        } else if (text == QLatin1String("False")) {
+            spec.tapTeamwork = -1;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Taps.Teamwork"));
+        }
     }
     // Attacker$ True / False: whether the tap came from declaring the permanent an attacker. The server marks the
     // tap it raises from the declaration.
@@ -64,6 +87,10 @@ bool tappedMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     // Attacker$ True / False: whether the tap came from the declaration of an attacker.
     if (spec.tapAttacker != 0 && (spec.tapAttacker > 0) != context.tappedAsAttacker) {
+        return false;
+    }
+    // Teamwork$ True / False: whether the tap paid a teamwork cost.
+    if (spec.tapTeamwork != 0 && (spec.tapTeamwork > 0) != context.tappedForTeamwork) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes;

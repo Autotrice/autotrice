@@ -33,7 +33,7 @@ namespace serverrules
 /**
  * Per-thread, strictly read-only evaluation cache valid only inside a BoardEvalScope.
  * Never spans mutations (Layer 2 moves, attribute writes, SBA moves, or trigger offer creation).
- * Callers with re-entrancy guards (abilityLossWalkActive, keywordWalkActive, isGrantingTypes)
+ * Callers with re-entrancy guards (abilityLossWalkActive, keywordWalkActive, isGrantingTypes, goadFillActive)
  * MUST check those guards before reading or writing per-card results.
  */
 struct BoardEvalCache
@@ -116,15 +116,19 @@ struct BoardEvalCache
     std::optional<bool> hasKeywordGrant;
     /// Some `Event$ ProduceMana` line on the board may change the type of mana a permanent makes (CR 106.7).
     std::optional<bool> manaTypeReplaced;
+    /// Some static or effect on the board is a `Goad$` line, or may grant one: `IsGoaded` is read only then.
+    std::optional<bool> anyGoadStatic;
 
     bool staticIndexBuilt = false;
     QList<StaticCardRef> cardsWithStatics;
     QList<StaticCardRef> typeGrantCards;
     QList<StaticCardRef> colorStaticCards;
+    QList<StaticCardRef> nameStaticCards; ///< NAME-STATIC: permanents with a `SetName$` line
     QList<StaticCardRef> cantTargetCards;
     QList<StaticCardRef> etbOtherCounterCards;
     QList<OffBoardStaticRef> offBoardStaticCards;
     bool anyRemoveAllAbilities = false;
+    /// Some static or effect has `RemoveKeyword$`, or grants (or may grant) a static that has it.
     bool anyRemoveKeyword = false;
     bool anyStaticGrantor = false;
     /// R6a: some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
@@ -154,6 +158,9 @@ struct BoardEvalCache
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     std::shared_ptr<const void> parsedAbilityChanges;
+    /// GRANT-STATIC: every static one permanent grants another, per factsWalkFlags() (the walk state the grantors'
+    /// selectors were judged in). The list doesn't depend on the card a ContinuousWalk is about.
+    QHash<int, std::shared_ptr<const void>> grantedStatics;
     QHash<const Server_Card *, rules::AbilityFacts> abilityFacts;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
 

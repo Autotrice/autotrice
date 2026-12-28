@@ -296,6 +296,16 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
+        cmd->set_card_id(card->getId());
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
     Response::ResponseCode lifeCmd(Server_Player *player, int delta)
     {
         GameCommand command;
@@ -375,6 +385,40 @@ TEST(DiscardUnlessTypeSupportTest, UnlessTypeIsSupportedOnlyWhenThePlayerPicks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   QStringLiteral("DB$ Discard | Defined$ You | NumCards$ 2 | Mode$ Random | UnlessType$ Land"))),
               QStringList{QStringLiteral("param:Discard.UnlessType")});
+}
+
+Event_PromptRequest promptRequestOf(const GameEventStorage &ges, bool toOthers = false)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
+TEST_F(DiscardUnlessTypeTest, StrippedPromptHidesMatchingCardCount)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Research", ZoneNames::STACK);
+    place(players[0], "Test Bear", ZoneNames::HAND);
+    place(players[0], "Forest", ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCmd(players[0], spell, ges), Response::RespOk);
+
+    const Event_PromptRequest full = promptRequestOf(ges);
+    const Event_PromptRequest stripped = promptRequestOf(ges, true);
+    ASSERT_GT(full.prompt().options_size(), 0);
+    EXPECT_EQ(full.prompt().total(), full.prompt().options_size());
+    EXPECT_EQ(full.prompt().max(), 1);
+
+    // The other players get the question, but not how many matching cards are hidden in hand (#3131).
+    EXPECT_EQ(stripped.prompt().options_size(), 0);
+    EXPECT_FALSE(stripped.prompt().has_total());
+    EXPECT_FALSE(stripped.prompt().has_max());
 }
 
 TEST_F(DiscardUnlessTypeTest, OneCardOfTheTypeReplacesTheWholeDiscard)

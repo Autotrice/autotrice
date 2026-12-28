@@ -126,6 +126,12 @@ const char *kScripts[][2] = {
     {"bad", "Name:Test Mana Boon\nManaCost:1 G\nTypes:Instant\n"
             "A:SP$ Animate | ValidTgts$ Creature | Abilities$ ABMana\n"
             "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ G\n"},
+    // Mana lines that are no mana abilities: one targets, one is a loyalty ability.
+    {"spark", "Name:Test Spark Boon\nManaCost:1 G\nTypes:Instant\n"
+              "A:SP$ Animate | ValidTgts$ Creature | Abilities$ ABSpark,ABSurge\n"
+              "SVar:ABSpark:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ DBLife\n"
+              "SVar:DBLife:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n"
+              "SVar:ABSurge:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -134,7 +140,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Boon", "Test Boon", "Test Mana Boon", "Test Ogre", "Test Bear"}) {
+    for (const char *name : {"Test Boon", "Test Boon", "Test Mana Boon", "Test Ogre", "Test Bear", "Test Spark Boon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -416,6 +422,28 @@ TEST_F(AnimateAbilitiesTest, GrantedAbilityIsDerivedActivatesAndEndsWithTheTurn)
     game->setActivePlayer(1);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_TRUE(grantedAbilitiesOf(game, server.library, bear).isEmpty()) << "gone at end of turn";
+}
+
+// CR 605.1a: neither is a mana ability, so the activation path offers them and the mana path does not.
+TEST_F(AnimateAbilitiesTest, GrantedManaLinesThatAreNoManaAbilitiesAreActivatedAbilities)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    resolveBoon(players[0], place(players[0], "Test Spark Boon", ZoneNames::STACK), bear, rc);
+    EXPECT_TRUE(grantedManaOf(game, server.library, bear).lines.isEmpty());
+    const auto granted = grantedAbilitiesOf(game, server.library, bear);
+    ASSERT_EQ(granted.size(), 2);
+    EXPECT_EQ(granted[0].svar, "ABSpark");
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(bear->getId());
+    cmd.set_ability_key(granted[0].key.toStdString());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    int marked = 0;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        marked += c->isOfferedAbility() && c->getOfferedTriggerSource() == bear;
+    }
+    EXPECT_EQ(marked, 1);
 }
 
 TEST_F(AnimateAbilitiesTest, UndoRemovesTheGrantAndTheCardLeavingDropsIt)

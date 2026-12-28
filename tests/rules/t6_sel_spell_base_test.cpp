@@ -152,12 +152,13 @@ TEST(T6SelSpellBase, CardShapesReadSpell)
                     .isEmpty());
     // Surrak, Elusive Hunter: "this spell can't be countered".
     EXPECT_TRUE(faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
-    // Goblin Artisans: `ValidTarget$ Spell` is read; the named/typed source form is a different seam and stays.
+    // Goblin Artisans: `ValidTarget$ Spell` is read, and so is the named ability source (#3757).
     const QStringList artisans =
         faceReasons("T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedGoblin Artisans | ValidTarget$ "
                     "Spell | Execute$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You\n");
     EXPECT_FALSE(artisans.contains(QStringLiteral("valid:Spell"))) << artisans.join(',').toStdString();
-    EXPECT_TRUE(artisans.join(',').contains(QStringLiteral("trigger-valid:ValidSource.")));
+    EXPECT_FALSE(artisans.join(',').contains(QStringLiteral("trigger-valid:ValidSource.")))
+        << artisans.join(',').toStdString();
     // An artifact-spell target is an ordinary target.
     EXPECT_TRUE(
         reasons("DB$ FlipCoin | Cost$ T | TgtZone$ Stack | TargetType$ Spell | ValidTgts$ Artifact.YouCtrl").isEmpty());

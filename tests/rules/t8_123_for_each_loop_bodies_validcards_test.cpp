@@ -83,15 +83,15 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsTheSeparatorAsTheIteratio
     EXPECT_EQ(plan.chain.first().param(QStringLiteral("Separator")), QString::fromLatin1(rules::kRememberedPlayer));
 }
 
-TEST(T8_123ForEachLoopBodiesValidCards, TwoPilesValidCardsStaysManual)
+TEST(T8_123ForEachLoopBodiesValidCards, TwoPilesValidCardsIsReadByTheHandler)
 {
-    // The TwoPiles handler never reads ValidCards$, so the resolver refuses Make an Example's and Stand or Fall's loop.
+    // The TwoPiles handler reads ValidCards$ + Zone$ (T8-666), so Make an Example's and Stand or Fall's loop stands.
     for (const char *selector : {"Creature.RememberedPlayerCtrl", "Creature"}) {
         const QStringList reasons = reasonsOf(playerPassBody(
             QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered | ValidCards$ %1 | Zone$ "
                            "Battlefield")
                 .arg(QLatin1String(selector))));
-        EXPECT_TRUE(reasons.contains(QStringLiteral("repeat:TwoPiles.ValidCards")))
+        EXPECT_FALSE(reasons.contains(QStringLiteral("repeat:TwoPiles.ValidCards")))
             << selector << ": " << reasons.join(",").toStdString();
     }
 }

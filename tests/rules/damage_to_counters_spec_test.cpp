@@ -71,12 +71,16 @@ TEST(DamageToCounters, CountersOnTheHolderForOtherDamageAreABody)
     EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
 }
 
+TEST(DamageToCounters, ARemovalFromTheVictimIsABody)
+{
+    // Read since #3069 (Underdark Beholder).
+    EXPECT_EQ(parse("DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X").kind,
+              ReplacementSpec::DamageBodyLine);
+}
+
 TEST(DamageToCounters, UnreadableShapesStayUnsupported)
 {
-    // A removal naming the victim without preventing the damage, an amount that is not the damage, and a card the
-    // body cannot name.
-    EXPECT_EQ(parse("DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X").kind,
-              ReplacementSpec::Unsupported);
+    // An amount that is not the damage, and a card the body cannot name.
     EXPECT_EQ(parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X", {}, "Count$Valid Card").kind,
               ReplacementSpec::Unsupported);
     EXPECT_EQ(parse("DB$ PutCounter | Defined$ Targeted | CounterType$ DEPLETION | CounterNum$ X").kind,

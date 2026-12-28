@@ -132,6 +132,10 @@ struct PaymentPlan
     QStringList notes;
 };
 
+/// The most generic mana any way of paying @p effectiveCost's hybrid and Phyrexian symbols owes: what Delve and
+/// Improvise can pay at most.
+int mostGenericOwed(const Cost &effectiveCost);
+
 /**
  * Plans paying @p cost from @p pool. @p commanderTax is added as generic mana, then @p modifiers are
  * applied (applyCostModifiers; the caller picks which apply). v1 pays generic, WUBRG, C, two-colour hybrid,
@@ -145,7 +149,8 @@ PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
                         const QList<CostModifier> &modifiers = {},
-                        const ManaConversion &conversion = {});
+                        const ManaConversion &conversion = {},
+                        bool allowRollDice = false);
 
 /**
  * Checks a payment the caster picked. Empty when @p chosen comes from @p pool and pays @p effectiveCost
@@ -155,7 +160,8 @@ PaymentPlan planPayment(const Cost &cost,
 QString checkPayment(const Cost &effectiveCost,
                      const ManaPool &pool,
                      const PaymentChoice &chosen,
-                     const ManaConversion &conversion = {});
+                     const ManaConversion &conversion = {},
+                     bool allowRollDice = false);
 
 /// `BeholdExile<N/valid>` (CR 701.4): choose N matching permanents you control or cards in your hand and exile them.
 struct BeholdExileCost

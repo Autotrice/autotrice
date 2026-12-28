@@ -132,6 +132,9 @@ const char *kScripts[][2] = {
     {"exileany", "Name:Test Exileany\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ ChangeZone | Origin$ Exile | Destination$ Hand | Hidden$ True | ChangeType$ Bear.YouOwn | "
                  "ChangeNum$ 1 | Mandatory$ True\n"},
+    {"exileopp", "Name:Test Exileopp\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Exile | Destination$ Hand | Hidden$ True | ChangeType$ Bear.YouOwn | "
+                 "ChangeNum$ 1 | Chooser$ Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
@@ -140,7 +143,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Pick", "Test Back", "Test Search", "Test Mill", "Test Again", "Test Exilepick", "Test Exileany"}) {
+         {"Test Pick", "Test Back", "Test Search", "Test Mill", "Test Again", "Test Exilepick", "Test Exileany", "Test Exileopp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -435,7 +438,7 @@ TEST_F(ChangeZoneForgetTest, AMilledCardCanBePickedAndUndone)
     put(players[0], "Test Bear", ZoneNames::GRAVE); // not milled by this spell: not offered
     Server_Card *spell = put(players[0], "Test Mill", ZoneNames::STACK);
     for (const char *name :
-         {"Test Pick", "Test Back", "Test Search", "Test Again", "Test Exilepick", "Test Exileany"}) {
+         {"Test Pick", "Test Back", "Test Search", "Test Again", "Test Exilepick", "Test Exileany", "Test Exileopp"}) {
         put(players[0], name, ZoneNames::EXILE); // so the top three cards are bears
     }
     const int life = players[0]->getLifeTotal();
@@ -509,6 +512,35 @@ TEST_F(ChangeZoneForgetTest, ExilePickOutsideTheRememberedCardsIsAutomated)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand + 1);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 0);
+}
+
+TEST_F(ChangeZoneForgetTest, ExilePickWithChooserOpponentAsksWhichOpponentThenThatPlayerPicks)
+{
+    EXPECT_EQ(reasonsFor("SP$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | "
+                         "ChangeType$ Bear.YouOwn | Chooser$ Opponent"),
+              QStringList{});
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::EXILE);
+    put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *spell = put(players[0], "Test Exileopp", ZoneNames::STACK);
+    const int inHand = count(players[0], ZoneNames::HAND, "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // With two opponents the caster is asked which one chooses.
+    const Event_PromptRequest which = requestOf(ges);
+    ASSERT_NE(which.prompt().prompt_id(), 0u);
+    ASSERT_EQ(which.prompt().options_size(), 2);
+    GameEventStorage chosen;
+    ASSERT_EQ(answer(players[0], which.prompt().prompt_id(), {0}, chosen), Response::RespOk);
+    // The named opponent gets the caster's exiled bears, and the caster gets none of the options.
+    const Event_PromptRequest pick = requestOf(chosen);
+    ASSERT_NE(pick.prompt().prompt_id(), 0u);
+    EXPECT_EQ(pick.prompt().options_size(), 2);
+    EXPECT_EQ(requestOf(chosen, true).prompt().options_size(), 0);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
 }
 
 } // namespace

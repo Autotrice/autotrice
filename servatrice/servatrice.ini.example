@@ -168,16 +168,16 @@ minpasswordlength = 6
 ; Enable this feature? Default false.
 ;enabled=false
 
-; Require users to provide an email address in order to register.
-; Operators may set this to true, e.g. to curb throwaway accounts. Without an email on file a user cannot reset a
-; forgotten password.
-requireemail=false
+; Require users to provide an email address in order to register. Default true.
+; Operators may set this and requireemailactivation to false to allow registration without an email. Without an
+; email on file a user cannot reset a forgotten password.
+;requireemail=true
 
 ; Require email activation. Newly registered users will receive an activation token by email,
 ; and will be required to input back this token on cockatrice at the first login to get their
-; account activated.
-; Operators may set this to true to confirm addresses (needs an email, so also set requireemail=true).
-requireemailactivation=false
+; account activated. Default true.
+; Activation needs an email: if requireemail is false, this must be false too.
+;requireemailactivation=true
 
 ; How many times an hour one IP address, and separately one account, may ask for the activation e-mail again
 ; (Command_ResendActivation, before login). Each resend issues a fresh token. 0 turns the limit off. Default 3.
@@ -442,6 +442,13 @@ forge_cardsfolder=
 ; are resolved only when the token script is found here. Default: the "tokenscripts" folder next to
 ; forge_cardsfolder. Add it to a sparse checkout with: git sparse-checkout add forge-gui/res/tokenscripts
 ;forge_tokenscripts=
+
+; Folder of Forge edition files (forge-gui/res/editions), read the same way for the alternate titles cards were printed
+; with ("Sisters of the Undead" is Olivia, Crimson Bride). Without it a deck card with such a title has no script.
+; Default: the "editions" folder next to forge_cardsfolder. Add it to a sparse checkout with:
+; git sparse-checkout add forge-gui/res/editions
+; In a container the folder also needs its own mount, like the token scripts.
+;forge_editions=
 
 ; Flood caps for offered card triggers in "Automate card effects" games. A command offers at most
 ; trigger_cap_per_command triggers, and a player never has more than trigger_cap_per_player pending offers. Triggers

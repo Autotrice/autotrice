@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "ability_facts.h"
 
+#include "ability_grant.h"
 #include "cost.h"
 
 #include <QSet>
@@ -106,13 +107,6 @@ ManaReach manaReachOf(const CardFace &face, const ScriptAbility &line)
     return reach;
 }
 
-/// CR 606: a loyalty ability is never a mana ability.
-bool isLoyaltyLine(const ScriptAbility &line)
-{
-    return line.param(QStringLiteral("Planeswalker")).trimmed() == QLatin1String("True") ||
-           line.param(QStringLiteral("Cost")).contains(QLatin1String("/LOYALTY>"));
-}
-
 /// `Affected$ You` / `Player.Opponent`: a keyword a player has gives no card an ability.
 bool affectsPlayersOnly(const ScriptAbility &line)
 {
@@ -141,7 +135,31 @@ bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line
     }
     return false;
 }
+
+bool staticMayCarry(const CardFace &face, const ScriptAbility &line, const QString &key, int depth)
+{
+    if (line.has(key)) {
+        return true;
+    }
+    if (!line.has(QStringLiteral("AddStaticAbility"))) {
+        return false;
+    }
+    const QStringList names = namesIn(line, QStringLiteral("AddStaticAbility"));
+    if (names.isEmpty() || depth > 3) {
+        return true; // nothing to read, or a chain too long to follow (it may name itself)
+    }
+    return std::any_of(names.cbegin(), names.cend(), [&](const QString &name) {
+        const ScriptAbility granted = grantedAbilityLine(face, name);
+        return !granted.isValid() || staticMayCarry(face, granted, key, depth + 1);
+    });
+}
 } // namespace
+
+bool isManaAbility(const CardFace &face, const ScriptAbility &line)
+{
+    return (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) &&
+           !isLoyaltyAbility(line) && !manaReachOf(face, line).targets;
+}
 
 KeywordAbility keywordAbility(const QString &keyword)
 {
@@ -441,6 +459,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
     });
     askingLines += asks ? 1 : 0;
     hasOther = hasOther || !asks || askingLines > 1;
+    hasExhaust = hasExhaust || line.param(QStringLiteral("Exhaust")).trimmed() == QLatin1String("True");
     if (Cost::parse(line.param(QStringLiteral("Cost"))).tap) {
         hasTap = true;
     } else {
@@ -453,7 +472,7 @@ void AbilityFacts::addLine(const CardFace &face, const ScriptAbility &line, bool
         manaKnown = manaKnown && !reach.unread;
         return;
     }
-    if (reach.targets || isLoyaltyLine(line)) {
+    if (reach.targets || isLoyaltyAbility(line)) {
         // CR 605.1a: not a mana ability, though the permanent can make mana with it, so no type is ruled out.
         producedKnown = false;
         return;
@@ -499,6 +518,7 @@ void AbilityFacts::dropActivated()
     askingLines = 0;
     hasTap = false;
     hasNonTap = false;
+    hasExhaust = false;
     activatedKnown = false;
 }
 
@@ -546,6 +566,11 @@ bool changesLandTypes(const ScriptAbility &line)
 bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line)
 {
     return grantsAbilityChangingStatic(face, line, 0);
+}
+
+bool staticMayCarry(const CardFace &face, const ScriptAbility &line, const QString &key)
+{
+    return staticMayCarry(face, line, key, 0);
 }
 
 bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line)

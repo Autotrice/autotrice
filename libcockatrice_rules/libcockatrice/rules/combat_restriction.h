@@ -91,6 +91,9 @@ struct CombatRestriction
         IgnoreDefender,  ///< CanAttackDefender: `attacker` can attack despite defender
         MustBlock,       ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
+        /// CombatDamageNegatePower: `attacker` with negative power assigns combat damage as though its power were
+        /// positive
+        NegativePowerDamage,
         NoCombatDamage,  ///< AssignNoCombatDamage: `attacker` (attacking or blocking) assigns no combat damage
         AssignUnblocked, ///< AssignCombatDamageAsUnblocked: blocked `attacker` assigns its damage as though unblocked
         BlockCost,       ///< CantBlockUnless: `blocker` can't block `attacker` unless `cost` is paid
@@ -98,6 +101,13 @@ struct CombatRestriction
         AllMustBlock,    ///< hidden keyword: every creature able to block `attacker` does so
         OnlyAttackAlone, ///< hidden keyword: `attacker` can attack only when no other creature attacks
         Declares,        ///< DeclaresAttackers$ / DeclaresBlockers$: whose declarations the static's controller makes
+        /// hidden keyword: `attacker` / `blocker` can't attack / block unless enough other creatures do (`can't attack
+        /// alone`, `unless at least two other creatures attack`, `unless a creature with greater power also attacks`)
+        NeedsCompanions,
+        HasteAttack,     ///< CanAttackIfHaste: `attacker` can attack as though it had haste (summoning sick or not)
+        BlockTapped,     ///< BlockTapped: tapped `attacker` (the subject; ValidCard$) can block as though untapped
+        ReachBlock,      ///< CanBlockIfReach: `blocker` can block `attacker` as though it had reach
+        PlayerMustAttack ///< PlayerMustAttack: the players `attacker` names must attack with a creature if able
     };
 
     enum DefenderBit
@@ -112,6 +122,11 @@ struct CombatRestriction
         RememberedPlayer = 1 << 4,
         /// `MustAttack$ ChosenPlayer`: the player an earlier ChoosePlayer link picked (the Effect stores it).
         ChosenPlayer = 1 << 5,
+        // CantAttack$ only:
+        CardOwner = 1 << 6, ///< `Player.CardOwner`: the player who owns the card the static is on
+        /// `Planeswalker.ControlledBy Player.CardOwner`: a planeswalker its controller (the one attacked) is the
+        /// static's card's owner
+        CardOwnerWalkers = 1 << 7,
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.
@@ -143,6 +158,11 @@ struct CombatRestriction
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
             ToughnessAbovePower, ///< `powerLTtoughness`
             ManaValueEven,       ///< `cmcEven`: the creature's mana value is even (and known)
+            IsGoaded,            ///< `IsGoaded`: the creature is goaded now (a goad buff or a live `Goad$ True` static)
+            /// `ControlledBy Opponent.castSpellThisTurn` / `ControlledBy You.castSpellThisTurn` (value "Opponent" or
+            /// "You"): the creature's controller is an opponent of the static's controller (or the controller) and
+            /// has cast a spell this turn.
+            ControllerCastSpell,
             // ValidBlocker$ only:
             NoName,                     ///< `noName`
             ControllerIsMonarch,        ///< `ControlledBy Player.isMonarch`
@@ -167,6 +187,12 @@ struct CombatRestriction
     static constexpr const char *HandSizeX = "Count$ValidHand Card.YouOwn";
 
     Kind kind = None;
+    /// CanAttackIfHaste `ValidTarget$ Opponent,Planeswalker.OppCtrl`: the haste holds only against what the static's
+    /// controller's opponents own (the attacked player is not the controller).
+    bool hasteOpponentsOnly = false;
+    /// CanAttackDefender `ValidAttacked$ Player.attackedYouTheirLastTurn`: applies only against a player who attacked
+    /// the static's controller during their own last turn.
+    bool defenderAttackedYouLastTurn = false;
     /// DECLARES-COMBAT: who declares the affected players' attackers / blockers (kind Declares).
     DeclaresCombat declares;
     /// The gate (IsPresent$/PresentCompare$/PresentZone$, CheckSVar$/SVarCompare$, Condition$): the restriction
@@ -174,6 +200,11 @@ struct CombatRestriction
     StaticCondition condition;
     /// CantAttack `UnlessDefender$`: the creature may attack when ANY test holds for the defender (comma = or).
     QList<DefenderTest> unlessDefender;
+    /// CantAttack `DefenderNotNearestToYouInChosenDirection$ True`: the attacker may attack only the nearest opponent
+    /// in the direction the source chose (or a planeswalker that opponent controls; battles are never barred). Only the
+    /// face-aware parse (with SVars) reads it as supported: it needs a permanent that kept the choice, which an Effect
+    /// doesn't.
+    bool defenderNotNearestChosen = false;
     QList<CardTest> cardTests;
     /// CantBlockBy: the same kind of test for ValidBlocker$ properties, judged on the blocker.
     QList<CardTest> blockerTests;
@@ -189,6 +220,8 @@ struct CombatRestriction
     ValidSelector attacker;
     /// CantBlock and CantBlockBy: the creature that blocks (ValidCard$ / ValidBlocker$).
     ValidSelector blocker;
+    /// AllMustBlock `MustBeBlockedByAll:<valid>`: only the creatures `blocker` selects must block the attacker.
+    bool hasBlockerFilter = false;
     /// CantAttackUnless / CantBlockUnless: the cost to pay for each attacker / blocker.
     Cost cost;
     bool hasCost = false;
@@ -205,10 +238,20 @@ struct CombatRestriction
     /// Other modes in a combined `Mode$` (CantBeActivated, CantCrew, CantTransform): not enforced by the server,
     /// they stay manual and the combat part is applied on its own.
     QStringList manualModes;
+    /// NeedsCompanions: which side needs the companions, how many other creatures declared in the same declaration, the
+    /// selector they must match (`Creature` unless a color is named) and whether one must have greater power.
+    bool needsAttackCompanions = false;
+    bool needsBlockCompanions = false;
+    int companionCount = 1;
+    ValidSelector companionSelector;
+    bool greaterPower = false;
     int minBlockers = 0;
     int maxBlockers = 0;
     bool hasMin = false; ///< Min$ present
     bool hasMax = false; ///< Max$ present
+    /// BlockerCount from a printed sentence (`must be blocked by two or more / exactly one creature if able`): the
+    /// count only binds when enough creatures are able to block.
+    bool ifAble = false;
     bool minAll = false; ///< `Min$ All`: every creature able to block does so (Tromokratis)
     /// Target$ as written (who or what may be attacked), and the parsed DefenderBit mask when supported.
     QString defender;
@@ -249,6 +292,10 @@ struct CombatRestriction
     /// alsoCantBlock, `CARDNAME must be blocked if able.` MustBeBlocked and `All creatures able to block
     /// CARDNAME do so.` AllMustBlock and `CARDNAME can only attack alone.` OnlyAttackAlone. None for any other text
     /// (several keywords, `can't be blocked`, ...). Reusable by the Pump path (`KW.HIDDEN CARDNAME can't block.`).
+    /// True for a hidden keyword text beyond the plain sentences: the NeedsCompanions forms and
+    /// `MustBeBlockedByAll:<valid>[:text]` (printed `K:` lines that CardScript::parse writes as statics).
+    static bool isCompanionOrFilteredKeyword(const QString &keywordText);
+
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 

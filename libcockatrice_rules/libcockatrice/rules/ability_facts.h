@@ -23,6 +23,10 @@ enum class KeywordAbility
 /// @p keyword as a `K:` line or an `AddKeyword$` entry writes it (`Equip:2`, `Outlast:1 W`, `Flying`).
 KeywordAbility keywordAbility(const QString &keyword);
 
+/// CR 605.1a: whether @p line, whose SVars are on @p face, is a mana ability: `Mana` / `ManaReflected`, not a loyalty
+/// ability, and no part of it targets.
+bool isManaAbility(const CardFace &face, const ScriptAbility &line);
+
 /**
  * MANA-ABILITY-PROPS: the activated and mana abilities a card has, for `hasManaAbility`, `canProduceManaColor` and
  * `hasAbility Activated[.hasTapCost]`. One-sided: what is listed is certain, and a No needs the matching Known flag.
@@ -40,6 +44,7 @@ struct AbilityFacts
     int askingLines = 0; ///< lines with such a gate: to each of two, the other one counts
     bool hasTap = false;
     bool hasNonTap = false;
+    bool hasExhaust = false; ///< an `Exhaust$ True` activated ability
     bool activatedKnown = false;
 
     static AbilityFacts none();
@@ -69,6 +74,10 @@ struct AbilityFacts
 bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line);
 /// The AddStaticAbility$ half of the above: a static the line grants can itself change these facts.
 bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line);
+/// Whether static @p line of @p face has the parameter @p key, or grants (AddStaticAbility$, also through a granted
+/// line's own AddStaticAbility$) a static that has it. A granted name that can't be read counts as one that has it, so
+/// a No is certain.
+bool staticMayCarry(const CardFace &face, const ScriptAbility &line, const QString &key);
 /// The type half: the line may add or remove a basic land type or the Land type.
 bool changesLandTypes(const ScriptAbility &line);
 /// Whether such a line takes types away, rather than only adding some.

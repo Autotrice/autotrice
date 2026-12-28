@@ -1,0 +1,55 @@
+name: Server Tests Sweep
+
+# On one machine and without a build: cancels Server Tests runs whose PR is merged, closed
+# or in conflict with develop now, and starts the tests again where a local run was announced but never reported.
+# A PR is not tested again just because develop moved. "Run workflow" does the same at any time.
+
+on:
+  push:
+    branches:
+      - develop
+  # A PR that is merged is a push to develop too. The code always comes from develop, never from the PR.
+  pull_request:
+    types: [closed]
+    branches:
+      - develop
+  # For announcements that expire while nothing is merged. Ends within seconds when there is nothing to do.
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. Of those that come in meanwhile, only the newest waits its turn; every sweep looks at all PRs.
+# Not so for closed PRs: a merge starts two runs, and the one that is skipped below could take the other's place.
+# Sweeps at the same time do no harm.
+concurrency:
+  group: server-tests-sweep${{ github.event_name == 'pull_request' && github.run_id || '' }}
+
+jobs:
+  sweep:
+    name: Cancel and restart
+    # The token of a PR from a fork can't cancel anything; the next sweep looks after those.
+    if: >-
+      ${{ github.event_name != 'pull_request' || (!github.event.pull_request.merged
+      && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+      statuses: write
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+
+      - name: "Sweep"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 tools/claude/full_suite.py sweep

@@ -38,10 +38,8 @@ QStringList reasonsOf(const CardFace &f)
 }
 } // namespace
 
-// Blood Sun: lands lose all abilities except mana abilities (RemoveNonManaAbilities$). The server's ability-facts
-// reader keeps the intrinsic mana abilities and drops the rest. This spec test only shows the line parses clean;
-// the effect (a land keeps its mana abilities and loses the others) is asserted on the server in
-// tests/movecard_tests/fix_2579_mana_ability_facts_test.cpp, LostNonManaAbilitiesAreNotClaimed.
+// Blood Sun: lands lose all abilities except mana abilities (RemoveNonManaAbilities$). Only selectors read that
+// loss yet, so the line stays manual until #3020; this spec test only checks that it parses cleanly with that reason.
 TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
 {
     const CardFace f = face("Name:Test Sun\n"
@@ -49,7 +47,10 @@ TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
                             "Types:Enchantment\n"
                             "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n");
     const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+    // Only selectors read those facts. Activation, triggers, statics and keywords don't, so the line stays manual
+    // (#3020).
+    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveNonManaAbilities")))
+        << reasons.join(",").toStdString();
 }
 
 // Sky Tether: a line that grants a keyword and removes another at once. The keyword layer reads both halves

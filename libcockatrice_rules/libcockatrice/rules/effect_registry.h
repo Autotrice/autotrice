@@ -159,6 +159,11 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability);
 
+/// CULTIST-REMOVE-ALL: `RemoveCounter | ValidTgts$ Permanent,Opponent | TargetMin$ 0 | TargetMax$ 1 | Defined$ Targeted
+/// | CounterType$ All | CounterNum$ All | RememberAmount$ True`: every counter comes off the one chosen permanent or
+/// opponent (nothing when none is chosen) and the total taken is remembered (`Count$RememberedNumber`).
+bool removesAllFromPermanentOrOpponent(const ScriptAbility &ability);
+
 /// ASSIMILATE (effects/assimilate.cpp): the graveyard-to-battlefield `ChangeZone` an `Assimilate` link stands for, and
 /// @p svars plus the SVar that move's `StaticEffect$` names (the Borg artifact type change). Both sides use them.
 ScriptAbility assimilateAsChangeZone(const ScriptAbility &link);
@@ -172,9 +177,26 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// The `Attacking$` value of a Dig or ChangeZone that enters the creature attacking the trigger's defending player or
+/// a planeswalker they control. Rules, support check and server read this one literal.
+QString attackingDefenderOrPlaneswalkerForm();
+
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// t8-1045: an untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
+/// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
+/// server's planChosen both read this one helper.
+bool rememberedGainControlPick(const ScriptAbility &ability);
+/// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
+/// asked their own "may" by the handler, not the caster by the generic prompt.
+bool scryAsksEachPlayer(const ScriptAbility &ability);
+/// #2725: a Dig that exiles every card it looks at ("all but the bottom N"). Nothing is offered for a choice, so the
+/// cap on looked cards does not apply to it.
+bool digExilesEveryLookedCard(const ScriptAbility &ability);
+/// T8-371: a `DB$ DealDamage | Defined$ Targeted | OptionalDecider$ TargetedController` (or ParentTargetedController):
+/// the targeted permanent's controller answers the "may", not the caster.
+bool dealDamageTargetControllerDecider(const ScriptAbility &ability);
 
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
@@ -187,6 +209,20 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 /// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
 /// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
 bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
+/// T8-778: "put them on the bottom of your library in a random order": `Destination$ Library | LibraryPosition$ -1 |
+/// RandomOrder$ True`, the one library-to-library move of named cards the server reads.
+bool isRandomLibraryBottom(const ScriptAbility &ability);
+/// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
+bool asksRememberedExileMove(const ScriptAbility &ability);
+/// t8-1039: a "you may" move of the card an earlier link of the resolve imprinted out of exile (`Defined$ Imprinted |
+/// Origin$ Exile | Optional$ True`, Tainted Pact's "you may put that card into your hand"). Its handler asks once the
+/// earlier steps have shown the card, and its gate is read on the board they left.
+bool asksImprintedExileMove(const ScriptAbility &ability);
+/// Either of the moves above: the resolver pauses before it, so its question names a card that is shown.
+inline bool asksExiledCardMove(const ScriptAbility &ability)
+{
+    return asksRememberedExileMove(ability) || asksImprintedExileMove(ability);
+}
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
@@ -207,6 +243,7 @@ void registerLibraryLookChecks(EffectRegistry &registry);
 void registerDigUntilChecks(EffectRegistry &registry);
 void registerDiscoverChecks(EffectRegistry &registry);
 void registerCascadeChecks(EffectRegistry &registry);
+void registerRippleChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerAirbendChecks(EffectRegistry &registry);
@@ -227,9 +264,20 @@ void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);
 void registerChangeTargetsChecks(EffectRegistry &registry);
 void registerChangeTextChecks(EffectRegistry &registry);
+void registerExchangeTextBoxChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
+/// What a reflexive trigger's `Execute$` chain (and every SVar it names) reads beyond its own links: the objects
+/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...` and kin; a `Cleanup` link only forgets), and
+/// the trigger's own event amount (`TriggerCount$`). checkImmediateTrigger judges `RememberObjects$` against the first;
+/// the enter batch's follow-up gate (replacement_spec.cpp) refuses either when the trigger carries nothing.
+struct ImmediateExecuteReads
+{
+    bool carried = false;      ///< reads the carried objects, in any form
+    bool triggerCount = false; ///< reads `TriggerCount$` (the amount the trigger's own event carries)
+};
+ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
@@ -245,6 +293,8 @@ void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
 void registerDayTimeChecks(EffectRegistry &registry);
+void registerVoteDoneChecks(EffectRegistry &registry);
+void registerRestartGameChecks(EffectRegistry &registry);
 
 } // namespace rules
 

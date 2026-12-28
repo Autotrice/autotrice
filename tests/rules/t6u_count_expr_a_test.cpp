@@ -56,11 +56,11 @@ TEST(T6uCountExprA, PerAffectedCountsFromTheAffectedCardAreSupported)
     }
 }
 
-// An attached count cannot say attached to *that* card, so it stays manual.
+// Only a `Count$Valid` can say attached to *that* card; other attachment words stay manual.
 TEST(T6uCountExprA, PerAffectedAttachedCountStaysManual)
 {
     const CardFace face = faceOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX\n"
-                                 "SVar:AffectedX:Count$Valid Equipment.Attached/Times.2\n");
+                                 "SVar:AffectedX:Count$Valid Card.AttachedBy\n");
     const PtStatic pt = PtStatic::parse(face.statics.value(0), face.svars);
     EXPECT_FALSE(pt.power.perAffected);
     EXPECT_TRUE(pt.reasons.contains(QStringLiteral("count:AffectedX"))) << joined(pt.reasons).toStdString();

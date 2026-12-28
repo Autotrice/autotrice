@@ -1,0 +1,32 @@
+{
+    "name": "amped-raptor-support-mismatch-ae524fad",
+    "origin": "#4240 Amped Raptor: cast from hand, its ETB condition reads TriggeredCard's wasCastFromYourHandByYou, exiles until a nonland card and casts it for energy",
+    "cards": ["Amped Raptor", "Mountain", "Forest", "Grizzly Bears"],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Mountain", "Forest"],
+            "hand": ["Amped Raptor"],
+            "library_top": ["Forest", "Grizzly Bears", "Forest", "Forest"]
+        },
+        "B": {"library_top": ["Forest", "Forest", "Forest"]}
+    },
+    "steps": [
+        {"by": "A", "card": "Amped Raptor", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Forest", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Amped Raptor", "do": "pay_cost", "from": "stack", "payment": {"r": 1, "g": 1}},
+        {"by": "A", "card": "Amped Raptor", "do": "resolve", "expect": {"accepted": true}},
+        {"by": "A", "do": "resolve_offer", "source": "Amped Raptor"},
+        {"by": "A", "do": "answer_prompt", "options": [0], "expect": {"accepted": true, "cards": [
+            {"name": "Amped Raptor", "owner": "A", "zone": "battlefield"},
+            {"name": "Grizzly Bears", "owner": "A", "zone": "stack"},
+            {"name": "Forest", "owner": "A", "zone": "exile"}
+        ]}},
+        {"by": "A", "card": "Grizzly Bears", "do": "resolve", "expect": {"accepted": true, "cards": [
+            {"name": "Grizzly Bears", "owner": "A", "zone": "battlefield"},
+            {"name": "Amped Raptor", "owner": "A", "zone": "battlefield"}
+        ]}}
+    ]
+}

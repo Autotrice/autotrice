@@ -1,0 +1,30 @@
+{
+    "name": "endemic-plague-support-mismatch-a139210a",
+    "origin": "#4240 Endemic Plague: DestroyAll reads Creature.sharesCreatureTypeWith Sacrificed from the card sacrificed for its cost",
+    "cards": ["Endemic Plague", "Grizzly Bears", "Llanowar Elves", "Swamp", "Plains", "Forest"],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Swamp", "Plains", "Plains", "Plains", "Grizzly Bears", "Llanowar Elves"],
+            "hand": ["Endemic Plague"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+    },
+    "steps": [
+        {"by": "A", "card": "Endemic Plague", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Endemic Plague", "do": "pay_cost", "from": "stack", "payment": {"b": 1, "w": 3}},
+        {"by": "A", "do": "answer_prompt", "pick": ["Grizzly Bears"]},
+        {"by": "A", "card": "Endemic Plague", "do": "resolve", "expect": {"accepted": true, "cards": [
+            {"name": "Grizzly Bears", "zone": "graveyard", "owner": "A"},
+            {"name": "Grizzly Bears", "zone": "graveyard", "owner": "B"},
+            {"name": "Llanowar Elves", "zone": "battlefield", "owner": "A"},
+            {"name": "Llanowar Elves", "zone": "battlefield", "owner": "B"}
+        ]}}
+    ]
+}

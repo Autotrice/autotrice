@@ -14,6 +14,7 @@
 #include <utility>
 
 class GameEventStorage;
+class Server_AbstractPlayer;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -24,6 +25,7 @@ namespace rules
 {
 struct CardFace;
 class CardScriptLibrary;
+struct EtbChooseSpec;
 struct EtbCopySpec;
 } // namespace rules
 
@@ -38,6 +40,8 @@ struct EnterPlan
     int zoneChanges = -1;
     bool token = false;
     bool etbResetDone = false;
+    bool sacrificeAllPending = false;
+    bool coinFlipPending = false; ///< "as this enters, flip a coin": flipped by commitPreMove
 
     // Arrival state captured once before ETB replacements inspect or mutate the permanent.
     bool effectTapped = false; ///< Tapped on arrival by effect (Tapped$, TokenTapped$, Attacking$) or IntoPlayTapped$
@@ -67,6 +71,7 @@ struct EnterPlan
     {
         QList<QPointer<QObject>> targets;
         int perCreature = 1;
+        bool reveal = false; ///< Amplify: @ref targets are hand cards to reveal, not permanents to sacrifice
     };
     struct DeferredNotice
     {
@@ -82,7 +87,17 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
-    QString chosenName; ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
+    int chosenPlayerId = -1;    ///< an "as it enters, choose a player" line was answered with this player
+    QString chosenBranch;       ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
+    std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
+    bool chosenNumberSecret = false;
+    QString chosenParity;            ///< t8-765: "Odd" or "Even" as chosen as it enters
+    QString chosenMode;              ///< the named mode chosen as it enters (`ChosenMode<Name>`)
+    QString chosenName;              ///< N3: the card name an "as it enters, choose a card name" line was answered with
+    bool exileAsItEnters = false;    ///< an "as this enters, exile a card from your graveyard" line was planned
+    QPointer<QObject> exileChosen;   ///< Server_Card * to exile; null when nothing qualified
+    int exileChosenZoneChanges = -1; ///< checked against the card when the plan is committed
     QList<DevourChoice> devourChoices;
     int payLifeTotal = 0;
     QList<QPointer<QObject>> revealCards;
@@ -99,10 +114,15 @@ struct PreMoveEnterItem
     Server_Player *controller = nullptr; ///< Controller on TABLE
     QString initialFace;                 ///< Chosen active face on entry (e.g. Transformed$ True), empty if default
     QString tokenScript;                 ///< Script name when creating a token (card == nullptr)
+    QString tokenChosenType;             ///< `TokenTypes$ ChosenType`: the creature type the token gets, else empty
+    QString tokenChosenColor;            ///< `TokenColors$ ChosenColor`: the colour letter the token gets, else empty
     QString displayName;                 ///< Display name for prompts
     bool token = false;
     bool faceDown = false;
     bool effectTapped = false;
+    /// True only for a route that puts the card on `EnterPlan::enterControllerId`'s battlefield (the resolving
+    /// permanent spell); any other route is refused for an "enters under an opponent's control" line.
+    bool honoursEnterControl = false;
     QMap<QString, int> effectCounters;
 };
 
@@ -161,6 +181,13 @@ public:
                             const QSet<const Server_Card *> &excludedFromBoard = {},
                             QString *errorOut = nullptr);
 
+    /// The mana cost @p item has once it entered as @p plan says (CR 707.2: a copy has the copied one), in Forge form,
+    /// `no cost` when it has none. Nothing when the plan leaves open what it enters as.
+    static std::optional<QString> plannedManaCost(Server_Game *game,
+                                                  const rules::CardScriptLibrary &library,
+                                                  const PreMoveEnterItem &item,
+                                                  const EnterPlan &plan);
+
     /// S4-4: Commits pre-planned @p plans for @p committedCards into one undo unit and marks their Entered events
     /// already replaced so post-move EnterBatch::run leaves them untouched.
     static void commitPreMove(Server_Game *game,
@@ -171,6 +198,20 @@ public:
                               GameEventStorage &ges,
                               QList<ResolveUndoStep> &undoSteps,
                               ResolveRecord *recordOut = nullptr);
+
+    /// True when @p card's printed face enters under the control of an opponent of its caster's choice. A copy of it
+    /// would be on the table before that choice could be made (CR 614.12), so it is never offered as a copy source.
+    static bool entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+    /// True (after a refusal notice) when @p card would enter by a plain move under an "enters under an opponent's
+    /// control of your choice" line: such a move cannot put it on the chosen player's battlefield, so it must not move
+    /// at all. The one decision every battlefield-entering move asks; it is false (nothing refused) when the game's
+    /// automate-card-effects setting is off, because the players then move cards by hand and the server does not
+    /// interfere.
+    static bool refuseUnhonourableHandEntry(Server_Game *game,
+                                            Server_AbstractPlayer *mover,
+                                            const Server_Card *card,
+                                            GameEventStorage &ges);
 
     /// Refreshes last-known facts in TurnHistory for an entering token after Copy/transform settles.
     static void

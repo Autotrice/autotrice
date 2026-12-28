@@ -1,0 +1,31 @@
+{
+    "name": "oriss-samite-guardian-support-mismatch-ccdc68d6",
+    "origin": "#4240 Oriss, Samite Guardian: the grandeur effect remembers the targeted player, whose spells are then barred by CantBeCast with Caster$ Player.IsRemembered",
+    "cards": ["Oriss, Samite Guardian", "Grizzly Bears", "Giant Growth", "Forest"],
+    "setup": {
+        "active": "B",
+        "phase": "main1",
+        "A": {
+            "battlefield": [{"name": "Oriss, Samite Guardian", "ready": true}],
+            "hand": ["Oriss, Samite Guardian"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {
+            "battlefield": [{"name": "Grizzly Bears", "ready": true}],
+            "hand": ["Giant Growth"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        }
+    },
+    "steps": [
+        {"by": "A", "do": "activate", "card": "Oriss, Samite Guardian", "index": 1, "pay_cost": false},
+        {"by": "A", "card": "Oriss, Samite Guardian", "do": "pay_cost", "from": "stack"},
+        {"by": "A", "do": "answer_prompt", "pick": ["Oriss, Samite Guardian"]},
+        {"by": "A", "do": "create_arrow", "card": "Oriss, Samite Guardian", "from": "stack", "target": {"player": "B"}},
+        {"by": "A", "card": "Oriss, Samite Guardian", "do": "resolve", "expect": {"accepted": true, "cards": [
+            {"name": "Oriss, Samite Guardian", "zone": "graveyard", "owner": "A"},
+            {"name": "Grizzly Bears", "owner": "B", "zone": "battlefield"},
+            {"name": "Giant Growth", "owner": "B", "zone": "hand"}
+        ]}},
+        {"by": "B", "card": "Giant Growth", "do": "move", "from": "hand", "to": "stack", "expect": {"notices": {"CAST_RESTRICTED": true}}}
+    ]
+}

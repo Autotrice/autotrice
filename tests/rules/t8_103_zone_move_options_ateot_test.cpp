@@ -83,11 +83,11 @@ TEST(T8_103ZoneMoveOptionsAtEot, PumpReturnsThePermanentAtTheEndStep)
     EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Hand"));
 }
 
-TEST(T8_103ZoneMoveOptionsAtEot, EffectAtEotStaysManual)
+TEST(T8_103ZoneMoveOptionsAtEot, EffectCombatFormAtEotStaysManual)
 {
-    // The Effect link has no AtEOT reader: its card ends by its Duration, not by this parameter.
+    // t8-624: the Effect link reads Exile / Sacrifice / Destroy; the combat forms are still manual.
     const QStringList why = reasons(
-        "Effect | StaticAbilities$ CanAttack | AtEOT$ Exile",
+        "Effect | StaticAbilities$ CanAttack | AtEOT$ ExileCombat",
         "SVar:CanAttack:Mode$ CanAttackDefender | ValidCard$ Card.EffectSource | Description$ It can attack.\n");
     EXPECT_TRUE(why.contains(QStringLiteral("param:Effect.AtEOT"))) << why.join(QLatin1Char(',')).toStdString();
 }

@@ -49,7 +49,8 @@
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
       facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
-      parentCard(nullptr), enchantedPlayerId(-1), stashedCard(nullptr)
+      parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1),
+      stashedCard(nullptr)
 {
 }
 
@@ -139,9 +140,16 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     if (!keepAnnotations) {
         chosenType.clear();
         chosenColor.clear();
+        notedMana.clear();
         chosenName.clear();
+        chosenNameSecret = false;
         chosenNames.clear();
+        chosenNumber.reset();
+        chosenNumberSecret = false;
+        chosenParity.clear();
+        chosenParitySequence = 0;
         chosenMode.clear();
+        chosenPlayerId = -1;
     }
     // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
     if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {
@@ -162,7 +170,14 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     notedCards.clear();             // NOTED-CARD
     mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
+    controlStamp = 0;
     hasteReported = false;
+    eotBuffsReported.clear();
+    grantedKeywordsReported.clear();
+    attackGoadedBy.clear();
+    attackMustAttack = false;
+    attackGoadedByReported.clear();
+    attackMustAttackReported = false;
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -175,11 +190,19 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     enteredWith.clear();
     monstrous = false;
     ringBearer = false;
+    gainedTriggers.clear();
     phasedOut = false;
     phasedOutIndirectly = false;
+    phasedOutHeld = false;
     exerted = false;
+    returnAtUntap = false;
     renowned = false;
+    enterHaste = false;
+    tributePaid = false; // KW-TRIBUTE: a new object was not paid tribute
+    tributeDeclined = false;
     saddledEpoch = -1;
+    saddlerEpoch = -1;
+    saddledMountIds.clear();
     crewedEpoch = -1;
     pendingCrewCount = 0;
     suspected = false;
@@ -189,6 +212,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     harnessed = false; // nor harnessed
     cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
+    offeredSourceFacts.reset();
     timestamp = 0;
     defaultControllerId = -1;
 }
@@ -196,12 +220,18 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
 {
     rolledResults.clear();
+    if (fromZone != toZone) {
+        storedDice.clear(); // a reposition on the same zone keeps the object
+    }
     randomChoiceOffers.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        vanishedFacts.clear();
+        exiledByPlayerId = -1; // EXILED-BY-YOU: a new object was exiled by nobody yet
+        surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
         mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
     }
@@ -214,6 +244,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         foretoldEpoch = -1;
         foretoldGrantedCost.clear();
     }
+    // KW-PLOT: a plotted card stays plotted in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        plottedEpoch = -1;
+    }
     // KW-SUSPEND: a suspend cast lasts while the spell resolves onto the battlefield; any other move ends it.
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
         suspendCastBy = -1;
@@ -221,70 +255,121 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
+        escapeCast = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
         enteredCastFrom = castFromZone;
+        enteredAnnouncedCounts = announcedCounts;
     } else if (fromZone != toZone) {
         enteredCastFrom.clear();
+        enteredAnnouncedCounts.clear();
     }
     // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
         xPaid = -1;
+        costCountersRemoved = -1;
+        costRollResult = -1;
+        costRollName.clear();
         castInOwnMainPhase = -1;
         manaSpent.clear();
+        convoked = -1;
+        convokedObjects.clear();
         spentFrom = {};
         altCostPaid = -1;
+        cleaveCast = false;
+        altCostKind.clear();
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
         surged = false;
         blitzed = false;
+        mayFlashSacrificed = false;
+        dashed = false;
+        impended = false;
+        bestowed = false;
+        warped = false;
+        webSlinged = false;
+        prototyped = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidRevealed.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
     } else if (!toStack) {
         castModes.clear();
         castModesChosen = false;
         extraCostChoice = -1;
+        announcedNumber = -1;
+        announcedCounts.clear();
         splicedCardIds.clear();
+        splicedCardNames.clear();
         spliceChosen = false;
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
     }
     if (!toTable && !toStack) {
+        costCountersRemoved = -1;
+        costRollResult = -1;
+        costRollName.clear();
         xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
         manaSpent.clear();
+        convoked = -1;
+        convokedObjects.clear();
         spentFrom = {};
         altCostPaid = -1;
+        cleaveCast = false;
+        altCostKind.clear();
         timesKicked = -1;
+        timesReplicated = -1;
+        timesCostRepeated = -1;
         optionalCostPaid = -1;
         bargained = -1;
+        teamwork = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
         surged = false;
         blitzed = false;
+        mayFlashSacrificed = false;
+        dashed = false;
+        impended = false;
+        bestowed = false;
+        warped = false;
+        webSlinged = false;
+        prototyped = false;
         overloaded = false;
+        mutateCast = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidRevealed.reset();
         paidReturned.reset();
+        paidTapped.reset();
+        paidTappedObjects.clear();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
         paidExiledObjects.clear();
@@ -293,10 +378,18 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
-        exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
-        renowned = false;      // KW-RENOWN: nor renowned
-        saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
+        phasedOutHeld = false;
+        returnAtUntap = false;
+        exerted = false;     // OPT-ATTACK-COST: a new object is not exerted
+        renowned = false;    // KW-RENOWN: nor renowned
+        enterHaste = false;  // KW-RIOT: nor does it have the haste it entered with
+        tributePaid = false; // KW-TRIBUTE: nor was tribute paid for it
+        tributeDeclined = false;
+        saddledEpoch = -1; // TRIGGER-VALID-SADDLE
+        saddlerEpoch = -1; // KW-SADDLE: a new object saddled nothing
+        saddledMountIds.clear();
         crewedEpoch = -1;      // KW-CREW: a new object was not crewed
+        devoured.reset();      // nor did it devour anything
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
@@ -318,6 +411,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     }
     if (fromZone == ZoneNames::STACK && !toStack) {
         combatBlockSnapshot.reset(); // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
+        offeredSourceFacts.reset();  // LKI belongs to the stack entry
     }
 }
 
@@ -338,10 +432,14 @@ void CardRulesState::clearActivations()
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;
-    for (const QString &part : {chosenType, chosenColor, chosenName}) {
+    for (const QString &part :
+         {chosenType, chosenColor, chosenNameSecret ? QString() : chosenName, chosenParity, chosenMode}) {
         if (!part.isEmpty()) {
             parts.append(part);
         }
+    }
+    if (chosenNumber && !chosenNumberSecret) {
+        parts.append(QString::number(*chosenNumber));
     }
     return parts.join(QStringLiteral(", "));
 }
@@ -390,16 +488,30 @@ void CardRulesState::restore(const CardRulesState &snap)
     const QString liveActiveFace = activeFace;
     const bool liveSummoningSick = summoningSick;
     const bool liveHasteReported = hasteReported;
+    const QString liveEotBuffsReported = eotBuffsReported;
+    const QStringList liveGrantedKeywordsReported = grantedKeywordsReported;
+    const QStringList liveAttackGoadedBy = attackGoadedBy;
+    const bool liveAttackMustAttack = attackMustAttack;
+    const QStringList liveAttackGoadedByReported = attackGoadedByReported;
+    const bool liveAttackMustAttackReported = attackMustAttackReported;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
     const bool livePhasedOutIndirectly = phasedOutIndirectly;
+    const bool livePhasedOutHeld = phasedOutHeld;
     *this = snap;
     phasedOut = livePhasedOut;
     phasedOutIndirectly = livePhasedOutIndirectly;
+    phasedOutHeld = livePhasedOutHeld;
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     hasteReported = liveHasteReported;
+    eotBuffsReported = liveEotBuffsReported;
+    grantedKeywordsReported = liveGrantedKeywordsReported;
+    attackGoadedBy = liveAttackGoadedBy;
+    attackMustAttack = liveAttackMustAttack;
+    attackGoadedByReported = liveAttackGoadedByReported;
+    attackMustAttackReported = liveAttackMustAttackReported;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -407,8 +519,42 @@ void CardRulesState::restore(const CardRulesState &snap)
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
 {
     const QString priorActiveFace = rules.activeFace;
+    // CR 608.2h: keep the permanent's last known power, toughness and counters as it leaves the battlefield, keyed by
+    // the zone-change count of this leaving (the count before the move).
+    if (resetsCard && fromZone == ZoneNames::TABLE && toZone != ZoneNames::TABLE) {
+        CardRulesState::DepartedStats stats;
+        stats.zoneChanges = rules.zoneChanges;
+        if (int p = 0, t = 0; rules::parsePT(getPT(), p, t)) {
+            stats.powerKnown = true;
+            stats.power = p;
+            stats.toughness = t;
+        }
+        stats.countersKnown = true;
+        for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+            const QString type = getCounterType(it.key());
+            if (it.value() > 0 && type.isEmpty()) {
+                stats.countersKnown = false; // an unnamed counter may be of any kind
+            }
+            if (type.isEmpty() || it.value() <= 0) {
+                continue;
+            }
+            const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                                  : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                                   : type.toUpper();
+            stats.counters[forge] += it.value();
+        }
+        constexpr int kKeptDepartures = 4;
+        rules.departedStats.append(stats);
+        while (rules.departedStats.size() > kKeptDepartures) {
+            rules.departedStats.removeFirst();
+        }
+    }
     if (resetsCard) {
         resetState(toZone == ZoneNames::STACK);
+    }
+    // CR 123.5: stickers stay through every public zone; only a move to a hand or library removes them.
+    if (toZone == ZoneNames::HAND || toZone == ZoneNames::DECK) {
+        stickers.clear();
     }
     rules.resetOnZoneChange(fromZone, toZone);
     if (toZone != ZoneNames::TABLE) {
@@ -418,6 +564,8 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     // gaining control of the enchanted permanent's controller, keeps the attachment).
     if (fromZone != toZone) {
         enchantedPlayerId = -1;
+        enchantedGraveCardId = -1;
+        enchantedGraveOwnerId = -1;
         hostLeftBattlefield = false;
     }
     // A face is only shown on the stack and the battlefield, and survives a move between them.
@@ -510,6 +658,11 @@ QList<Server_Card *> Server_Card::getRememberedCards() const
     return sameCards(rules.rememberedCards);
 }
 
+QList<Server_Card *> Server_Card::getRememberedCardsEvenMoved() const
+{
+    return liveCards(rules.rememberedCards);
+}
+
 std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneChangesThen) const
 {
     if (zoneChangesThen < 0) {
@@ -521,6 +674,19 @@ std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneC
         }
     }
     return std::nullopt;
+}
+
+const CardRulesState::DepartedStats *Server_Card::departedStatsAt(int zoneChangesThen) const
+{
+    if (zoneChangesThen < 0) {
+        return nullptr;
+    }
+    for (int i = rules.departedStats.size() - 1; i >= 0; --i) {
+        if (rules.departedStats.at(i).zoneChanges == zoneChangesThen) {
+            return &rules.departedStats.at(i);
+        }
+    }
+    return nullptr;
 }
 
 void Server_Card::setDepartedAttachedTo(Server_Card *host)
@@ -535,7 +701,7 @@ void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<i
 {
     rules.rememberedCards = records(cards);
     rules.rememberedPlayers = players;
-    rules.rememberedKnown = known;
+    rules.rememberedKnown = known && !rules.rememberedMissed; // undoing an older write brings back no missed one
 }
 
 void Server_Card::rerecordImprintedCards(const QList<Server_Card *> &cards)
@@ -834,6 +1000,9 @@ void Server_Card::setZone(Server_CardZone *_zone)
     if (!zone) {
         return;
     }
+    if (zone->getName() == ZoneNames::STACK && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.stackStamp = zone->getPlayer()->getGame()->nextTimestamp();
+    }
     if (zone->getName() == ZoneNames::TABLE) {
         const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
         if (rules.defaultControllerId < 0 && playerId >= 0) {
@@ -922,14 +1091,29 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     }
 }
 
-void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
+bool Server_Card::isOfferedSourcePublic() const
+{
+    const Server_Card *source = getOfferedTriggerSource();
+    if (!source || !source->getZone()) {
+        return true;
+    }
+    if (!source->getFaceDown() && source->getZone()->getType() == ServerInfo_Zone::PublicZone) {
+        return true;
+    }
+    // The object that made the ability: everyone saw it turn face down, or it was face down all along.
+    return source->getZoneChanges() == rules.offeredSourceZoneChanges;
+}
+
+void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knowsAbilitySource)
 {
     // DIG-WITHMAYLOOK: a player allowed to look at the face-down card gets its face, as if it were turned up.
     const bool hidden = facedown && !revealFaceDown;
     QString displayedName = hidden ? QString() : cardRef.name;
 
     info->set_id(id);
-    info->set_provider_id(cardRef.providerId.toStdString());
+    if (!hidden) {
+        info->set_provider_id(cardRef.providerId.toStdString()); // the printing names the card as well as its name does
+    }
     info->set_name(displayedName.toStdString());
     if (!hidden && !foil.isEmpty()) {
         info->set_foil(foil.toStdString());
@@ -958,7 +1142,8 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
     }
     if (isOfferedTrigger()) {
         info->set_ability_token(true);
-        if (const Server_Card *source = getOfferedTriggerSource()) {
+        if (const Server_Card *source = getOfferedTriggerSource();
+            source && (knowsAbilitySource || isOfferedSourcePublic())) {
             info->set_ability_source_id(source->getId());
         }
         if (offeredAbility >= 0) {
@@ -999,10 +1184,18 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown)
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
             }
+            if (!hidden && game->getAutomateCardEffects()) {
+                for (const QString &goader : rules.attackGoadedBy) {
+                    info->add_goaded_by(goader.toStdString());
+                }
+                if (rules.attackMustAttack) {
+                    info->set_must_attack(true);
+                }
+            }
             // Keywords the battlefield's statics grant this card, recomputed from the board for each snapshot.
             if (!hidden && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
                 if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-                    for (const QString &keyword : grantedKeywordsOf(game, *library, this).keywords) {
+                    for (const QString &keyword : shownGrantedKeywords(game, *library, this)) {
                         info->add_granted_keywords(keyword.toStdString());
                     }
                     // Haste from the script, until-end-of-turn grants and statics (the combat keyword list).
