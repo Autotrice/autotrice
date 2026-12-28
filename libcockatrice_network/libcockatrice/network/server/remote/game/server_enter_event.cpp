@@ -4877,7 +4877,9 @@ bool EnterBatch::refuseUnhonourableTokenEntry(Server_Game *game,
     eventNotice.set_card_name(name.toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(
-        QStringLiteral("create it by hand: this token can't enter under the chosen opponent's control").toStdString());
+        QStringLiteral("create it by hand with the token's types filled in: this token can't enter under the chosen "
+                       "opponent's control")
+            .toStdString());
     game->enqueueRefusal(eventNotice, creator->getPlayerId(), source, ges);
     return true;
 }
