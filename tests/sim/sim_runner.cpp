@@ -48,6 +48,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTextStream>
+#include <QTemporaryDir>
 #include <functional>
 #include <gtest/gtest.h>
 #include <iostream>
@@ -652,9 +653,12 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         while (step > 0 && !steps[step]["do"].toString().startsWith("resolve")) {
             --step;
         }
-    } else if (detail.startsWith("unpaid")) { // cast() undoes the mana after the refusal: the step is the payment
+    } else if (detail.startsWith("unpaid")) {
+        // cast() undoes the mana, then takes the card back off the stack, after the refusal: the step is the refused tap
+        // or the payment itself.
+        const QString payment = detail.contains("MANA_REFUSED") ? QStringLiteral("tap_for_mana") : QStringLiteral("pay_cost");
         for (int i = step; i >= 0; --i) {
-            if (steps[i]["do"].toString() == "pay_cost") {
+            if (steps[i]["do"].toString() == payment) {
                 return i;
             }
         }
@@ -778,7 +782,7 @@ private:
     bool failed = false;
     Response::ResponseCode lastCode = Response::RespOk;
     ResponseContainer *lastRc = nullptr;
-    QString lastRefusalReason; ///< reason of the RESOLVE_REFUSED notice the last command raised (empty when none)
+    QString lastRefusalReason; ///< reason of the RESOLVE_REFUSED or MANA_REFUSED notice the last command raised (empty when none)
 
     // ----- failure plumbing ----------------------------------------------------------------------------------------
 
@@ -1549,7 +1553,9 @@ private:
             const GameEvent &ev = item->getGameEvent();
             if (ev.HasExtension(Event_GameLogNotice::ext)) {
                 const Event_GameLogNotice &n = ev.GetExtension(Event_GameLogNotice::ext);
-                if (n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED && lastRefusalReason.isEmpty()) {
+                if ((n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+                     n.notice_type() == Event_GameLogNotice::MANA_REFUSED) &&
+                    lastRefusalReason.isEmpty()) {
                     lastRefusalReason = QString::fromStdString(n.reason());
                 }
             }
@@ -4063,7 +4069,10 @@ private:
                 tapsOk = false;
                 ++result.manaFailures;
                 ++result.tapRefused;
-                const QString line = QString("MANA_REFUSED: code %1, %2 tapping #%3 for %4 (%5)").arg(int(lastCode)).arg(seatName(me)).arg(plan.taps[i].id).arg(plan.letters[i], name);
+                QString line = QString("MANA_REFUSED: code %1, %2 tapping #%3 for %4 (%5)").arg(int(lastCode)).arg(seatName(me)).arg(plan.taps[i].id).arg(plan.letters[i], name);
+                if (!lastRefusalReason.isEmpty()) {
+                    line += ": " + lastRefusalReason;
+                }
                 notes << line;
                 result.refusals << line;
                 break;
@@ -4855,9 +4864,9 @@ bool failureFitsFinding(const QString &key, const QString &cls, const QString &d
             if (at >= 0) {
                 static const QRegularExpression codeDigits(QStringLiteral("^\\d*\\s*"));
                 QString reason = key.mid(at + lead.size()).simplified();
-                reason.remove(codeDigits); // "command refused: code 3 <reason>" (the key is trimmed, so it may end at "code")
+                reason.remove(codeDigits); // "command refused: code 3 <reason>"
                 reason = reason.left(30);
-                return reason.isEmpty() || detail.contains(reason);
+                return !reason.isEmpty() && detail.contains(reason);
             }
         }
         return key.contains("tapped") || key.contains("expected");
@@ -5301,6 +5310,19 @@ TEST(ShrinkerTest, FindingStepOfUnpaidSpellIsItsPayment)
     EXPECT_EQ(findingStepFor(steps, "unpaid: PAY_REFUSED: Shock code 3 "), 2);
 }
 
+/// A refused mana tap is the finding, not the undo-mana and take-back steps cast() sends after the refusal.
+TEST(ShrinkerTest, FindingStepOfRefusedTapIsItsTap)
+{
+    const QList<QJsonObject> steps{{{"do", "set_phase"}, {"phase", "main1"}},
+                                   {{"do", "tap_for_mana"}, {"card", "Plains"}, {"index", 0}},
+                                   {{"do", "undo"}, {"what", "mana"}},
+                                   {{"do", "move"}, {"card", "Chromatic Lantern"}, {"from", "stack"}, {"to", "hand"},
+                                    {"expect", QJsonObject{{"accepted", true}}}}};
+    const int at = findingStepFor(steps, "unpaid: MANA_REFUSED: code 8, A tapping #38 for W (Chromatic Lantern): no such mana ability");
+    EXPECT_EQ(at, 1);
+    EXPECT_EQ(steps[at]["do"].toString(), "tap_for_mana");
+}
+
 /// A refusal the rules require is a limit of the probe, not a gap; the engine's own "by hand" gaps stay findings.
 TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
 {
@@ -5359,12 +5381,22 @@ TEST(ShrinkerTest, FailureMustBeTheFinding)
     EXPECT_FALSE(failureFitsFinding("(activate): command refused: code other reason", "support_mismatch",
                                     "Foo refused: Foo can only boast if it"));
     EXPECT_TRUE(failureFitsFinding("(move): anything", "", ""));
-    // a payment refusal's reason comes from the response issues; the key is trimmed
+    // a payment refusal's reason comes from the response issues
     EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
                                    "unpaid: PAY_REFUSED: X code 3 the pool has 0 G, not 1"));
-    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
+    EXPECT_FALSE(failureFitsFinding("(pay_cost): command refused: code", "support_mismatch",
+                                    "unpaid: PAY_REFUSED: X code 3 anything"));
     EXPECT_FALSE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
                                     "unpaid: PAY_REFUSED: X code 3 something else"));
+    // a refused mana tap must fail with its reason at the tap itself, not at a later step on a card never put on the stack
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code no such mana ability", "support_mismatch",
+                                   "unpaid: MANA_REFUSED: code 8, A tapping #38 for W (Chromatic Lantern): no such mana ability"));
+    EXPECT_FALSE(failureFitsFinding("(tap_for_mana): command refused: code other reason", "support_mismatch",
+                                    "unpaid: MANA_REFUSED: code 8, A tapping #38 for W (Chromatic Lantern): no such mana ability"));
+    EXPECT_FALSE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch",
+                                    "unpaid: MANA_REFUSED: code 8, A tapping #38 for W (Chromatic Lantern): no such mana ability"));
+    EXPECT_FALSE(failureFitsFinding("(move): no card Chromatic Lantern in stack", "support_mismatch",
+                                    "unpaid: MANA_REFUSED: code 8, A tapping #38 for W (Chromatic Lantern): no such mana ability"));
     EXPECT_TRUE(stepMakesState("resolve"));
     EXPECT_TRUE(stepMakesState("activate"));
     EXPECT_FALSE(stepMakesState("set_phase"));
@@ -5401,6 +5433,66 @@ TEST(ShrinkerTest, KeepsStepsThatCheckSomething)
     EXPECT_TRUE(shrinkScenario(o, "none", 50, &attempts));
     EXPECT_EQ(o["steps"].toArray(), (QJsonArray{failing, check, parity}));
     g_cards = cards;
+}
+
+/// A refused-tap finding is emitted and shrunk to a scenario that ends at the refused tap (not at the take-back move
+/// from a stack the card was never put on) and that passes once the tap itself works.
+TEST(ShrinkerTest, RefusedTapScenarioEndsAtTheTap)
+{
+    if (!QFileInfo::exists(g_scenarioRunner)) {
+        GTEST_SKIP() << "scenario_runner is not built";
+    }
+    const QString cards = g_cards;
+    g_cards = QString(COCKATRICE_SOURCE_DIR) + "/tests/sim/fixtures/cardsfolder";
+    const auto restoreCards = qScopeGuard([&]() { g_cards = cards; });
+    const QString card = "Sim Green Bolt";
+    const QString tapCard = "Sim Sun Stone";
+    const QString detail = "unpaid: MANA_REFUSED: code 8, A tapping #31 for G (Sim Green Bolt): it is already tapped";
+    Result r;
+    r.outcome = "support_mismatch";
+    r.outcomeDetail = detail;
+    r.probeStart = QJsonObject{
+        {"cards", QJsonArray{tapCard, card}},
+        {"setup",
+         QJsonObject{{"active", "A"},
+                     {"phase", "main1"},
+                     {"A", QJsonObject{{"battlefield", QJsonArray{QJsonObject{{"name", tapCard}, {"tapped", true}}}},
+                                       {"hand", QJsonArray{card}}}},
+                     {"B", QJsonObject{}}}}};
+    r.probeSteps = QList<QJsonObject>{
+        {{"do", "set_phase"}, {"phase", "main1"}},
+        {{"do", "tap_for_mana"}, {"card", tapCard}, {"index", 0}, {"choice", QJsonArray{"G"}}},
+        {{"do", "undo"}, {"what", "mana"}},
+        {{"do", "move"}, {"card", card}, {"from", "stack"}, {"to", "hand"}}};
+    r.findingStep = findingStepFor(r.probeSteps, detail);
+    ASSERT_EQ(r.findingStep, 1);
+    Options opt;
+    opt.cards = g_cards;
+    opt.probeCard = card;
+    opt.seed = 1;
+    opt.policy = "normal";
+    const Issue is = issueOf(opt, r);
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    QString why;
+    const QString path = emitScenario(opt, r, "first", is, dir.path(), &why);
+    ASSERT_FALSE(path.isEmpty()) << why.toStdString();
+    const QJsonObject scenario = QJsonDocument::fromJson(readFile(path).toUtf8()).object();
+    const QJsonArray steps = scenario["steps"].toArray();
+    ASSERT_EQ(steps.size(), 1);
+    EXPECT_EQ(steps[0]["do"].toString(), "tap_for_mana");
+    EXPECT_EQ(steps[0]["card"].toString(), tapCard);
+    EXPECT_TRUE(steps[0]["expect"].toObject()["accepted"].toBool());
+    EXPECT_EQ(failureKey(scenario, card), "(tap_for_mana): command refused: code it is already tapped");
+    // The same scenario with the tap working passes: it does not depend on a card being on a stack it never reached.
+    QJsonObject fixed = scenario;
+    QJsonObject setup = fixed["setup"].toObject();
+    QJsonObject a = setup["A"].toObject();
+    a["battlefield"] = QJsonArray{tapCard};
+    setup["A"] = a;
+    fixed["setup"] = setup;
+    fixed.remove("xfail");
+    EXPECT_TRUE(failureKey(fixed, card).isEmpty());
 }
 
 /// The card probe as main() runs it for --probe-card (policy first), without the ledger or scenario output.
