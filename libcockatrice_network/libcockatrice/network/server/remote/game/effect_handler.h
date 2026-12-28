@@ -353,6 +353,9 @@ struct EffectPlanContext
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
+    /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
+    /// itself retires only when that batch commits, so later batches in the same plan must leave it out).
+    QSet<int> *plannedEffectCopyIds = nullptr;
     /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
     mutable std::shared_ptr<const QMap<QString, QString>> rolledSvars;
     /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing
