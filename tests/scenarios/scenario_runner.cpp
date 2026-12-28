@@ -67,6 +67,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -655,6 +656,15 @@ private:
         lastActivateReason.clear();
         lastNotices = g_noticeTypes;
         lastPrompt = {};
+        if (lastCode != Response::RespOk) { // a refused pay_cost gives its reason in the response's issues
+            if (const auto *pay = dynamic_cast<Response_PayCost *>(reply.getResponseExtension())) {
+                QStringList issues;
+                for (const std::string &issue : pay->issues()) {
+                    issues << QString::fromStdString(issue);
+                }
+                lastRefusal = issues.join(QLatin1String("; "));
+            }
+        }
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {

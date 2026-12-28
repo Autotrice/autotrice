@@ -674,8 +674,13 @@ bool refusedUndoIsPartialRewind(int recordsUndone)
 /// is not met, an ability that works only from another zone, or an illegal or missing target. Matched on the server's
 /// refusal text ("server: ..." or the pay/cast issue), never on a card name. "... by hand" refusals (the engine's own
 /// gaps, such as "can only be activated by hand: its activation limit can't be counted") are not matched.
-bool refusalIsByTheRules(const QString &detail)
+bool refusalIsByTheRules(const QString &detail, bool arrowFromServerList = false)
 {
+    // The probe drew the arrow from the server's own legal-target list: "is not a legal target" then means two server
+    // checks disagree, which is a real gap.
+    if (arrowFromServerList && detail.contains(QLatin1String("is not a legal target"), Qt::CaseInsensitive)) {
+        return false;
+    }
     static const QRegularExpression byTheRules(
         QStringLiteral(
             // a cost that cannot be paid: nothing to discard, sacrifice, reveal or tap
@@ -695,7 +700,7 @@ bool refusalIsByTheRules(const QString &detail)
             "|is not a legal target|no legal target for|not enough legal targets|can't be targeted: .* forbids it"
             "|targets must have different controllers|the targets have different controllers|they have different "
             "controllers"
-            "|this Aura needs a target|targets share only"),
+            "|this Aura needs a target|targets share only|no legal choice of modes"),
         QRegularExpression::CaseInsensitiveOption);
     return byTheRules.match(detail).hasMatch();
 }
@@ -1700,13 +1705,14 @@ private:
 
     // ----- single-card probe (--probe-card) -------------------------------------------------------------------------
 
+    bool arrowFromServerList = false; ///< an arrow of this probe was drawn from the server's legal-target list
     QString finding; ///< first soft finding of the probe: "<outcome>|<detail>"
 
     void probeFinding(const QString &outcome, const QString &detail)
     {
         if (finding.isEmpty()) {
             // A refusal the rules require is a limit of the probe, not a gap: no scenario, no ledger entry.
-            const bool limit = outcome == "support_mismatch" && refusalIsByTheRules(detail);
+            const bool limit = outcome == "support_mismatch" && refusalIsByTheRules(detail, arrowFromServerList);
             finding = (limit ? QString("probe_limit") : outcome) + "|" + detail;
             result.findingStep = findingStepFor(result.probeSteps, detail);
         }
@@ -4236,6 +4242,7 @@ private:
                 a->set_target_card_id(picks[i].second);
             }
             a->mutable_arrow_color()->set_r(255);
+            arrowFromServerList = true;
             send(seat, arrow, "arrow for the stack object");
         }
         return !picks.isEmpty();
@@ -4842,11 +4849,14 @@ bool failureFitsFinding(const QString &key, const QString &cls, const QString &d
     }
     if (cls == "support_mismatch") {
         // a refusal must give the finding's reason: the text after "code N" (digits are already stripped from both)
-        for (const QString &lead : {QStringLiteral("command refused: code "),
+        for (const QString &lead : {QStringLiteral("command refused: code"),
                                     QStringLiteral("the command was accepted but refused to resolve: ")}) {
             const int at = key.indexOf(lead);
             if (at >= 0) {
-                const QString reason = key.mid(at + lead.size()).simplified().left(30);
+                static const QRegularExpression codeDigits(QStringLiteral("^\\d*\\s*"));
+                QString reason = key.mid(at + lead.size()).simplified();
+                reason.remove(codeDigits); // "command refused: code 3 <reason>" (the key is trimmed, so it may end at "code")
+                reason = reason.left(30);
                 return reason.isEmpty() || detail.contains(reason);
             }
         }
@@ -5303,6 +5313,7 @@ TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
           "X refused, code 3: server: X can only boast if it attacked this turn",
           "X refused, code 3: server: X can't be cast now (its condition is not met)",
           "RESOLVE_REFUSED: X code 3: no legal target for X",
+          "RESOLVE_REFUSED: X code 3: this spell has no legal choice of modes",
           "RESOLVE_REFUSED: X code 3: this spell's targets must have different controllers; change an arrow"}) {
         EXPECT_TRUE(refusalIsByTheRules(why)) << why.toStdString();
     }
@@ -5312,6 +5323,15 @@ TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
           "RESOLVE_REFUSED: X code 3: not automated yet ()"}) {
         EXPECT_FALSE(refusalIsByTheRules(why)) << why.toStdString();
     }
+}
+
+/// "is not a legal target" stays a finding when the arrow came from the server's own legal-target list.
+TEST(ProbeLimitTest, IllegalTargetFromServerListIsAFinding)
+{
+    const QString why = "RESOLVE_REFUSED: X code 3: Y is not a legal target (Z)";
+    EXPECT_TRUE(refusalIsByTheRules(why));
+    EXPECT_FALSE(refusalIsByTheRules(why, true));
+    EXPECT_TRUE(refusalIsByTheRules("no legal target for X", true));
 }
 
 /// A refused multi-record undo is a partial rewind (probe limit); a refused single-record undo must change nothing.
@@ -5339,6 +5359,12 @@ TEST(ShrinkerTest, FailureMustBeTheFinding)
     EXPECT_FALSE(failureFitsFinding("(activate): command refused: code other reason", "support_mismatch",
                                     "Foo refused: Foo can only boast if it"));
     EXPECT_TRUE(failureFitsFinding("(move): anything", "", ""));
+    // a payment refusal's reason comes from the response issues; the key is trimmed
+    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
+                                   "unpaid: PAY_REFUSED: X code 3 the pool has 0 G, not 1"));
+    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
+    EXPECT_FALSE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
+                                    "unpaid: PAY_REFUSED: X code 3 something else"));
     EXPECT_TRUE(stepMakesState("resolve"));
     EXPECT_TRUE(stepMakesState("activate"));
     EXPECT_FALSE(stepMakesState("set_phase"));
@@ -5350,8 +5376,10 @@ TEST(ShrinkerTest, ScriptCounterTypesAreReadFromTheScript)
 {
     const QString script = "SVar:DBChange:DB$ ChangeZone | Destination$ Exile | WithCountersType$ HIT\n"
                            "SVar:TrigRemove:DB$ RemoveCounter | CounterType$ PAGE | ChoiceZone$ Exile\n"
-                           "A:AB$ Draw | Cost$ SubCounter<3/LOYALTY> | Amount$ 1\n";
-    EXPECT_EQ(gameinv::scriptCounterTypes(script), (QStringList{"HIT", "PAGE", "LOYALTY"}));
+                           "A:AB$ Draw | Cost$ SubCounter<3/LOYALTY> | Amount$ 1\n"
+                           "K:etbCounter:P1P1:1\n"
+                           "T:Mode$ ChangesZone | Execute$ TrigPut | CounterType$ P1P1 | Defined$ Self\n";
+    EXPECT_EQ(gameinv::scriptCounterTypes(script), (QStringList{"HIT", "PAGE"}));
 }
 
 /// An earlier step fails, so dropping a later one leaves the failure as it was; a step that checks something must stay.

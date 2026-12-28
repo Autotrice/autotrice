@@ -134,20 +134,24 @@ inline bool exileCounterAllowed(const Server_Card *card, int counterId, const QS
     return false;
 }
 
-/// The counter types a card script names (WithCountersType$ HIT, CounterType$ PAGE, AddCounter<1/TIME>...), each once.
-/// Read from the script text, never from the card's name.
+/// The counter types a card script puts on cards in exile: only the lines that name the Exile zone count (an exile
+/// effect's WithCountersType$ HIT, a ChoiceZone$ Exile counter), each type once. A P1P1 counter on a creature that never
+/// leaves the battlefield with it is not allowed in exile. Read from the script text, never from the card's name.
 inline QStringList scriptCounterTypes(const QString &script)
 {
-    static const QRegularExpression typeRegex{
-        QStringLiteral("(?:WithCountersType|CounterType|CounterTypes)\\$\\s*([A-Za-z0-9_+\\-]+)"
-                       "|(?:AddCounter|SubCounter|PutCounter|RemoveCounter)<[^/>]*/([A-Za-z0-9_+\\-]+)")};
+    static const QRegularExpression typeRegex{QStringLiteral("(?:WithCountersType|CounterType|CounterTypes)\\$\\s*([A-Za-z0-9_+\\-]+)")};
+    static const QRegularExpression exileRegex{QStringLiteral("\\bExile\\b")};
     QStringList out;
-    QRegularExpressionMatchIterator it = typeRegex.globalMatch(script);
-    while (it.hasNext()) {
-        const QRegularExpressionMatch m = it.next();
-        const QString type = m.captured(1).isEmpty() ? m.captured(2) : m.captured(1);
-        if (!type.isEmpty() && !out.contains(type)) {
-            out << type;
+    for (const QString &line : script.split('\n')) {
+        if (!line.contains(exileRegex)) {
+            continue;
+        }
+        QRegularExpressionMatchIterator it = typeRegex.globalMatch(line);
+        while (it.hasNext()) {
+            const QString type = it.next().captured(1);
+            if (!type.isEmpty() && !out.contains(type)) {
+                out << type;
+            }
         }
     }
     return out;
