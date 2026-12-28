@@ -6118,6 +6118,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
         auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
         const Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
         if (table) {
+            // One read-only scope for the count; it ends here, before phasing and the untap step change the board.
+            const serverrules::BoardEvalScope evalScope(this, *library);
             int lands = 0;
             for (const Server_Card *card : table->getCards()) {
                 if (card->getTapped() || !serverrules::exists(card)) {

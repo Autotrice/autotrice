@@ -184,7 +184,14 @@ inline size_t qHash(const BoardEvalCache::BoardViewKey &key, size_t seed = 0) no
 class BoardEvalScope
 {
 public:
-    BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library);
+    /// UnscopedRead is the short fallback one card read opens when its caller did not open a scope.
+    enum class Origin
+    {
+        Explicit,
+        UnscopedRead,
+    };
+
+    BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library, Origin origin = Origin::Explicit);
     ~BoardEvalScope();
 
     BoardEvalScope(const BoardEvalScope &) = delete;
@@ -193,6 +200,7 @@ public:
 private:
     std::optional<BoardEvalCache> storage;
     BoardEvalCache *prev = nullptr;
+    bool explicitScope = false;
 };
 
 BoardEvalCache *activeEvalCache(Server_Game *game);
@@ -205,6 +213,10 @@ void ensureReplacementIndex(BoardEvalCache &cache);
 void invalidateActiveEvalCache(Server_Game *game);
 void setEvalCacheEnabledForTest(bool enabled);
 bool isEvalCacheEnabled();
+/// How many times this thread built the static board index. For tests.
+quint64 boardIndexBuiltCount();
+/// How many of those builds ran with no explicit BoardEvalScope around the read (a per-card fallback scope). For tests.
+quint64 unscopedBoardIndexBuiltCount();
 
 } // namespace serverrules
 
