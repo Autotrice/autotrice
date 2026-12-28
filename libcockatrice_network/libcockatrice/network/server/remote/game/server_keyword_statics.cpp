@@ -931,14 +931,13 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const bool sameLine = !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
         if (!grant.supported()) {
-            result.unknown = true;
-            if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
-                bool unused = false;
-                const QStringList given = resolveGiven(line, grant.keywords, unused);
-                const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
-                                       walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
-                if (mayAffect) {
-                    addUncertain(given);
+            const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
+                                   walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
+            if (mayAffect) {
+                result.unknown = true;
+                if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
+                    bool unused = false;
+                    addUncertain(resolveGiven(line, grant.keywords, unused));
                 }
             }
             return;
@@ -1362,6 +1361,10 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                 if (keyword == QLatin1String("Cascade") && line.source) {
                     result.cascadeGrantors.append(line.source);
                     result.cascadeFaces.append(line.face); // each grantor is its own trigger (CR 702.85)
+                }
+                if (keyword == QLatin1String("Storm") && line.source) {
+                    result.stormGrantors.append(line.source);
+                    result.stormFaces.append(line.face); // each grant is its own Storm trigger (CR 702.40a)
                 }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);

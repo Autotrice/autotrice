@@ -32,7 +32,9 @@ QStringList continuousReasons(const char *line, const QMap<QString, QString> &sv
     CardFace face;
     face.svars = svars;
     QStringList reasons;
-    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons);
+    QStringList manualReasons;
+    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons, &manualReasons);
+    reasons += manualReasons;
     return reasons;
 }
 
@@ -126,15 +128,20 @@ TEST(KwCombatText, PreviouslyClearedFormsStayParsed)
     }
 }
 
-// A permanent's `AddKeyword$` may carry a keyword the server either reads (landwalk, toxic, ...) or only shows,
-// exactly like the printed keyword; the trigger or static it stands for stays with the players.
+// A permanent's `AddKeyword$` may carry a keyword the server reads (landwalk, toxic, ...) or one whose trigger is
+// left to the players; the latter now reports `granted-kw-manual:<family>` instead of passing silently.
 TEST(KwCombatText, ContinuousGrantsCarryReadableCombatKeywords)
 {
-    for (const char *kw : {"Devoid", "Exploit", "Living Weapon", "Umbra armor", "Bushido:1", "Bloodthirst:2",
-                           "Firebending:2", "Fabricate:1", "MustBeBlockedBy Creature.Eldrazi",
+    for (const char *kw : {"Devoid", "Exploit", "Living Weapon", "Umbra armor", "MustBeBlockedBy Creature.Eldrazi",
                            "Landwalk:Land.nonBasic:Nonbasic land", "Landwalk:Land.Artifact:artifact land"}) {
         const QStringList reasons = grantReasons(kw);
         EXPECT_TRUE(reasons.isEmpty()) << kw << ": " << reasons.join(',').toStdString();
+    }
+    for (const char *kw : {"Bushido:1", "Bloodthirst:2", "Firebending:2", "Fabricate:1"}) {
+        const QStringList reasons = grantReasons(kw);
+        const QString family = QString::fromLatin1(kw).section(QLatin1Char(':'), 0, 0);
+        EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:") + family))
+            << kw << ": " << reasons.join(',').toStdString();
     }
 }
 
@@ -143,11 +150,15 @@ TEST(KwCombatText, ContinuousGrantReadsXFromTheFaceSVars)
     const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$CardCounters.P1P1")}};
     for (const char *kw : {"Annihilator:X", "Bushido:X"}) {
         const QStringList reasons = grantReasons(kw, svars);
-        EXPECT_TRUE(reasons.isEmpty()) << kw << ": " << reasons.join(',').toStdString();
+        const QString family = QString::fromLatin1(kw).section(QLatin1Char(':'), 0, 0);
+        EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:") + family))
+            << kw << ": " << reasons.join(',').toStdString();
+        EXPECT_FALSE(reasons.contains(QStringLiteral("keyword:") + QString::fromLatin1(kw)))
+            << kw << ": " << reasons.join(',').toStdString();
     }
-    // Without the SVar the amount is unreadable and the grant stays manual.
-    EXPECT_FALSE(grantReasons("Annihilator:X").isEmpty());
-    EXPECT_FALSE(grantReasons("Bushido:X").isEmpty());
+    // Without the SVar the amount is unreadable and the grant is refused by shape.
+    EXPECT_TRUE(grantReasons("Annihilator:X").contains(QStringLiteral("keyword:Annihilator:X")));
+    EXPECT_TRUE(grantReasons("Bushido:X").contains(QStringLiteral("keyword:Bushido:X")));
 }
 
 TEST(KwCombatText, ContinuousGrantStillRefusesAnUnreadableSelector)
@@ -160,13 +171,23 @@ TEST(KwCombatText, ContinuousGrantStillRefusesAnUnreadableSelector)
 TEST(KwCombatText, KeywordGrantCarriesTheSameFormsTheStaticDoes)
 {
     const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$CardCounters.P1P1")}};
-    for (const char *kw :
-         {"Bushido:1", "Bloodthirst:2", "Firebending:2", "Fabricate:1", "MustBeBlockedBy Creature.Eldrazi",
-          "Landwalk:Land.nonBasic:Nonbasic land", "Annihilator:X"}) {
+    for (const char *kw : {"MustBeBlockedBy Creature.Eldrazi", "Landwalk:Land.nonBasic:Nonbasic land"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + QString::fromLatin1(kw);
         const KeywordGrant g = KeywordGrant::parse(ScriptAbility::parse(line), svars, true);
         EXPECT_TRUE(g.supported()) << kw << ": " << g.unsupported.join(',').toStdString();
+    }
+    // Triggered families are carried with the same shape reader but reported manual, not run.
+    for (const char *kw : {"Bushido:1", "Bloodthirst:2", "Firebending:2", "Fabricate:1", "Annihilator:X"}) {
+        const QString line =
+            QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + QString::fromLatin1(kw);
+        const KeywordGrant g = KeywordGrant::parse(ScriptAbility::parse(line), svars, true);
+        const QString family = QString::fromLatin1(kw).section(QLatin1Char(':'), 0, 0);
+        EXPECT_TRUE(g.supported()) << kw << ": " << g.unsupported.join(',').toStdString();
+        EXPECT_TRUE(g.manualReasons.contains(QStringLiteral("granted-kw-manual:") + family))
+            << kw << ": " << g.manualReasons.join(',').toStdString();
+        EXPECT_FALSE(g.unsupported.contains(QStringLiteral("granted-kw-manual:") + family))
+            << kw << ": " << g.unsupported.join(',').toStdString();
     }
     // Without the SVar, X is not an amount the game could read.
     EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(QStringLiteral(

@@ -1,8 +1,8 @@
-// KW-COST-FORMS (second pass): a cost-bearing keyword a static grants - Equip (fixed, selector, X alternative,
-// ReduceCost), Crew, Saddle, Outlast, Ward non-mana, Morph/Disguise non-mana and
-// Mobilize X - is read by the same shape parsers the printed `K:` line uses. The keyword is shown on the card;
-// the mechanic behind it stays with the players (KCOV). Scripts are made-up cards shaped like the Forge corpus.
-// A granted Cumulative upkeep is turned into a grant of its upkeep trigger by the script parser (#3499).
+// KW-COST-FORMS / GRANTED-KW-MANUAL: a cost-bearing keyword a static grants - Equip, Crew, Saddle, Outlast, Morph,
+// Disguise, Mobilize - is read by the shape parser its printed `K:` line uses, but the server does not run the
+// mechanic from a battlefield static's granted copy. The line now reports `granted-kw-manual:<family>` so the support
+// badge tells the player to apply it by hand. Ward and a Cumulative upkeep that CardScript::parse turns into an
+// AddTrigger$ grant stay automated. Scripts are made-up cards shaped like the Forge corpus.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -21,20 +21,36 @@ CardFace faceOf(const QString &body)
 QStringList staticReasons(const QString &body)
 {
     const CardFace face = faceOf(body);
-    return checkStaticLine(face, face.statics.value(0));
+    QStringList reasons = checkStaticLine(face, face.statics.value(0));
+    for (const QString &why : checkSupport(face).manualReasons) {
+        if (!reasons.contains(why)) {
+            reasons.append(why);
+        }
+    }
+    return reasons;
+}
+
+QStringList keywordReasons(const QString &keyword, const QString &extra = {})
+{
+    return staticReasons(
+        QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ %1 | Description$ Test\n").arg(keyword) +
+        extra);
 }
 
 bool grantRead(const QString &keyword, const QString &extra = {})
 {
-    return staticReasons(
-               QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ %1 | Description$ Test\n")
-                   .arg(keyword) +
-               extra)
-        .isEmpty();
+    return keywordReasons(keyword, extra).isEmpty();
+}
+
+bool manualFamily(const QString &keyword, const QString &family, const QString &extra = {})
+{
+    const QStringList reasons = keywordReasons(keyword, extra);
+    return reasons.contains(QStringLiteral("granted-kw-manual:") + family) &&
+           !reasons.contains(QStringLiteral("keyword:") + keyword);
 }
 } // namespace
 
-TEST(T6KwCostForms, AGrantedEquipCostAndSelectorAreRead)
+TEST(T6KwCostForms, AGrantedEquipShapeIsReadAndReportedManual)
 {
     for (const char *kw :
          {"Equip:0", "Equip:1", "Equip:2", "Equip:3", "Equip:1 R", "Equip:0:Creature.YouCtrl+Knight:Knight",
@@ -42,35 +58,42 @@ TEST(T6KwCostForms, AGrantedEquipCostAndSelectorAreRead)
           // The named (flavour) third field is not a selector, and the non-mana costs are paid by hand.
           "Equip:1:Flavor Murasame", "Equip:4:Flavor Lightbringer and Hero's Shield", "Equip:PayLife<3>",
           "Equip:Sac<1/Creature>", "Equip:Discard<1/Card>", "Equip:PayEnergy<2>"}) {
-        EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
+        EXPECT_TRUE(manualFamily(QString::fromUtf8(kw), QStringLiteral("Equip"))) << kw;
     }
 }
 
 TEST(T6KwCostForms, AGrantedEquipXIsReadWhenTheFaceDefinesX)
 {
-    EXPECT_TRUE(grantRead(QStringLiteral("Equip:X"), QStringLiteral("SVar:X:Count$Valid Equipment.YouCtrl\n")));
-    EXPECT_FALSE(grantRead(QStringLiteral("Equip:X")));
+    EXPECT_TRUE(manualFamily(QStringLiteral("Equip:X"), QStringLiteral("Equip"),
+                             QStringLiteral("SVar:X:Count$Valid Equipment.YouCtrl\n")));
+    const QStringList unreadable = keywordReasons(QStringLiteral("Equip:X"));
+    EXPECT_TRUE(unreadable.contains(QStringLiteral("keyword:Equip:X"))) << unreadable.join(',').toStdString();
 }
 
 TEST(T6KwCostForms, AGrantedEquipReduceCostNeedsAReadableAmount)
 {
-    EXPECT_TRUE(grantRead(QStringLiteral("Equip:3:::ReduceCost$ Y"),
-                          QStringLiteral("SVar:Y:Count$Valid Equipment.YouCtrl+Other\n")));
-    EXPECT_FALSE(grantRead(QStringLiteral("Equip:3:::ReduceCost$ Y")));
+    EXPECT_TRUE(manualFamily(QStringLiteral("Equip:3:::ReduceCost$ Y"), QStringLiteral("Equip"),
+                             QStringLiteral("SVar:Y:Count$Valid Equipment.YouCtrl+Other\n")));
+    const QStringList unreadable = keywordReasons(QStringLiteral("Equip:3:::ReduceCost$ Y"));
+    EXPECT_TRUE(unreadable.contains(QStringLiteral("keyword:Equip:3:::ReduceCost$ Y")))
+        << unreadable.join(',').toStdString();
 }
 
-TEST(T6KwCostForms, AGrantedCrewSaddleAndOutlastAreRead)
+TEST(T6KwCostForms, AGrantedCrewSaddleAndOutlastShapeIsReadAndReportedManual)
 {
     for (const char *kw : {"Crew:1", "Crew:2", "Crew:5", "Crew:1:ActivationLimit$ 1", "Saddle:2", "Outlast:2",
                            "Outlast:GW", "Outlast:1 W", "Outlast:PayLife<2>"}) {
-        EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
+        const QString family = QString::fromUtf8(kw).section(QLatin1Char(':'), 0, 0);
+        EXPECT_TRUE(manualFamily(QString::fromUtf8(kw), family)) << kw;
     }
 }
 
 TEST(T6KwCostForms, AGrantedCrewAndSaddleXNeedADefinedX)
 {
-    EXPECT_TRUE(grantRead(QStringLiteral("Crew:X"), QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
-    EXPECT_TRUE(grantRead(QStringLiteral("Saddle:X"), QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+    EXPECT_TRUE(manualFamily(QStringLiteral("Crew:X"), QStringLiteral("Crew"),
+                             QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
+    EXPECT_TRUE(manualFamily(QStringLiteral("Saddle:X"), QStringLiteral("Saddle"),
+                             QStringLiteral("SVar:X:Count$Valid Creature.YouCtrl\n")));
     EXPECT_FALSE(grantRead(QStringLiteral("Crew:X")));
     EXPECT_FALSE(grantRead(QStringLiteral("Saddle:X")));
 }
@@ -97,21 +120,23 @@ TEST(T6KwCostForms, AGrantedWardReadsNonManaCosts)
 
 TEST(T6KwCostForms, AGrantedMobilizeXIsReadWhenXIsDefined)
 {
-    EXPECT_TRUE(grantRead(QStringLiteral("Mobilize:X"), QStringLiteral("SVar:X:Count$CardPower\n")));
+    EXPECT_TRUE(manualFamily(QStringLiteral("Mobilize:X"), QStringLiteral("Mobilize"),
+                             QStringLiteral("SVar:X:Count$CardPower\n")));
     EXPECT_FALSE(grantRead(QStringLiteral("Mobilize:X")));
 }
 
-TEST(T6KwCostForms, AGrantedMorphOrDisguiseCardManaCostIsRead)
+TEST(T6KwCostForms, AGrantedMorphOrDisguiseCardManaCostIsReportedManual)
 {
-    // Disguise Agent: the granted card's own mana cost is known when the keyword is applied, so the
-    // shape reads like a printed `K:Disguise:CardManaCost` (the turn-face-up itself stays manual).
+    // Disguise Agent: the granted card's own mana cost is known when the keyword is applied, so the shape reads like
+    // a printed `K:Disguise:CardManaCost`; turning the card face up stays with the players (the old reason).
     for (const char *kw : {"Morph:CardManaCost", "Megamorph:CardManaCost", "Disguise:CardManaCost"}) {
-        EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
+        const QString family = QString::fromUtf8(kw).section(QLatin1Char(':'), 0, 0);
+        EXPECT_TRUE(manualFamily(QString::fromUtf8(kw), family)) << kw;
     }
     const QStringList reasons =
         staticReasons(QStringLiteral("S:Mode$ Continuous | Affected$ Card.YouOwn+IsCommander | AffectedZone$ All | "
                                      "AddKeyword$ Disguise:CardManaCost | Description$ Test\n"));
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:Disguise"))) << reasons.join(',').toStdString();
 }
 
 TEST(T6KwCostForms, AGrantedKeywordOnAnEnchantedCreatureIsRead)
@@ -120,7 +145,7 @@ TEST(T6KwCostForms, AGrantedKeywordOnAnEnchantedCreatureIsRead)
     const QStringList reasons =
         staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
                                      "AddKeyword$ Outlast:2 | Description$ Test\n"));
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:Outlast"))) << reasons.join(',').toStdString();
     // Mana Chains itself grants Cumulative upkeep.
     const QStringList manaChains =
         staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "

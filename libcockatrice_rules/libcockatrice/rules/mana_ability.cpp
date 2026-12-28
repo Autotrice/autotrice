@@ -1516,6 +1516,8 @@ void parseTypeRemoval(const ScriptAbility &ability,
     // (`Crew:5`) is read here as it is by the keyword walk.
     const KeywordGrant keywords = KeywordGrant::parse(rest, svars, true);
     const PtStatic pt = PtStatic::parse(rest, svars);
+    // GRANTED-KW-MANUAL: a keyword whose rules are left to the player (Crew:5) is reported on its own line; it does
+    // not refuse the type change, only a keyword the type reader cannot parse does.
     if (keywords.present && !keywords.supported()) {
         grant.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:AddKeyword")));
     }

@@ -600,13 +600,36 @@ TEST_F(EffectStaticCombatTest, EffectHostedStackAffinityReducesTheCastCost)
     EXPECT_TRUE(payFree(players[0], priced)) << "affinity for two artifacts pays the {2}";
 }
 
-TEST_F(EffectStaticCombatTest, EffectHostedStackStormIsCarriedForThePlayerToApply)
+TEST_F(EffectStaticCombatTest, EffectHostedStackStormIsCarriedAndOffersTheCastTrigger)
 {
     startGame();
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Stormer", ZoneNames::STACK), ges), Response::RespOk);
-    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    put(players[0], "Test Stormer", ZoneNames::HAND);
+    put(players[0], "Test Cantrip", ZoneNames::HAND);
+    Server_Card *stormer = castSpell(players[0], "Test Stormer");
+    ASSERT_NE(stormer, nullptr);
+    ASSERT_EQ(resolve(players[0], stormer, ges), Response::RespOk);
+    Server_Card *spell = castSpell(players[0], "Test Cantrip");
+    ASSERT_NE(spell, nullptr);
     EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Storm"));
+    // The cast Test Stormer is the one spell cast before this one, so its granted Storm is offered once and makes
+    // one copy of the cantrip.
+    const QList<Server_Card *> stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : stack) {
+        if (card->isOfferedTrigger() && card->getName() == QLatin1String("Test Stormer")) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the granted Storm trigger is offered";
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    int copies = 0;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card != spell && !card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cantrip")) {
+            ++copies;
+        }
+    }
+    EXPECT_EQ(copies, 1) << "Storm copied the spell once";
 }
 
 TEST_F(EffectStaticCombatTest, EffectHostedStackCascadeOffersTheCastTrigger)
