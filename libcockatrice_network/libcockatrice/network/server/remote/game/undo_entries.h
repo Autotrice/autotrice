@@ -87,15 +87,16 @@ struct State
     int joinedRecordId = -1;      ///< the record that command joined, if known
     bool promptAnswerCmd = false; ///< the open command answers a prompt (or continues its resolve)
     /// Capture kept on records with hand-written steps: the command's before state and the baseline for the next
-    /// record pushed in it, its last record for the final extension of that record's delta, and the before state of
-    /// an open prompt carried across commands.
+    /// record pushed in it, its last record for the final extension of that record's delta, the state after the
+    /// last sealed record (where the command's tail starts) for the primary record, and the before state of an open
+    /// prompt carried across commands.
     std::shared_ptr<const gamestate::GameStateSnapshot> commandBefore;
     std::shared_ptr<const gamestate::GameStateSnapshot> recordBefore;
     std::shared_ptr<const gamestate::GameStateSnapshot> promptBefore;
     std::shared_ptr<const gamestate::GameStateSnapshot> lastRecordBefore;
     int lastRecordId = -1;
     int primaryRecordId = -1;
-    std::shared_ptr<const gamestate::GameStateSnapshot> primaryRecordBefore;
+    std::shared_ptr<const gamestate::GameStateSnapshot> tailBefore;
     QSet<const gamestate::GameStateSnapshot *> temporaryBaselines;
     bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
     bool keepsEntry = false; ///< see keepEntry, as the two below
@@ -192,12 +193,15 @@ void releasePromptBefore(Server_Game *game, const PendingResolve &pending);
 /// command's kept before-capture (the previous baseline for a second record of the same command) and advances the
 /// baseline. A record that already carries a before-capture (a paused resolve) uses that.
 void noteRecordPushed(Server_Game *game, ResolveRecord &record);
-/// Called when the outer Scope finishes: extends the delta of the command's last record to the final state, merges a
-/// joined command's changes into the record it joined, and releases the captures held for the command.
+/// Called when the outer Scope finishes: extends the delta of the command's unsealed last record to the final state,
+/// adds the command's sealed tail to its primary record, merges a joined command's changes into the record it joined,
+/// and releases the captures held for the command.
 void finishRecordCapture(Server_Game *game);
 /// Finalizes the delta of the record pushed last in the open command at the current state before the server's
-/// automatic step advance, so a phase change after the record is not taken back with it. No-op outside a command
-/// or without a record.
+/// automatic step advance. The step advance (and anything else after the record) is the command's tail: it is added
+/// to the primary record at finish, so undoing another record of the command leaves the advance alone while undoing
+/// the primary record takes the whole command, phase change included, back. No-op outside a command or without an
+/// unsealed record.
 void sealRecordCapture(Server_Game *game);
 /// Puts back what @p record's delta changed and its hand-written steps did not; empty on success, else the reason.
 /// @p beforeSteps is the game right before the steps ran (see GameStateDelta::reconcile).

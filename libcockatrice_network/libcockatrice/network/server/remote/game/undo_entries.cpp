@@ -488,6 +488,29 @@ void releasePromptBefore(Server_Game *game, const PendingResolve &pending)
     }
 }
 
+/// Adds the changes since the last seal to the command's primary record, then clears the tail's start. Kept separate
+/// from the last record's own delta: what a later record of the command did must not be taken back with the primary.
+static void foldTailIntoPrimary(Server_Game *game, State &state, const gamestate::GameStateSnapshot &tailEnd)
+{
+    if (!state.tailBefore) {
+        return;
+    }
+    auto tail =
+        std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*state.tailBefore, tailEnd));
+    state.tailBefore.reset();
+    if (tail->isEmpty() || state.primaryRecordId < 0) {
+        return;
+    }
+    const int index = game->findResolveRecord(state.primaryRecordId);
+    if (index < 0) {
+        return;
+    }
+    const ResolveRecord &target = game->resolveRecordAt(index);
+    auto merged =
+        std::make_shared<const gamestate::GameStateDelta>(target.delta ? target.delta->mergedWith(*tail) : *tail);
+    game->replaceResolveDelta(state.primaryRecordId, std::move(merged));
+}
+
 void noteRecordPushed(Server_Game *game, ResolveRecord &record)
 {
     State &state = game->undoState();
@@ -501,6 +524,10 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record)
     }
     if (!baseline) {
         return;
+    }
+    if (state.scopeDepth > 0 && state.primaryRecordId >= 0 && state.tailBefore) {
+        // A record pushed after a seal starts a new segment: the tail up to its start stays with the primary record.
+        foldTailIntoPrimary(game, state, *baseline);
     }
     if (state.scopeDepth > 0 && state.lastRecordId >= 0 && state.lastRecordBefore) {
         // A later record starts where this record's work ended: its delta stops there, so what follows (the next
@@ -525,7 +552,6 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record)
     if (state.scopeDepth > 0) {
         if (state.primaryRecordId < 0) {
             state.primaryRecordId = record.id;
-            state.primaryRecordBefore = baseline;
         }
         state.lastRecordId = record.id;
         state.lastRecordBefore = baseline;
@@ -557,6 +583,9 @@ void finishRecordCapture(Server_Game *game)
         auto delta = std::make_shared<const gamestate::GameStateDelta>(
             gamestate::GameStateDelta::diff(*state.lastRecordBefore, finalState()));
         game->replaceResolveDelta(state.lastRecordId, std::move(delta));
+    }
+    if (state.tailBefore) {
+        foldTailIntoPrimary(game, state, finalState());
     }
     if (state.joinedRecord && state.joinedRecordId >= 0 && state.joinedRecordId != state.lastRecordId &&
         state.commandBefore) {
@@ -599,7 +628,7 @@ void finishRecordCapture(Server_Game *game)
     state.lastRecordId = -1;
     state.lastRecordBefore.reset();
     state.primaryRecordId = -1;
-    state.primaryRecordBefore.reset();
+    state.tailBefore.reset();
     state.recordBefore.reset();
     state.commandBefore.reset();
     state.joinedRecordId = -1;
@@ -618,11 +647,13 @@ void sealRecordCapture(Server_Game *game)
     auto lastDelta = std::make_shared<const gamestate::GameStateDelta>(
         gamestate::GameStateDelta::diff(*state.lastRecordBefore, *now));
     game->replaceResolveDelta(lastId, std::move(lastDelta));
-    if (state.primaryRecordId >= 0 && state.primaryRecordId != lastId && state.primaryRecordBefore) {
-        // The command's tail belongs to its primary record, not to the step record pushed last: undo of the step
-        // leaves the step advance alone, and undo of the primary record takes the whole command back.
-        state.lastRecordId = state.primaryRecordId;
-        state.lastRecordBefore = state.primaryRecordBefore;
+    state.lastRecordId = -1;
+    state.lastRecordBefore.reset();
+    // What follows the sealed record (the step advance) is the command's tail: it belongs to the primary record, not
+    // to the record pushed last, so undo of that record leaves the step advance alone while undo of the primary record
+    // takes the whole command back. The primary keeps its own segment; only the tail is merged into its delta.
+    if (!state.tailBefore) {
+        state.tailBefore = now;
     }
     state.recordBefore = now;
     state.temporaryBaselines.insert(now.get());

@@ -13,6 +13,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/undo_entries.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -1127,6 +1128,46 @@ TEST_F(UndoFidelityTest, ReleasingAFoldedRecordReleasesItsMembersHolds)
 
     game->releaseEntry(outer);
     EXPECT_FALSE(game->snapshotRegistry().isReferenced(key)) << "the member's hold is released with the outer entry";
+}
+
+/// #4364 review nit: two records of one command each change life, then the server advances a step. Undoing the second
+/// record leaves the first's loss to undo once, not the second record's loss a second time.
+TEST_F(UndoFidelityTest, UndoingTwoLifeRecordsOfOneCommandBeforeAStepAdvanceRestoresLife)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_EQ(life(p), 40);
+    const int phaseBefore = game->getActivePhase();
+    {
+        undoentries::Scope scope(game, p->getPlayerId(), QStringLiteral("Resolve two life records"));
+        GameEventStorage ges;
+        ResolveRecord first;
+        first.noSpell = true;
+        first.spellName = QStringLiteral("First life loss");
+        first.casterPlayerId = p->getPlayerId();
+        first.beforeCapture = undoentries::recordBeforeForCapture(game);
+        p->changeLife(-2, ges);
+        game->pushResolveRecord(first);
+
+        ResolveRecord second;
+        second.noSpell = true;
+        second.spellName = QStringLiteral("Second life loss");
+        second.casterPlayerId = p->getPlayerId();
+        second.beforeCapture = undoentries::recordBeforeForCapture(game);
+        p->changeLife(-3, ges);
+        game->pushResolveRecord(second);
+        game->offerTriggers(ges); // what a command does after its work, before the server's step advance
+
+        game->autoPassSteps(ges, false, false, true);
+        ASSERT_NE(game->getActivePhase(), phaseBefore) << "the server must advance a step";
+        scope.finish();
+    }
+    ASSERT_EQ(life(p), 35);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(life(p), 38) << "undoing the second record puts back its 3 life";
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(life(p), 40) << "undoing the first record puts back its 2 life, not the second record's as well";
 }
 
 } // namespace
