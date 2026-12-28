@@ -2152,9 +2152,9 @@ CardScript CardScript::parse(const QString &text)
     // `K:Fading:N` is the same with fade counters, except that the upkeep checks first and sacrifices when there is
     // none left to remove. The counters are the `etbCounter` keyword the server already applies as the permanent
     // enters; a bare `K:Vanishing` (Tidewalker) has its own and only needs the triggers. The sacrifice is a
-    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and the second of two gated
-    // upkeep triggers for Fading (checked when offered, before a removal runs: a Branch arm's gate is measured again
-    // after the other arm, which would sacrifice at the last counter instead of the next upkeep).
+    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and, for Fading, one upkeep
+    // trigger whose Branch is decided once when it resolves: a fade counter is removed if there is one, else the
+    // permanent is sacrificed.
     for (CardFace &face : script.faces) {
         QStringList etbKeywords;
         bool vanishing = false;
@@ -2190,10 +2190,11 @@ CardScript CardScript::parse(const QString &text)
                 }
                 face.triggers.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
-                face.triggers.append(ScriptAbility::parse(
-                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
+                                   "Execute$ FadingUpkeep")));
+                face.svars.insert(QStringLiteral("FadingUpkeep"),
+                                  QStringLiteral("DB$ Branch | BranchConditionSVar$ FadingLeft | "
+                                                 "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ FadingRemove | "
+                                                 "FalseSubAbility$ FadingSac"));
                 face.svars.insert(QStringLiteral("FadingLeft"), QStringLiteral("Count$CardCounters.FADE"));
                 face.svars.insert(
                     QStringLiteral("FadingRemove"),

@@ -133,8 +133,8 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
         // gate when the step is reached.
         for (const auto &pair : rules::LinkGate::without(link).params) {
             const QString value = pair.second.trimmed();
-            if (pair.first == QLatin1String("SubAbility") || pair.first.endsWith(QLatin1String("Description")) ||
-                pair.first == QLatin1String("AILogic")) {
+            if (pair.first == QLatin1String("SubAbility") || pair.first.startsWith(QLatin1String("Condition")) ||
+                pair.first.endsWith(QLatin1String("Description")) || pair.first == QLatin1String("AILogic")) {
                 continue;
             }
             if ((pair.first == QLatin1String("SacValid") &&
@@ -613,6 +613,7 @@ struct BranchGate
     QString check;               ///< BranchConditionSVar$
     QString compare;             ///< BranchConditionSVarCompare$ as written (the true arm's)
     bool memoryReadable = false; ///< the plan hands the guard the cards an earlier link remembered
+    bool precomputed = false;    ///< no earlier link disturbs the count: read the verdict once at planning
     Reader reader;               ///< set when the first linked step is planned
     std::optional<Verdict> cached;
     bool partialReported = false;

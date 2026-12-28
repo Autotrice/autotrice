@@ -6682,7 +6682,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const rules::BranchPlan branch = rules::BranchPlan::parse(link, linkSvars);
         // F1-5: an arm planned now but measured later: only when the count can be read again when the step runs,
         // every link of both arms is a plain built-in form a guard can wrap, and every link after the Branch is
-        // neutral (so a skipped arm leaves nothing built on it).
+        // neutral (so a skipped arm leaves nothing built on it). The shared BranchGate reads the condition once,
+        // when the first arm step is reached, so an arm that changes the count cannot flip the other arm.
         bool guardedBranch = false;
         bool pausableBranch = false;
         bool memoryReadable = false;
@@ -6693,38 +6694,37 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 break;
             }
         }
+        // T8-384: the cards an earlier link remembers are handed to the gate when its first step is planned,
+        // unless a remember form leaves them pending (Token's groups). The parser's flow says the same.
+        bool rememberedPlanned = false;
+        bool rememberedPending = false;
+        bool targetsMoved = false;
+        for (const rules::ScriptAbility &earlier : chain) {
+            bool remembers = false;
+            for (const auto &pair : earlier.params) {
+                remembers = remembers || (pair.first.startsWith(QLatin1String("Remember")) &&
+                                          pair.second.trimmed() != QLatin1String("False"));
+            }
+            if (remembers) {
+                (rules::linkPlansRememberedCards(earlier) ? rememberedPlanned : rememberedPending) = true;
+                targetsMoved = targetsMoved || rules::linkMovesRememberedTargets(earlier);
+            }
+        }
+        memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
+        const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
+        guardedBranch = branch.reasons.isEmpty() && !branch.links.isEmpty() &&
+                        !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars, memoryReadable);
+        for (const rules::ScriptAbility &sideLink : branch.links) {
+            guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
+        }
+        QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
+        for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
+            const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
+            guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
+                                                rules::linkfacts::Writes::isImprintedRest(later));
+            nextName = later.param(QStringLiteral("SubAbility")).trimmed();
+        }
         if (!earlierApi.isEmpty()) {
-            // T8-384: the cards an earlier link remembers are handed to the gate when its first step is planned,
-            // unless a remember form leaves them pending (Token's groups). The parser's flow says the same.
-            bool rememberedPlanned = false;
-            bool rememberedPending = false;
-            bool targetsMoved = false;
-            for (const rules::ScriptAbility &earlier : chain) {
-                bool remembers = false;
-                for (const auto &pair : earlier.params) {
-                    remembers = remembers || (pair.first.startsWith(QLatin1String("Remember")) &&
-                                              pair.second.trimmed() != QLatin1String("False"));
-                }
-                if (remembers) {
-                    (rules::linkPlansRememberedCards(earlier) ? rememberedPlanned : rememberedPending) = true;
-                    targetsMoved = targetsMoved || rules::linkMovesRememberedTargets(earlier);
-                }
-            }
-            memoryReadable = rememberedPlanned && !rememberedPending && !targetsMoved;
-            const QString checkName = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
-            guardedBranch =
-                branch.reasons.isEmpty() && !branch.links.isEmpty() &&
-                !rules::svarReadsChainState(linkSvars.value(checkName, checkName), linkSvars, memoryReadable);
-            for (const rules::ScriptAbility &sideLink : branch.links) {
-                guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
-            }
-            QString nextName = link.param(QStringLiteral("SubAbility")).trimmed();
-            for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
-                const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
-                guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
-                                                    rules::linkfacts::Writes::isImprintedRest(later));
-                nextName = later.param(QStringLiteral("SubAbility")).trimmed();
-            }
             // t8-1007: or the plan pauses before the first arm link and measures each arm's own gate on the live
             // board; the arms stay untagged (no BranchGate) and the plan loop does the pausing.
             if (!guardedBranch) {
@@ -6760,6 +6760,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             gate->check = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
             gate->compare = trueCompare;
             gate->memoryReadable = memoryReadable;
+            // With no earlier link disturbing the count (or none before the Branch), the planning board is the
+            // board the Branch reads: take the shared verdict there and plan only the arm it selects.
+            gate->precomputed = earlierApi.isEmpty();
             branchGates.append(gate);
         }
         // t8-1007b: the arm links of this Branch share one verdict, keyed on where the Branch starts in the chain.
@@ -14639,12 +14642,30 @@ QString runResolveSegment(SegmentContext &seg,
                         .arg(api.toLower());
                 }
             }
+            rules::ScriptAbility probe = link;
+            probe.params.clear();
+            probe.params.append({QStringLiteral("ConditionCheckSVar"), gate->check});
+            probe.params.append({QStringLiteral("ConditionSVarCompare"), gate->compare});
             if (!gate->reader) {
-                rules::ScriptAbility probe = link;
-                probe.params.clear();
-                probe.params.append({QStringLiteral("ConditionCheckSVar"), gate->check});
-                probe.params.append({QStringLiteral("ConditionSVarCompare"), gate->compare});
                 gate->reader = guardedeffect::checkSvarReader(probe, handlerContext);
+            }
+            if (gate->precomputed) {
+                if (!gate->cached) {
+                    int left = 0;
+                    if (!guardedeffect::conditionAmount(probe, handlerContext, &left)) {
+                        return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
+                    }
+                    const std::optional<bool> holds = guardedeffect::svarGateResult(probe, left, handlerContext);
+                    if (!holds) {
+                        return QStringLiteral("this effect has a condition the server can't read; resolve it by hand");
+                    }
+                    gate->cached = *holds ? guardedeffect::Verdict::Run : guardedeffect::Verdict::Skip;
+                }
+                // Only the arm the Branch chose is planned: the other one asks nothing and builds no steps.
+                if (((*gate->cached == guardedeffect::Verdict::Run) != tagIt->trueArm)) {
+                    ++supportedEffects;
+                    continue;
+                }
             }
             armGuard = guardedeffect::armReader(gate, tagIt->trueArm);
         }
