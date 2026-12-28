@@ -884,17 +884,23 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
 
     // Commander damage is also ordinary damage: mirror the change onto life so players track it once.
     // Lowering the tally (fixing a misclick) gives the life back.
+    QList<Server_Game::GameLossReason> lossReasons;
     if (Server_Counter *life = mirrorLife ? counters.value(LIFE_COUNTER_ID, nullptr) : nullptr) {
         const int oldLife = life->getCount();
         setCounterValue(life, oldLife - (newValue - oldValue), ges);
         if (life->getCount() < oldLife) {
             noteLifeLost(oldLife - life->getCount(), ges);
         }
-        checkLossThresholds(LIFE_COUNTER_ID, oldLife, life->getCount(), ges);
+        if (oldLife > 0 && life->getCount() <= 0) {
+            lossReasons.append(Server_Game::GameLossReason::LifeReachedZero);
+        }
     }
 
     if (oldValue < COMMANDER_DAMAGE_LETHAL && newValue >= COMMANDER_DAMAGE_LETHAL) {
-        game->playerWouldLose(this, Server_Game::GameLossReason::CommanderDamage, ges);
+        lossReasons.append(Server_Game::GameLossReason::CommanderDamage);
+    }
+    if (!lossReasons.isEmpty()) {
+        game->playerWouldLose(this, lossReasons, ges);
     }
 }
 

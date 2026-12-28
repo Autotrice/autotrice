@@ -4199,6 +4199,9 @@ QString CombatResolver::deal(Server_Player *dealer,
     record.dealtFirstStrikeBefore = state.getDealtFirstStrike();
     record.combatBefore = std::make_shared<const CombatState>(state);
     const Server_Game::UndoStepsScope undoScope(game, &record.steps);
+    // All damage of the step is dealt at once (CR 510.2): note loss reasons as life/counters cross and run the loss
+    // point once per player after every assignment has been applied (CR 704.3, 704.5a).
+    game->beginLossBatch();
 
     // #3563: an effect that ends with a creature this damage kills or moves comes back with it.
     const std::shared_ptr<EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
@@ -4864,6 +4867,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    game->endLossBatch(ges);
     const bool someLeft = std::any_of(record.steps.cbegin(), record.steps.cend(), [](const ResolveUndoStep &step) {
         return step.kind == ResolveUndoStep::LeaveBattlefield;
     });

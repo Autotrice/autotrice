@@ -26,7 +26,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -128,6 +131,16 @@ const char *kScripts[][2] = {
              "SVar:DBSetLife:DB$ SetLife | Defined$ You | LifeAmount$ 5 | SubAbility$ ExileEffect\n"
              "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
              "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile\n"},
+    {"stunning",
+     "Name:Test Stunning Reversal\nManaCost:1\nTypes:Instant\n"
+     "A:SP$ Effect | ReplacementEffects$ LoseReplace | SubAbility$ DBExile\n"
+     "SVar:LoseReplace:Event$ GameLoss | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ DrawSeven | "
+     "Description$ x\n"
+     "SVar:DrawSeven:DB$ Draw | NumCards$ 7 | SubAbility$ DBSetLife\n"
+     "SVar:DBSetLife:DB$ SetLife | Defined$ You | LifeAmount$ 1 | SubAbility$ ExileEffect\n"
+     "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+     "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile\n"},
+    {"colossus", "Name:Test Colossus\nManaCost:4\nTypes:Creature Giant\nPT:5/5\n"},
     {"drain", "Name:Test Drain\nManaCost:1\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 0\n"},
     {"poison", "Name:Test Poison\nManaCost:1\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 10\n"},
     {"cantlose", "Name:Test CantLose\nManaCost:2\nTypes:Artifact\n"
@@ -152,8 +165,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Nira", "Test Drain", "Test Poison", "Test CantLose", "Test ZeroLifeOnly",
-                             "Test Unclear Shield", "Test Unrunnable Loss"}) {
+    for (const char *name : {"Test Nira", "Test Stunning Reversal", "Test Colossus", "Test Drain", "Test Poison",
+                             "Test CantLose", "Test ZeroLifeOnly", "Test Unclear Shield", "Test Unrunnable Loss"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -324,6 +337,13 @@ protected:
         clearNotices();
     }
 
+    void castStunningReversal()
+    {
+        castAndSend(players[0], QStringLiteral("Test Stunning Reversal"));
+        ASSERT_EQ(heldLossReplacements(players[0]), 1);
+        clearNotices();
+    }
+
     int heldLossReplacements(Server_Player *player) const
     {
         int n = 0;
@@ -379,6 +399,50 @@ protected:
         ASSERT_EQ(player->drawCards(ges, 1), Response::RespOk);
         send(ges);
     }
+
+    Server_Card *putCreature(Server_Player *player, const QString &name, const QString &pt)
+    {
+        Server_Card *card = put(player, name, ZoneNames::TABLE);
+        if (card) {
+            card->setPT(pt);
+        }
+        return card;
+    }
+
+    void attackWithTwoAndDeal(const QList<Server_Card *> &attackers)
+    {
+        game->setActivePhase(5); // declare attackers
+        for (Server_Card *attacker : attackers) {
+            Command_DeclareAttacker cmd;
+            cmd.set_card_id(attacker->getId());
+            cmd.set_defender_player_id(players[1]->getPlayerId());
+            ResponseContainer container(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, container, ges), Response::RespOk);
+        }
+        {
+            Command_ConfirmCombat cmd;
+            cmd.set_step(Command_ConfirmCombat::ATTACKERS);
+            ResponseContainer container(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, container, ges), Response::RespOk);
+        }
+        game->setActivePhase(6); // declare blockers
+        {
+            Command_ConfirmCombat cmd;
+            cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+            ResponseContainer container(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[1]->cmdConfirmCombat(cmd, container, ges), Response::RespOk);
+        }
+        {
+            Command_DealCombatDamage cmd;
+            ResponseContainer container(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, container, ges), Response::RespOk);
+            send(ges);
+        }
+    }
 };
 
 } // namespace
@@ -411,14 +475,77 @@ TEST_F(LossPointTest, NiraReplacesTenPoison)
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::POISON_LETHAL), 0);
 }
 
-TEST_F(LossPointTest, NiraReplacesAnEmptyLibraryDraw)
+TEST_F(LossPointTest, NiraReplacesAnEmptyLibraryDrawAndThenTheFailedDrawLoses)
 {
     startGame();
     castNira();
     emptyDraw(players[0]);
     EXPECT_EQ(players[0]->getLifeTotal(), 5);
     EXPECT_EQ(heldLossReplacements(players[0]), 0);
-    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
+    // Nira's body draws three more from the same empty library: that is a new failed draw (CR 704.5b), and the
+    // Effect is already used up, so the player is told about the new loss.
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
+}
+
+TEST_F(LossPointTest, StunningReversalShortDrawCausesANewEmptyLibraryLoss)
+{
+    startGame();
+    castStunningReversal();
+    leaveInLibrary(players[0], 2);
+    clearNotices();
+    {
+        GameEventStorage ges;
+        players[0]->changeLife(-players[0]->getLifeTotal(), ges);
+        send(ges);
+    }
+    EXPECT_EQ(players[0]->getLifeTotal(), 1);
+    EXPECT_EQ(heldLossReplacements(players[0]), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::LIFE_LETHAL), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
+}
+
+TEST_F(LossPointTest, HeldBodyReplacesTwoCombatHitsOnce)
+{
+    startGame();
+    castAndSend(players[1], QStringLiteral("Test Stunning Reversal"));
+    ASSERT_EQ(heldLossReplacements(players[1]), 1);
+    clearNotices();
+    {
+        GameEventStorage ges;
+        players[1]->changeLife(-35, ges);
+        send(ges);
+    }
+    ASSERT_EQ(players[1]->getLifeTotal(), 5);
+    const int hand = size(players[1], ZoneNames::HAND);
+    Server_Card *first = putCreature(players[0], QStringLiteral("Test Colossus"), QStringLiteral("5/5"));
+    Server_Card *second = putCreature(players[0], QStringLiteral("Test Colossus"), QStringLiteral("5/5"));
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    attackWithTwoAndDeal({first, second});
+    EXPECT_EQ(players[1]->getLifeTotal(), 1) << "both hits are one event; the body runs once after it";
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand + 7);
+    EXPECT_EQ(heldLossReplacements(players[1]), 0);
+    EXPECT_EQ(uis[1]->count(Event_GameLogNotice::LIFE_LETHAL), 0);
+}
+
+TEST_F(LossPointTest, NiraReplacesCommanderHitThatAlsoEmptiesLifeOnce)
+{
+    commanderRules = true;
+    startGame();
+    castNira();
+    {
+        GameEventStorage ges;
+        players[0]->changeLife(-39, ges); // 40 -> 1
+        send(ges);
+    }
+    ASSERT_EQ(players[0]->getLifeTotal(), 1);
+    const int hand = size(players[0], ZoneNames::HAND);
+    dealCommanderDamage(players[0]); // life mirror to -20 and the 21st commander damage in one event
+    EXPECT_EQ(players[0]->getLifeTotal(), 5);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 3);
+    EXPECT_EQ(heldLossReplacements(players[0]), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::LIFE_LETHAL), 0);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL), 0);
 }
 
 TEST_F(LossPointTest, NiraReplacesCommanderDamage)

@@ -267,6 +267,7 @@ public:
         QList<std::shared_ptr<PlannedEffect>> effects;
         std::shared_ptr<PlannedEffect> unknownNotice;
         int retireEffectId = -1;
+        QList<GameLossReason> lostReasons; ///< reasons that still cause a loss when outcome is Lost
     };
 
     /// Records the undo steps of a resolve/combat record being built into that record for the lifetime of this
@@ -357,8 +358,13 @@ private:
     ResolveRecord *activeResolveRecord = nullptr; ///< the resolve being built, so sweepDurations can record undo steps
     /// Undo steps target while a resolve/combat record is being built (UndoStepsScope); null outside one.
     QList<ResolveUndoStep> *activeUndoSteps = nullptr;
-    /// Players whose held "would lose" body is running right now: a loss it causes is the same loss, not a notice.
-    QSet<const Server_Player *> resolvingLossReplacement;
+    /// Players whose held "would lose" body is running right now, and the new reasons it causes to process once it
+    /// finishes.
+    QHash<const Server_Player *, QList<GameLossReason>> resolvingLossReplacement;
+    /// Reasons noted while an event (combat damage, a commander hit) is being applied; the loss point runs once per
+    /// player when the outermost batch ends.
+    int lossBatchDepth = 0;
+    QList<QPair<const Server_Player *, GameLossReason>> pendingLossReasons;
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -393,6 +399,16 @@ private:
     static constexpr int MAX_RESOLVE_HISTORY = 50; ///< records (spells, combat damage); Snapshot entries not counted
     static constexpr int MAX_UNDO_ENTRIES = 50;    ///< records and Snapshot entries together
     void runEndStepHooks();
+    struct GameEndShieldResult
+    {
+        bool shielded = false;
+        const Server_Card *unknown = nullptr;
+    };
+    /// One scan for the can't-lose / can't-win shields and unreadable GameLoss replacements.
+    GameEndShieldResult checkGameEndShield(const Server_Player *player, const QString &reason, bool win);
+    /// Runs the pending reasons of a finished loss batch through the loss point, one call per player.
+    void flushPendingLossReasons(GameEventStorage &ges);
+    LossOutcome resolveLossNow(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges);
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
     void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
@@ -666,12 +682,22 @@ public:
     /// replace the loss when the server can't tell instead of the plain notice; otherwise sends the usual notice.
     /// The server never concedes the player for them.
     LossOutcome playerWouldLose(Server_Player *player, GameLossReason reason, GameEventStorage &ges);
+    /// Applies all reasons one event gave @p player together: one held body replaces them once, and a shield only
+    /// for one reason leaves the others.
+    LossOutcome playerWouldLose(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges);
     /// Convenience overload taking the Forge reason word (`LifeReachedZero`, `Poisoned`, `CommanderDamage`,
     /// `Milled`, `SpellEffect`).
     LossOutcome playerWouldLose(Server_Player *player, const QString &reason, GameEventStorage &ges);
+    /// Notes loss reasons while an event is applied (CR 510.2 / 704.3) and runs the loss point once per player when
+    /// the outermost batch ends. Every beginLossBatch must be paired with endLossBatch.
+    void beginLossBatch();
+    void endLossBatch(GameEventStorage &ges);
     /// The planner half of playerWouldLose: changes nothing and sends nothing. When @p ctx is null a fresh context
     /// without answers is built, so a body that needs a question counts as one the server can't run.
     LossPlan planPlayerWouldLose(Server_Player *player, GameLossReason reason, const EffectPlanContext *ctx = nullptr);
+    LossPlan planPlayerWouldLose(Server_Player *player,
+                                 const QList<GameLossReason> &reasons,
+                                 const EffectPlanContext *ctx = nullptr);
     /// True when a `GameLoss | Layer$ CantHappen` line shields @p player for @p reason, or with @p win a `GameWin`
     /// line stops them from winning. An empty reason only matches a shield for every reason.
     bool gameEndShielded(const Server_Player *player, const QString &reason, bool win);
