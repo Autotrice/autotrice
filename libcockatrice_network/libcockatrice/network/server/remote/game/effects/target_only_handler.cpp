@@ -110,7 +110,9 @@ public:
                 return reason;
             }
         }
-        out.counts = false; // it only chooses: a resolve with nothing else supported is still "not automated"
+        // It only chooses: a chain made only of TargetOnly links counts as resolved in the resolver's plan; when a
+        // later unsupported link needs the choice the resolver keeps the refusal naming that link.
+        out.counts = false;
         // `RememberObjects$` remembers this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the
         // players a player target made) and `TargetedController` (the player whose zone the target is in).
         // `RememberTargets$ True` keeps the card targets, as it always did.

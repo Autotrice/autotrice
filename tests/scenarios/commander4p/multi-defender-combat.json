@@ -1,6 +1,6 @@
 {
   "name": "multi-defender-combat",
-  "origin": "design-4p-simulator Suite 1 (b): one attacker each at B, C and D; only the commander's damage counts as commander damage, and only against the player it hit.",
+  "origin": "4-player Commander simulator Suite 1 (b): one attacker each at B, C and D; only the commander's damage counts as commander damage, and only against the player it hit.",
   "players": 4,
   "commander": true,
   "cards": [

@@ -1,0 +1,73 @@
+{
+  "name": "issue-2913-phantom-nantuko-vigor-refused",
+  "origin": "#2913 / #4371: Phantom Nantuko and Vigor both replace its damage with counters in different ways; the server refuses with a notice so the players resolve the order (CR 616.1)",
+  "cards": [
+    "Phantom Nantuko",
+    "Vigor",
+    "Lightning Bolt",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Lightning Bolt"
+      ],
+      "battlefield": [
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Phantom Nantuko",
+          "ready": true
+        },
+        "Vigor"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Lightning Bolt",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "create_arrow",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "target": {
+        "player": "B",
+        "card": "Phantom Nantuko"
+      }
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Lightning Bolt",
+      "from": "stack",
+      "payment": {
+        "r": 1
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Lightning Bolt",
+      "expect": {
+        "refused": "Phantom Nantuko has a counter-removal line and Vigor"
+      }
+    }
+  ]
+}

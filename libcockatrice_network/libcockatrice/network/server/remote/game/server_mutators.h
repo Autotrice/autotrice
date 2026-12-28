@@ -89,12 +89,13 @@ Response::ResponseCode setCardDamage(Server_AbstractPlayer *player,
                                      int value,
                                      ResolveUndoStep *undo = nullptr);
 
-/// Changes a player's life by @p delta (negative loses life); @p undo, when given, gets a Life step. @p isDamage
-/// says the loss is damage, which `LifeReduced` lines that name `IsDamage$ True` replace (S5c).
+/// Changes a player's life by @p delta (negative loses life); @p undoSteps, when given, gets the Life step and any
+/// Draw steps a gain replaced by drawing (Nefarious Lich) produced. @p isDamage says the loss is damage, which
+/// `LifeReduced` lines that name `IsDamage$ True` replace (S5c).
 void changeLife(Server_Player *player,
                 GameEventStorage &ges,
                 int delta,
-                ResolveUndoStep *undo = nullptr,
+                QList<ResolveUndoStep> *undoSteps = nullptr,
                 bool isDamage = false);
 
 } // namespace mutators

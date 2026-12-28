@@ -29,7 +29,7 @@ struct PromptOption
     QString group = QString();
 };
 
-/// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).
+/// A question the resolver needs answered before it can continue (docs/forge-rules.md, "Prompt protocol").
 struct PromptSpec
 {
     enum Kind

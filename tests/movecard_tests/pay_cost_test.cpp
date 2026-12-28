@@ -1,5 +1,5 @@
 /** @file pay_cost_test.cpp
- *  @brief Tests for Command_PayCost and CostPayer (plan-mana-costs.md slice S3, MANA-S3b): paying a spell's
+ *  @brief Tests for Command_PayCost and CostPayer (docs/forge-rules.md, "Mana and costs"): paying a spell's
  *         cost from the six pool counters with the rules payment planner. Advisory: a chosen payment is made
  *         even when it doesn't match, a shortfall is an issue, and taps plus payment undo as one step.
  *         Scripts are made-up cards in Forge syntax.

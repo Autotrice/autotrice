@@ -30,6 +30,13 @@ struct DurationMoment
         EndOfCombat, ///< the combat phase is over
         UpkeepStart, ///< @ref activePlayer's upkeep is beginning (the untap step is over); @ref turn is the turn number
         UpkeepEnd,   ///< @ref activePlayer's upkeep is over (the draw step begins); @ref turn is the turn number
+        /// A permanent was turned face down. @ref subject names that permanent (null: every face-down-bound effect is
+        /// checked, as a direct sweep call asks); only a UntilFaceDown duration expires here.
+        FaceDown,
+        /// A temporary copy's source is checked against the live battlefield (Server_Game::recomputeStatics). The
+        /// caller sets @ref sourceHolds for the subject being checked: a WhileSource duration tied to a source that
+        /// no longer holds expires here.
+        SourceCheck,
     };
     Kind kind = TurnEnd;
     /// TurnStart: the player whose turn begins. TurnEnd: the player whose turn ends (the OUTGOING one; the turn hooks
@@ -40,6 +47,10 @@ struct DurationMoment
     /// TurnEnd: the seat's turn was passed over (a player who left): it would have begun but is not a turn taken, so a
     /// duration counting real turns does not count it.
     bool skippedSeat = false;
+    /// FaceDown: the permanent that was turned face down (a Server_Card*); null checks every such permanent.
+    const void *subject = nullptr;
+    /// SourceCheck: whether the checked effect's source still holds. Set per subject by sweepDurations.
+    bool sourceHolds = true;
 };
 
 struct Duration
@@ -66,6 +77,8 @@ struct Duration
         UntilUpkeepEnd,
         /// ends as the turn after @ref sinceTurn ends ("this turn and next turn"): whoever's turn that is.
         ThisAndNextTurn,
+        /// ends when the permanent is turned face down (a temporary copy's Duration$ UntilFacedown).
+        UntilFaceDown,
     };
     Kind kind = Kind::EndOfTurn;
     int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn, UntilUpkeep
@@ -84,6 +97,8 @@ struct Duration
     int sourceZoneChanges = 0;
     int sourceController = -1;
     bool sourceTapped = false;
+    /// WhileSource: the source must also stay attached to the subject (a Clone `UntilUnattached`).
+    bool sourceAttached = false;
 
     static Duration permanent()
     {
@@ -162,6 +177,12 @@ struct Duration
         d.kind = Kind::EndOfCombat;
         return d;
     }
+    static Duration untilFaceDown()
+    {
+        Duration d;
+        d.kind = Kind::UntilFaceDown;
+        return d;
+    }
     static Duration perpetualOn(QObject *subject)
     {
         Duration d;
@@ -180,7 +201,7 @@ struct Duration
         return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn &&
                startsAtPlayerTurn == o.startsAtPlayerTurn && card == o.card && sourceKey == o.sourceKey &&
                sourceZoneChanges == o.sourceZoneChanges && sourceController == o.sourceController &&
-               sourceTapped == o.sourceTapped;
+               sourceTapped == o.sourceTapped && sourceAttached == o.sourceAttached;
     }
     bool operator!=(const Duration &o) const
     {
@@ -209,6 +230,10 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
         case DurationMoment::UpkeepEnd:
             return duration.kind == Duration::Kind::UntilUpkeepEnd && duration.playerId == moment.activePlayer &&
                    moment.turn > duration.sinceTurn;
+        case DurationMoment::FaceDown:
+            return duration.kind == Duration::Kind::UntilFaceDown;
+        case DurationMoment::SourceCheck:
+            return duration.kind == Duration::Kind::WhileSource && duration.tiedToSource() && !moment.sourceHolds;
     }
     return false;
 }
@@ -218,10 +243,11 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
 inline QVariantMap toVariant(const Duration &d)
 {
     return QVariantMap{
-        {QStringLiteral("kind"), int(d.kind)},          {QStringLiteral("player"), d.playerId},
-        {QStringLiteral("since"), d.sinceTurn},         {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
-        {QStringLiteral("srcZc"), d.sourceZoneChanges}, {QStringLiteral("srcCtl"), d.sourceController},
-        {QStringLiteral("srcTapped"), d.sourceTapped},  {QStringLiteral("starts"), d.startsAtPlayerTurn}};
+        {QStringLiteral("kind"), int(d.kind)},           {QStringLiteral("player"), d.playerId},
+        {QStringLiteral("since"), d.sinceTurn},          {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
+        {QStringLiteral("srcZc"), d.sourceZoneChanges},  {QStringLiteral("srcCtl"), d.sourceController},
+        {QStringLiteral("srcTapped"), d.sourceTapped},   {QStringLiteral("srcAttached"), d.sourceAttached},
+        {QStringLiteral("starts"), d.startsAtPlayerTurn}};
 }
 
 /// Reads toVariant()'s output; anything else (a step written before durations were recorded, or none) is EndOfTurn.
@@ -233,7 +259,7 @@ inline Duration durationFrom(const QVariant &value)
         return d;
     }
     const int kind = m.value(QStringLiteral("kind")).toInt();
-    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::ThisAndNextTurn)) {
+    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::UntilFaceDown)) {
         return d;
     }
     d.kind = static_cast<Duration::Kind>(kind);
@@ -243,6 +269,7 @@ inline Duration durationFrom(const QVariant &value)
     d.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
     d.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
     d.sourceTapped = m.value(QStringLiteral("srcTapped")).toBool();
+    d.sourceAttached = m.value(QStringLiteral("srcAttached")).toBool();
     d.startsAtPlayerTurn = m.value(QStringLiteral("starts")).toBool();
     return d;
 }

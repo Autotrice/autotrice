@@ -316,10 +316,9 @@ void Scope::finish(bool keep)
     }
     releaseChain(game, state);
     before.reset();
-    if (state.forgetting) {
-        state.forgetting = false;
-        game->clearResolveHistory(); // what was recorded since, before the command was done
-    }
+    // forgetHistory already cleared what named the gone zones. A record made afterwards names what is still here
+    // (the state-based actions a concession or unconcede leaves), so it stays undoable.
+    state.forgetting = false;
 }
 
 void closeSegment(Server_Game *game)
@@ -367,7 +366,11 @@ void closeStep(Server_Game *game, const QString &label)
 
 bool needsApprovalFrom(const ResolveRecord &entry, int playerId)
 {
-    return entry.casterPlayerId != SYSTEM_ACTOR && entry.casterPlayerId != playerId;
+    if (entry.casterPlayerId == SYSTEM_ACTOR || entry.casterPlayerId == playerId) {
+        return false;
+    }
+    // OptionalDecider$: the decider holds the offer on their stack; they may take their resolve back too.
+    return entry.stackOwnerPlayerId < 0 || entry.stackOwnerPlayerId != playerId;
 }
 
 int newGroupId(Server_Game *game)

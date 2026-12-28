@@ -2031,6 +2031,9 @@ public:
                 Server_Card *token =
                     owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
                                            look.annotation, true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+                if (!token) {
+                    break;
+                }
                 undoStep.createdTokenIds.append(token->getId());
                 made.append(token);
                 if (hostPlayer) {

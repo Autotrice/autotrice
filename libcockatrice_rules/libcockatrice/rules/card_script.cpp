@@ -3058,7 +3058,8 @@ CardScript CardScript::parse(const QString &text)
     // creature). While the card sits in exile, whenever the encoded creature deals combat damage to a player, its
     // controller may cast a copy of the card without paying its mana cost. The encode is untargeted and optional (no
     // ValidTgts$: the controller picks a creature at resolution, or declines); the cast offer goes to the encoded
-    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen.
+    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen;
+    // the Play's Controller$ makes that same controller cast the copy on their own stack.
     for (CardFace &face : script.faces) {
         const bool spell =
             face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
@@ -3071,10 +3072,10 @@ CardScript CardScript::parse(const QString &text)
                                          "Destination$ Exile | Haunting$ True | Optional$ True"));
         face.svars.insert(QStringLiteral("CipherCast"),
                           QStringLiteral("DB$ Play | Defined$ Self | CopyCard$ True | WithoutManaCost$ True | "
-                                         "Optional$ True"));
+                                         "Optional$ True | Controller$ TriggeredSourceController"));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(
-            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ "
-            "Graveyard | "
+            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | SpellResolved$ True | "
+            "TriggerZones$ Graveyard | "
             "Execute$ CipherExile | TriggerDescription$ Cipher (Then you may exile this spell card encoded on a "
             "creature you control.)")));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(

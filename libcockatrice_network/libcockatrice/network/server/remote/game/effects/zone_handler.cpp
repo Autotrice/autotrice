@@ -1814,10 +1814,14 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
     }
     QList<EnterPlan> enterPlans;
     QString staleError;
+    QSet<int> usedEffectCopies;
     if (!EnterBatch::planPreMove(ctx.game, *ctx.library, enterItems, ctx.ask, enterPlans, excludedFromBoard,
-                                 &staleError)) {
+                                 &staleError, ctx.plannedEffectCopyIds, &usedEffectCopies)) {
         pending = staleError.isEmpty();
         return staleError;
+    }
+    if (ctx.plannedEffectCopyIds) {
+        ctx.plannedEffectCopyIds->unite(usedEffectCopies);
     }
     for (int i = 0; ctx.remembered && i < enterItems.size(); ++i) {
         if (const Server_Card *card = enterItems.at(i).card) {
@@ -4710,7 +4714,13 @@ private:
                                        int counterAmount = 0,
                                        bool faceDown = false)
     {
-        if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE) || !controller) {
+        Server_CardZone *cardZone = card->getZone();
+        const bool onTable = cardZone && cardZone->getName() == QLatin1String(ZoneNames::TABLE);
+        // A remembered card an earlier link of this resolve plans to put onto the battlefield is still in its old
+        // zone while the chain is planned: its leave is planned by object, and the effect skips it if it is not on
+        // the battlefield when the link runs.
+        const bool plannedEntry = !onTable && ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
+        if ((!onTable && !plannedEntry) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
         }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
@@ -4735,7 +4745,13 @@ private:
             return QStringLiteral("%1 can't be exiled by a triggered ability; resolve it by hand").arg(nameOf(card));
         }
         Server_Player *owner = nullptr;
-        if (const QString reason = findOwner(ctx.game, card, controller, owner); !reason.isEmpty()) {
+        Server_Player *ownerHolder = controller;
+        if (plannedEntry && cardZone) {
+            if (auto *holder = qobject_cast<Server_Player *>(cardZone->getPlayer())) {
+                ownerHolder = holder;
+            }
+        }
+        if (const QString reason = findOwner(ctx.game, card, ownerHolder, owner); !reason.isEmpty()) {
             return reason;
         }
         if (ctx.markLeaving) {
@@ -6047,9 +6063,11 @@ private:
         return false;
     }
 
-    /// The remembered permanents a `Origin$ Battlefield` link moves. In a delayed trigger's offer a card that has left
-    /// the battlefield since it was remembered is skipped, even if it came back: that is a new object (CR 400.7).
-    /// Elsewhere every remembered card has to be on the battlefield already.
+    /// The remembered permanents a `Origin$ Battlefield` link moves. A remembered card that is not on the battlefield
+    /// is skipped, as Forge's ChangeZone only moves cards in its origin zone; in a delayed trigger's offer one that
+    /// has left the battlefield since it was remembered is skipped even if it came back (CR 400.7). A card an earlier
+    /// link of this resolve plans to put onto the battlefield is still in its old zone while the chain is planned and
+    /// is read from the planned battlefield.
     static QString rememberedOnBattlefield(const EffectPlanContext &ctx, QList<EffectTarget> &named)
     {
         QList<Server_Card *> remembered;
@@ -6080,7 +6098,20 @@ private:
                     continue;
                 }
             } else if (!onTable) {
-                return QStringLiteral("a remembered card is not on the battlefield; resolve it by hand");
+                // A card an earlier link of this resolve plans to put onto the battlefield is still in its old zone
+                // while the chain is planned; read the planned zone (as SacrificeAll's Defined$ Remembered does).
+                // Any other remembered card is in another zone and is not moved by an `Origin$ Battlefield` link.
+                Server_Player *enterer =
+                    ctx.remembered ? ctx.remembered->enteringBattlefield.value(card, nullptr) : nullptr;
+                if (!enterer) {
+                    continue;
+                }
+                if (ctx.isLeaving && ctx.isLeaving(card)) {
+                    return QStringLiteral("%1 would leave the battlefield before this effect; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                named.append({nullptr, card, enterer});
+                continue;
             }
             named.append({nullptr, card, holder});
         }
@@ -6176,8 +6207,8 @@ private:
         }
         QList<Server_Card *> hosts;
         if (untargeted) {
-            // CR 702.99a: encoding is untargeted; the "may" is the Optional$ question, then the controller picks a
-            // creature.
+            // CR 702.99a: encoding is untargeted; the Optional$ "may" is asked here, once a creature can be picked,
+            // and then the controller picks a creature.
             if (!ctx.caster || !ctx.library || !ctx.ask) {
                 return QStringLiteral("can't choose a creature to encode on; resolve it by hand");
             }
@@ -6186,7 +6217,7 @@ private:
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = ctx.caster->getPlayerId();
-            prompt.min = 1; // the "may" is the generic Optional$ question asked before the plan
+            prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose a creature you control to encode the card on");
             Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
@@ -6212,7 +6243,22 @@ private:
                 byKey.insert(option.key, permanent);
             }
             if (prompt.options.isEmpty()) {
-                return {}; // no creature to encode on: the card stays in the graveyard
+                return {}; // no creature to encode on: skip the "may", the card stays in the graveyard
+            }
+            if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                PromptSpec may;
+                may.kind = PromptSpec::Confirm;
+                may.responderId = ctx.caster->getPlayerId();
+                may.text = QStringLiteral("Do you want to ChangeZone?");
+                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                               {QStringLiteral("no"), QStringLiteral("No")}};
+                QStringList mayKeys;
+                if (!ctx.ask(may, mayKeys)) {
+                    return {}; // the resolver reports the question
+                }
+                if (mayKeys.value(0) != QLatin1String("yes")) {
+                    return {}; // declined: the card stays in the graveyard
+                }
             }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
@@ -7025,7 +7071,8 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
             offerReturnTrigger(game, *library, entry, card, ges, record);
         }
         if (casterId < 0) {
-            casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo
+            // The host's last controller owns the effect, so theirs is the undo; once they are out, the card owner's.
+            casterId = findLivePlayer(game, entry.controllerId) ? entry.controllerId : owner->getPlayerId();
         }
     }
     if (!record.steps.isEmpty()) {

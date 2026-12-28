@@ -1,6 +1,6 @@
 {
   "name": "each-opponent-discard",
-  "origin": "design-4p-simulator Suite 1 (c): 'each other player discards' opens one prompt per opponent, each with the opponent's own hand.",
+  "origin": "4-player Commander simulator Suite 1 (c): 'each other player discards' opens one prompt per opponent, each with the opponent's own hand.",
   "players": 4,
   "commander": true,
   "cards": [

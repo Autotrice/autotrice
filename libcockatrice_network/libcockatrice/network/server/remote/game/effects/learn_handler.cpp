@@ -215,30 +215,10 @@ public:
             loseLife = drawPlan.loseLife;
         }
         if (draws > 0) {
-            QSet<int> beforeIds;
-            for (const Server_Card *c : hand->getCards()) {
-                beforeIds.insert(c->getId());
-            }
-            player->drawCards(ges, draws);
-            ResolveUndoStep drawn;
-            drawn.kind = ResolveUndoStep::Draw;
-            drawn.playerId = player->getPlayerId();
-            for (const Server_Card *c : hand->getCards()) {
-                if (!beforeIds.contains(c->getId())) {
-                    drawn.drawnCardIds.append(c->getId());
-                }
-            }
-            if (!drawn.drawnCardIds.isEmpty()) {
-                undoSteps.append(drawn);
-                player->noteDrawEvents(drawn.drawnCardIds.size());
-            }
+            player->drawCardsWithUndo(ges, draws, &undoSteps);
         }
         if (loseLife > 0) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(player, ges, -loseLife, &lifeStep);
-            if (lifeStep.lifeDelta != 0) {
-                undoSteps.append(lifeStep);
-            }
+            mutators::changeLife(player, ges, -loseLife, &undoSteps);
         }
     }
 
@@ -262,32 +242,11 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-        if (hand && draws > 0) {
-            QSet<int> beforeIds;
-            for (const Server_Card *c : hand->getCards()) {
-                beforeIds.insert(c->getId());
-            }
-            player->drawCards(ges, draws);
-            ResolveUndoStep drawn;
-            drawn.kind = ResolveUndoStep::Draw;
-            drawn.playerId = player->getPlayerId();
-            for (const Server_Card *c : hand->getCards()) {
-                if (!beforeIds.contains(c->getId())) {
-                    drawn.drawnCardIds.append(c->getId());
-                }
-            }
-            if (!drawn.drawnCardIds.isEmpty()) {
-                undoSteps.append(drawn);
-                player->noteDrawEvents(drawn.drawnCardIds.size());
-            }
+        if (draws > 0) {
+            player->drawCardsWithUndo(ges, draws, &undoSteps);
         }
         if (loseLife > 0) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(player, ges, -loseLife, &lifeStep);
-            if (lifeStep.lifeDelta != 0) {
-                undoSteps.append(lifeStep);
-            }
+            mutators::changeLife(player, ges, -loseLife, &undoSteps);
         }
     }
 

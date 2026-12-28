@@ -351,6 +351,13 @@ void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone
 
 namespace
 {
+/// The controller of the ability resolving @p card: an OptionalDecider$ offer keeps the source's controller for
+/// targeting and turn order even though the decider's stack holds the token.
+Server_Player *resolverControllerFor(Server_Game *game, const Server_Card *card, Server_Player *stackOwner)
+{
+    return serverrules::offerAbilityController(game, card, stackOwner);
+}
+
 // Commander names a webatrice deck keeps in the last line of its comments, `[webatrice] {"commanders": [...]}`.
 // Servatrice's deck upload drops the per-card attribute but keeps the comments, so this is the durable copy.
 QStringList commanderNamesFromComments(const QString &comments)
@@ -448,18 +455,33 @@ QStringList Server_Player::sideboardCommanderNames(const Server_CardZone *sbZone
         return {};
     }
     QStringList leaders;
+    QStringList companionLeaders;
     for (const QString &name : names) {
         const rules::CardScriptLibrary::Lookup lookup = library->find(name);
         if (!lookup || lookup.script->faces.isEmpty()) {
             continue;
         }
-        const QStringList types =
-            lookup.script->faces.value(qMax(0, lookup.face)).types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (types.contains(QStringLiteral("Legendary")) &&
-            (types.contains(QStringLiteral("Creature")) || types.contains(QStringLiteral("Planeswalker")) ||
-             types.contains(QStringLiteral("Background")))) {
+        const rules::CardFace &face = lookup.script->faces.value(qMax(0, lookup.face));
+        const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (!(types.contains(QStringLiteral("Legendary")) &&
+              (types.contains(QStringLiteral("Creature")) || types.contains(QStringLiteral("Planeswalker")) ||
+               types.contains(QStringLiteral("Background"))))) {
+            continue;
+        }
+        // Companions are legendary creatures too (#3886). When the sideboard holds a real commander as well, leave
+        // the companion out; a companion on its own can still be the commander.
+        const bool companion = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &keyword) {
+            const QString trimmed = keyword.trimmed();
+            return trimmed == QLatin1String("Companion") || trimmed.startsWith(QLatin1String("Companion:"));
+        });
+        if (companion) {
+            companionLeaders.append(name);
+        } else {
             leaders.append(name);
         }
+    }
+    if (leaders.isEmpty()) {
+        leaders = companionLeaders;
     }
     return leaders.size() <= 2 ? leaders : QStringList{};
 }
@@ -758,6 +780,11 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     ManaRecord record;
     record.kind = ManaRecord::PoolEmptied;
     record.cardName = QStringLiteral("mana pool");
+    {
+        ManaRecord::Payer own;
+        own.playerId = playerId;
+        record.payers.append(own);
+    }
     const bool converts = convertTo >= 0 && convertTo < rules::ManaPool::TypeCount;
     // Counter id -> net change: what leaves each pool, plus what a conversion adds to the target type.
     QMap<int, int> deltas;
@@ -820,7 +847,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
         event.set_counter_id(it.key());
         event.set_value(counter->getCount());
         ges.enqueueGameEvent(event, playerId);
-        record.counterDeltas[it.key()] = it.value();
+        record.payers.first().counterDeltas[it.key()] = it.value();
     }
     // The converted lots stay restricted under their new type until spent.
     for (const rules::ManaLot &lot : convertedLots) {
@@ -834,7 +861,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
         record.lifePaid =
             qMax(0, lifeBefore - getLifeTotal()); // #1976: what it really cost (Bloodletter may double it)
     }
-    if (!record.counterDeltas.isEmpty()) {
+    if (!record.payers.first().counterDeltas.isEmpty()) {
         recordManaAction(record);
     }
 }
@@ -1071,6 +1098,38 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     }
 
     return Response::RespOk;
+}
+
+ResolveUndoStep Server_Player::drawCardsWithUndo(GameEventStorage &ges,
+                                                 int number,
+                                                 QList<ResolveUndoStep> *undoSteps,
+                                                 GameEventStorage *miracleGes)
+{
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    QSet<int> before;
+    if (hand) {
+        for (const Server_Card *card : hand->getCards()) {
+            before.insert(card->getId());
+        }
+    }
+    drawCards(ges, number);
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Draw;
+    step.playerId = playerId;
+    if (hand) {
+        for (const Server_Card *card : hand->getCards()) {
+            if (!before.contains(card->getId())) {
+                step.drawnCardIds.append(card->getId());
+            }
+        }
+    }
+    if (!step.drawnCardIds.isEmpty()) {
+        if (undoSteps) {
+            undoSteps->append(step);
+        }
+        noteDrawEvents(step.drawnCardIds.size(), miracleGes);
+    }
+    return step;
 }
 
 namespace
@@ -1978,6 +2037,8 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     _deck->shuffle();
     ges.enqueueGameEvent(Event_Shuffle(), playerId);
 
+    // The mulligan draw stays out of drawCardsWithUndo on purpose: a mulligan is not a game draw (no Drawn events,
+    // no draw undo step), so it keeps the raw draw.
     drawCards(ges, number, false);
 
     Context_Mulligan context;
@@ -2270,10 +2331,8 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         return Response::RespContextError;
     }
 
-    const int before = zones.value(ZoneNames::HAND)->getCards().size();
-    const Response::ResponseCode response = drawCards(ges, cmd.number());
-    noteDrawEvents(zones.value(ZoneNames::HAND)->getCards().size() - before, &ges);
-    return response;
+    drawCardsWithUndo(ges, cmd.number(), nullptr, &ges);
+    return Response::RespOk;
 }
 
 Response::ResponseCode
@@ -3019,7 +3078,8 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     // they are in now (withdrawOffers).
     const auto undoReaches = [this](const Server_Card *offer) {
         const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
-            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+            if ((record.casterPlayerId == playerId || record.stackOwnerPlayerId == playerId) &&
+                record.spellCardId == offer->getId()) {
                 return true;
             }
             for (const ResolveRecord &member : record.members) {
@@ -3214,8 +3274,8 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
         ResolveRecord record;
         PromptCursor cursor;
         cursor.castProbe = true;
-        const QString reason =
-            CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
+        const QString reason = CardEffectResolver(game, resolverControllerFor(game, spell, this), *library)
+                                   .resolve(spell, stack, ges, &record, nullptr, &cursor);
         if (reason.isEmpty() && cursor.needed.valid && cursor.needed.charmMode) {
             PendingResolve pending;
             pending.promptId = game->newPromptId();
@@ -3652,7 +3712,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     PromptCursor cursor(pending.answers);
     cursor.truncateAtReveal = true;
     QString warning;
-    const QString reason = CardEffectResolver(game, this, *library)
+    const QString reason = CardEffectResolver(game, resolverControllerFor(game, card, this), *library)
                                .resolve(card, stack, ges, &record, &warning, &cursor, pending.faceName);
     if (!reason.isEmpty() || !cursor.truncated) {
         return; // nothing was drawn: the spell waits on the stack as it did
@@ -3717,8 +3777,8 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const int historyEpoch = game->getTurnHistoryEpoch();
     QString partialWarning;
     const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
-    const QString reason =
-        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
+    const QString reason = CardEffectResolver(game, resolverControllerFor(game, card, this), *library)
+                               .resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -3823,7 +3883,7 @@ Response::ResponseCode Server_Player::cmdQueryValidTargets(const Command_QueryVa
     auto *re = new Response_ValidTargets;
     {
         serverrules::BoardEvalScope evalScope(game, *library);
-        CardEffectResolver(game, this, *library).validTargets(card, *re);
+        CardEffectResolver(game, resolverControllerFor(game, card, this), *library).validTargets(card, *re);
     }
     rc.setResponseExtension(re);
     return Response::RespOk;
@@ -4353,10 +4413,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             }
         }
         if (draws > 0) {
-            const int before = zones.value(ZoneNames::HAND)->getCards().size();
-            drawCards(ges, draws);
-            drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
-            noteDrawEvents(drawn); // a cycling draw is a draw like any other (CR 121.1)
+            // A cycling draw is a draw like any other (CR 121.1).
+            drawn = drawCardsWithUndo(ges, draws).drawnCardIds.size();
         }
         if (loseLife > 0) {
             mutators::changeLife(this, ges, -loseLife);

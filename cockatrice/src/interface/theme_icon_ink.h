@@ -117,8 +117,7 @@ QColor glyphInk(const QColor &text, const QColor &surface, const QColor &accent,
  * @brief Contrast floor a glyph that labels a control has to clear.
  *
  * 4.5:1, the Text-level WCAG ratio: an icon that is the only label for a button
- * is carrying text, and the icon guidelines in `.opencode/docs/ui-assets.md`
- * already ask for that when there is no visible label.
+ * is carrying text, so it has to clear the text contrast floor when there is no visible label.
  */
 double labelContrastFloor();
 

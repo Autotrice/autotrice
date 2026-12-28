@@ -1106,6 +1106,15 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     QElapsedTimer totalTimer;
     totalTimer.start();
     if (isReadOnlyOrUiPrefCommand(type, command)) {
+        // Read-only commands share one board view for the whole command. State-changing commands cannot take one
+        // root scope here because not every mutation calls invalidateActiveEvalCache; their read-only passes open
+        // their own scopes and end them before the first change.
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        std::optional<serverrules::BoardEvalScope> evalScope;
+        if (library) {
+            evalScope.emplace(game, *library);
+        }
         const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
         const double totalMs = static_cast<double>(totalTimer.nsecsElapsed()) / 1e6;
         if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {

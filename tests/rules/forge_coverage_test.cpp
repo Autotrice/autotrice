@@ -64,6 +64,42 @@ QString percent(int part, int whole)
     return whole == 0 ? QStringLiteral("-") : QString::number(100.0 * part / whole, 'f', 1) + QLatin1Char('%');
 }
 
+// A face is keyword-blocked when the still-manual tables say a keyword is done by hand: a K: line whose
+// keywordAutomationTable() row is Manual or Partly, a stillManualNotes() row for the face, or a knownProblems()
+// row matching the face or one of its keywords. These come from keywordGaps()/knownProblemGaps(); Ignored
+// (deck-building only) and Read rows stay automated. Unrecognised or unparsed K: forms are informational KCOV
+// and do not count here, matching the keyword-block.py figure from #4277.
+bool hasKeywordGap(const CardFace &face, const FaceSupport &support)
+{
+    for (const KeywordGap &gap : keywordGaps(face, support)) {
+        if (gap.code == QLatin1String("manual:keyword") || gap.code == QLatin1String("manual:partly") ||
+            gap.code == QLatin1String("manual:note")) {
+            return true;
+        }
+    }
+    return !knownProblemGaps(face, support).isEmpty();
+}
+
+struct KeywordHonestTally
+{
+    int flaggedFaces = 0;     // faces with any keyword gap, whatever tier they are already counted in
+    int blockedFullFaces = 0; // fully automated faces (no blocking reason) a keyword gap takes off the honest figure
+};
+
+void tallyKeywordHonest(const CardFace &face,
+                        const FaceSupport &support,
+                        bool fullTierFace,
+                        KeywordHonestTally &tally)
+{
+    if (!hasKeywordGap(face, support)) {
+        return;
+    }
+    ++tally.flaggedFaces;
+    if (fullTierFace) {
+        ++tally.blockedFullFaces;
+    }
+}
+
 // The table row a K: family belongs to: the exact family, else the word before the first space
 // (`MustBeBlockedBy Creature.Dalek`), as the status text does. Empty when the table has no row.
 QString tableFamilyOf(const QString &family, const QSet<QString> &tableFamilies)
@@ -186,12 +222,13 @@ TEST(ForgeCoverage, Report)
     int faces = 0, unnamed = 0, vetoed = 0, automated = 0, fullyAutomated = 0, nothingToDo = 0;
     int abilities = 0, abilitiesSupported = 0, spells = 0, spellsSupported = 0;
     int tierFull = 0, tierPartly = 0, tierManual = 0; // no blockers / automated with blockers / nothing automated
-    QHash<QString, int> reasons;                      // each reason counted once per face
+    KeywordHonestTally keywordHonest;
+    QHash<QString, int> reasons; // each reason counted once per face
     QHash<QString, int> unknownKeys;
     // Faces whose ONLY blocker is that reason, split by where it comes from.
     QHash<QString, int> soleSpell, soleAbility, soleStatic;
     int soleFaces = 0, multiFaces = 0;
-    // Cost parsing (plan-mana-costs.md S1): face ManaCost and every A: Cost$.
+    // Cost parsing (docs/forge-rules.md, "Mana and costs"): face ManaCost and every A: Cost$.
     int manaCosts = 0, manaCostsParsed = 0, abilityCosts = 0, abilityCostsParsed = 0, costsV1 = 0;
     QHash<QString, int> costReasons;
     // ValidTgts$ audit (informational): every ValidTgts$ value on abilities and SVar chain links, parsed as a selector.
@@ -424,6 +461,7 @@ TEST(ForgeCoverage, Report)
             } else {
                 ++tierManual;
             }
+            tallyKeywordHonest(face, support, seen.isEmpty(), keywordHonest);
             for (const QString &r : seen) {
                 reasons[r]++;
             }
@@ -459,10 +497,15 @@ TEST(ForgeCoverage, Report)
         }
     }
 
+    const int honestFull = tierFull - keywordHonest.blockedFullFaces;
     QString out;
     QTextStream s(&out);
     s << "Forge coverage: " << files << " files, " << faces << " faces (" << unnamed << " without a name)\n";
     s << "Faces with anything automated: " << automated << " (" << percent(automated, faces) << ")\n";
+    s << "Honest keyword figure: " << tierFull << " full faces minus " << keywordHonest.blockedFullFaces
+      << " keyword-blocked faces (" << keywordHonest.flaggedFaces << " faces flagged, "
+      << keywordHonest.blockedFullFaces << " not already blocked) = " << honestFull << " of " << faces << " faces ("
+      << percent(honestFull, faces) << ")\n";
     s << "Faces with no abilities, statics or replacements: " << nothingToDo << " (" << percent(nothingToDo, faces)
       << ")\n";
     s << "Faces with abilities, all automated: " << fullyAutomated << " (" << percent(fullyAutomated, faces) << ")\n";
@@ -749,6 +792,10 @@ TEST(ForgeCoverage, Report)
           << percent(tierPartly, faces) << ")\n"
           << "- Manual (nothing automated, something blocked): " << tierManual << " (" << percent(tierManual, faces)
           << ")\n"
+          << "- Honest keyword figure: " << tierFull << " full faces minus " << keywordHonest.blockedFullFaces
+          << " keyword-blocked faces (" << keywordHonest.flaggedFaces << " faces flagged, "
+          << keywordHonest.blockedFullFaces << " not already blocked) = " << honestFull << " of " << faces
+          << " faces (" << percent(honestFull, faces) << ")\n"
           << "- Files: " << files << ", faces: " << faces << "\n"
           << "- Faces with anything automated: " << automated << " (" << percent(automated, faces) << ")\n"
           << "- Faces with no abilities, statics or replacements: " << nothingToDo << " ("
@@ -787,4 +834,38 @@ TEST(ForgeCoverage, Report)
         file.write(out.toUtf8());
     }
     EXPECT_EQ(unnamed, 0);
+}
+
+TEST(ForgeCoverage, HonestKeywordFigureTakesOffManualKeywordFace)
+{
+    CardScriptLibrary library;
+    // One face whose only blocker is a keyword whose table entry is not automated (Visit is Manual).
+    library.addScript("visit", "Name:Test Visit\nManaCost:1\nTypes:Enchantment\nK:Visit\n");
+    // Ignored (deck building only) and Read rows stay automated.
+    library.addScript("partner", "Name:Test Partner\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Partner\n");
+    library.addScript("flyer", "Name:Test Flyer\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n");
+
+    int faces = 0, fullTier = 0;
+    KeywordHonestTally tally;
+    for (const QString &path : library.paths()) {
+        const auto script = library.load(path);
+        for (const CardFace &face : script->faces) {
+            ++faces;
+            const FaceSupport support = checkSupport(face);
+            QSet<QString> blockers(support.vetoReasons.cbegin(), support.vetoReasons.cend());
+            for (const AbilitySupport &ability : support.abilities) {
+                for (const QString &reason : ability.reasons) {
+                    blockers.insert(reason);
+                }
+            }
+            const bool fullFace = blockers.isEmpty();
+            fullTier += fullFace ? 1 : 0;
+            tallyKeywordHonest(face, support, fullFace, tally);
+        }
+    }
+    EXPECT_EQ(faces, 3);
+    EXPECT_EQ(fullTier, 3); // the full figure counts all three
+    EXPECT_EQ(tally.flaggedFaces, 1);
+    EXPECT_EQ(tally.blockedFullFaces, 1);
+    EXPECT_EQ(fullTier - tally.blockedFullFaces, 2); // the honest figure takes only the Visit face off
 }
