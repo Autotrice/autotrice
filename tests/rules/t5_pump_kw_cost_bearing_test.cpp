@@ -53,7 +53,6 @@ TEST(PumpKwCostBearing, UnrunCostFamiliesReportTheirManualReason)
                            "Escape:3 B ExileFromGrave<4/Card.Other/other>",
                            "Escape:CardManaCost ExileFromGrave<2/Card.Other/other>",
                            "Escape:CardManaCost ExileFromGrave<3/Card.Other/other>",
-                           "Flash",
                            "Flashback:2 R G",
                            "Harmonize",
                            "Jump-start",
@@ -74,9 +73,11 @@ TEST(PumpKwCostBearing, UnrunCostFamiliesReportTheirManualReason)
     }
 }
 
-TEST(PumpKwCostBearing, BattlefieldEquipAndGraveyardPermissionsAreAutomated)
+TEST(PumpKwCostBearing, FlashEquipAndGraveyardPermissionsAreAutomated)
 {
-    // GRANTED-EQUIP reads a battlefield Pump's Equip from the until-end-of-turn buff.
+    // Granted Flash is read by the cast-timing check; GRANTED-EQUIP reads a battlefield Pump's Equip from the
+    // until-end-of-turn buff.
+    EXPECT_TRUE(linkReasons("Pump | ValidTgts$ Creature | KW$ Flash").isEmpty());
     EXPECT_TRUE(linkReasons("Pump | ValidTgts$ Creature | KW$ Equip:1").isEmpty());
     // GRAVEYARD-KEYWORDS: the FlashbackGrantHandler records these cast permissions in the play book, and the
     // existing simulation tests (t8_470, t8_553, t8_555, t8_556) cast with them.

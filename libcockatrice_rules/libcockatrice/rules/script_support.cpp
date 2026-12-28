@@ -9337,16 +9337,20 @@ bool pumpReachesBattlefield(const ScriptAbility &ability)
 }
 
 /// PUMP-COST-KW: the rules a Pump's granted cost-bearing keyword gives are actually run only for the forms the server
-/// reads from the buff or the graveyard cast book: a battlefield Equip (GRANTED-EQUIP) and the PumpZone$ Graveyard
-/// permissions the FlashbackGrantHandler records (Flashback, Escape, Unearth, Harmonize, Jump-start, Embalm, Encore).
+/// reads from the buff or the graveyard cast book: Flash (the cast-timing check reads granted Flash), a battlefield
+/// Equip (GRANTED-EQUIP) and the PumpZone$ Graveyard permissions the FlashbackGrantHandler records (Flashback, Escape,
+/// Unearth, Harmonize, Jump-start, Embalm, Encore).
 bool pumpKeywordAutomated(const ScriptAbility &ability, const QString &keyword)
 {
     const QString trimmed = keyword.trimmed();
     if (graveyardKeywordPump(ability) && trimmed == ability.param(QStringLiteral("KW")).trimmed()) {
         return true;
     }
-    if (trimmed.section(QLatin1Char(':'), 0, 0).trimmed() == QLatin1String("Equip") &&
-        pumpReachesBattlefield(ability)) {
+    const QString family = trimmed.section(QLatin1Char(':'), 0, 0).trimmed();
+    if (family == QLatin1String("Flash")) {
+        return true;
+    }
+    if (family == QLatin1String("Equip") && pumpReachesBattlefield(ability)) {
         return true;
     }
     return false;
@@ -9370,28 +9374,21 @@ QString grantedKeywordManualFamily(const QString &keyword, const QMap<QString, Q
     }
     // Cost-bearing and triggered families that only show the granted keyword: the printed line expands into a
     // trigger, cost or permission at parse time, and the granted copy never re-creates it.
-    static const QSet<QString> manual = {QStringLiteral("Suspend"),     QStringLiteral("Rebound"),
-                                         QStringLiteral("Paradigm"),    QStringLiteral("Cipher"),
-                                         QStringLiteral("Epic"),        QStringLiteral("Decayed"),
-                                         QStringLiteral("Flash"),       QStringLiteral("Jump-start"),
-                                         QStringLiteral("Storm"),       QStringLiteral("Gravestorm"),
-                                         QStringLiteral("Vanishing"),   QStringLiteral("Afterlife"),
-                                         QStringLiteral("Casualty"),    QStringLiteral("Cumulative upkeep"),
-                                         QStringLiteral("Echo"),        QStringLiteral("Embalm"),
-                                         QStringLiteral("Encore"),      QStringLiteral("Equip"),
-                                         QStringLiteral("Eternalize"),  QStringLiteral("Fortify"),
-                                         QStringLiteral("Offspring"),   QStringLiteral("Warp"),
-                                         QStringLiteral("Blitz"),       QStringLiteral("Flashback"),
-                                         QStringLiteral("Unearth"),     QStringLiteral("Escape"),
-                                         QStringLiteral("Harmonize"),   QStringLiteral("Afflict"),
-                                         QStringLiteral("Annihilator"), QStringLiteral("Modular"),
-                                         QStringLiteral("Poisonous"),   QStringLiteral("Absorb"),
-                                         QStringLiteral("Bushido"),     QStringLiteral("Bloodthirst"),
-                                         QStringLiteral("Firebending"), QStringLiteral("Fabricate"),
-                                         QStringLiteral("Soulshift"),   QStringLiteral("Crew"),
-                                         QStringLiteral("Saddle"),      QStringLiteral("Outlast"),
-                                         QStringLiteral("Mobilize"),    QStringLiteral("Morph"),
-                                         QStringLiteral("Megamorph"),   QStringLiteral("Disguise")};
+    static const QSet<QString> manual = {
+        QStringLiteral("Suspend"),    QStringLiteral("Rebound"),     QStringLiteral("Paradigm"),
+        QStringLiteral("Cipher"),     QStringLiteral("Epic"),        QStringLiteral("Decayed"),
+        QStringLiteral("Jump-start"), QStringLiteral("Storm"),       QStringLiteral("Gravestorm"),
+        QStringLiteral("Vanishing"),  QStringLiteral("Afterlife"),   QStringLiteral("Casualty"),
+        QStringLiteral("Echo"),       QStringLiteral("Embalm"),      QStringLiteral("Encore"),
+        QStringLiteral("Equip"),      QStringLiteral("Eternalize"),  QStringLiteral("Fortify"),
+        QStringLiteral("Offspring"),  QStringLiteral("Warp"),        QStringLiteral("Blitz"),
+        QStringLiteral("Flashback"),  QStringLiteral("Unearth"),     QStringLiteral("Escape"),
+        QStringLiteral("Harmonize"),  QStringLiteral("Afflict"),     QStringLiteral("Annihilator"),
+        QStringLiteral("Modular"),    QStringLiteral("Poisonous"),   QStringLiteral("Absorb"),
+        QStringLiteral("Bushido"),    QStringLiteral("Bloodthirst"), QStringLiteral("Firebending"),
+        QStringLiteral("Fabricate"),  QStringLiteral("Soulshift"),   QStringLiteral("Crew"),
+        QStringLiteral("Saddle"),     QStringLiteral("Outlast"),     QStringLiteral("Mobilize"),
+        QStringLiteral("Morph"),      QStringLiteral("Megamorph"),   QStringLiteral("Disguise")};
     if (!manual.contains(family)) {
         return {};
     }
