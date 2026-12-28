@@ -58,7 +58,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -137,13 +136,39 @@ const char *kScripts[][2] = {
                 "SVar:X:TriggeredCard$CastTotalManaSpent\nSVar:Y:Count$CardPower\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
+    // Toph, Greatest Earthbender: the ETB trigger reads what was spent to cast the permanent it became.
+    {"earthbender", "Name:Test Earthbender\nManaCost:2 R G\nTypes:Creature Human\nPT:3/3\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                    "Execute$ TrigGain\n"
+                    "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                    "SVar:X:Count$CastTotalManaSpent\n"},
+    // Prossh, Skyraider of Kher: the spell's own cast trigger reads the spell still on the stack.
+    {"skyraider", "Name:Test Skyraider\nManaCost:3 B R G\nTypes:Creature Dragon\nPT:5/5\n"
+                  "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                  "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                  "SVar:X:Count$CastTotalManaSpent\n"},
+    {"earthbender-treasure",
+     "Name:Test Earthbender Treasure\nManaCost:2 R G\nTypes:Creature Human\nPT:3/3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$CastTotalManaSpent Treasure\n"},
+    {"skyraider-treasure", "Name:Test Skyraider Treasure\nManaCost:3 B R G\nTypes:Creature Dragon\nPT:5/5\n"
+                           "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                           "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                           "SVar:X:Count$CastTotalManaSpent Treasure\n"},
+    {"skyraider-kicked", "Name:Test Skyraider Kicked\nManaCost:3 B R G\nTypes:Creature Dragon\nPT:5/5\n"
+                         "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                         "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                         "SVar:X:Count$Kicked.1.0\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt"}) {
+    for (const char *name :
+         {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt", "Test Earthbender",
+          "Test Skyraider", "Test Earthbender Treasure", "Test Skyraider Treasure", "Test Skyraider Kicked"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -389,6 +414,75 @@ TEST_F(TriggeredManaSpentTest, AManualCastLeavesItUnknownNotZero)
     ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_TRUE(bolt->getManaSpent().isEmpty());
     EXPECT_TRUE(staysManual());
+}
+
+// Toph, Greatest Earthbender: the ETB trigger reads the mana spent on the permanent it became.
+TEST_F(TriggeredManaSpentTest, AnETBTriggerReadsTheManaSpentToCastThePermanent)
+{
+    startGame();
+    Server_Card *earthbender = place(players[0], "Test Earthbender", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    earthbender->setManaSpent(kSpent);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(gained(), 3);
+}
+
+// Prossh, Skyraider of Kher: the spell's own cast trigger reads the cast spell while it is on the stack.
+TEST_F(TriggeredManaSpentTest, ASpellsOwnCastTriggerReadsTheManaSpentOnTheSpell)
+{
+    startGame();
+    Server_Card *skyraider = place(players[0], "Test Skyraider", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    skyraider->setManaSpent(kSpent);
+    EXPECT_EQ(gained(), 3);
+}
+
+TEST_F(TriggeredManaSpentTest, AManualCastLeavesTheETBTriggerAmountUnknown)
+{
+    startGame();
+    Server_Card *earthbender = place(players[0], "Test Earthbender", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_TRUE(earthbender->getManaSpent().isEmpty());
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(staysManual());
+}
+
+TEST_F(TriggeredManaSpentTest, AManualCastLeavesTheCastTriggerAmountUnknown)
+{
+    startGame();
+    Server_Card *skyraider = place(players[0], "Test Skyraider", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_TRUE(skyraider->getManaSpent().isEmpty());
+    EXPECT_TRUE(staysManual());
+}
+
+TEST_F(TriggeredManaSpentTest, CastTriggersReadTheManaProvenanceOfThePermanentOrSpell)
+{
+    startGame();
+    Server_Card *earthbender = place(players[0], "Test Earthbender Treasure", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    earthbender->setManaSpent(kSpent);
+    rules::SpentProvenance spent;
+    spent.known = true;
+    spent.low[0] = spent.high[0] = 2; // Treasure
+    earthbender->setSpentFrom(spent);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(gained(), 2);
+
+    Server_Card *skyraider = place(players[0], "Test Skyraider Treasure", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    skyraider->setManaSpent(kSpent);
+    skyraider->setSpentFrom(spent);
+    EXPECT_EQ(gained(), 2);
+}
+
+TEST_F(TriggeredManaSpentTest, ASpellsOwnCastTriggerReadsWhetherTheSpellWasKicked)
+{
+    startGame();
+    Server_Card *skyraider = place(players[0], "Test Skyraider Kicked", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    skyraider->setKickerPaid(1, false);
+    EXPECT_EQ(gained(), 1);
 }
 
 TEST_F(TriggeredManaSpentTest, AThresholdGateReadsKnownTotalsOnBothSides)

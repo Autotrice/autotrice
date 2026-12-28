@@ -1369,17 +1369,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    // What was paid to cast the spell an offered trigger belongs to: the permanent it became, or the cast spell still
+    // on the stack (a spell's own cast trigger is offered with no source permanent). A manual cast records nothing.
+    const Server_Card *castRecord = nullptr;
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+        castRecord = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell->getOfferedEventSpell();
+    }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getXPaid() >= 0) {
-        board.xPaid = ctx.sourcePermanent->getXPaid();
+    } else if (castRecord && castRecord->getXPaid() >= 0) {
+        board.xPaid = castRecord->getXPaid();
     }
     if (ctx.spell && ctx.spell->getConvoked() >= 0) {
         board.convoked = ctx.spell->getConvoked(); // recorded by CostPayer; a manual cast leaves it unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getConvoked() >= 0) {
-        board.convoked = ctx.sourcePermanent->getConvoked();
+    } else if (castRecord && castRecord->getConvoked() >= 0) {
+        board.convoked = castRecord->getConvoked();
     }
     if (ctx.spell && ctx.spell->getCostCountersRemoved() >= 0) {
         board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
@@ -1389,10 +1393,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               !ctx.sourcePermanent->getManaSpent().isEmpty()) {
-        board.manaSpent = ctx.sourcePermanent->getManaSpent(); // the trigger's permanent was the cast spell
-    } else if (ctx.spell && ctx.spell->getZone() &&
+    } else if (castRecord && !castRecord->getManaSpent().isEmpty()) {
+        board.manaSpent = castRecord->getManaSpent();
+    } else if (ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.spell->getZone() &&
                ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
                ctx.spell->getEnteredCastFrom().isEmpty()) {
         board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
@@ -1413,25 +1416,23 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
         board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getSpentFrom().known) {
-        board.spentFrom = ctx.sourcePermanent->getSpentFrom(); // the trigger's permanent was the cast spell
-    } else if (board.manaSpent && ctx.spell && ctx.spell->getManaSpent().isEmpty()) {
+    } else if (castRecord && castRecord->getSpentFrom().known) {
+        board.spentFrom = castRecord->getSpentFrom();
+    } else if (board.manaSpent && ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() &&
+               ctx.spell->getManaSpent().isEmpty()) {
         rules::SpentProvenance none; // a permanent that was not cast: nothing was spent from any source
         none.known = true;
         board.spentFrom = none;
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getTimesKicked() >= 0) {
-        board.timesKicked = ctx.sourcePermanent->getTimesKicked();
+    } else if (castRecord && castRecord->getTimesKicked() >= 0) {
+        board.timesKicked = castRecord->getTimesKicked();
     }
     if (ctx.spell && ctx.spell->getTimesCostRepeated() >= 0) {
         board.timesCostRepeated = ctx.spell->getTimesCostRepeated();
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
-               ctx.sourcePermanent->getTimesCostRepeated() >= 0) {
-        board.timesCostRepeated = ctx.sourcePermanent->getTimesCostRepeated(); // Squad: kept on the permanent
+    } else if (castRecord && castRecord->getTimesCostRepeated() >= 0) {
+        board.timesCostRepeated = castRecord->getTimesCostRepeated(); // Squad: kept on the permanent
     }
     if (ctx.sourcePermanent) {
         // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
