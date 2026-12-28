@@ -96,6 +96,19 @@ TEST(T5EffectStaticCombatSpec, GatedAttackAndScopedBlockRestrictAreRead)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
+// Runed Arch: TargetMin$/TargetMax$ X with X:Count$xPaid is judged with the face's SVars, so the Effect's static
+// is not refused as an unreadable expression.
+TEST(T5EffectStaticCombatSpec, ComputedTargetBoundsReadPaidX)
+{
+    const QMap<QString, QString> svars{{"S", "Mode$ CantBlockBy | ValidAttacker$ Card.IsRemembered"},
+                                       {"X", "Count$xPaid"}};
+    const QStringList reasons =
+        effectReasons(QStringLiteral("DB$ Effect | ValidTgts$ Creature.powerLE2 | TargetMin$ X | TargetMax$ X | "
+                                     "RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ S"),
+                      svars);
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
+}
+
 // A player word this slice does not read stays manual with a reason.
 TEST(T5EffectStaticCombatSpec, UnreadPlayerWordsStayManual)
 {
