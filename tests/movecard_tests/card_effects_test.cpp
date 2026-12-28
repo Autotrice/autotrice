@@ -536,6 +536,17 @@ const char *kScripts[][2] = {
      "SVar:TrigRock:DB$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TriggeredCardController\n"},
     {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
     {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
+    {"brigand",
+     "Name:Test Brigand\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDamage | "
+     "TriggerDescription$ When this enters, it deals 1 damage to target opponent.\n"
+     "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Opponent | NumDmg$ 1\n"},
+    {"courage",
+     "Name:Test Courage\nManaCost:1 R\nTypes:Enchantment\n"
+     "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player.Opponent | CombatDamage$ False | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever a source you control deals "
+     "noncombat damage to an opponent, you gain 1 life.\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -709,6 +720,8 @@ std::string makeDeck()
                              "Test Kinbearer",
                              "Test Hulk",
                              "Test Elfling",
+                             "Test Brigand",
+                             "Test Courage",
                              "Test Inspiration",
                              "Test Maybe Two",
                              "Test Counter Mode"}) {
@@ -4856,6 +4869,56 @@ TEST_F(OfferedTriggersTest, TriggeredAbilityReadsGrantedKeywordsOfItsSourcePerma
     EXPECT_EQ(life(players[0]), 41) << "the Stinger's granted Lifelink gained 1 life";
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Titan"), 1)
         << "the Stinger's granted Deathtouch made 1 damage lethal";
+}
+
+TEST_F(OfferedTriggersTest, TriggeredAbilityWhoseSourceLeftKeepsItsGrantedKeywords)
+{
+    startGame();
+    put(players[0], "Test Venom", ZoneNames::TABLE);
+    Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
+    handCards(players[0], "Test Stinger");
+    GameEventStorage enterGes;
+    const QList<Server_Card *> tokens = enter("Test Stinger", enterGes);
+    ASSERT_EQ(tokens.size(), 1);
+    Server_Card *stinger = tokens[0]->getOfferedTriggerSource();
+    ASSERT_NE(stinger, nullptr);
+    ASSERT_EQ(arrow(players[0], tokens[0], titan), Response::RespOk);
+    // Destroy the trigger's source while the trigger is still on the stack.
+    GameEventStorage killGes;
+    ASSERT_EQ(moveOne(players[0], stinger, ZoneNames::TABLE, ZoneNames::GRAVE, killGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::GRAVE, "Test Stinger"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], tokens[0], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 41) << "the departed Stinger still had the Venom's granted Lifelink";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Titan"), 1)
+        << "the departed Stinger's granted Deathtouch made 1 damage lethal";
+}
+
+TEST_F(OfferedTriggersTest, DamageDoneEventFromATriggerWhoseSourceLeftNamesTheDepartedCard)
+{
+    startGame();
+    put(players[0], "Test Courage", ZoneNames::TABLE);
+    handCards(players[0], "Test Brigand");
+    GameEventStorage enterGes;
+    const QList<Server_Card *> tokens = enter("Test Brigand", enterGes);
+    ASSERT_EQ(tokens.size(), 1);
+    Server_Card *brigand = tokens[0]->getOfferedTriggerSource();
+    ASSERT_NE(brigand, nullptr);
+    ASSERT_EQ(arrow(players[0], tokens[0], players[1]), Response::RespOk);
+    // Destroy the trigger's source while the trigger is still on the stack.
+    GameEventStorage killGes;
+    ASSERT_EQ(moveOne(players[0], brigand, ZoneNames::TABLE, ZoneNames::GRAVE, killGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::GRAVE, "Test Brigand"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], tokens[0], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    const QList<Server_Card *> damageOffers = offers(players[0]);
+    ASSERT_EQ(damageOffers.size(), 1) << "the departed Brigand is still the source of the damage event";
+    EXPECT_EQ(damageOffers[0]->getName(), "Test Courage");
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], damageOffers[0], resolveGes), Response::RespOk)
+        << refusalOf(resolveGes).toStdString();
+    EXPECT_EQ(life(players[0]), 41) << "the Courage trigger resolved for the departed Brigand's damage";
 }
 
 TEST_F(OfferedTriggersTest, LifelinkDamageAllGainsLifeOnceForTheDamageEvent)

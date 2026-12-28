@@ -95,6 +95,20 @@ effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *
     return objectState(source, recorded);
 }
 
+Server_Card *effectsupport::departedOfferedSource(const Server_Card *spell)
+{
+    if (offeredSourceState(spell) != ObjectState::Gone) {
+        return nullptr;
+    }
+    Server_Card *source = spell->getOfferedTriggerSource();
+    const Server_CardZone *zone = source ? source->getZone() : nullptr;
+    if (!zone || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
+        zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        return nullptr; // the token ceased to exist, or it is a new object (CR 400.7)
+    }
+    return source;
+}
+
 Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
                                                const QString &cardName,
                                                const QString &reason,

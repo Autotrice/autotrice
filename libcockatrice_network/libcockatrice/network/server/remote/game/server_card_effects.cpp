@@ -15713,6 +15713,11 @@ QString runResolveSegment(SegmentContext &seg,
             // information the server doesn't keep, so that stays manual).
             eventSourceNamed = false;
             effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+            if (card->isOfferedTrigger() && !effectDamageSource) {
+                // CR 113.7a / 608.2h: the trigger's source left the battlefield while it was on the stack; the card
+                // in its new zone still names the damage source for events and prevention.
+                effectDamageSource = effectsupport::departedOfferedSource(card);
+            }
             effectDamageSourceController = caster->getPlayerId();
             if (effectDamageSource && effectDamageSource != card) {
                 Server_CardZone *zone = effectDamageSource->getZone();
@@ -16769,9 +16774,13 @@ QString runResolveSegment(SegmentContext &seg,
     }
     QList<Event_GameLogNotice> notices;
     // DamageDone triggers: what dealt the damage (the permanent an offered trigger came from, else the spell) and
-    // its controller. An offered trigger whose permanent is gone has no known source: nothing is offered.
+    // its controller. A trigger whose source left the battlefield names the departed card (CR 113.7a / 608.2h); one
+    // whose source ceased to exist or is a new object has no known source: nothing is offered.
     QList<TriggerEvent> damageEvents;
     Server_Card *damageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+    if (card->isOfferedTrigger() && !damageSource) {
+        damageSource = effectsupport::departedOfferedSource(card);
+    }
     int damageSourceController = caster->getPlayerId();
     if (damageSource && damageSource != card) {
         auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;

@@ -70,6 +70,11 @@ enum class ObjectState
     return offeredSourceState(ctx.spell);
 }
 
+/// CR 113.7a / 608.2h: the card an offered trigger came from when it has left its battlefield or stack and is now in
+/// another zone, so its last-known information is read from the card in that zone. Null when the source is not gone,
+/// has ceased to exist (a token), or is a new object on a battlefield or the stack (CR 400.7).
+[[nodiscard]] Server_Card *departedOfferedSource(const Server_Card *spell);
+
 /// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
 /// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
 inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards *remembered)
