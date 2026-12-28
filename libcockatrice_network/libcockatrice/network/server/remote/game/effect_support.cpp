@@ -3344,7 +3344,7 @@ EventGateResult gateResult(Server_Game *game,
     out.reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
     if (game && !gaplog::QuietProbe::active()) {
         const QString cardName = gapSource.isEmpty() ? nameOf(replacer) : gapSource;
-        gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
+        gaplog::noteResolveGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
     }
     return out;
 }
@@ -4695,8 +4695,9 @@ int usePreventShields(Server_Game *game,
                     const QString reason =
                         unreadShield ? QStringLiteral("a prevention shield may change the reflected damage")
                                      : QStringLiteral("the source's damage keywords change the reflected damage");
-                    gaplog::recordGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
-                                      QStringLiteral("PreventDamage"), reason, QStringLiteral("usePreventShields"));
+                    gaplog::noteResolveGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
+                                           QStringLiteral("PreventDamage"), reason,
+                                           QStringLiteral("usePreventShields"));
                     Event_GameLogNotice notice;
                     notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                     notice.set_card_name(buff.sourceName.toStdString());
@@ -5145,8 +5146,8 @@ bool effectPreventsDamage(Server_Game *game,
             return true;
         }
         if (colored == rules::Match::Unknown) {
-            gaplog::recordGap(game, QStringLiteral("keyword:Protection.unknown-source"),
-                              source ? source->getName() : QString());
+            gaplog::noteResolveGap(game, QStringLiteral("keyword:Protection.unknown-source"),
+                                   source ? source->getName() : QString());
         }
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId,
@@ -5617,9 +5618,9 @@ int replacedDamageAmount(Server_Game *game,
                (!a.keepsDamage || a.holder == b.holder);
     };
     const auto refuseCounters = [&](const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:damage-counters"),
-                          victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-counters"),
+                               victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
+                               QStringLiteral("resolve"));
         if (refusal) {
             *refusal = reason;
         }
@@ -5784,8 +5785,8 @@ DamageRedirect damageRedirect(Server_Game *game,
         scanPermanents = (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) != 0;
     }
     const auto refuse = [&](const Server_Card *holder, const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:damage-redirect"), holder ? holder->getName() : QString(), {},
-                          QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-redirect"), holder ? holder->getName() : QString(),
+                               {}, QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
         out.refusal = reason;
     };
     int hits = 0;
@@ -5947,8 +5948,8 @@ DamageBodyHit damageBody(Server_Game *game,
         }
     }
     const auto refuse = [&](const Server_Card *holder, const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:damage-body"), holder ? holder->getName() : QString(), {},
-                          QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-body"), holder ? holder->getName() : QString(), {},
+                               QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
         out = {};
         out.refusal = reason;
     };
@@ -6562,7 +6563,7 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             if (!hasWatcher() || !event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
                 continue;
             }
-            gaplog::recordGap(
+            gaplog::noteResolveGap(
                 game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
                 QStringLiteral("ExcessDamage"),
                 QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(victim->getName()),
@@ -6573,7 +6574,7 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             event.facts.keywordsKnown && effectsupport::keywordDamageOf(event.facts.keywords).deathtouch;
         if (!event.facts.keywordsKnown && hasWatcher() &&
             event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
-            gaplog::recordGap(
+            gaplog::noteResolveGap(
                 game, QStringLiteral("refused:excess-damage-keywords-unknown"), victim->getName(), {},
                 QStringLiteral("ExcessDamage"),
                 QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(event.name),
@@ -6586,9 +6587,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
                                        &event.damagedFacts);
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             if (hasWatcher() && event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
-                gaplog::recordGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(),
-                                  {}, QStringLiteral("ExcessDamage"), lethal.reason,
-                                  QStringLiteral("offerDamage"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"),
+                                       victim->getName(), {}, QStringLiteral("ExcessDamage"), lethal.reason,
+                                       QStringLiteral("offerDamage"));
             }
             continue;
         }

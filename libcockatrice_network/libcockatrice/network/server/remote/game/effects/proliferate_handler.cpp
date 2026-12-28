@@ -9,8 +9,8 @@
 // effectsupport::replacedCounterCount and each added to a player through replacedPlayerCounterCount (the proliferating
 // player puts them), counted on the board as each round finds it. A replacement line the server can't read that could
 // apply refuses the resolve before the question. `RememberPut$ True` remembers the picked permanents that really get a
-// counter, for the later links of the resolve (`Valid Permanent.IsRemembered`). The undo step lists every counter actually raised with the value it
-// reached, and refuses when one has changed since.
+// counter, for the later links of the resolve (`Valid Permanent.IsRemembered`). The undo step lists every counter
+// actually raised with the value it reached, and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -256,8 +256,8 @@ public:
             if (unknown) {
                 const QString reason =
                     QStringLiteral("%1 changes how you proliferate; proliferate by hand").arg(nameOf(unknown));
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             times *= repeat;
@@ -389,8 +389,7 @@ public:
     {
         const QMap<int, int> counters = card->getCounters();
         for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
-            if (it.value() > 0 &&
-                addedCounters(ctx.library, ctx.players, card, controller, it.key(), ctx.caster) > 0) {
+            if (it.value() > 0 && addedCounters(ctx.library, ctx.players, card, controller, it.key(), ctx.caster) > 0) {
                 return true;
             }
         }

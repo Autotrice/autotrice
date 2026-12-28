@@ -825,8 +825,8 @@ public:
             if (const QString reason =
                     definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, cards);
                 !reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                  QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                       QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
                 return reason;
             }
             for (const EffectTarget &each : cards) {
@@ -837,8 +837,8 @@ public:
                 }
                 if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
                     const QString reason = QStringLiteral("a copy or face-down permanent is unattached by hand");
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(card), {},
-                                      QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                           QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 out.effects.append(std::make_shared<UnattachEffect>(holder, card));
@@ -854,8 +854,8 @@ public:
             reason = QStringLiteral("a copy or face-down permanent is unattached by hand");
         }
         if (!reason.isEmpty()) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
-                              QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
+                                   QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
             return reason;
         }
         out.effects.append(std::make_shared<UnattachEffect>(ctx.caster, source));

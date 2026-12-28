@@ -1318,7 +1318,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::TargetedPlayer:
             // DR2c: a card target is not a player; reading it as "nobody" would let the effect silently do nothing.
             if (!ctx.targetPlayer && (ctx.targetCard || !ctx.targets.isEmpty())) {
-                gaplog::recordGap(
+                gaplog::noteResolveGap(
                     ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
                     QStringLiteral("Defined$ %1 names a player, but the earlier target is a card").arg(spec.form),
                     QStringLiteral("resolve"));
@@ -2099,7 +2099,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return {};
             }
             if (spec.form == QLatin1String("ParentTarget") && (ctx.targetCard || !ctx.targets.isEmpty())) {
-                gaplog::recordGap(
+                gaplog::noteResolveGap(
                     ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
                     QStringLiteral("Defined$ ParentTarget names a player, but the earlier target is a card"),
                     QStringLiteral("resolve"));

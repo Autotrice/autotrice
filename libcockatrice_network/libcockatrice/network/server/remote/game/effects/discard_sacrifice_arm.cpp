@@ -169,8 +169,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (rememberedOnly && !remembered.produced) {
         const QString why = QStringLiteral("this discard picks among cards an earlier effect remembered, which the "
                                            "server doesn't have; resolve it by hand");
-        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {}, api,
-                          why, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {},
+                               api, why, QStringLiteral("resolve"));
         return why;
     }
     // SAC-EACH-VALID: with SacEachValid$ the sacrificed set is several `&` parts (an artifact AND a land) and the
@@ -301,8 +301,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const QString why =
             definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(form), handlerContext, resolved);
         if (!why.isEmpty()) {
-            gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {},
-                              api, why, QStringLiteral("resolve"));
+            gaplog::noteResolveGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell),
+                                   {}, api, why, QStringLiteral("resolve"));
             return why;
         }
         for (const EffectTarget &each : resolved) {
@@ -355,8 +355,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers
             // Unknown. The hand being picked from is listed for the count, since this link reads it itself.
             if (const QString why = effectsupport::bindSelectorX(selector, part, handlerContext, p); !why.isEmpty()) {
-                gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell),
-                                  {}, api, why, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(handlerContext.game, QStringLiteral("refused:resolve"),
+                                       nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
                 return why;
             }
             QList<Server_Card *> candidates;
@@ -409,8 +409,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                 QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
                                     .arg(p->getPlayerName(),
                                          definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
-                            gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),
-                                              nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
+                            gaplog::noteResolveGap(handlerContext.game, QStringLiteral("refused:resolve"),
+                                                   nameOf(handlerContext.spell), {}, api, why,
+                                                   QStringLiteral("resolve"));
                             return why;
                         }
                         if (m == rules::Match::Yes) {
@@ -741,9 +742,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         refuse = refuse || !(exile || grave || top);
                     }
                     if (refuse) {
-                        gaplog::recordGap(caster->getGame(), QStringLiteral("refused:replacement-choice"), c->getName(),
-                                          {}, QStringLiteral("Discard"), QStringLiteral("discard replacement choice"),
-                                          QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(caster->getGame(), QStringLiteral("refused:replacement-choice"),
+                                               c->getName(), {}, QStringLiteral("Discard"),
+                                               QStringLiteral("discard replacement choice"), QStringLiteral("resolve"));
                         return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
                             .arg(nameOf(verdict.blocker));
                     }
@@ -791,8 +792,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         (destroyFace && rules::ReplacementSpec::hasSelfRegeneration(*destroyFace))) {
                         const QString why =
                             QStringLiteral("%1 would regenerate; resolve its destroy by hand").arg(nameOf(c));
-                        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"),
-                                          nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(handlerContext.game, QStringLiteral("refused:resolve"),
+                                               nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
                         return why;
                     }
                 }

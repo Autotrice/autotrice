@@ -132,8 +132,8 @@ inline bool voteVoters(const rules::ScriptAbility &link,
         if (voters.isEmpty()) {
             halted = true;
             refusal = QStringLiteral("nobody can vote here; resolve it by hand");
-            gaplog::recordGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api, refusal,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api,
+                                   refusal, QStringLiteral("resolve"));
             return false;
         }
     }
@@ -346,8 +346,8 @@ bool splice(const rules::ScriptAbility &link,
             if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players || plan.deferred) {
                 halted = true;
                 refusal = QStringLiteral("this vote's choice can't be run for each vote; resolve it by hand");
-                gaplog::recordGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api,
-                                  plan.reasons.value(0, refusal), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api,
+                                       plan.reasons.value(0, refusal), QStringLiteral("resolve"));
                 return true;
             }
         }

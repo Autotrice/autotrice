@@ -224,7 +224,8 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
             const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
             const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
                                    link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
-            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) &&
+                   !link.has(QStringLiteral("Defined"));
         }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
@@ -1050,8 +1051,8 @@ public:
             case guardedeffect::Verdict::Skip:
                 return;
             case guardedeffect::Verdict::Unreadable: {
-                gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, {}, what,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, {}, what,
+                                       QStringLiteral("resolve"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_name(cardName.toStdString());

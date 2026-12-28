@@ -890,9 +890,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         // returned, a creature Aura on a land they treat as a creature).
         if (afterUndo) {
             for (const SbaFinding &finding : passFindings) {
-                const Server_Card *card = finding.kind == SbaFinding::UnattachedAura && finding.amount == 1
-                                              ? serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0, -1))
-                                              : nullptr;
+                const Server_Card *card =
+                    finding.kind == SbaFinding::UnattachedAura && finding.amount == 1
+                        ? serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0, -1))
+                        : nullptr;
                 if (card) {
                     state.declined.insert(protectedAuraKey(finding.playerId, card)); // the player took the move back
                     leftReasons.insert(QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId()),
@@ -1007,8 +1008,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card);
-                const creaturedamage::LethalLeft left =
-                    creaturedamage::lethalLeft(library, d.card, false, d.damage);
+                const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
                 if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
                     left.status != creaturedamage::LethalLeftStatus::Known || left.left > 0) {
                     continue;
@@ -1116,8 +1116,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     {
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-            const creaturedamage::LethalLeft left =
-                creaturedamage::lethalLeft(library, d.card, false, d.damage);
+            const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
             const bool standing = left.status == creaturedamage::LethalLeftStatus::Known && left.left == 0 &&
                                   serverrules::isIndestructible(library, d.card);
             state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
@@ -1256,8 +1255,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     const int left = int(notices.size()) - sendCount + omittedByCompute;
     if (left > 0) {
         // GAP-LOG-3: the cap is automation the players must finish by hand
-        gaplog::recordGap(game, QStringLiteral("sba:loop-cap"), {}, {}, {}, QStringLiteral("%1 left over").arg(left),
-                          QStringLiteral("sba"));
+        gaplog::noteResolveGap(game, QStringLiteral("sba:loop-cap"), QStringLiteral("State-based actions"), {}, {},
+                               QStringLiteral("%1 left over").arg(left), QStringLiteral("sba"));
         Event_GameLogNotice more;
         more.set_notice_type(notices.size() > sendCount ? notices[sendCount].notice.notice_type()
                                                         : Event_GameLogNotice::SBA_ZERO_TOUGHNESS);

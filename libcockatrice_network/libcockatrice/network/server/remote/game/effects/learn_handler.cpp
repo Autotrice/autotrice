@@ -201,9 +201,9 @@ public:
             const effectsupport::DrawReplacementPlan drawPlan =
                 effectsupport::planDrawReplacement(player->getGame(), *library, player, 1);
             if (drawPlan.refusedBy) {
-                gaplog::recordGap(player->getGame(), QStringLiteral("refused:learn-draw"),
-                                  drawPlan.refusedBy->getName(), {}, drawPlan.gapApi, drawPlan.refusalReason,
-                                  QStringLiteral("learn"));
+                gaplog::noteResolveGap(player->getGame(), QStringLiteral("refused:learn-draw"),
+                                       drawPlan.refusedBy->getName(), {}, drawPlan.gapApi, drawPlan.refusalReason,
+                                       QStringLiteral("learn"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_name("Learn");
@@ -423,8 +423,8 @@ public:
             const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                 ctx.game, *ctx.library, player, 1, dctx, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("resolve"));
                 return drawPlan.refusalReason;
             }
             if (!drawPlan.outcomes.isEmpty()) {

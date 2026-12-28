@@ -707,8 +707,8 @@ private:
 
 QString refuse(const ReplacementBodyRequest &request, const QString &api, const QString &reason)
 {
-    gaplog::recordGap(request.outer.game, QStringLiteral("refused:resolve"), nameOf(request.source), {}, api, reason,
-                      QStringLiteral("resolve"));
+    gaplog::noteResolveGap(request.outer.game, QStringLiteral("refused:resolve"), nameOf(request.source), {}, api,
+                           reason, QStringLiteral("resolve"));
     return reason;
 }
 
@@ -2206,8 +2206,8 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                          const std::function<void(Server_Player *who, int amount)> &noteDraw)
 {
     const auto refuseDraw = [&](const QString &name, const QString &reason) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), name, {}, QStringLiteral("Draw"), reason,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), name, {}, QStringLiteral("Draw"), reason,
+                               QStringLiteral("resolve"));
         return reason;
     };
     const auto playerNamed = [&](const Server_Player *wanted) -> Server_Player * {
@@ -2525,8 +2525,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
         return out;
     }
     const auto refuse = [&](const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(hit.holder), {}, QStringLiteral("DamageDone"),
-                          reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(hit.holder), {},
+                               QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
         out.refusal = reason;
         return out;
     };

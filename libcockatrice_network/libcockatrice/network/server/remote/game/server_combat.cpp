@@ -2725,8 +2725,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 bool kindKnown = false;
                 damageCounterKind(library, target, kindKnown);
                 if (!kindKnown) {
-                    gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
-                                      QStringLiteral("attacked permanent type unreadable"), QStringLiteral("combat"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
+                                           QStringLiteral("attacked permanent type unreadable"),
+                                           QStringLiteral("combat"));
                     refuse(QStringLiteral("can't tell how damage to %1 is applied; send the damage by hand")
                                .arg(nameOf(target)),
                            tpid, tcid);
@@ -2778,8 +2779,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // trample is the one shape left by hand.
         if (attack.blocked && keywords.contains(QStringLiteral("Trample")) &&
             groupHandsOverDamage(library, bandingGroupCards(game, attack.blockers))) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("attacker blocked by banding with trample"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                   QStringLiteral("attacker blocked by banding with trample"),
+                                   QStringLiteral("combat"));
             refuse(QStringLiteral("%1 is blocked by banding and tramples, so the defending player assigns its "
                                   "damage; send the damage by hand")
                        .arg(nameOf(card)),
@@ -2993,9 +2995,9 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             bool kindKnown = false;
             const QString counterKind = damageCounterKind(library, target, kindKnown);
             if (!kindKnown || counterKind.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
-                                  QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
-                                  QStringLiteral("combat"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
+                                       QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
+                                       QStringLiteral("combat"));
                 refuse(QStringLiteral("can't tell how damage to %1 is applied; send the damage by hand")
                            .arg(nameOf(target)),
                        attack.defenderPlayerId, attack.defenderCardId);
@@ -3019,8 +3021,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         int toxic = 0;
         if (!toxicOf(keywords, toxic)) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("toxic amount is not a plain number"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                   QStringLiteral("toxic amount is not a plain number"), QStringLiteral("combat"));
             refuse(QStringLiteral("%1 has toxic with an amount the server can't read; send the damage by hand")
                        .arg(nameOf(card)),
                    pid, cid);
@@ -3479,9 +3481,9 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
         Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
         QList<const Server_Card *> creatures;
         if (!defender || !creaturesOf(library, defender, creatures)) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                              QStringLiteral("division keyword with unreadable defender creatures"),
-                              QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                   QStringLiteral("division keyword with unreadable defender creatures"),
+                                   QStringLiteral("combat"));
             return QStringLiteral("%1 may divide its damage, but the defender's creatures can't be read; send the "
                                   "damage by hand")
                 .arg(nameOf(card));
@@ -3521,8 +3523,9 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
             };
             go(0, power);
             if (divisions.size() > limit) {
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                                  QStringLiteral("division keyword with too many splits"), QStringLiteral("combat"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                                       QStringLiteral("division keyword with too many splits"),
+                                       QStringLiteral("combat"));
                 return QStringLiteral("%1's damage has too many ways to divide; send the damage by hand")
                     .arg(nameOf(card));
             }
@@ -3797,8 +3800,8 @@ QString CombatResolver::askFreeDivision(int responderId,
     chosen.clear();
     if (divisions.size() < 2 || divisions.size() > 24) {
         if (divisions.size() > 24) {
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(source), {}, {},
-                              QStringLiteral("banding division with too many splits"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(source), {}, {},
+                                   QStringLiteral("banding division with too many splits"), QStringLiteral("combat"));
             return QStringLiteral("%1's damage has too many ways to divide among its %2; send the damage by hand")
                 .arg(nameOf(source), what);
         }

@@ -569,7 +569,7 @@ QString stunRemovalRefusal(Server_Game *game,
                            const QString &gapSource = {});
 
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
-/// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
+/// when blocked, produces a clear refusal reason and records the gap via gaplog::noteResolveGap() when @p game
 /// is non-null (unless gaplog::QuietProbe::active()).
 EventGateResult eventGate(Server_Game *game,
                           const rules::CardScriptLibrary &library,

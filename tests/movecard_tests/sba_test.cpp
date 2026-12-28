@@ -10,6 +10,7 @@
 #include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
@@ -965,6 +966,14 @@ TEST_F(SbaTest, NoticesAreCappedPerCommandWithOneMore)
     EXPECT_EQ(named, SBA_NOTICE_CAP);
     EXPECT_EQ(more, 1);
     EXPECT_EQ(left, 2);
+    bool capRecorded = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code == QLatin1String("sba:loop-cap")) {
+            capRecorded = true;
+            EXPECT_EQ(gap.card, QLatin1String("State-based actions"));
+        }
+    }
+    EXPECT_TRUE(capRecorded) << "the capped state-based actions stay in the gap log";
     say(players[0]); // the two left out are announced next
     const auto rest = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
     ASSERT_EQ(rest.size(), 2);
