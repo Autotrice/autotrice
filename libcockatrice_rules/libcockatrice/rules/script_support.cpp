@@ -2095,10 +2095,19 @@ bool costPickFillsX(const Cost &cost)
     return picks == 1 && fillsX;
 }
 
+/// COST-ANNOUNCE: the X a non-mana cost part takes is recorded at payment for these kinds (server_mana.cpp).
+/// An unsupported kind (Blight<X>, PayEnergy<X>, Mill<X>) is not recorded, so an `Announce$ X` reading it stays manual.
+static bool costPartRecordsX(const CostPart &part)
+{
+    static const QStringList kinds = {"Sac",      "Discard",    "Return", "Exile",  "ExileFromGrave", "ExileFromHand",
+                                      "tapXType", "untapYType", "Reveal", "Behold", "SubCounter",     "PayLife"};
+    return part.amountIsX && kinds.contains(part.kind);
+}
+
 /// COST-ANNOUNCE: `Announce$ <names>` names the values the player announces while paying a cost. The effect reads
 /// them through their SVars, which the server resolves: a name is readable when it is the paid `X` or an SVar
-/// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists only when
-/// the cost charges one: X mana or X life (server_mana); a `Sac<X/...>` or `Exile<...X>` part is not recorded.
+/// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists when the
+/// cost has any X: X mana, X life, or an `<X/...>` cost part the server records (server_mana).
 bool announceIsReadable(const ScriptAbility &ability,
                         const QMap<QString, QString> *svars,
                         const TriggerScope &triggerScope,
@@ -2125,7 +2134,8 @@ bool announceIsReadable(const ScriptAbility &ability,
         if (name.compare(QLatin1String("X"), Qt::CaseInsensitive) == 0) {
             if (ability.has(QStringLiteral("Cost"))) {
                 const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
-                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0 && !costPickFillsX(cost)) {
+                const bool partX = std::any_of(cost.parts.cbegin(), cost.parts.cend(), costPartRecordsX);
+                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0 && !partX && !costPickFillsX(cost)) {
                     return false;
                 }
             }
@@ -4806,8 +4816,9 @@ static bool entersChoosingNumber(const CardFace &face)
 }
 
 /// COST-PAID-LKI: the server records the facts of the cards a spell or activated ability's cost sacrifices or
-/// discards only when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
-/// (server_mana.cpp, abilityPicked).
+/// discards when the cost has exactly one Sac/Discard/Return part of @p kind and the pick reader accepts it
+/// (server_mana.cpp, abilityPicked). An `<X/...>` amount is read like a one-card pick for the selector check: the
+/// payment fixes or counts X itself.
 static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
 {
     if ((ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("SP")) ||
@@ -4827,12 +4838,16 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
     if (picks != 1 || !named) {
         return false;
     }
+    CostPart readable = *named;
+    if (readable.amountIsX) {
+        readable.amountText = QStringLiteral("1");
+    }
     // A `;` in a pick selector is Forge's "or" (Hellish Sideswipe's `Sac<1/Artifact;Creature>`): every kind must be
     // readable, as the server's pick loop requires.
-    const QStringList alternatives = named->selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    const QStringList alternatives = readable.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
     if (alternatives.size() > 1) {
         for (const QString &alternative : alternatives) {
-            CostPart one = *named;
+            CostPart one = readable;
             one.selector = alternative.trimmed();
             AltCostPick pick;
             QStringList why;
@@ -4844,7 +4859,7 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
     }
     AltCostPick pick;
     QStringList why;
-    return AltCostPick::fromAbilityCostPart(*named, pick, why);
+    return AltCostPick::fromAbilityCostPart(readable, pick, why);
 }
 
 static bool costRecordsSacrifice(const ScriptAbility &ability)
@@ -4935,9 +4950,13 @@ static bool costRecordsTap(const ScriptAbility &ability)
     if (taps != 1 || !named) {
         return false;
     }
+    CostPart readable = *named;
+    if (readable.amountIsX) {
+        readable.amountText = QStringLiteral("1");
+    }
     AltCostPick pick;
     QStringList why;
-    return AltCostPick::fromAbilityCostPart(*named, pick, why) && why.isEmpty() && pick.kind == AltCostPick::Tap;
+    return AltCostPick::fromAbilityCostPart(readable, pick, why) && why.isEmpty() && pick.kind == AltCostPick::Tap;
 }
 
 /// Whether @p body reads the cards a RememberDrawn draw planned: the count reader takes these forms from the

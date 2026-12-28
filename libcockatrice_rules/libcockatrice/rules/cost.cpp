@@ -437,18 +437,29 @@ int Cost::lifeXCount() const
 Cost Cost::withX(int x) const
 {
     Cost out = *this;
+    const int amount = qMax(0, x);
+    const QString text = QString::number(amount);
     for (CostPart &p : out.parts) {
-        if (p.kind == QLatin1String("PayLife") && p.amountIsX) {
-            p.amountIsX = false;
-            p.amount = qMax(0, x);
-            p.amountText = QString::number(p.amount);
+        if (!p.amountIsX) {
+            continue;
+        }
+        p.amountIsX = false;
+        p.amount = amount;
+        p.amountText = text;
+        const int open = p.raw.indexOf(QLatin1Char('<'));
+        const int close = p.raw.lastIndexOf(QLatin1Char('>'));
+        if (open >= 0 && close > open) {
+            QString inside = p.raw.mid(open + 1, close - open - 1);
+            const int slash = inside.indexOf(QLatin1Char('/'));
+            inside = slash >= 0 ? text + inside.mid(slash) : text;
+            p.raw = p.raw.left(open + 1) + inside + p.raw.mid(close);
         }
     }
     for (ManaShard &s : out.mana.shards) {
         if (s.kind == ManaShard::X) {
             s.kind = ManaShard::Generic;
-            s.generic = qMax(0, x);
-            s.text = QString::number(s.generic);
+            s.generic = amount;
+            s.text = text;
         }
     }
     return out;

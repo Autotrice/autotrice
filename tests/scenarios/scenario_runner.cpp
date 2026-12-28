@@ -67,6 +67,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -258,6 +259,8 @@ private:
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     static constexpr int MAX_PLAYERS = 4; ///< seats A-D; a scenario with no "players" key seats two
     int nPlayers = 2;
+    QStringList
+        exileCounterTypes; ///< counter types the scenario's card scripts name (kept on exiled cards by their own rules)
     ServerInfo_User users[MAX_PLAYERS];
     QuietUserInterface *uis[MAX_PLAYERS] = {};
     Server_Game *game = nullptr;
@@ -301,6 +304,11 @@ private:
                 return "no Forge script " + file;
             }
             server.library.addScript(file, text);
+            for (const QString &type : gameinv::scriptCounterTypes(text)) {
+                if (!exileCounterTypes.contains(type)) {
+                    exileCounterTypes << type;
+                }
+            }
         }
         for (const QJsonValue &v : scenario["tokens"].toArray()) {
             const QString text = readFile(g_cards + "/../tokenscripts/" + v.toString() + ".txt");
@@ -648,6 +656,15 @@ private:
         lastActivateReason.clear();
         lastNotices = g_noticeTypes;
         lastPrompt = {};
+        if (lastCode != Response::RespOk) { // a refused pay_cost gives its reason in the response's issues
+            if (const auto *pay = dynamic_cast<Response_PayCost *>(reply.getResponseExtension())) {
+                QStringList issues;
+                for (const std::string &issue : pay->issues()) {
+                    issues << QString::fromStdString(issue);
+                }
+                lastRefusal = issues.join(QLatin1String("; "));
+            }
+        }
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {
@@ -657,7 +674,8 @@ private:
                     lastActivateReason = QString::fromStdString(notice.reason());
                 }
                 if ((notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
-                     notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED) &&
+                     notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED ||
+                     notice.notice_type() == Event_GameLogNotice::MANA_REFUSED) &&
                     lastRefusal.isEmpty()) {
                     lastRefusal = QString::fromStdString(notice.reason());
                 }
@@ -1024,7 +1042,7 @@ private:
                     .arg(initialCards[i]);
             }
         }
-        return gameinv::lifecycleViolation(players, nPlayers);
+        return gameinv::lifecycleViolation(players, nPlayers, exileCounterTypes);
     }
 
     /// What a (re)joining seat is sent: every seat's view must be reproducible, and no seat may see another seat's

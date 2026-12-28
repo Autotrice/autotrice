@@ -319,8 +319,16 @@ struct ManaRecord
     int sacrificedCardId = -1;
     /// MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
     QList<int> sacrificedCardIds;
-    /// MANA-X-SAC: X for the rider's `Count$xPaid`; -1 when the cost has no X.
+    /// X-PAID: X for the rider's `Count$xPaid` (the permanents a `Sac<X>`/`tapXType<X>` cost took, or the counters a
+    /// `SubCounter<X/TYPE>` cost removed); -1 when the cost has no X.
     int xPaid = -1;
+    /// COST-PAID-LKI: the last-known facts of the cards a mana ability's cost moved, tapped or exiled, set on the
+    /// rider's token like CostPayer's paid cards.
+    QList<rules::CardFacts> paidSacrificed;
+    QList<rules::CardFacts> paidDiscarded;
+    QList<rules::CardFacts> paidExiled;
+    QList<rules::CardFacts> paidReturned;
+    QList<rules::CardFacts> paidTapped;
     ResolveUndoStep leftStep;
     /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
